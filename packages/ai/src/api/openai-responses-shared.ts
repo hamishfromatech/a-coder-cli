@@ -127,6 +127,7 @@ export interface ConvertResponsesMessagesOptions {
 export interface ConvertResponsesToolsOptions {
 	strict?: boolean | null;
 	supportsStrictMode?: boolean;
+	requiresExplicitStrict?: boolean;
 	supportsOpenAIGrammarTools?: boolean;
 	deferLoading?: boolean;
 }
@@ -359,6 +360,7 @@ export function convertResponsesMessages<TApi extends Api>(
 export function convertResponsesTools(tools: readonly Tool[], options?: ConvertResponsesToolsOptions): OpenAITool[] {
 	const defaultStrict = options?.strict === undefined ? false : options.strict;
 	const supportsStrictMode = options?.supportsStrictMode ?? true;
+	const requiresExplicitStrict = options?.requiresExplicitStrict ?? false;
 	const supportsOpenAIGrammarTools = options?.supportsOpenAIGrammarTools ?? false;
 
 	return tools.map((tool) => {
@@ -390,6 +392,10 @@ export function convertResponsesTools(tools: readonly Tool[], options?: ConvertR
 		};
 		if (supportsStrictMode) {
 			functionTool.strict = strict;
+		} else if (requiresExplicitStrict) {
+			// Copilot's Responses endpoint reads an omitted `strict` as strict and fills every
+			// optional tool argument; `strict: false` is how it is told the schema is not strict.
+			functionTool.strict = false;
 		}
 		return functionTool as OpenAITool;
 	});

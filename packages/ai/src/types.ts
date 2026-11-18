@@ -845,6 +845,12 @@ export interface OpenAIResponsesCompat {
 	supportsLongCacheRetention?: boolean;
 	/** Whether the provider supports strict JSON-schema function tools. Defaults are API-specific; generated OpenAI models enable it explicitly. */
 	supportsStrictMode?: boolean;
+	/**
+	 * Whether the endpoint treats a missing tool `strict` field as strict. When true, tool
+	 * definitions always carry `strict` (`false` when strict sampling is not in use) instead of
+	 * omitting it, so the endpoint leaves optional tool arguments unset. Default: false.
+	 */
+	requiresExplicitStrict?: boolean;
 	/** Whether to emit OpenAI custom tools with Lark/regex grammar formats. When false, grammar-constrained tools fall back to normal function tools. Default: false; the generated model catalog enables it for capable models. */
 	supportsOpenAIGrammarTools?: boolean;
 	/** Whether the model supports message-anchored `additional_tools` input items. Default: false. */

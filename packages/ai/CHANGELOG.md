@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- GitHub Copilot `openai-responses` models now send an explicit `strict: false` tool definition (`compat.requiresExplicitStrict`) instead of omitting the field, so the endpoint no longer fills every optional tool argument with empty or invented values ([#12286](https://github.com/earendil-works/pi/issues/12286)).
 - `opencode-go` declares the `google-generative-ai` API, so a live catalog that lists its Gemini models type-checks and streams instead of failing the build.
 - The identity User-Agent version (`PI_AI_VERSION`) stays in lockstep with `package.json`; `scripts/sync-versions.js` now updates it during a version bump.
 - `Usage.cost.totalFromProvider` marks a total the provider reported itself, so callers can tell it apart from a computed estimate (#11178).

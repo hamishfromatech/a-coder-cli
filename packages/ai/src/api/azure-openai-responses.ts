@@ -303,6 +303,7 @@ function buildParams(
 	if (context.tools && context.tools.length > 0) {
 		params.tools = convertResponsesTools(context.tools, {
 			supportsStrictMode: model.compat?.supportsStrictMode ?? true,
+			requiresExplicitStrict: model.compat?.requiresExplicitStrict ?? false,
 			supportsOpenAIGrammarTools: model.compat?.supportsOpenAIGrammarTools ?? false,
 		});
 	}

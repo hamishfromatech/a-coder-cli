@@ -839,6 +839,14 @@ function applyOpenAIGrammarToolCompatMetadata(model: Model<Api>): void {
 	model.compat = { ...(model.compat as OpenAIResponsesCompat | undefined), supportsOpenAIGrammarTools: true };
 }
 
+// Copilot's /responses endpoint decodes an omitted tool `strict` as strict and then fills every
+// optional tool argument (empty strings, invented values). The endpoint does not advertise strict
+// schema support, so force the explicit field instead of enabling strict sampling.
+function applyExplicitStrictToolCompatMetadata(model: Model<Api>): void {
+	if (model.provider !== "github-copilot" || model.api !== "openai-responses") return;
+	model.compat = { ...(model.compat as OpenAIResponsesCompat | undefined), requiresExplicitStrict: true };
+}
+
 function applyOpenAIToolSearchMetadata(model: Model<Api>): void {
 	const isOpenAIResponses = model.provider === "openai" && model.api === "openai-responses";
 	const isOpenAICodex = model.provider === "openai-codex" && model.api === "openai-codex-responses";
@@ -3078,6 +3086,7 @@ async function generateModels() {
 		applyThinkingLevelMetadata(model);
 		applyStrictToolCompatMetadata(model);
 		applyOpenAIGrammarToolCompatMetadata(model);
+		applyExplicitStrictToolCompatMetadata(model);
 		applyOpenAIToolSearchMetadata(model);
 		applyOpenAIExplicitPromptCacheMetadata(model);
 	}

@@ -1,6 +1,7 @@
 import { Type } from "typebox";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stream as streamOpenAIResponses } from "../src/api/openai-responses.ts";
+import { convertResponsesTools } from "../src/api/openai-responses-shared.ts";
 import { getModel } from "../src/compat.ts";
 import type { Model } from "../src/types.ts";
 
@@ -203,6 +204,68 @@ describe("openai-responses provider defaults", () => {
 			expect.objectContaining({ name: "ordinary", strict: false }),
 			expect.objectContaining({ name: "constrained", strict: true }),
 		]);
+	});
+
+	it("omits strict unless the endpoint requires an explicit value", () => {
+		const tools = [
+			{
+				name: "search",
+				description: "Search",
+				parameters: Type.Object({
+					provider: Type.Optional(Type.String()),
+					model: Type.Optional(Type.String()),
+				}),
+			},
+		];
+
+		expect(convertResponsesTools(tools, { supportsStrictMode: false })[0]).not.toHaveProperty("strict");
+		expect(
+			convertResponsesTools(tools, { supportsStrictMode: false, requiresExplicitStrict: true })[0],
+		).toMatchObject({ name: "search", strict: false });
+	});
+
+	it("sends an explicit non-strict tool definition for Copilot-hosted responses models", async () => {
+		const model = getModel("github-copilot", "gpt-6-luna");
+		let capturedPayload: CapturedResponsesPayload | undefined;
+
+		vi.spyOn(globalThis, "fetch").mockResolvedValue(
+			new Response("data: [DONE]\n\n", {
+				status: 200,
+				headers: { "content-type": "text/event-stream" },
+			}),
+		);
+
+		const stream = streamOpenAIResponses(
+			model,
+			{
+				messages: [{ role: "user", content: "Find a model.", timestamp: Date.now() }],
+				tools: [
+					{
+						name: "search",
+						description: "Search",
+						parameters: Type.Object({
+							provider: Type.Optional(Type.String()),
+							model: Type.Optional(Type.String()),
+						}),
+					},
+				],
+			},
+			{
+				apiKey: "test-key",
+				onPayload: (payload) => {
+					capturedPayload = payload as CapturedResponsesPayload;
+				},
+			},
+		);
+
+		for await (const event of stream) {
+			if (event.type === "done" || event.type === "error") break;
+		}
+
+		expect(model.compat?.requiresExplicitStrict).toBe(true);
+		expect(model.compat?.supportsStrictMode).toBeUndefined();
+		expect(getModel("github-copilot", "mai-code-1.1-flash").compat?.requiresExplicitStrict).toBe(true);
+		expect(capturedPayload?.tools).toEqual([expect.objectContaining({ name: "search", strict: false })]);
 	});
 
 	it.each([

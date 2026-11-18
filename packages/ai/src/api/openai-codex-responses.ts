@@ -546,6 +546,7 @@ function buildRequestBody(
 	),
 ): RequestBody {
 	const supportsStrictMode = model.compat?.supportsStrictMode ?? true;
+	const requiresExplicitStrict = model.compat?.requiresExplicitStrict ?? false;
 	const supportsOpenAIGrammarTools = model.compat?.supportsOpenAIGrammarTools ?? false;
 	const deferredToolsMode = model.compat?.supportsAdditionalTools
 		? "additional-tools"
@@ -561,6 +562,7 @@ function buildRequestBody(
 		toolOptions: {
 			strict: null,
 			supportsStrictMode,
+			requiresExplicitStrict,
 			supportsOpenAIGrammarTools,
 		},
 	});
@@ -590,6 +592,7 @@ function buildRequestBody(
 		body.tools = convertResponsesTools(toolPlacement.immediate, {
 			strict: null,
 			supportsStrictMode,
+			requiresExplicitStrict,
 			supportsOpenAIGrammarTools,
 		});
 	}
