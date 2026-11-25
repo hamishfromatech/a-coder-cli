@@ -25,6 +25,7 @@
 - Composio integration moved into the engine's built-in **Composio MCP server** (`https://connect.composio.dev/mcp`, seeded on fresh installs next to chrome-devtools; auth = dashboard consumer API key via `COMPOSIO_API_KEY` or the MCP servers editor). The desktop **Apps panel** (browse/connect apps) and the empty `Composio` settings card are gone — app discovery and connection now happen in the chat through the server's manage-connections meta tools, and old `#composio` settings deep links still land on Integrations.
 ### Added
 
+- **Chat timestamps.** Every user and assistant message now shows its local send time above the message; older turns add `Yesterday` or the date. The full timestamp remains available on hover.
 - **Computer tool cards are descriptive.** The card header names the target app/window and the element, coordinate, typed text, key chord, or drag/zoom range. A result line below the header reports capture element counts and screenshot state, list/wait totals, the driver verdict, or the failure code; the raw payload remains available when expanded.
 - **MCP app integrations are first-class.** Blender, Unity, Unreal Engine, Figma, Godot and Roblox Studio now ship as disabled MCP entries on fresh installs, with an **App integrations** catalog for existing installs. The MCP editor gains inline enable/disable switches in every server row, a configured/enabled/error summary, setup requirements and upstream guide links, inline connection errors, and an **Apply** action that reloads the engine so changes take effect without restarting the app. HTTP/SSE servers can use OAuth with **Connect** / **Reset sign-in**; the engine opens the browser, stores tokens locally, and refreshes them. Figma keeps its token-based default, with an optional official `figma-oauth` catalog entry for clients Figma accepts.
 - **Office huddles scale past six.** Huddles seat up to 24 coworkers; the first six get table seats and the rest stand in the room on the floor view. A drive spends at most 18 coworker turns per message and resumes from a persisted speaker cursor on the next message, so a large room neither fans out into 3×N model calls nor always starts with the same people. The huddle editor gains a searchable, scrollable roster, select all/clear, and a large-room hint. Settings → Office adds the desktop huddle limit (6–24) and the default autonomy for new coworkers.
@@ -47,6 +48,7 @@
 
 ### Fixed
 
+- **Computer use no longer stops working after an idle pause.** cua-driver ends its session after five minutes without a call; the next computer action now revives the same session and retries once instead of failing every subsequent action until the agent restarts.
 - The model dropdown on the composer's pill now has a working refresh button; the icon used to be decorative markup, so clicking it did nothing.
 
 - The model modal opened by `/model` and `⌘P` now lands centered on the screen; the dialog never had a position so its `left`/`top` coordinates were silently dropped and it rendered pinned to the window's top-left corner.
