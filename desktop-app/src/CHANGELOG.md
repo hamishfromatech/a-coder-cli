@@ -52,6 +52,7 @@
 
 ### Fixed
 
+- **Windows project switching no longer strands the virtual office in the previous project.** `canonicalize_path` now strips the Windows verbatim `\\?\` prefix before the target reaches project switching, so it matches the engine's stored `C:\...` session paths instead of falling through to a new session with a `?` in its encoded directory. Path comparison also normalizes separators, casing, trailing slashes, and verbatim/UNC spellings.
 - **Computer use no longer stops working after an idle pause.** cua-driver ends its session after five minutes without a call; the next computer action now revives the same session and retries once instead of failing every subsequent action until the agent restarts.
 - The model dropdown on the composer's pill now has a working refresh button; the icon used to be decorative markup, so clicking it did nothing.
 
