@@ -12,8 +12,8 @@ the engine protocol.
 | **Bridge** | `Running` / `Starting…` / `Stopped`, actual port, endpoint, announced name, and `TLS` / `TLS · pinned` with the SHA-256 certificate pin when `serve --tls-cert/--tls-key` is active. |
 | **Start / Stop** | Spawns or stops `a-coder-cli serve --cwd <workspace>`. Stop sends `SIGTERM` first and escalates to `SIGKILL` after 3 seconds, so the bridge can stop its engine cleanly. |
 | **Pair a phone** | QR built from the live banner (`v:1`, `kind:acoder`, host, port, TLS + pin, token, name, machine id). The manual token is masked by default; **Reveal** shows the 4×8 manual groups and **Copy** always copies the real token. |
-| **Devices** | Reads `serve/clients.json` from the bridge state directory. Each row shows name, platform, last seen, and added date; **Remove** deletes that record. The registry is polled every 5 seconds while the card is open. |
-| **Rotate token** | Confirms, stops the bridge, restarts it with `serve --rotate`, and updates the QR/token. Existing sockets are closed by the restart; the old token gets **401** on reconnect. |
+| **Devices** | Reads `serve/clients.json` from the bridge state directory. Each row shows name, platform, last seen, and added date; **Remove** revokes that device (see below). The registry is polled every 5 seconds while the card is open. |
+| **Rotate token** | Confirms, stops the bridge, restarts it with `serve --rotate`, and updates the QR/token. Existing sockets are closed by the restart; the old token gets **401** on reconnect. This is the revoke-everything path. |
 
 The banner is parsed in Rust and cached in `ServeState`, so closing and
 reopening Settings does not lose the QR while the bridge is still running.
@@ -46,11 +46,18 @@ for the platform, `last_seen`/`lastConnected` for last seen, and
 `added_at`/`pairedAt`/`createdAt` for the added time. Removing an entry
 preserves every other key in the file.
 
-**Bridge dependency:** per `mobile-app/plan/04 §5.3`, write-through of
-`clients.json` and per-device revocation are bridge-side follow-ups. Until that
-lands, a fresh install shows the "No device registry yet" empty state, and
-**Remove** clears records that the bridge has written. Token rotation is the
-only operation that revokes access today (old clients receive 401 on reconnect).
+### Revocation contract
+
+| Action | Effect |
+|---|---|
+| **Remove** a device | Revokes **that** device. The bridge drops its record and persists a tombstone under `revoked`; the device's next upgrade gets **401**, and the block survives a bridge restart. Tombstones are pruned after 30 days (cap 256), after which the device could pair again with the current token. |
+| **Rotate token** | Revokes **every** device and issues a new token, for clients that never presented a device identity. |
+
+The bridge writes `clients.json` itself: one record per paired client on first
+connect (identity from the `x-acoder-device-*` headers, the `/rpc` query
+parameters, or the first `hello` frame). It also diffs the file on disk before
+admitting a device, so a record deleted outside the card becomes a durable
+tombstone too. A tombstone always wins over a leftover record.
 
 ## Manual QA
 
@@ -74,7 +81,8 @@ Run against a workspace with the CLI available:
 7. Click **Stop bridge**. Confirm the status returns to `Stopped` and the QR is
    cleared. Restart and confirm the persisted token is reused (no rotate).
 8. If `clients.json` exists with records, confirm the list renders and **Remove**
-   deletes only the selected record.
+   revokes only the selected record: its next connection is rejected with 401,
+   and it stays rejected after a bridge restart.
 
 ### Recorded result
 
@@ -86,8 +94,10 @@ Backend verification (2026-11-04, source CLI
 - Correct token upgraded to `/rpc` (`open`).
 - Restart with `--rotate` issued a new token; the previous token got
   `unexpected-response 401` and the new token connected.
-- `serve/clients.json` is not written by the bridge yet (matching plan/04
-  §5.3), so the card shows the empty registry state.
+- At that run the bridge did not yet write `serve/clients.json` (matching
+  plan/04 §5.3), so the card showed the empty registry state. Write-through and
+  per-device revocation have since landed in the bridge; see **Revocation
+  contract** above.
 
 Desktop checks:
 
