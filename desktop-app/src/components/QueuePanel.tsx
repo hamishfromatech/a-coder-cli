@@ -19,7 +19,7 @@ interface QueueItem {
 
 // Queued steering/follow-up messages — same Hermes-style collapsible card as
 // the TaskPanel (task graph) and RuntimePanel (sub-agents / background
-// terminals), mounted in the same chat-column slot above the composer.
+// terminals), mounted in the same composer column above the composer.
 export function QueuePanel({ onSend }: QueuePanelProps) {
 	const steering = useSessionStore((s) => s.steering);
 	const followUp = useSessionStore((s) => s.followUp);
@@ -81,7 +81,7 @@ export function QueuePanel({ onSend }: QueuePanelProps) {
 	};
 
 	return (
-		<div className="chat-column pb-1.5">
+		<div className="chat-composer-column pb-1.5">
 			<div className="rounded-xl border border-pi-border bg-pi-surface/70 backdrop-blur transition-smooth">
 				<button
 					type="button"
