@@ -780,15 +780,18 @@ export function ExplorerTree({
 									});
 								}}
 								className={cn(
-									"group relative flex h-6 cursor-pointer items-center gap-1 pr-1.5 text-xs transition-smooth",
+									"group relative flex h-7 cursor-pointer items-center gap-1 pr-1.5 text-xs transition-hover",
 									selected
-										? "bg-pi-accent-soft text-pi-text shadow-[inset_0_0_0_1px_var(--pi-accent-ring)]"
+										? "bg-pi-surface/60 text-pi-text"
 										: isActive
-											? "bg-pi-surface-raised/70 text-pi-text"
-											: "text-pi-text-secondary hover:bg-pi-surface-raised/70 hover:text-pi-text",
+											? "bg-pi-surface/40 text-pi-text"
+											: "text-pi-text-secondary hover:bg-pi-surface/50 hover:text-pi-text",
 								)}
 								style={{ paddingLeft: 6 + depth * 12 }}
 							>
+								{selected && (
+									<span aria-hidden className="absolute inset-y-0 left-0 w-px bg-pi-accent" />
+								)}
 								{/* Indent guides: one hairline per ancestor level. */}
 								{Array.from({ length: depth }, (_, level) => (
 									<span
@@ -810,9 +813,9 @@ export function ExplorerTree({
 								)}
 								{entry.is_dir ? (
 									isOpen ? (
-										<FolderOpen className={cn("size-3.5 shrink-0", dirtyDir ? "text-pi-warning" : "text-pi-accent")} />
+										<FolderOpen className={cn("size-3.5 shrink-0", dirtyDir ? "text-pi-warning" : "text-pi-text-muted")} />
 									) : (
-										<Folder className={cn("size-3.5 shrink-0", dirtyDir ? "text-pi-warning" : "text-pi-accent")} />
+										<Folder className={cn("size-3.5 shrink-0", dirtyDir ? "text-pi-warning" : "text-pi-text-faint")} />
 									)
 								) : (
 									kind && <kind.Icon className={cn("size-3.5 shrink-0", kind.className)} />

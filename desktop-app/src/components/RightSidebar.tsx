@@ -38,7 +38,7 @@ const TABS: {
 	{ id: "browser", label: "Browser", short: "Web", icon: Globe },
 	{ id: "office", label: "Office", short: "Office", icon: CalendarClock },
 	{ id: "voice", label: "Voice call", short: "Voice", icon: PhoneCall },
-	{ id: "cron", label: "Scheduled", short: "Cron", icon: AlarmClock },
+	{ id: "cron", label: "Scheduled", short: "Schedule", icon: AlarmClock },
 	{ id: "activity", label: "Decisions", short: "Log", icon: Inbox },
 ];
 

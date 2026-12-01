@@ -193,6 +193,22 @@ body {
 	color: var(--pi-text);
 }
 
+/* HUD window (`?win=hud`): the document is clear so the floating panel's
+   rounded corners cut through to the desktop; the panel itself is opaque and
+   themed. */
+html.hud-window,
+html.hud-window body,
+html.hud-window #root {
+	background: transparent !important;
+}
+
+/* The HUD is compact: the shared composer drops its 22px card radius and heavy
+   padding so the floating band reads as one surface, not a card inside a card. */
+html.hud-window .hud-composer .pi-glass {
+	border-radius: 12px;
+	padding: 6px 8px;
+}
+
 /* While a native browser page is composited under the app's webview (layered
    macOS pages), a hole the page's rect is cut through every opaque ancestor
    (lib/browser-hole.ts marks them data-native-hole): their own color stays

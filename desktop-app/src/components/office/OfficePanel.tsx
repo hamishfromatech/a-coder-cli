@@ -775,7 +775,7 @@ function HuddleChat({ huddleId, onEdit }: { huddleId: string; onEdit?: () => voi
 				<div
 					ref={scrollRef}
 					onScroll={onScroll}
-					className="h-full overflow-y-auto py-2"
+					className="h-full overflow-y-auto overflow-x-hidden py-2"
 					role="log"
 					aria-live="polite"
 					aria-relevant="additions"
@@ -1196,7 +1196,7 @@ export function OfficePanel() {
 					)}
 				</div>
 			) : (
-			<div className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-4">
+			<div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-4">
 				{prompts.length > 0 && (
 					<>
 						<SectionHeader label="Needs you" />

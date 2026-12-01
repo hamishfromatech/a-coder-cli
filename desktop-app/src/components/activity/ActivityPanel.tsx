@@ -188,7 +188,7 @@ export function ActivityPanel() {
 				</div>
 			</div>
 
-			<FadeScroll className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-4">
+			<FadeScroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-4">
 				<div ref={listRef}>
 					{visible.length === 0 && (
 						<div className="flex flex-col items-center gap-2 px-3 py-8 text-center">

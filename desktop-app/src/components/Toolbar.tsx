@@ -217,7 +217,7 @@ export function Toolbar({ onShowMemory, onToggleBrowser, browserOpen, compact = 
 					<div
 						role="menu"
 						aria-label="Session actions"
-						className="absolute left-0 top-full z-popover mt-1 w-52 overflow-hidden rounded-pi-lg border border-pi-border bg-pi-surface-overlay py-1 shadow-overlay"
+						className="absolute right-0 top-full z-popover mt-1 w-56 overflow-hidden rounded-pi-lg border border-pi-border bg-pi-surface-overlay py-1 shadow-overlay"
 					>
 						{overflowItems.map((item) => (
 							<div key={item.label}>
@@ -227,7 +227,7 @@ export function Toolbar({ onShowMemory, onToggleBrowser, browserOpen, compact = 
 									role="menuitem"
 									disabled={item.disabled}
 									onClick={() => run(item.onSelect)}
-									className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-2xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent"
+									className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-2xs text-pi-text-secondary transition-hover hover:bg-pi-text/[0.07] hover:text-pi-text hover:shadow-[inset_2px_0_0_var(--pi-accent)] focus-visible:bg-pi-text/[0.07] focus-visible:text-pi-text focus-visible:outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:shadow-none"
 								>
 									<item.icon className="h-3.5 w-3.5 shrink-0 text-pi-text-muted" />
 									<span className="truncate">{item.label}</span>
@@ -311,7 +311,7 @@ function ActionButton({
 	return (
 		<button
 			onClick={() => void onClick()}
-			className="group flex h-7 items-center gap-2 rounded-pi-md px-2.5 text-left text-xs text-pi-text-secondary transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+			className="group flex h-7 items-center gap-2 rounded-pi-md px-2.5 text-left text-xs text-pi-text-secondary transition-hover active-press hover:bg-pi-text/[0.07] hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 
 		>
 			<Icon className="h-3.5 w-3.5 text-pi-text-muted transition-smooth group-hover:text-pi-text-secondary" />

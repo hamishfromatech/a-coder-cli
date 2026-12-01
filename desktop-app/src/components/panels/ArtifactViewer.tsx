@@ -233,7 +233,7 @@ function PreviewBody({
 
 	if (kind === "markdown" && content !== null) {
 		return (
-			<div className="h-full overflow-auto bg-pi-bg p-4">
+			<div className="h-full overflow-y-auto overflow-x-hidden bg-pi-bg p-4">
 				<MarkdownTextContent text={content} isRunning={false} />
 			</div>
 		);
@@ -392,7 +392,7 @@ function CsvPreview({ text, delimiter }: { text: string; delimiter: string }) {
 	const [header, ...body] = rows;
 	const truncated = body.length >= CSV_MAX_ROWS || rows.some((r) => r.at(-1) === "…");
 	return (
-		<div className="h-full overflow-auto bg-pi-bg">
+		<div className="h-full overflow-y-auto overflow-x-hidden bg-pi-bg">
 			<table className="border-collapse text-xs">
 				<thead className="sticky top-0 z-10">
 					<tr>
@@ -564,14 +564,14 @@ function CodeFileView({ path, content }: { path: string; content: string }) {
 
 	if (!language) {
 		return (
-			<pre className="h-full overflow-auto p-4 font-mono text-xs leading-relaxed text-pi-text">
+			<pre className="h-full overflow-y-auto overflow-x-hidden p-4 font-mono text-xs leading-relaxed text-pi-text">
 				{content}
 			</pre>
 		);
 	}
 
 	return (
-		<div className="h-full overflow-auto">
+		<div className="h-full overflow-y-auto overflow-x-hidden">
 			<SyntaxHighlighter
 				language={language}
 				style={style}

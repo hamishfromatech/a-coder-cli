@@ -197,7 +197,7 @@ aria-label="Refresh"
 			<div className="flex min-h-0 flex-1 flex-col">
 				{/* File list */}
 				<div className="flex min-h-git-empty shrink-0 flex-col border-b border-pi-border">
-					<div className="flex-1 overflow-y-auto">
+					<div className="flex-1 overflow-y-auto overflow-x-hidden">
 						{totalChanges === 0 && !loading && (
 							<EmptyMessage>Working tree clean</EmptyMessage>
 						)}
@@ -256,7 +256,7 @@ aria-label="Refresh"
 									{selectedGitStaged ? "staged" : "working tree"}
 								</div>
 							</div>
-							<div className="flex-1 overflow-auto p-2 font-mono text-3xs leading-relaxed">
+							<div className="flex-1 overflow-y-auto overflow-x-hidden p-2 font-mono text-3xs leading-relaxed">
 								{diffLoading && (
 									<div className="flex items-center gap-1.5 text-pi-text-muted">
 										<Loader2 className="h-3 w-3 animate-spin" />

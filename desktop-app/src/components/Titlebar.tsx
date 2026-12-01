@@ -189,7 +189,7 @@ export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: Titleba
 	return (
 		<div
 			data-tauri-drag-region
-			className="flex h-9 shrink-0 select-none items-center bg-pi-surface/70 backdrop-blur"
+			className="relative z-40 flex h-9 shrink-0 select-none items-center bg-pi-surface/70 backdrop-blur"
 		>
 			{/* Left slot: (macOS traffic lights) + left sidebar toggle. macOS 26's
 				traffic lights are ~14pt buttons with ~23pt spacing: the cluster spans
@@ -361,10 +361,10 @@ function TitleMenuItem({
 			type="button"
 			role="menuitem"
 			onClick={onClick}
-			className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover focus-visible:bg-pi-surface-raised focus-visible:outline-none ${
+			className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover focus-visible:bg-pi-text/[0.07] focus-visible:outline-none ${
 				danger
 					? "text-pi-text-muted hover:bg-pi-error-soft hover:text-pi-error"
-					: "text-pi-text hover:bg-pi-surface-raised"
+					: "text-pi-text hover:bg-pi-text/[0.07] hover:shadow-[inset_2px_0_0_var(--pi-accent)]"
 			}`}
 		>
 			<Icon className="h-3 w-3 shrink-0" />

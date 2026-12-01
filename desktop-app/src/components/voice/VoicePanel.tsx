@@ -228,7 +228,7 @@ function ScreenShareControl() {
 							No shareable screens found. Try refreshing, or grant Screen Recording access first.
 						</p>
 					) : (
-						<div className="max-h-48 space-y-2 overflow-y-auto overscroll-contain">
+						<div className="max-h-48 space-y-2 overflow-y-auto overflow-x-hidden overscroll-contain">
 							{displays.length > 0 && (
 								<div className="space-y-0.5">
 									<p className="px-1 text-3xs font-semibold uppercase tracking-wider text-pi-text-faint">Displays</p>
@@ -354,7 +354,7 @@ function CallCard() {
 			{s.transcriptLog.length > 0 && (
 				<div
 					ref={logRef}
-					className="max-h-56 min-h-12 overflow-y-auto overscroll-contain rounded-lg border border-pi-border bg-pi-surface-raised px-2.5 py-2"
+					className="max-h-56 min-h-12 overflow-y-auto overflow-x-hidden overscroll-contain rounded-lg border border-pi-border bg-pi-surface-raised px-2.5 py-2"
 					aria-label="Voice call log"
 				>
 					<ul className="flex flex-col gap-1.5 text-2xs leading-4">

@@ -11,6 +11,8 @@ import { applyHistoryPage, HISTORY_PAGE_SIZE } from "../../lib/history";
 import { MessageList } from "../MessageList";
 import { Composer } from "../Composer";
 import { useSessionStore, type QuestionUiRequest } from "../../stores/session-store";
+import { loadCliSettings, useSettingsStore, type Theme } from "../../stores/settings-store";
+import { applyNamedTheme, normalizeSkin } from "../../lib/themes";
 
 /** Pull the authoritative engine state into the stores — a condensed copy of
  *  App's syncEngineState covering what the HUD renders (identity, model pill,
@@ -51,6 +53,51 @@ async function hudSyncEngineState(): Promise<void> {
 }
 
 /**
+ * Paint the HUD with the user's skin + light/dark choice.
+ *
+ * The HUD is a second webview, so it rehydrates the persisted settings store on
+ * its own but never runs App's theme effect. Apply here, then follow three
+ * sources of change: the CLI settings file (authoritative, same file App
+ * reads), localStorage writes from the main window (`storage` event), and the
+ * OS appearance when the mode is `system`.
+ */
+function useHudTheme(): void {
+	useEffect(() => {
+		const apply = () => {
+			const { skin, theme } = useSettingsStore.getState();
+			applyNamedTheme(skin, theme);
+		};
+		apply();
+		void loadCliSettings()
+			.then(({ global }) => {
+				const store = useSettingsStore.getState();
+				const fileTheme = global.theme;
+				if (fileTheme === "light" || fileTheme === "dark" || fileTheme === "system") {
+					store.setTheme(fileTheme as Theme);
+				}
+				const fileSkin = (global as { skin?: unknown }).skin;
+				if (typeof fileSkin === "string" && fileSkin) store.setSkin(normalizeSkin(fileSkin));
+			})
+			.catch(() => undefined)
+			.finally(apply);
+
+		const unsubscribe = useSettingsStore.subscribe(apply);
+		const onStorage = (event: StorageEvent) => {
+			if (event.key !== "a-coder-desktop-settings") return;
+			void useSettingsStore.persist.rehydrate?.();
+		};
+		const media = window.matchMedia("(prefers-color-scheme: dark)");
+		window.addEventListener("storage", onStorage);
+		media.addEventListener("change", apply);
+		return () => {
+			unsubscribe();
+			window.removeEventListener("storage", onStorage);
+			media.removeEventListener("change", apply);
+		};
+	}, []);
+}
+
+/**
  * The chrome-free floating chat surface (HUD mode). Runs the same event
  * pipeline as the main window against the same stores, renders the real
  * message list + composer with a drag-region grip on top.
@@ -63,6 +110,7 @@ export function HudShell() {
 	const deferredUserEchoesRef = useRef<import("@earendil-works/pi-agent-core").AgentMessage[]>([]);
 	const sessionName = useSessionStore((s) => s.sessionName);
 	const connected = useSessionStore((s) => Boolean(s.sessionFile || s.sessionId));
+	useHudTheme();
 
 	useEffect(() => {
 		let unlisten: (() => void) | null = null;
@@ -151,10 +199,10 @@ export function HudShell() {
 			    edge hot-zones, so small hit areas drive startResizeDragging. */}
 			{(
 				[
-					{ dir: "West", pos: "left-0 top-1.5 bottom-1.5 w-1.5 cursor-w-resize" },
-					{ dir: "East", pos: "right-0 top-1.5 bottom-1.5 w-1.5 cursor-e-resize" },
-					{ dir: "North", pos: "top-0 left-1.5 right-1.5 h-1.5 cursor-n-resize" },
-					{ dir: "South", pos: "bottom-0 left-1.5 right-1.5 h-1.5 cursor-s-resize" },
+					{ dir: "West", pos: "left-0 top-0 bottom-0 w-1 cursor-w-resize" },
+					{ dir: "East", pos: "right-0 top-0 bottom-0 w-1 cursor-e-resize" },
+					{ dir: "North", pos: "top-0 left-0 right-0 h-1 cursor-n-resize" },
+					{ dir: "South", pos: "bottom-0 left-0 right-0 h-1 cursor-s-resize" },
 					{ dir: "NorthWest", pos: "top-0 left-0 h-3 w-3 cursor-nw-resize" },
 					{ dir: "NorthEast", pos: "top-0 right-0 h-3 w-3 cursor-ne-resize" },
 					{ dir: "SouthWest", pos: "bottom-0 left-0 h-3 w-3 cursor-sw-resize" },
@@ -168,19 +216,19 @@ export function HudShell() {
 				/>
 			))}
 
-			<div className="flex h-full flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#101016]/90 shadow-2xl backdrop-blur-xl">
+			<div className="flex h-full flex-col overflow-hidden rounded-[13px] border border-pi-border bg-pi-bg shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
 				{/* Grip strip: drag region for the whole bar except the buttons. */}
-				<header className="flex h-9 shrink-0 items-center gap-2 px-3">
+				<header className="flex h-9 shrink-0 items-center gap-2 border-b border-pi-border px-3">
 					<div
 						data-tauri-drag-region
 						onPointerDown={beginDrag}
 						className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-2"
 					>
-						<GripHorizontal className="h-3.5 w-3.5 shrink-0 text-white/35" data-tauri-drag-region />
-						<span className="truncate text-2xs font-semibold text-white/80" data-tauri-drag-region>
+						<GripHorizontal className="h-3 w-3 shrink-0 text-pi-text-faint" data-tauri-drag-region />
+						<span className="truncate text-2xs font-medium text-pi-text" data-tauri-drag-region>
 							{sessionName || (connected ? "Session" : "Connecting…")}
 						</span>
-						<span className="text-2xs text-white/40" data-tauri-drag-region>
+						<span className="shrink-0 font-mono text-[9px] uppercase tracking-[0.18em] text-pi-text-faint" data-tauri-drag-region>
 							HUD
 						</span>
 					</div>
@@ -188,17 +236,17 @@ export function HudShell() {
 						type="button"
 						onClick={closeHud}
 						aria-label="Close HUD"
-						className="rounded-md p-1 text-white/50 hover:bg-white/10 hover:text-white"
+						className="rounded-md p-1 text-pi-text-muted transition-hover hover:bg-pi-text/10 hover:text-pi-text"
 					>
 						<X className="h-3.5 w-3.5" />
 					</button>
 				</header>
 
-				<div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3">
-					<MessageList />
+				<div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain px-2 pb-1 pt-1">
+					<MessageList compact />
 				</div>
 
-				<div className="shrink-0 px-2 pb-2">
+				<div className="hud-composer shrink-0 border-t border-pi-border px-2 py-2">
 					<Composer />
 				</div>
 			</div>

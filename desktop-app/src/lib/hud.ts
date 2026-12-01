@@ -11,7 +11,7 @@
  * custom app commands (send_command etc.) are callable from any window.
  */
 
-import { getCurrentWindow, Effect } from "@tauri-apps/api/window";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { toast } from "../stores/toast-store";
 
@@ -71,10 +71,11 @@ export async function openHud(): Promise<void> {
 			minHeight: 160,
 			...(x !== undefined ? { x, y } : { center: true }),
 			transparent: true,
+			// A fully transparent webview backdrop: without this the WKWebView
+			// paints its default light surface behind the rounded card.
+			backgroundColor: [0, 0, 0, 0],
 			decorations: false,
 			alwaysOnTop: true,
-			// macOS vibrancy behind the band; ignored on Windows/Linux.
-			windowEffects: { effects: [Effect.HudWindow] },
 			shadow: false,
 			resizable: true,
 			maximizable: false,
