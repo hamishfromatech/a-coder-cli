@@ -64,7 +64,7 @@ export function TodoPanel() {
 
 	return (
 		<div className="chat-composer shrink-0 pb-1 pt-2">
-			<div className="chat-composer-column">
+			<div className="chat-column">
 				<div
 					className={cn(
 						"rounded-xl border border-pi-border bg-pi-surface/70 backdrop-blur transition-smooth",

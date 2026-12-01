@@ -302,17 +302,10 @@ html.has-page body::after {
 	padding-right: var(--chat-gutter-right, var(--chat-gutter, 1.5rem));
 }
 
+/* Transcript and composer share one width rule: fill the chat area between
+   the rails. Horizontal rhythm comes from the drawer-aware gutters on
+   .chat-surface / .chat-composer, not from a reading-width cap. */
 .chat-column {
-	width: 100%;
-	max-width: var(--chat-max-width, 48rem);
-	margin-left: auto;
-	margin-right: auto;
-}
-
-/* Composer column — spans the whole chat area between the rails. It shares the
-   drawer-aware gutters with .chat-column but carries no reading-width cap, so
-   the input tracks the live gutter/rail values instead of sitting in a strip. */
-.chat-composer-column {
 	width: 100%;
 }
 

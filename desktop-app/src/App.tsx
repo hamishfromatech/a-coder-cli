@@ -2043,16 +2043,6 @@ function ChatContainer({ children }: { children: React.ReactNode }) {
 	// does not sit flush against the drawer.
 	const rightDrawerPadding = rightSidebarOpen ? Math.max(0, rightSidebarWidth - 240) * 0.05 : 0;
 
-	// Scale the reading column with available main-column width.
-	let maxWidth: string;
-	if (leftSidebarOpen && rightSidebarOpen) {
-		maxWidth = "42rem"; // max-w-2xl
-	} else if (leftSidebarOpen || rightSidebarOpen) {
-		maxWidth = "48rem"; // max-w-3xl
-	} else {
-		maxWidth = "56rem"; // max-w-4xl
-	}
-
 	return (
 		<div
 			// Hermes-parity paint/layout containment on the chat bounds: gives the
@@ -2063,7 +2053,6 @@ function ChatContainer({ children }: { children: React.ReactNode }) {
 			style={{
 				["--chat-gutter" as string]: `clamp(1rem, ${leftGutter}, 2.5rem)`,
 				["--chat-gutter-right" as string]: `calc(${rightGutter} + ${rightDrawerPadding}px)`,
-				["--chat-max-width" as string]: maxWidth,
 			}}
 		>
 			{children}
