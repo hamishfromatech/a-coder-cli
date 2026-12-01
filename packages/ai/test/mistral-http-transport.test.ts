@@ -314,11 +314,17 @@ describe("Mistral HTTP transport", () => {
 		expect(message.stopReason).toBe("toolUse");
 		expect(message.rawStopReason).toBe("tool_calls");
 		expect(message.responseId).toBe("response-1");
-		expect(message.content).toEqual([
-			{ type: "thinking", thinking: "reason" },
-			{ type: "text", text: "answer" },
-			{ type: "toolCall", id: "abc123456", name: "lookup", arguments: { query: "pi" } },
-		]);
+		expect(message.content).toHaveLength(3);
+		expect(message.content[0]).toMatchObject({ type: "thinking", thinking: "reason" });
+		expect(message.content[0].type === "thinking" && message.content[0].startedAt).toBeTypeOf("number");
+		expect(message.content[0].type === "thinking" && message.content[0].completedAt).toBeTypeOf("number");
+		expect(message.content[1]).toEqual({ type: "text", text: "answer" });
+		expect(message.content[2]).toEqual({
+			type: "toolCall",
+			id: "abc123456",
+			name: "lookup",
+			arguments: { query: "pi" },
+		});
 		expect(message.usage).toMatchObject({ input: 7, output: 4, cacheRead: 3, cacheWrite: 0, totalTokens: 14 });
 	});
 

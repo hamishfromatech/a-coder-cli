@@ -49,6 +49,7 @@ import {
 import { getPiUserAgent } from "../utils/pi-user-agent.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { retryProviderRequest } from "../utils/provider-retry.ts";
+import { markThinkingCompleted, markThinkingStarted } from "../utils/reasoning-timing.ts";
 import { extractRetryAfterMs } from "../utils/retry.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
 import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
@@ -470,6 +471,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 					});
 				} else if (block.type === "thinking") {
 					applyStreamedReasoningDetails(block);
+					markThinkingCompleted(block);
 					stream.push({
 						type: "thinking_end",
 						contentIndex,
@@ -515,6 +517,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 						thinking: "",
 						thinkingSignature,
 					};
+					markThinkingStarted(thinkingBlock);
 					blocks.push(thinkingBlock);
 					stream.push({ type: "thinking_start", contentIndex: getContentIndex(thinkingBlock), partial: output });
 				}

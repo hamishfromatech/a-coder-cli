@@ -29,6 +29,7 @@ import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { providerHeadersToRecord } from "../utils/headers.ts";
 import { getPiUserAgent } from "../utils/pi-user-agent.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
+import { markThinkingCompleted, markThinkingStarted } from "../utils/reasoning-timing.ts";
 import { extractRetryAfterMs } from "../utils/retry.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
 import type { GoogleApiThinkingLevel, ResolvedGoogleThinkingLevel } from "./google-shared.ts";
@@ -143,6 +144,7 @@ export const stream: StreamFunction<"google-vertex", GoogleVertexOptions> = (
 											partial: output,
 										});
 									} else {
+										markThinkingCompleted(currentBlock);
 										stream.push({
 											type: "thinking_end",
 											contentIndex: blockIndex(),
@@ -153,6 +155,7 @@ export const stream: StreamFunction<"google-vertex", GoogleVertexOptions> = (
 								}
 								if (isThinking) {
 									currentBlock = { type: "thinking", thinking: "", thinkingSignature: undefined };
+									markThinkingStarted(currentBlock);
 									output.content.push(currentBlock);
 									stream.push({ type: "thinking_start", contentIndex: blockIndex(), partial: output });
 								} else {
@@ -198,6 +201,7 @@ export const stream: StreamFunction<"google-vertex", GoogleVertexOptions> = (
 										partial: output,
 									});
 								} else {
+									markThinkingCompleted(currentBlock);
 									stream.push({
 										type: "thinking_end",
 										contentIndex: blockIndex(),
@@ -275,6 +279,7 @@ export const stream: StreamFunction<"google-vertex", GoogleVertexOptions> = (
 						partial: output,
 					});
 				} else {
+					markThinkingCompleted(currentBlock);
 					stream.push({
 						type: "thinking_end",
 						contentIndex: blockIndex(),

@@ -18,6 +18,7 @@ export type AssistantMessageFrame =
 			content: string;
 			thinkingSignature?: string;
 			redacted?: boolean;
+			completedAt?: number;
 	  }
 	| { type: "toolcall_start"; contentIndex: number; toolCall: ToolCall }
 	| { type: "toolcall_checkpoint"; contentIndex: number; json: string }
@@ -60,6 +61,8 @@ function cloneThinkingContent(content: ThinkingContent): ThinkingContent {
 		thinking: content.thinking,
 		...(content.thinkingSignature === undefined ? {} : { thinkingSignature: content.thinkingSignature }),
 		...(content.redacted === undefined ? {} : { redacted: content.redacted }),
+		...(content.startedAt === undefined ? {} : { startedAt: content.startedAt }),
+		...(content.completedAt === undefined ? {} : { completedAt: content.completedAt }),
 	};
 }
 
@@ -231,6 +234,7 @@ export class AssistantMessageFrameEncoder {
 					content: event.content,
 					...(content.thinkingSignature === undefined ? {} : { thinkingSignature: content.thinkingSignature }),
 					...(content.redacted === undefined ? {} : { redacted: content.redacted }),
+					...(content.completedAt === undefined ? {} : { completedAt: content.completedAt }),
 				};
 			}
 			case "toolcall_start": {
@@ -444,8 +448,10 @@ export function reduceAssistantMessageFrames(frames: Iterable<AssistantMessageFr
 				block.thinking = frame.content;
 				delete block.thinkingSignature;
 				delete block.redacted;
+				delete block.completedAt;
 				if (frame.thinkingSignature !== undefined) block.thinkingSignature = frame.thinkingSignature;
 				if (frame.redacted !== undefined) block.redacted = frame.redacted;
+				if (frame.completedAt !== undefined) block.completedAt = frame.completedAt;
 				state.ended = true;
 				break;
 			}

@@ -22,7 +22,6 @@ import {
 	Bot,
 	Check,
 	Loader2,
-	ChevronRight,
 	AlertCircle,
 	Copy,
 	Image as ImageIcon,
@@ -36,6 +35,8 @@ import { MarkdownTextContent } from "./markdown/MarkdownText";
 import { AskUserQuestionCard } from "./tool-renderers/AskUserQuestionCard";
 import { RichToolCall } from "./tool-renderers";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { ReasoningRow } from "./ReasoningRow";
+import { buildAssistantTimeline } from "../lib/reasoning";
 
 /** Index tool results by toolCallId, built ONCE per `messages` change.
  *
@@ -871,21 +872,30 @@ function AssistantMessageItem({
 	isStreaming: boolean;
 	isLast: boolean;
 }) {
-	const parts = Array.isArray(message.content) ? message.content : [];
-	const thinking = parts.filter(
-		(p): p is { type: "thinking"; thinking: string; signature?: string } =>
-			p.type === "thinking" && p.thinking.trim().length > 0,
+	const parts = useMemo(
+		() => (Array.isArray(message.content) ? message.content : []),
+		[message.content],
 	);
-	const text = parts
-		.filter((p) => p.type === "text")
-		.map((p) => (p as { type: "text"; text: string }).text)
-		.join("");
-	const toolCalls = parts.filter((p) => p.type === "toolCall") as Array<{
-		type: "toolCall";
-		id?: string;
-		name: string;
-		arguments: Record<string, unknown>;
-	}>;
+	// One row per part, in message order, so reasoning interleaves with the
+	// prose and tool calls it sits between instead of forming one card at the
+	// top. `hideThinkingBlock` drops reasoning rows entirely.
+	const timeline = useMemo(
+		() => buildAssistantTimeline(parts, { showReasoning: !hideThinkingBlock }),
+		[parts, hideThinkingBlock],
+	);
+	const replyText = useMemo(
+		() =>
+			parts
+				.filter((p) => p.type === "text")
+				.map((p) => (p as { type: "text"; text: string }).text)
+				.join(""),
+		[parts],
+	);
+	// Timestamp + block index, not `messageKey`: the engine stamps the message
+	// when it starts but a provider may only supply `responseId` later, and a
+	// toggle must survive the streaming row becoming the committed one.
+	const rowKeyPrefix = `assistant:${message.timestamp}`;
+	let copyPlaced = false;
 
 	return (
 		<div className="group/msg flex justify-start gap-3">
@@ -894,41 +904,52 @@ function AssistantMessageItem({
 			</div>
 			<div className="relative flex min-w-0 flex-1 flex-col gap-2.5">
 				<MessageTimestamp timestamp={message.timestamp} className="px-1" />
-				<div className="relative min-w-0">
-					{text.length > 0 && !isStreaming && <CopyReplyButton text={text} />}
-					{thinking.length > 0 && !hideThinkingBlock && (
-						<ThinkingBlocks thinking={thinking} />
-					)}
-
-					{text.length > 0 && (
-						<div className="min-w-0 break-words px-1 py-1 text-[13px] leading-relaxed text-pi-text">
-							<MarkdownTextContent text={text} isRunning={isStreaming && isLast} />
-						</div>
-					)}
-				</div>
-
-				{toolCalls.map((toolCall, i) =>
-					toolCall.name === "ask_user_question" ? (
+				{timeline.map((item) => {
+					if (item.kind === "reasoning") {
+						return (
+							<ReasoningRow
+								key={item.key}
+								part={item.part}
+								live={isStreaming && isLast && item.part.completedAt === undefined}
+								rowKey={`${rowKeyPrefix}:${item.key}`}
+							/>
+						);
+					}
+					if (item.kind === "text") {
+						// The reply copy button belongs to the reply as a whole: one
+						// control, anchored to the first prose row.
+						const withCopy = replyText.length > 0 && !isStreaming && !copyPlaced;
+						if (withCopy) copyPlaced = true;
+						return (
+							<div key={item.key} className="relative min-w-0">
+								{withCopy && <CopyReplyButton text={replyText} />}
+								<div className="min-w-0 break-words px-1 py-1 text-[13px] leading-relaxed text-pi-text">
+									<MarkdownTextContent text={item.text} isRunning={isStreaming && isLast} />
+								</div>
+							</div>
+						);
+					}
+					return item.toolCall.name === "ask_user_question" ? (
 						// Structured questions render as an interactive inline card
 						// (hermes-style) instead of the generic collapsed tool row.
 						<AskUserQuestionCard
-							key={i}
-							toolCall={toolCall}
-							result={toolCall.id ? toolResults.get(toolCall.id) : undefined}
+							key={item.key}
+							toolCall={item.toolCall}
+							result={item.toolCall.id ? toolResults.get(item.toolCall.id) : undefined}
 						/>
 					) : (
 						<RichToolCall
-							key={i}
-							toolCall={toolCall}
-							result={toolCall.id ? toolResults.get(toolCall.id) : undefined}
+							key={item.key}
+							toolCall={item.toolCall}
+							result={item.toolCall.id ? toolResults.get(item.toolCall.id) : undefined}
 							approvalRequest={
-								approvalToolCallId && toolCall.id === approvalToolCallId
+								approvalToolCallId && item.toolCall.id === approvalToolCallId
 									? approvalRequest
 									: undefined
 							}
 						/>
-					),
-				)}
+					);
+				})}
 				{(message.stopReason === "error" || message.stopReason === "aborted") && message.errorMessage && (
 					<AssistantErrorBlock message={message.errorMessage} aborted={message.stopReason === "aborted"} />
 				)}
@@ -945,77 +966,6 @@ function AssistantErrorBlock({ message, aborted }: { message: string; aborted: b
 				<div className="font-medium">{aborted ? "Generation aborted" : "Model request failed"}</div>
 				<p className="mt-0.5 break-words font-mono text-2xs leading-relaxed text-pi-error/80">{message}</p>
 			</div>
-		</div>
-	);
-}
-
-function ThinkingBlocks({
-	thinking,
-}: {
-	thinking: Array<{ type: "thinking"; thinking: string; signature?: string }>;
-}) {
-	const [open, setOpen] = useState(false);
-	const [copied, setCopied] = useState(false);
-	const thinkingText = useMemo(() => thinking.map((t) => t.thinking).join("\n\n"), [thinking]);
-	const onCopy = async (e: React.MouseEvent) => {
-		e.stopPropagation();
-		try {
-			await navigator.clipboard.writeText(thinkingText);
-			setCopied(true);
-			setTimeout(() => setCopied(false), 1400);
-		} catch {
-			// ignore
-		}
-	};
-	// Quiet disclosure row: one line of text, no card. The caret lives to the
-	// right of the title and is only painted on hover, focus or while open,
-	// so the transcript reads as a message rather than a stack of panels. The
-	// click target hugs the title (`max-w-fit`) and the copy action sits in
-	// its own slot at the far right so the two never overlap.
-	return (
-		<div className="group/think flex min-w-0 flex-col px-1">
-			<div className="flex w-full min-w-0 items-center text-2xs text-pi-text-faint">
-				<button
-					type="button"
-					aria-expanded={open}
-					onClick={() => setOpen((o) => !o)}
-					className="-mx-1.5 flex min-w-0 max-w-fit items-center gap-1.5 rounded-md px-1.5 text-left transition-hover hover:bg-pi-surface-overlay/60 hover:text-pi-text focus-visible:bg-pi-surface-overlay/60 focus-visible:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
-				>
-					<span className="truncate">Thinking</span>
-					<span className="shrink-0 font-mono text-3xs text-pi-text-faint">
-						{thinking.length} {thinking.length === 1 ? "block" : "blocks"}
-					</span>
-					<span
-						aria-hidden
-						className={`flex h-4 shrink-0 items-center justify-center transition-opacity duration-150 ${
-							open
-								? "opacity-80"
-								: "opacity-0 group-hover/think:opacity-80 group-has-[:focus-visible]/think:opacity-80"
-						}`}
-					>
-						<ChevronRight
-							className={`h-3 w-3 transition-transform duration-150 ${open ? "rotate-90" : ""}`}
-						/>
-					</span>
-				</button>
-				<button
-					type="button"
-					onClick={onCopy}
-					aria-label="Copy thinking"
-					className="ml-auto flex shrink-0 items-center rounded p-0.5 text-pi-text-faint opacity-0 transition-opacity hover:text-pi-text group-hover/think:opacity-100 group-has-[:focus-visible]/think:opacity-100 focus-visible:opacity-100 focus-visible:shadow-focus focus-visible:outline-none"
-				>
-					{copied ? <Check className="h-3 w-3 text-pi-success" /> : <Copy className="h-3 w-3" />}
-				</button>
-			</div>
-			{open && (
-				<div className="mt-1.5 mb-0.5 space-y-2 pl-1.5 font-mono text-2xs leading-relaxed text-pi-text-muted">
-					{thinking.map((t, i) => (
-						<p key={i} className="m-0 whitespace-pre-wrap">
-							{t.thinking}
-						</p>
-					))}
-				</div>
-			)}
 		</div>
 	);
 }
