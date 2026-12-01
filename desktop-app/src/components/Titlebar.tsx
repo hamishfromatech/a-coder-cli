@@ -203,16 +203,17 @@ export function Titlebar() {
 				</SidebarToggle>
 			</div>
 
-			{/* Brand & session title. */}
-			<div data-tauri-drag-region className="flex h-full flex-1 items-center gap-2 px-2.5">
+			{/* Brand & session title. One 8px scale from the toggle through the status
+			    dot and brand tile to the title; every child centres on the 36px band. */}
+			<div data-tauri-drag-region className="flex h-full flex-1 items-center gap-2 px-2">
 				<span
 					className={`h-1.5 w-1.5 shrink-0 rounded-full ${status === "error" ? "bg-pi-error" : status === "connecting" ? "bg-pi-warning" : "bg-pi-success"}`}
 					aria-hidden
 					style={{ pointerEvents: "none" }}
 				/>
-				<span className="shrink-0" style={{ pointerEvents: "none" }}>
-					<BrandMark className="h-5 w-5" />
-				</span>
+				{/* Direct flex item: an inline wrapper would add the label's line box
+				    around the 20px tile and leave the mark 1.6px high. */}
+				<BrandMark className="h-5 w-5" style={{ pointerEvents: "none" }} />
 				<div className="flex items-center gap-1.5 truncate text-xs">
 					<span className="font-semibold tracking-tight text-pi-text">A-Coder</span>
 					{editingName ? (
