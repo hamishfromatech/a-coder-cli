@@ -54,6 +54,8 @@ export interface SessionState {
 	sessionFile: string | null;
 	/** Engine session activation id; frames from earlier activations are stale. */
 	activationId: number;
+	/** Monotonic id bumped on every agent_start; identifies the current run for abort races. */
+	runId: number;
 	model: AnyModel | null;
 	thinkingLevel: string | null;
 	permissionMode: PermissionMode;
@@ -113,6 +115,7 @@ export interface SessionState {
 	setSessionId: (id: string | null) => void;
 	setSessionFile: (file: string | null) => void;
 	setActivationId: (id: number) => void;
+	setRunId: (id: number) => void;
 	setModel: (model: AnyModel | null) => void;
 	setThinkingLevel: (level: string | null) => void;
 	setPermissionMode: (mode: PermissionMode) => void;
@@ -163,6 +166,7 @@ export const useSessionStore = create<SessionState>((set) => ({
 	sessionId: null,
 	sessionFile: null,
 	activationId: 0,
+	runId: 0,
 	model: null,
 	thinkingLevel: null,
 	permissionMode: "allow",
@@ -202,6 +206,7 @@ export const useSessionStore = create<SessionState>((set) => ({
 	setSessionId: (sessionId) => set({ sessionId }),
 	setSessionFile: (sessionFile) => set({ sessionFile }),
 	setActivationId: (activationId) => set({ activationId }),
+	setRunId: (runId) => set({ runId }),
 	setModel: (model) => set({ model }),
 	setThinkingLevel: (thinkingLevel) => set({ thinkingLevel }),
 	setPermissionMode: (permissionMode) => set({ permissionMode }),

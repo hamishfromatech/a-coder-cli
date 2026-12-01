@@ -462,6 +462,7 @@ export function processAgentEvent(event: rpc.RpcEvent, deps: AgentEventDeps): vo
 		}
 		case "agent_start":
 			useToolProgressStore.getState().clear();
+			session.setRunId(session.runId + 1);
 			session.setIsStreaming(true);
 			session.setStreamingVerb(pickLoadingVerb());
 			// A new turn started — forget any abort the user requested
