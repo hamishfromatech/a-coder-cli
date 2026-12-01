@@ -21,6 +21,12 @@ const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..
 const RELEASE_BRANCH = "feat/desktop-unified-release";
 const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
 
+// Track how far the bump got so a failure can print the exact recovery. Nothing
+// here reverts anything.
+let bumpStage = "idle"; // idle | bumping | committed
+let currentStep = null;
+let bumpedVersion = null;
+
 function printUsage() {
 	console.log(`Usage:
   npm run release:quick -- --approval "<board approval reference>" [--dry-run]
@@ -84,7 +90,10 @@ function run(command, args, options = {}) {
 	console.log(`\n$ ${display}`);
 	if (options.dryRun) return;
 	const result = spawnSync(command, args, { cwd: REPO_ROOT, stdio: "inherit", env });
-	if (result.status !== 0) throw new Error(`${command} ${args.join(" ")} exited ${result.status ?? "with a signal"}`);
+	if (result.status !== 0) {
+		const step = options.step ? `${options.step}: ` : "";
+		throw new Error(`${step}${command} ${args.join(" ")} exited ${result.status ?? "with a signal"}`);
+	}
 }
 
 /** Refuse a tag that already exists. A tag is never reused, moved, or re-pushed. */
@@ -171,23 +180,38 @@ function main() {
 	console.log(`\nQuick release ${currentVersion} -> ${version} on ${RELEASE_BRANCH} at ${head.slice(0, 7)}\n`);
 	assertTagUnused(tag, options);
 
-	run(NPM, ["run", "version:patch"]);
+	currentStep = "version bump (npm run version:patch)";
+	bumpStage = "bumping";
+	run(NPM, ["run", "version:patch"], { step: currentStep });
 	const bumped = readVersion();
+	bumpedVersion = bumped;
 	if (bumped !== version) throw new Error(`version:patch produced ${bumped}; expected ${version}.`);
 	assertTagUnused(tag, options);
-	run(NPM, ["run", "shrinkwrap:coding-agent"]);
-	run(NPM, ["run", "install-lock:coding-agent"]);
-	run("git", ["add", "-u"]);
+	currentStep = "shrinkwrap (npm run shrinkwrap:coding-agent)";
+	run(NPM, ["run", "shrinkwrap:coding-agent"], { step: currentStep });
+	currentStep = "install lock (npm run install-lock:coding-agent)";
+	run(NPM, ["run", "install-lock:coding-agent"], { step: currentStep });
+	currentStep = "stage bumped files (git add -u)";
+	run("git", ["add", "-u"], { step: currentStep });
+	currentStep = "commit version bump";
 	run("git", ["commit", "-m", `chore: version bump to ${bumped}`], {
+		step: currentStep,
 		env: { A_CODER_CLI_ALLOW_LOCKFILE_CHANGE: "1" },
 	});
+	bumpStage = "committed";
 	// Verify after the bump is committed: the pre-tag clean-tree gate must see a
 	// clean checkout.
-	run(process.execPath, ["scripts/verify-release.mjs", "pre-tag", "--version", bumped, "--approval", options.approval]);
-	run("git", ["push", "origin", "HEAD"]);
+	currentStep = "pre-tag verification (scripts/verify-release.mjs)";
+	run(process.execPath, ["scripts/verify-release.mjs", "pre-tag", "--version", bumped, "--approval", options.approval], {
+		step: currentStep,
+	});
+	currentStep = "push release branch";
+	run("git", ["push", "origin", "HEAD"], { step: currentStep });
 	assertTagUnused(tag, options);
-	run("git", ["tag", "-a", tag, "-m", `A-Coder CLI ${bumped}`]);
-	run("git", ["push", "origin", `refs/tags/${tag}`]);
+	currentStep = `create tag ${tag}`;
+	run("git", ["tag", "-a", tag, "-m", `A-Coder CLI ${bumped}`], { step: currentStep });
+	currentStep = `push tag ${tag}`;
+	run("git", ["push", "origin", `refs/tags/${tag}`], { step: currentStep });
 	printChecklist(tag);
 	return 0;
 }
@@ -198,6 +222,15 @@ if (invokedPath === fileURLToPath(import.meta.url)) {
 		process.exitCode = main();
 	} catch (error) {
 		console.error(`\nERROR: ${error.message}`);
+		if (bumpStage === "bumping") {
+			console.error(
+				`\nThe tree is mid-bump (failed step: ${currentStep ?? "unknown"}); restore with: git restore -- . && git clean -fd`,
+			);
+		} else if (bumpStage === "committed") {
+			console.error(
+				`\nThe bump to ${bumpedVersion} is committed; the release did not finish. Fix the failing step before retrying.`,
+			);
+		}
 		process.exitCode = 1;
 	}
 }

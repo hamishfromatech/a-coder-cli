@@ -139,7 +139,7 @@ It must run from a clean `feat/desktop-unified-release` checkout whose HEAD equa
 
 The script runs, in order and fail-fast:
 
-1. `npm run version:patch` (bumps every manifest, including `desktop-app/package.json`, `tauri.conf.json`, and `Cargo.toml`)
+1. `npm run version:patch` (runs `scripts/bump-versions.mjs`, which bumps every manifest including `desktop-app/package.json`, `tauri.conf.json`, and `Cargo.toml`, then syncs sibling pins and refreshes the lockfiles; it is not `npm version` because npm re-resolves the lockfile mid-bump and ETARGETs on sibling pins that are not published yet)
 2. `npm run shrinkwrap:coding-agent`
 3. `npm run install-lock:coding-agent`
 4. `git add -u`
