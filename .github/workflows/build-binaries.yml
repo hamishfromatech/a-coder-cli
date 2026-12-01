@@ -41,7 +41,7 @@ jobs:
   # branch, a dirty tree, a missing approval, a version-lockstep mismatch, a
   # reused tag, changelog gaps, a desktop-only tag that already claimed the
   # version, and a version that is not newer than the highest CLI release.
-  # Branch pushes and workflow_dispatch skip this job; `build` allows a skipped
+  # Branch pushes and workflow_dispatch skip this job; `build` rescues a skipped
   # preflight so their behaviour is unchanged.
   preflight:
     runs-on: ubuntu-latest
@@ -73,8 +73,12 @@ jobs:
     needs: preflight
     runs-on: ubuntu-latest
     # A skipped preflight (branch push / workflow_dispatch) must not skip the
-    # build; a failed preflight must.
-    if: ${{ inputs.npm_publish_only != true && (needs.preflight.result == 'success' || needs.preflight.result == 'skipped') }}
+    # build; a failed or cancelled preflight must. A job that needs a skipped
+    # job is skipped before its `if` is evaluated unless the condition uses a
+    # status check function, so `always()` is required: without it every job in
+    # a branch-push run is skipped (run 46591200543). `!cancelled()` and the
+    # explicit result checks keep a cancelled or failed preflight from building.
+    if: ${{ always() && !cancelled() && inputs.npm_publish_only != true && needs.preflight.result != 'failure' && needs.preflight.result != 'cancelled' }}
     permissions:
       contents: read
     env:

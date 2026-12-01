@@ -27,6 +27,15 @@ let bumpStage = "idle"; // idle | bumping | committed
 let currentStep = null;
 let bumpedVersion = null;
 
+// The pre-tag gates call api.github.com, which rate limits unauthenticated
+// callers; without a token tag-naming and version-newer only WARN.
+function noteMissingGithubToken(env = process.env) {
+	if (env.GH_TOKEN || env.GITHUB_TOKEN) return;
+	console.log(
+		"\nNote: no GH_TOKEN or GITHUB_TOKEN set; the tag-naming and version-newer pre-tag gates call api.github.com unauthenticated and will only WARN.",
+	);
+}
+
 function printUsage() {
 	console.log(`Usage:
   npm run release:quick -- --approval "<board approval reference>" [--dry-run]
@@ -167,6 +176,7 @@ function main() {
 			dryRun: true,
 			env: { A_CODER_CLI_ALLOW_LOCKFILE_CHANGE: "1" },
 		});
+		noteMissingGithubToken();
 		run(process.execPath, ["scripts/verify-release.mjs", "pre-tag", "--version", version, "--approval", options.approval], {
 			dryRun: true,
 		});
@@ -202,6 +212,7 @@ function main() {
 	// Verify after the bump is committed: the pre-tag clean-tree gate must see a
 	// clean checkout.
 	currentStep = "pre-tag verification (scripts/verify-release.mjs)";
+	noteMissingGithubToken();
 	run(process.execPath, ["scripts/verify-release.mjs", "pre-tag", "--version", bumped, "--approval", options.approval], {
 		step: currentStep,
 	});

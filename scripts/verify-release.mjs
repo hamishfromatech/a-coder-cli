@@ -154,6 +154,27 @@ function normalizeVersion(value) {
 	return String(value).replace(/^v/, "");
 }
 
+/** The GitHub token from the environment, if any. Never logged. */
+export function githubToken(env = process.env) {
+	return env.GH_TOKEN || env.GITHUB_TOKEN || "";
+}
+
+/**
+ * Authorization header for a GitHub API request. Only api.github.com gets the
+ * token: the npm registry and raw.githubusercontent.com must never see it.
+ */
+export function authHeaders(url, env = process.env) {
+	const token = githubToken(env);
+	if (!token) return {};
+	let host;
+	try {
+		host = new URL(url).hostname;
+	} catch {
+		return {};
+	}
+	return host === "api.github.com" ? { Authorization: `Bearer ${token}` } : {};
+}
+
 export function compareVersions(a, b) {
 	const left = normalizeVersion(a).split(".").map((part) => Number(part) || 0);
 	const right = normalizeVersion(b).split(".").map((part) => Number(part) || 0);
@@ -305,14 +326,20 @@ export function validateLatestManifest(manifest, { version, tag, repo, assetName
 }
 
 async function request(url, { method = "GET", headers = {} } = {}) {
-	const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
-	const auth = token ? { Authorization: `Bearer ${token}` } : {};
 	return fetch(url, {
 		method,
 		redirect: "follow",
-		headers: { "User-Agent": USER_AGENT, ...auth, ...headers },
+		// Bearer auth for api.github.com only. Unauthenticated REST calls are
+		// limited to 60/hour per IP, and a 403 there downgrades the tag-naming
+		// and version-newer gates to WARN.
+		headers: { "User-Agent": USER_AGENT, ...authHeaders(url), ...headers },
 		signal: AbortSignal.timeout(30_000),
 	});
+}
+
+function apiFailureDetail(message) {
+	if (githubToken()) return message;
+	return `${message} (no GH_TOKEN/GITHUB_TOKEN set; unauthenticated api.github.com calls are rate limited)`;
 }
 
 async function fetchJson(url) {
@@ -468,13 +495,13 @@ async function preTag(options) {
 			const naming = evaluateTagNaming({ version, desktopReleaseExists: false });
 			record(naming.level, "tag-naming", naming.message);
 		} else if (!response.ok) {
-			record("WARN", "tag-naming", `could not check ${desktopTag}: HTTP ${response.status}`);
+			record("WARN", "tag-naming", apiFailureDetail(`could not check ${desktopTag}: HTTP ${response.status}`));
 		} else {
 			const naming = evaluateTagNaming({ version, desktopReleaseExists: true, drill });
 			record(naming.level, "tag-naming", naming.message);
 		}
 	} catch (error) {
-		record("WARN", "tag-naming", `could not check ${desktopTag}: ${error.message}`);
+		record("WARN", "tag-naming", apiFailureDetail(`could not check ${desktopTag}: ${error.message}`));
 	}
 
 	try {
@@ -494,7 +521,7 @@ async function preTag(options) {
 			}
 		}
 	} catch (error) {
-		record("WARN", "version-newer", `could not read published GitHub releases: ${error.message}`);
+		record("WARN", "version-newer", apiFailureDetail(`could not read published GitHub releases: ${error.message}`));
 	}
 
 	let sinceTag = options.sinceTag ?? latestTag(root);

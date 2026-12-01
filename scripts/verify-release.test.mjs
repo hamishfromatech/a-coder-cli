@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+	authHeaders,
 	changedSourcePackages,
 	compareVersions,
 	evaluateTagNaming,
@@ -38,6 +39,22 @@ function assetNames() {
 		"A-Coder.Desktop_0.80.191_x64-setup.exe",
 	]);
 }
+
+test("authHeaders sends a bearer token to api.github.com only", () => {
+	const api = "https://api.github.com/repos/hamishfromatech/a-coder-cli/releases?per_page=30";
+	assert.deepEqual(authHeaders(api, { GH_TOKEN: "ghs_example" }), { Authorization: "Bearer ghs_example" });
+	assert.deepEqual(authHeaders(api, { GITHUB_TOKEN: "github_example" }), { Authorization: "Bearer github_example" });
+	assert.deepEqual(authHeaders(api, { GH_TOKEN: "preferred", GITHUB_TOKEN: "fallback" }), { Authorization: "Bearer preferred" });
+});
+
+test("authHeaders omits Authorization without a token or for non-GitHub hosts", () => {
+	const api = "https://api.github.com/repos/hamishfromatech/a-coder-cli/releases";
+	assert.deepEqual(authHeaders(api, {}), {});
+	assert.deepEqual(authHeaders(api, { GH_TOKEN: "", GITHUB_TOKEN: "" }), {});
+	// The npm registry and release-asset hosts must never receive a GitHub token.
+	assert.deepEqual(authHeaders("https://registry.npmjs.org/@mariozechner/pi", { GH_TOKEN: "ghs_example" }), {});
+	assert.deepEqual(authHeaders("not a url", { GH_TOKEN: "ghs_example" }), {});
+});
 
 test("compareVersions orders release versions numerically", () => {
 	assert.equal(compareVersions("0.80.191", "0.80.190"), 1);
