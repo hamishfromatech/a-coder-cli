@@ -28,14 +28,18 @@ export const LOADING_VERBS = [
 
 let lastVerbIndex = -1;
 
-/** Pick a whimsical verb, avoiding the same one twice in a row. */
-export function pickLoadingVerb(): string {
-	let idx = Math.floor(Math.random() * LOADING_VERBS.length);
-	if (idx === lastVerbIndex && LOADING_VERBS.length > 1) {
-		idx = (idx + 1) % LOADING_VERBS.length;
+/**
+ * Pick a whimsical verb, avoiding the same one twice in a row. A theme's
+ * `spinner.verbs` list wins when present; `LOADING_VERBS` is the fallback.
+ */
+export function pickLoadingVerb(verbs: readonly string[] = LOADING_VERBS): string {
+	if (verbs.length === 0) return pickLoadingVerb();
+	let idx = Math.floor(Math.random() * verbs.length);
+	if (idx === lastVerbIndex && verbs.length > 1) {
+		idx = (idx + 1) % verbs.length;
 	}
 	lastVerbIndex = idx;
-	return LOADING_VERBS[idx];
+	return verbs[idx];
 }
 
 /** Format a verb for the working indicator. */

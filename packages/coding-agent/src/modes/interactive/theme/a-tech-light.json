@@ -71,6 +71,26 @@
 		"thinkingMax": "#b45d00",
 		"bashMode": "accent"
 	},
+	"branding": {
+		"agentName": "A-Coder",
+		"promptSymbol": "❯",
+		"toolPrefix": "┊"
+	},
+	"spinner": {
+		"waitingFrames": ["◜", "◠", "◝", "◞", "◡", "◟"],
+		"thinkingFrames": ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
+		"verbs": ["Calibrating", "Indexing", "Tracing", "Compiling", "Wiring", "Tuning", "Sketching", "Assembling"]
+	},
+	"toolGlyphs": {
+		"read": "▤",
+		"write": "✎",
+		"edit": "✎",
+		"bash": "❯",
+		"grep": "⌕",
+		"ls": "▸",
+		"task": "◻",
+		"todo": "✓"
+	},
 	"export": {
 		"pageBg": "#f4f1ea",
 		"cardBg": "#fdfcf8",

@@ -131,7 +131,13 @@ import { createInteractiveTui, createInteractiveTuiReference } from "./tui-rende
 
 export { createInteractiveTui, createInteractiveTuiReference } from "./tui-renderer.ts";
 
-import { BUILTIN_SLASH_COMMANDS } from "../../core/slash-commands.ts";
+import {
+	BUILTIN_SLASH_COMMANDS,
+	resolveSlashCommand,
+	SLASH_COMMANDS,
+	type SlashCommandHandler,
+	type SlashCommandInvocation,
+} from "../../core/slash-commands.ts";
 import type { SourceInfo } from "../../core/source-info.ts";
 import {
 	clearAllBackgroundProcesses,
@@ -166,6 +172,7 @@ import { getPiUserAgent } from "../../utils/pi-user-agent.ts";
 import { killProcessTree, killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
 import { checkForNewPiVersion, type LatestPiRelease } from "../../utils/version-check.ts";
+import { ActivityFeedComponent } from "./components/activity-feed.ts";
 import { ArminComponent } from "./components/armin.ts";
 import { AssistantMessageComponent } from "./components/assistant-message.ts";
 import { BashExecutionComponent } from "./components/bash-execution.ts";
@@ -426,6 +433,9 @@ export class InteractiveMode {
 		void this.handleRightClickPaste();
 	};
 	private pendingMessagesContainer: Container;
+	/** Running-tool feed above the editor; the transcript tool cards stay the record. */
+	private readonly activityFeed: ActivityFeedComponent;
+
 	private statusContainer: Container;
 	private defaultEditor: CustomEditor;
 	private editor: EditorComponent;
@@ -451,6 +461,8 @@ export class InteractiveMode {
 	private onInputCallback?: (text: string) => void;
 	private pendingUserInputs: string[] = [];
 	private activeStatusIndicator: StatusIndicator | undefined = undefined;
+	/** Wall-clock start of the live prompt; mirrors the footer's elapsed slot. */
+	private turnStartedAt: number | undefined;
 	/** Terminal-tab state: idle / agent running / blocked on the user. */
 	private terminalTitleState: "idle" | "running" | "attention" = "idle";
 	private activeWorkingIndicatorEmbedded = false;
@@ -458,7 +470,7 @@ export class InteractiveMode {
 	private workingMessage: string | undefined = undefined;
 	private workingVisible = true;
 	private workingIndicatorOptions: WorkingIndicatorOptions | undefined = undefined;
-	private currentWorkingVerb = pickLoadingVerb();
+	private currentWorkingVerb = pickLoadingVerb(theme.spinner.verbs);
 	/** Present-continuous label from the in-progress todo/task, shown in the spinner. */
 	private activeFormLabel: string | undefined = undefined;
 	private taskStoreUnsubscribe: (() => void) | undefined = undefined;
@@ -484,6 +496,7 @@ export class InteractiveMode {
 
 	/** Dispose all pending tool components and clear the map. */
 	private clearPendingTools(): void {
+		this.activityFeed.clear();
 		for (const component of this.pendingTools.values()) {
 			component.dispose();
 		}
@@ -630,6 +643,223 @@ export class InteractiveMode {
 	private readonly officeTui: OfficeTui;
 	private readonly cronTui: CronTui;
 
+	/**
+	 * Dispatch table: one implementation per handler id. Typed as a Record over
+	 * the registry's handler union, so a command cannot exist without a handler
+	 * (or a handler without a command) without a compile error.
+	 */
+	private readonly slashCommandHandlers: Record<
+		SlashCommandHandler,
+		(invocation: SlashCommandInvocation) => void | Promise<void>
+	> = {
+		help: ({ arg }) => {
+			this.editor.setText("");
+			this.showCommandHelp(arg?.trim() ?? "");
+		},
+		settings: () => {
+			this.showSettingsSelector();
+			this.editor.setText("");
+		},
+		model: async ({ arg }) => {
+			this.editor.setText("");
+			await this.handleModelCommand(arg?.trim() || undefined);
+		},
+		permission: () => {
+			this.showPermissionModeSelector();
+			this.editor.setText("");
+		},
+		plan: () => {
+			this.togglePlanMode();
+			this.editor.setText("");
+		},
+		permissions: () => {
+			this.showPermissionRulesSelector();
+			this.editor.setText("");
+		},
+		outputStyle: ({ arg }) => {
+			this.handleOutputStyleCommand(arg?.trim() || undefined);
+			this.editor.setText("");
+		},
+		theme: () => {
+			this.showThemeSelector();
+			this.editor.setText("");
+		},
+		thinking: ({ arg }) => {
+			this.editor.setText("");
+			this.handleThinkingCommand(arg?.trim() || undefined);
+		},
+		scopedModels: async () => {
+			this.editor.setText("");
+			await this.showModelsSelector();
+		},
+		export: async ({ rawText }) => {
+			await this.handleExportCommand(rawText);
+			this.editor.setText("");
+		},
+		import: async ({ rawText }) => {
+			await this.handleImportCommand(rawText);
+			this.editor.setText("");
+		},
+		share: async () => {
+			await this.handleShareCommand();
+			this.editor.setText("");
+		},
+		copy: async () => {
+			await this.handleCopyCommand();
+			this.editor.setText("");
+		},
+		memory: async () => {
+			this.editor.setText("");
+			await this.showMemoryPicker();
+		},
+		name: ({ rawText }) => {
+			this.handleNameCommand(rawText);
+			this.editor.setText("");
+		},
+		session: () => {
+			this.handleSessionCommand();
+			this.editor.setText("");
+		},
+		context: () => {
+			this.handleContextCommand();
+			this.editor.setText("");
+		},
+		diff: ({ arg, rawText }) => {
+			const raw = (arg ?? "").trim();
+			const parsed = raw === "" ? 1 : Number(raw);
+			if (!Number.isInteger(parsed) || parsed < 1) {
+				this.editor.setText("");
+				this.showStatus("Usage: /diff [n] — show working-tree changes and the last n turns' file edits");
+				return;
+			}
+			this.editor.setText("");
+			this.editor.addToHistory?.(rawText);
+			void this.handleDiffCommand(parsed);
+		},
+		office: async ({ arg, rawText }) => {
+			this.editor.setText("");
+			this.editor.addToHistory?.(rawText);
+			await this.officeTui.handle(arg?.trim() || undefined);
+		},
+		cron: async ({ arg, rawText }) => {
+			this.editor.setText("");
+			this.editor.addToHistory?.(rawText);
+			await this.cronTui.handle(arg?.trim() || undefined);
+		},
+		schedule: async ({ arg, rawText }) => {
+			this.editor.setText("");
+			this.editor.addToHistory?.(rawText);
+			const trimmed = arg?.trim();
+			if (!trimmed) await this.cronTui.handle(undefined);
+			else if (!(await this.cronTui.handleNatural(trimmed))) await this.cronTui.handle(trimmed);
+		},
+		changelog: () => {
+			this.handleChangelogCommand();
+			this.editor.setText("");
+		},
+		hotkeys: () => {
+			this.handleHotkeysCommand();
+			this.editor.setText("");
+		},
+		fork: () => {
+			this.showUserMessageSelector();
+			this.editor.setText("");
+		},
+		clone: async () => {
+			this.editor.setText("");
+			await this.handleCloneCommand();
+		},
+		tree: () => {
+			this.showTreeSelector();
+			this.editor.setText("");
+		},
+		trust: () => {
+			this.showTrustSelector();
+			this.editor.setText("");
+		},
+		login: () => {
+			this.showOAuthSelector("login");
+			this.editor.setText("");
+		},
+		logout: () => {
+			this.showOAuthSelector("logout");
+			this.editor.setText("");
+		},
+		new: async () => {
+			this.editor.setText("");
+			await this.handleClearCommand();
+		},
+		compact: async ({ arg }) => {
+			this.editor.setText("");
+			await this.handleCompactCommand(arg?.trim() || undefined);
+		},
+		resume: () => {
+			this.showSessionSelector();
+			this.editor.setText("");
+		},
+		reload: async () => {
+			this.editor.setText("");
+			await this.handleReloadCommand();
+		},
+		subagents: async () => {
+			this.editor.setText("");
+			await this.handleSubagentsCommand();
+		},
+		mcp: ({ arg }) => {
+			this.editor.setText("");
+			void this.handleMcpCommand((arg ?? "").trim());
+		},
+		llama: () => {
+			this.editor.setText("");
+			void this.handleLlamaCommand();
+		},
+		doctor: () => {
+			this.editor.setText("");
+			// Strip ANSI: the CLI formatter uses chalk, the TUI renders its own.
+			this.printInfoBlock(formatDoctorReport(collectDoctorReport()).replace(/\x1b\[[0-9;]*m/g, ""));
+		},
+		debug: () => {
+			this.handleDebugCommand();
+			this.editor.setText("");
+		},
+		search: ({ arg }) => {
+			this.editor.setText("");
+			void this.handleSearchCommand((arg ?? "").trim());
+		},
+		sessions: ({ arg }) => {
+			this.editor.setText("");
+			void this.handleSessionsCommand((arg ?? "").trim());
+		},
+		todos: () => {
+			this.editor.setText("");
+			this.showTodosPanel();
+		},
+		tasks: () => {
+			this.editor.setText("");
+			void this.showTasksPanel();
+		},
+		rewind: ({ arg }) => {
+			this.editor.setText("");
+			void this.handleRewindCommand((arg ?? "").trim());
+		},
+		clear: async () => {
+			this.editor.setText("");
+			await this.handleClearConversationCommand();
+		},
+		quit: async () => {
+			this.editor.setText("");
+			await this.shutdown();
+		},
+		arminSaysHi: () => {
+			this.handleArminSaysHi();
+			this.editor.setText("");
+		},
+		dementedElves: () => {
+			this.handleDementedDelves();
+			this.editor.setText("");
+		},
+	};
+
 	// Convenience accessors
 	private get session(): AgentSession {
 		return this.runtimeHost.session;
@@ -694,6 +924,7 @@ export class InteractiveMode {
 		this.documentContainer.addChild(this.chatContainer);
 		this.pendingMessagesContainer = new Container();
 		this.statusContainer = new Container();
+		this.activityFeed = new ActivityFeedComponent(() => this.ui.requestRender());
 		this.widgetContainerAbove = new Container();
 		this.widgetContainerBelow = new Container();
 		this.keybindings = KeybindingsManager.create();
@@ -1153,6 +1384,7 @@ export class InteractiveMode {
 			const dock = new TuiLayouts.VStack([
 				{ component: this.pendingMessagesContainer, shrink: 1, minSize: 0 },
 				{ component: this.statusContainer, shrink: 1, minSize: 0 },
+				{ component: this.activityFeed, shrink: 1, minSize: 0 },
 				{ component: dockOf([this.widgetContainerAbove, this.taskPanel]), shrink: 1, minSize: 0 },
 				{ component: this.editorContainer, shrink: 1, minSize: 3 },
 				{ component: dockOf([this.statusRail, this.widgetContainerBelow]), shrink: 1, minSize: 0 },
@@ -1173,6 +1405,7 @@ export class InteractiveMode {
 			this.documentContainer,
 			this.pendingMessagesContainer,
 			this.statusContainer,
+			this.activityFeed,
 			this.widgetContainerAbove,
 			this.taskPanel,
 			this.editorContainer,
@@ -2328,6 +2561,9 @@ export class InteractiveMode {
 		this.streamingComponent = undefined;
 		this.streamingMessage = undefined;
 		this.clearPendingTools();
+		this.turnStartedAt = undefined;
+		this.footer.setTurnTiming(undefined, undefined);
+		this.footer.setActiveTaskCount(0);
 		this.renderInitialMessages();
 	}
 
@@ -2463,11 +2699,17 @@ export class InteractiveMode {
 				new WorkingStatusIndicator(
 					this.ui,
 					this.workingMessage ?? this.activeFormLabel ?? this.currentWorkingVerb,
-					this.workingIndicatorOptions,
+					this.workingIndicatorOptions ?? this.themeWorkingIndicatorOptions(),
 				),
 			);
 		}
 		this.ui.requestRender();
+	}
+
+	/** Theme spinner frames apply when no extension override supplies its own. */
+	private themeWorkingIndicatorOptions(): WorkingIndicatorOptions | undefined {
+		const frames = theme.spinner.thinkingFrames;
+		return frames.length > 0 ? { frames: [...frames] } : undefined;
 	}
 
 	private setWorkingIndicator(options?: WorkingIndicatorOptions): void {
@@ -2518,6 +2760,7 @@ export class InteractiveMode {
 			const taskListId = getTaskListId(this.sessionManager.getSessionId());
 			const tasks = await listTasks(taskListId);
 			this.taskPanel.update(todos, tasks);
+			this.footer.setActiveTaskCount(tasks.filter((task) => task.status === "in_progress").length);
 			this.ui.requestRender();
 		} catch {
 			// Task store failures shouldn't take the panel (or spinner) down.
@@ -3463,278 +3706,16 @@ export class InteractiveMode {
 			text = text.trim();
 			if (!text) return;
 
-			// Handle commands
-			if (text === "/" || text === "/help" || text.startsWith("/help ")) {
-				const query = text.startsWith("/help ") ? text.slice("/help ".length).trim() : "";
+			// One registry resolves the command (name, aliases, argument shape);
+			// one table dispatches its handler. Unknown names fall through below.
+			if (text === "/") {
 				this.editor.setText("");
-				this.showCommandHelp(query);
+				this.showCommandHelp();
 				return;
 			}
-			if (text === "/settings") {
-				this.showSettingsSelector();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/theme") {
-				this.showThemeSelector();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/scoped-models") {
-				this.editor.setText("");
-				await this.showModelsSelector();
-				return;
-			}
-			// `/models` is the common plural spelling; keep it as a hidden
-			// alias so a reasonable guess does not become an error.
-			if (text === "/models" || text.startsWith("/models ")) {
-				const searchTerm = text.startsWith("/models ") ? text.slice("/models ".length).trim() : undefined;
-				this.editor.setText("");
-				await this.handleModelCommand(searchTerm);
-				return;
-			}
-			if (text === "/model" || text.startsWith("/model ")) {
-				const searchTerm = text.startsWith("/model ") ? text.slice(7).trim() : undefined;
-				this.editor.setText("");
-				await this.handleModelCommand(searchTerm);
-				return;
-			}
-			if (text === "/permission") {
-				this.showPermissionModeSelector();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/memory") {
-				this.editor.setText("");
-				await this.showMemoryPicker();
-				return;
-			}
-			if (text === "/permissions") {
-				this.showPermissionRulesSelector();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/output-style" || text.startsWith("/output-style ")) {
-				const arg = text.startsWith("/output-style ") ? text.slice("/output-style ".length).trim() : undefined;
-				this.handleOutputStyleCommand(arg);
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/plan") {
-				this.togglePlanMode();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/thinking" || text.startsWith("/thinking ")) {
-				const searchTerm = text.startsWith("/thinking ") ? text.slice("/thinking ".length).trim() : undefined;
-				this.editor.setText("");
-				this.handleThinkingCommand(searchTerm);
-				return;
-			}
-			if (text === "/export" || text.startsWith("/export ")) {
-				await this.handleExportCommand(text);
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/import" || text.startsWith("/import ")) {
-				await this.handleImportCommand(text);
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/share") {
-				await this.handleShareCommand();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/copy") {
-				await this.handleCopyCommand();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/name" || text.startsWith("/name ")) {
-				this.handleNameCommand(text);
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/session") {
-				this.handleSessionCommand();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/context") {
-				this.handleContextCommand();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/diff" || text.startsWith("/diff ")) {
-				const raw = text === "/diff" ? "" : text.slice("/diff ".length).trim();
-				const parsed = raw === "" ? 1 : Number(raw);
-				if (!Number.isInteger(parsed) || parsed < 1) {
-					this.editor.setText("");
-					this.showStatus("Usage: /diff [n] — show working-tree changes and the last n turns' file edits");
-					return;
-				}
-				this.editor.setText("");
-				this.editor.addToHistory?.(text);
-				void this.handleDiffCommand(parsed);
-				return;
-			}
-			if (text === "/office" || text.startsWith("/office ")) {
-				const arg = text.startsWith("/office ") ? text.slice("/office ".length).trim() : undefined;
-				this.editor.setText("");
-				this.editor.addToHistory?.(text);
-				await this.officeTui.handle(arg);
-				return;
-			}
-			if (text === "/schedule" || text.startsWith("/schedule ")) {
-				const arg = text.startsWith("/schedule ") ? text.slice("/schedule ".length).trim() : undefined;
-				this.editor.setText("");
-				this.editor.addToHistory?.(text);
-				if (!arg) await this.cronTui.handle(undefined);
-				else if (!(await this.cronTui.handleNatural(arg))) await this.cronTui.handle(arg);
-				return;
-			}
-			if (text === "/cron" || text.startsWith("/cron ")) {
-				const arg = text.startsWith("/cron ") ? text.slice("/cron ".length).trim() : undefined;
-				this.editor.setText("");
-				this.editor.addToHistory?.(text);
-				await this.cronTui.handle(arg);
-				return;
-			}
-			if (text === "/changelog") {
-				this.handleChangelogCommand();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/hotkeys") {
-				this.handleHotkeysCommand();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/fork") {
-				this.showUserMessageSelector();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/clone") {
-				this.editor.setText("");
-				await this.handleCloneCommand();
-				return;
-			}
-			if (text === "/tree") {
-				this.showTreeSelector();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/trust") {
-				this.showTrustSelector();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/login") {
-				this.showOAuthSelector("login");
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/logout") {
-				this.showOAuthSelector("logout");
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/new") {
-				this.editor.setText("");
-				await this.handleClearCommand();
-				return;
-			}
-			if (text === "/compact" || text.startsWith("/compact ")) {
-				const customInstructions = text.startsWith("/compact ") ? text.slice(9).trim() : undefined;
-				this.editor.setText("");
-				await this.handleCompactCommand(customInstructions);
-				return;
-			}
-			if (text === "/reload") {
-				this.editor.setText("");
-				await this.handleReloadCommand();
-				return;
-			}
-			if (text === "/subagents" || text.startsWith("/subagents ")) {
-				this.editor.setText("");
-				await this.handleSubagentsCommand();
-				return;
-			}
-			if (text === "/mcp" || text.startsWith("/mcp ")) {
-				const arg = text.slice("/mcp".length).trim();
-				this.editor.setText("");
-				void this.handleMcpCommand(arg);
-				return;
-			}
-			if (text === "/llama") {
-				this.editor.setText("");
-				void this.handleLlamaCommand();
-				return;
-			}
-			if (text === "/doctor") {
-				this.editor.setText("");
-				// Strip ANSI: the CLI formatter uses chalk, the TUI renders its own.
-				this.printInfoBlock(formatDoctorReport(collectDoctorReport()).replace(/\x1b\[[0-9;]*m/g, ""));
-				return;
-			}
-			if (text === "/search" || text.startsWith("/search ")) {
-				const query = text.slice("/search".length).trim();
-				this.editor.setText("");
-				void this.handleSearchCommand(query);
-				return;
-			}
-			if (text === "/sessions" || text.startsWith("/sessions ")) {
-				const arg = text.slice("/sessions".length).trim();
-				this.editor.setText("");
-				void this.handleSessionsCommand(arg);
-				return;
-			}
-			if (text === "/todos") {
-				this.editor.setText("");
-				this.showTodosPanel();
-				return;
-			}
-			if (text === "/tasks") {
-				this.editor.setText("");
-				void this.showTasksPanel();
-				return;
-			}
-			if (text === "/rewind" || text.startsWith("/rewind ")) {
-				const arg = text.startsWith("/rewind ") ? text.slice("/rewind ".length).trim() : "";
-				this.editor.setText("");
-				void this.handleRewindCommand(arg);
-				return;
-			}
-			if (text === "/clear") {
-				this.editor.setText("");
-				await this.handleClearConversationCommand();
-				return;
-			}
-			if (text === "/debug") {
-				this.handleDebugCommand();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/arminsayshi") {
-				this.handleArminSaysHi();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/dementedelves") {
-				this.handleDementedDelves();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/resume") {
-				this.showSessionSelector();
-				this.editor.setText("");
-				return;
-			}
-			if (text === "/quit") {
-				this.editor.setText("");
-				await this.shutdown();
+			const invocation = resolveSlashCommand(text);
+			if (invocation) {
+				await this.slashCommandHandlers[invocation.command.handler](invocation);
 				return;
 			}
 
@@ -3908,7 +3889,9 @@ export class InteractiveMode {
 			case "agent_start":
 				this.setTerminalTitleState("running");
 				this.clearPendingTools();
-				this.currentWorkingVerb = pickLoadingVerb();
+				if (this.turnStartedAt === undefined) this.turnStartedAt = Date.now();
+				this.footer.setTurnTiming(this.turnStartedAt, undefined);
+				this.currentWorkingVerb = pickLoadingVerb(theme.spinner.verbs);
 				this.updateActiveFormLabel();
 				// Restore main escape handler if retry handler is still active
 				// (retry success event fires later, but we need main handler now)
@@ -3928,7 +3911,7 @@ export class InteractiveMode {
 							new WorkingStatusIndicator(
 								this.ui,
 								this.workingMessage ?? this.activeFormLabel ?? this.currentWorkingVerb,
-								this.workingIndicatorOptions,
+								this.workingIndicatorOptions ?? this.themeWorkingIndicatorOptions(),
 							),
 						);
 					}
@@ -4136,6 +4119,7 @@ export class InteractiveMode {
 				}
 				component.clearWaitingPermission();
 				component.markExecutionStarted();
+				this.activityFeed.start(event.toolCallId, event.toolName, event.args);
 				this.ui.requestRender();
 				break;
 			}
@@ -4150,6 +4134,7 @@ export class InteractiveMode {
 			}
 
 			case "tool_execution_end": {
+				this.activityFeed.finish(event.toolCallId);
 				const component = this.pendingTools.get(event.toolCallId);
 				if (component) {
 					component.updateResult({ ...event.result, isError: event.isError });
@@ -4186,6 +4171,10 @@ export class InteractiveMode {
 					this.ui.terminal.setProgress(false);
 				}
 				this.clearStatusIndicator("working");
+				if (event.willRetry !== true) {
+					this.turnStartedAt = undefined;
+					this.footer.setTurnTiming(undefined, Date.now());
+				}
 				if (this.streamingComponent) {
 					this.streamingComponent.flush();
 					this.streamingComponent.dispose();
@@ -5424,7 +5413,12 @@ export class InteractiveMode {
 
 	private getKnownSlashCommandNames(): Set<string> {
 		const names = new Set<string>();
-		for (const command of BUILTIN_SLASH_COMMANDS) names.add(command.name);
+		// Registry names, aliases and hidden easter eggs all count as known so a
+		// typo suggestion never offers an unhandled spelling.
+		for (const command of SLASH_COMMANDS) {
+			names.add(command.name);
+			for (const alias of command.aliases ?? []) names.add(alias);
+		}
 		for (const template of this.session.promptTemplates) names.add(template.name);
 		for (const command of this.session.extensionRunner.getRegisteredCommands()) {
 			names.add(command.name);
@@ -5435,10 +5429,6 @@ export class InteractiveMode {
 				names.add(`skill:${skill.name}`);
 			}
 		}
-		// Easter-egg commands handled by the interactive submit chain but not
-		// advertised in autocomplete.
-		names.add("arminsayshi");
-		names.add("dementedelves");
 		return names;
 	}
 
@@ -8570,6 +8560,7 @@ export class InteractiveMode {
 		void this.officeTui.dispose();
 		void this.cronTui.dispose();
 		this.clearExtensionTerminalInputListeners();
+		this.activityFeed.dispose();
 		this.footer.dispose();
 		this.footerDataProvider.dispose();
 		if (this.unsubscribe) {
