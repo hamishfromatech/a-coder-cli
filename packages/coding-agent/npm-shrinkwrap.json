@@ -1,12 +1,12 @@
 {
 	"name": "@earendil-works/pi-coding-agent",
-	"version": "0.80.214",
+	"version": "0.80.215",
 	"lockfileVersion": 3,
 	"requires": true,
 	"packages": {
 		"": {
 			"name": "@earendil-works/pi-coding-agent",
-			"version": "0.80.214",
+			"version": "0.80.215",
 			"license": "SEE LICENSE IN LICENSE",
 			"dependencies": {
 				"@earendil-works/pi-agent-core": "0.80.214",
@@ -178,8 +178,8 @@
 			}
 		},
 		"node_modules/@earendil-works/pi-agent-core": {
-			"version": "0.80.214",
-			"resolved": "https://registry.npmjs.org/@earendil-works/pi-agent-core/-/pi-agent-core-0.80.214.tgz",
+			"version": "0.80.215",
+			"resolved": "https://registry.npmjs.org/@earendil-works/pi-agent-core/-/pi-agent-core-0.80.215.tgz",
 			"license": "SEE LICENSE IN LICENSE",
 			"dependencies": {
 				"@earendil-works/pi-ai": "0.80.214",
@@ -192,8 +192,8 @@
 			}
 		},
 		"node_modules/@earendil-works/pi-ai": {
-			"version": "0.80.214",
-			"resolved": "https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-0.80.214.tgz",
+			"version": "0.80.215",
+			"resolved": "https://registry.npmjs.org/@earendil-works/pi-ai/-/pi-ai-0.80.215.tgz",
 			"license": "SEE LICENSE IN LICENSE",
 			"dependencies": {
 				"@anthropic-ai/sdk": "0.124.0",
@@ -215,24 +215,24 @@
 			}
 		},
 		"node_modules/@earendil-works/pi-cloud": {
-			"version": "0.80.214",
-			"resolved": "https://registry.npmjs.org/@earendil-works/pi-cloud/-/pi-cloud-0.80.214.tgz",
+			"version": "0.80.215",
+			"resolved": "https://registry.npmjs.org/@earendil-works/pi-cloud/-/pi-cloud-0.80.215.tgz",
 			"license": "SEE LICENSE IN LICENSE",
 			"bin": {
 				"a-coder-cloud": "./dist/cli.js"
 			}
 		},
 		"node_modules/@earendil-works/pi-telemetry": {
-			"version": "0.80.214",
-			"resolved": "https://registry.npmjs.org/@earendil-works/pi-telemetry/-/pi-telemetry-0.80.214.tgz",
+			"version": "0.80.215",
+			"resolved": "https://registry.npmjs.org/@earendil-works/pi-telemetry/-/pi-telemetry-0.80.215.tgz",
 			"license": "MIT",
 			"engines": {
 				"node": ">=22.19.0"
 			}
 		},
 		"node_modules/@earendil-works/pi-tui": {
-			"version": "0.80.214",
-			"resolved": "https://registry.npmjs.org/@earendil-works/pi-tui/-/pi-tui-0.80.214.tgz",
+			"version": "0.80.215",
+			"resolved": "https://registry.npmjs.org/@earendil-works/pi-tui/-/pi-tui-0.80.215.tgz",
 			"license": "SEE LICENSE IN LICENSE",
 			"dependencies": {
 				"get-east-asian-width": "1.6.0",
