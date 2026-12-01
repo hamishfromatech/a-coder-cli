@@ -31,6 +31,10 @@ pub fn build_menu<R: Runtime>(app_handle: &AppHandle<R>) -> Result<Menu<R>, Stri
 				.map_err(|e| e.to_string())?,
 		)
 		.separator()
+		.item(&PredefinedMenuItem::hide(app_handle, None).map_err(|e| e.to_string())?)
+		.item(&PredefinedMenuItem::hide_others(app_handle, None).map_err(|e| e.to_string())?)
+		.item(&PredefinedMenuItem::show_all(app_handle, None).map_err(|e| e.to_string())?)
+		.separator()
 		.item(&PredefinedMenuItem::quit(app_handle, None).map_err(|e| e.to_string())?)
 		.build()
 		.map_err(|e| e.to_string())?;
@@ -114,6 +118,8 @@ pub fn build_menu<R: Runtime>(app_handle: &AppHandle<R>) -> Result<Menu<R>, Stri
 
 	let window_menu = SubmenuBuilder::new(app_handle, "Window")
 		.item(&PredefinedMenuItem::minimize(app_handle, None).map_err(|e| e.to_string())?)
+		.item(&PredefinedMenuItem::maximize(app_handle, None).map_err(|e| e.to_string())?)
+		.separator()
 		.item(&PredefinedMenuItem::close_window(app_handle, None).map_err(|e| e.to_string())?)
 		.build()
 		.map_err(|e| e.to_string())?;
