@@ -44,6 +44,10 @@
 
 ## Git
 
+**`main` is upstream-only. Never commit, push, tag, or release on `main`.** It exists so we can fetch upstream `earendil-works/pi` and see what to port into our CLI and desktop app; a local commit there destroys the ability to fast-forward and makes the next upstream sync a merge conflict. Every change to this fork — human, agent, or script — lands on `feat/desktop-unified-release`, and every `v*` tag is cut from that branch. Branches other than these two are fine for work in progress (the Paperclip agents use them), but they merge into `feat/desktop-unified-release` and never into `main`.
+
+If a change would touch `main`, stop and raise it instead.
+
 Multiple pi sessions may be running in this cwd at the same time, each modifying different files. Git operations that touch unstaged, staged, or untracked files outside your own changes will stomp on other sessions' work. Follow these rules:
 
 Committing:
@@ -174,11 +178,11 @@ node scripts/verify-release.mjs post-publish --tag v<version>
 
 Why this is strict: a `desktop-v*` release holding GitHub's "Latest" breaks the CLI update check (it used to parse `desktop-v0.80.217` as a version), and an incomplete version bump (tauri/Cargo left behind) publishes a mislabeled desktop build after a full CI run.
 
-### Full release (via release script, on `main`)
+### Full release (via release script, on `feat/desktop-unified-release`)
 
-Use this for proper releases with changelog management. Requires a clean working tree on `main`.
+Use this for proper releases with changelog management. Requires a clean working tree on `feat/desktop-unified-release`. It never runs on `main`: `main` is upstream-only (see § Git), and the release script pushes the branch it is run on, which must be `feat/desktop-unified-release`.
 
-1. **Update CHANGELOGs**: ask the user whether they ran the `/cl` prompt on the latest commit on `main`. If not, they must run `/cl` first to audit and update each package's `[Unreleased]` section before releasing.
+1. **Update CHANGELOGs**: ask the user whether they ran the `/cl` prompt on the latest commit. If not, they must run `/cl` first to audit and update each package's `[Unreleased]` section before releasing.
 
 2. **Local smoke test**: build an unpublished release and smoke test from outside the repo (so it can't resolve workspace files):
    ```bash
@@ -208,7 +212,7 @@ Use this for proper releases with changelog management. Requires a clean working
    ```
    Use `npm_config_min_release_age=0` only for the release command. The repo's normal npm age gate can otherwise block the release lockfile refresh when the current workspace package version was published recently. Review any lockfile or shrinkwrap diffs the release creates before push.
 
-   The release script bumps all package versions, updates changelogs (`[Unreleased]` → `[version] - date`), regenerates release artifacts, runs `npm run check`, commits `Release vX.Y.Z`, tags `vX.Y.Z`, adds fresh `## [Unreleased]` changelog sections, commits `Add [Unreleased] section for next cycle`, then pushes `main` and the tag. Do not rerun the release script after a tag was pushed.
+   The release script bumps all package versions, updates changelogs (`[Unreleased]` → `[version] - date`), regenerates release artifacts, runs `npm run check`, commits `Release vX.Y.Z`, tags `vX.Y.Z`, adds fresh `## [Unreleased]` changelog sections, commits `Add [Unreleased] section for next cycle`, then pushes `feat/desktop-unified-release` and the tag. It refuses to run on `main`. Do not rerun the release script after a tag was pushed.
 
 ### Desktop-only release
 
