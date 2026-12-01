@@ -17,8 +17,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { assertReleaseBranch, RELEASE_BRANCH } from "./verify-release.mjs";
+
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const RELEASE_BRANCH = "feat/desktop-unified-release";
 const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
 
 // Track how far the bump got so a failure can print the exact recovery. Nothing
@@ -130,8 +131,9 @@ function validate(options) {
 		throw new Error(`Working tree is dirty; commit or remove these first:\n${status}`);
 	}
 	const branch = git(["branch", "--show-current"]);
-	if (branch !== RELEASE_BRANCH) {
-		throw new Error(`Quick releases run on ${RELEASE_BRANCH}; current branch is ${branch || "(detached HEAD)"}.`);
+	const branchGate = assertReleaseBranch(branch);
+	if (!branchGate.ok) {
+		throw new Error(`${branchGate.message}.`);
 	}
 	const head = git(["rev-parse", "HEAD"]);
 	const remoteHead = git(["ls-remote", "--heads", "origin", `refs/heads/${RELEASE_BRANCH}`]).split(/\s+/)[0];

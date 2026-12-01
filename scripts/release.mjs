@@ -15,12 +15,17 @@
  * 6. Commit and tag the release
  * 7. Add new [Unreleased] section to changelogs
  * 8. Commit next-cycle changelog updates
- * 9. Push main and the tag to trigger CI publishing
+ * 9. Push the release branch and the tag to trigger CI publishing
+ *
+ * Releases are cut from feat/desktop-unified-release. `main` is upstream-only
+ * (see AGENTS.md § Git): the script refuses to run on it or on a detached HEAD.
  */
 
 import { execSync } from "child_process";
 import { readFileSync, writeFileSync, readdirSync, existsSync } from "fs";
 import { join } from "path";
+
+import { assertReleaseBranch } from "./verify-release.mjs";
 
 const RELEASE_TARGET = process.argv[2];
 const BUMP_TYPES = new Set(["major", "minor", "patch"]);
@@ -145,6 +150,18 @@ function addUnreleasedSection() {
 // Main flow
 console.log("\n=== Release Script ===\n");
 
+// 0. Branch gate. `main` is upstream-only (AGENTS.md § Git); a detached HEAD has
+// no branch to push. Refuse before anything is bumped, committed, or pushed.
+console.log("Checking the release branch...");
+const branch = run("git branch --show-current", { silent: true }).trim();
+const branchGate = assertReleaseBranch(branch);
+if (!branchGate.ok) {
+	console.error(`Error: ${branchGate.message}.`);
+	console.error("Refusing to release; nothing was bumped, committed, or pushed.");
+	process.exit(1);
+}
+console.log(`  ${branchGate.message}\n`);
+
 // 1. Check for uncommitted changes
 console.log("Checking for uncommitted changes...");
 const status = run("git status --porcelain", { silent: true });
@@ -197,7 +214,7 @@ console.log();
 
 // 9. Push
 console.log("Pushing to remote...");
-run("git push origin main");
+run(`git push origin ${branch}`);
 run(`git push origin v${version}`);
 console.log();
 
