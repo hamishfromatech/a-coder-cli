@@ -1700,7 +1700,10 @@ function SidebarContent({
 					onClick={onOpenPicker}
 					className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-hover active-press hover:bg-pi-surface-raised focus-visible:shadow-focus focus-visible:outline-none"
 				>
-					<BrandMark className="h-7 w-7" />
+					{/* The two-line label's ink centre sits ~1.5px below the row's box
+					    centre (13px title, then an 11px line with descenders), so the
+					    tile is nudged onto it. Same offset as ProjectPicker's row. */}
+					<BrandMark className="h-7 w-7 translate-y-[1.5px]" />
 					<div className="min-w-0 flex-1">
 						<div className="truncate text-[13px] font-semibold tracking-tight">A-Coder</div>
 						<div className="flex items-center gap-1 truncate text-2xs text-pi-text-muted">

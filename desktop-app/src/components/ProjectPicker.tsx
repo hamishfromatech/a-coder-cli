@@ -74,7 +74,7 @@ export function ProjectPicker({ onClose, onSelect }: ProjectPickerProps) {
 						Current
 					</div>
 					<div className="flex items-center gap-2.5 rounded-md bg-pi-surface-raised p-2.5">
-						<div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-pi-accent-soft text-pi-accent">
+						<div className="flex h-7 w-7 shrink-0 translate-y-[1.5px] items-center justify-center rounded-md bg-pi-accent-soft text-pi-accent">
 							<Folder className="h-3.5 w-3.5" />
 						</div>
 						<div className="min-w-0 flex-1">
