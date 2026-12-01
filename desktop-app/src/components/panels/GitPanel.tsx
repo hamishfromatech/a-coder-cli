@@ -157,10 +157,10 @@ export function GitPanel({ projectPath }: Props) {
 			)}
 
 			{/* Header */}
-			<div className="flex items-center justify-between border-b border-pi-border px-3 py-2">
+			<div className="flex h-9 items-center justify-between border-b border-pi-border px-3">
 				<div className="flex min-w-0 items-center gap-2">
-					<span className="shrink-0 text-2xs font-semibold tracking-tight">Git</span>
-					<span className="shrink-0 rounded bg-pi-surface-overlay px-1.5 py-0.5 font-mono text-3xs text-pi-text-muted">
+					<span className="shrink-0 font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">Git</span>
+					<span className="shrink-0 font-mono text-3xs text-pi-text-muted">
 						{totalChanges}
 					</span>
 					{status?.branch && (

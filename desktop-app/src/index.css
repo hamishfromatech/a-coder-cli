@@ -717,3 +717,40 @@ input[type="range"].pi-range,
 	content-visibility: auto;
 	contain-intrinsic-size: auto 120px;
 }
+
+
+/* ============================================================
+   Capabilities — technical ledger surface
+   ============================================================ */
+/* Dot-field backdrop: gives the ledger a paper/grid atmosphere without
+   competing with the rows (18% opacity, 22px pitch). */
+.cap-grid {
+	background-image: radial-gradient(
+		color-mix(in srgb, var(--pi-border) 70%, transparent) 1px,
+		transparent 1px
+	);
+	background-size: 22px 22px;
+	background-position: -1px -1px;
+	opacity: 0.5;
+}
+
+/* Row reveal: one authored entrance, staggered by row index. */
+@keyframes cap-row-in {
+	from {
+		opacity: 0;
+		transform: translateY(6px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+.cap-reveal {
+	animation: cap-row-in 420ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.cap-reveal {
+		animation: none;
+	}
+}

@@ -4,7 +4,7 @@
 
 ### Added
 
-- **Diffusion visuals on Inception Mercury.** Settings → Chat behaviour gains a Diffusion visuals toggle that forwards `set_diffusion_visuals` to the engine. When on, Mercury's denoising steps replace the in-progress reply text in place; the transcript and background-session views now honour rewrite deltas instead of appending them.
+- **Diffusion visuals on Inception Mercury, on by default.** Settings → Chat behaviour gains a Diffusion visuals toggle (enabled unless turned off) that forwards `set_diffusion_visuals` to the engine. Mercury 3 joins the Inception picker at a 1M context. When on, Mercury's denoising steps replace the in-progress reply text in place; the transcript and background-session views now honour rewrite deltas instead of appending them.
 - **Compaction boundaries show durable memory, not raw state.** The transcript card strips the pinned ledger, workspace snapshot, and handover blocks from the narrative and shows the compaction epoch plus counts for constraints, decisions, and failed attempts. The full blocks remain in the session and model context.
 
 ### Changed

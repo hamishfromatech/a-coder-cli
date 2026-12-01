@@ -23,6 +23,8 @@ export interface ToolbarProps {
 	onShowMemory: () => void;
 	onToggleBrowser?: () => void;
 	browserOpen?: boolean;
+	/** Mounted inside the titlebar, where the session tabs own the "+" button. */
+	compact?: boolean;
 }
 
 interface MenuItem {
@@ -35,7 +37,7 @@ interface MenuItem {
 
 /** Header actions only. Model and thinking are turn-scoped and live in the
  *  composer; everything occasional folds into one overflow menu. */
-export function Toolbar({ onShowMemory, onToggleBrowser, browserOpen }: ToolbarProps) {
+export function Toolbar({ onShowMemory, onToggleBrowser, browserOpen, compact = false }: ToolbarProps) {
 	const [menuOpen, setMenuOpen] = useState(false);
 	const menuRef = useRef<HTMLDivElement | null>(null);
 	const { interfaceMode, toggleInterfaceMode } = useUiStore(
@@ -168,15 +170,17 @@ export function Toolbar({ onShowMemory, onToggleBrowser, browserOpen }: ToolbarP
 
 	return (
 		<div className="flex items-center gap-1">
-			<Tip content="New session" placement="toolbar">
-				<Button
-					variant="ghost"
-					size="icon-sm"
-					icon={Plus}
-					onClick={() => void handleNewSession()}
-					aria-label="New session"
-				/>
-			</Tip>
+			{!compact && (
+				<Tip content="New session" placement="toolbar">
+					<Button
+						variant="ghost"
+						size="icon-sm"
+						icon={Plus}
+						onClick={() => void handleNewSession()}
+						aria-label="New session"
+					/>
+				</Tip>
+			)}
 
 			{onToggleBrowser && !simple && (
 				<Tip content={browserOpen ? "Close browser panel" : "Open browser panel"} placement="toolbar">

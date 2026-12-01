@@ -366,7 +366,7 @@ export function SessionList() {
 	return (
 		<div>
 			{/* Search + view options + new session */}
-			<div className="sticky top-0 z-10 -mx-1 flex items-center gap-1 bg-pi-surface/95 px-1 pb-1.5 pt-1 backdrop-blur">
+			<div className="sticky top-0 z-10 -mx-1 flex items-center gap-1 border-b border-pi-border/40 bg-pi-surface/95 px-1 pb-1.5 pt-1 backdrop-blur">
 				<SearchField
 					value={query}
 					onChange={setQuery}
@@ -421,8 +421,9 @@ export function SessionList() {
 				<div ref={listRef} role="listbox" aria-label="Sessions" onKeyDown={onListKeyDown}>
 					{groups.map((group) => (
 						<div key={group.label} className="mb-1.5" role="group" aria-label={group.label}>
-							<div className="px-2.5 pb-0.5 pt-1 text-4xs font-medium uppercase tracking-[0.08em] text-pi-text-faint">
-								{group.label}
+							<div className="flex items-baseline justify-between pb-1 pl-2 pr-1 pt-2 font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
+								<span>{group.label}</span>
+								<span className="tabular-nums">{group.sessions.length}</span>
 							</div>
 							<div className="space-y-0.5">
 								{group.sessions.map((s) => (
@@ -430,8 +431,7 @@ export function SessionList() {
 										key={s.path}
 										session={s}
 										current={s.path === sessionFile}
-										openInTab={s.path === activePath}
-										workspaceLeaf={workspaceCurrent ? cwdLeaf(workspaceCurrent) : ""}
+																		workspaceLeaf={workspaceCurrent ? cwdLeaf(workspaceCurrent) : ""}
 										pending={pendingPath === s.path}
 										streaming={s.path === activePath && isStreaming}
 										pinned={pins.includes(s.path)}
@@ -520,7 +520,6 @@ export function SessionList() {
 interface SessionRowProps {
 	session: rpc.RpcSessionInfo;
 	current: boolean;
-	openInTab: boolean;
 	/** Leaf name of the current workspace, for tagging cross-project sessions. */
 	workspaceLeaf: string;
 	pending: boolean;
@@ -545,7 +544,6 @@ interface SessionRowProps {
 function SessionRow({
 	session,
 	current,
-	openInTab,
 	workspaceLeaf,
 	pending,
 	streaming,
@@ -652,12 +650,13 @@ function SessionRow({
 					openMenu();
 				}
 			}}
-			className={`group flex w-full cursor-pointer items-start gap-2 rounded-pi-md px-2.5 text-left transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+			className={`group relative flex w-full cursor-pointer items-start gap-2 border-b border-pi-border/40 pl-2 pr-1 text-left transition-colors focus-visible:outline-none hover:bg-pi-surface/40 ${
 				density === "compact" ? "py-1.5" : "py-2"
-			} ${
-				current ? "bg-pi-accent-soft" : openInTab ? "hover:bg-pi-surface-raised/70" : "hover:bg-pi-surface-raised"
 			} ${pending ? "opacity-60" : ""} ${dragging ? "opacity-40" : ""}`}
 		>
+			{current && (
+				<span aria-hidden className="absolute inset-y-1 left-0 w-px bg-pi-accent" />
+			)}
 			<span className={density === "compact" ? "self-center" : "self-start pt-1"}>
 				<SessionDot path={session.path} />
 			</span>
@@ -684,7 +683,7 @@ function SessionRow({
 						/>
 					) : (
 						<span
-							className={`min-w-0 flex-1 truncate text-xs ${current ? "font-medium text-pi-accent" : "text-pi-text"} ${
+							className={`min-w-0 flex-1 truncate text-xs ${current ? "font-medium text-pi-text" : "text-pi-text-muted"} ${
 								title === "Untitled session" ? "italic text-pi-text-faint" : ""
 							}`}
 						>

@@ -64,14 +64,27 @@ export function reasoningDurationMs(part: ReasoningPart): number | undefined {
  * - completed without timing (older sessions, aborted streams): "Thought"
  * - redacted: one quiet row that names the cause
  */
+/** "12s" / "1m 8s" / "2m" — the duration a reasoning row reports. */
+export function formatReasoningDuration(durationMs: number): string {
+	const totalSeconds = Math.max(0, Math.round(durationMs / 1000));
+	if (totalSeconds < 60) return `${totalSeconds}s`;
+	const minutes = Math.floor(totalSeconds / 60);
+	const seconds = totalSeconds % 60;
+	return seconds === 0 ? `${minutes}m` : `${minutes}m ${seconds}s`;
+}
+
 export function reasoningLabel(part: ReasoningPart, live: boolean): string {
-	if (live) return THINKING_LABEL;
 	if (part.redacted === true) return REDACTED_REASONING_LABEL;
 	const duration = reasoningDurationMs(part);
+	if (live) {
+		// While the block is still open the row counts up, so a long reasoning
+		// pass reads as work in progress rather than a static "Thinking".
+		if (duration !== undefined) return `Thinking for ${formatReasoningDuration(duration)}`;
+		return THINKING_LABEL;
+	}
 	if (duration === undefined) return THOUGHT_LABEL;
-	const seconds = Math.floor(duration / 1000);
-	if (seconds < 1) return THOUGHT_BRIEFLY_LABEL;
-	return `Thought for ${seconds}s`;
+	if (duration < 500) return THOUGHT_BRIEFLY_LABEL;
+	return `Thought for ${formatReasoningDuration(duration)}`;
 }
 
 /**

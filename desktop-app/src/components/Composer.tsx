@@ -684,10 +684,10 @@ export function Composer() {
 			/>
 
 			<div className="chat-column relative">
-				<div className="pi-composer-fade pointer-events-none absolute inset-x-0 -top-4 h-8 rounded-t-2xl" />
+				<div className="pi-composer-fade pointer-events-none absolute inset-x-0 -top-5 h-9 rounded-t-[22px]" />
 				<ComposerBreadcrumb />
 				<div
-				className={`pi-glass group relative flex items-end gap-2 rounded-pi-2xl border border-pi-border p-2 transition-smooth ${
+				className={`pi-glass group relative flex items-end gap-2 rounded-[22px] border border-pi-border p-2.5 transition-smooth ${
 					focused
 						? "shadow-focus border-transparent"
 						: "shadow-card hover:shadow-card-hover"
@@ -716,7 +716,7 @@ export function Composer() {
 					/>
 					<textarea
 						ref={textareaRef}
-						className="min-h-[40px] max-h-48 w-full resize-none bg-transparent px-2 py-2 text-[13px] leading-relaxed text-pi-text placeholder:text-pi-text-faint focus:outline-none"
+						className="min-h-[40px] max-h-48 w-full resize-none rounded-[16px] bg-transparent px-2 py-2 text-[13px] leading-relaxed text-pi-text placeholder:text-pi-text-faint focus:outline-none"
 						placeholder={
 							isStreaming
 								? "Steer the agent…"

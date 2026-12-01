@@ -1,8 +1,9 @@
-import { Check, ChevronDown, Copy, Eye, EyeOff, KeyRound, Loader2, LogOut, RefreshCw, X } from "lucide-react";
+import { Check, ChevronDown, Copy, Eye, EyeOff, KeyRound, LayoutGrid, Loader2, LogOut, RefreshCw, Rows3, X } from "lucide-react";
 import type { OAuthLoginEvent } from "../../../lib/rpc";
 import { useCallback, useEffect, useState } from "react";
 import { Card } from "../../ui/Card";
 import * as rpc from "../../../lib/rpc";
+import { openExternalLink } from "../../../lib/external-link";
 import {
 	groupedProviders,
 	type ProviderSpec,
@@ -44,6 +45,13 @@ function getProviderCredentials(
 export function AccountSection() {
 	const [auth, setAuth] = useState<Record<string, unknown>>({});
 	const [loadError, setLoadError] = useState<string | null>(null);
+	const [view, setView] = useState<"list" | "grid">(() => {
+		try {
+			return localStorage.getItem("a-coder-providers-view") === "grid" ? "grid" : "list";
+		} catch {
+			return "list";
+		}
+	});
 	const [saveStatus, setSaveStatus] = useState<
 		{ providerId: string; kind: "success" | "error"; message: string } | null
 	>(null);
@@ -170,14 +178,53 @@ export function AccountSection() {
 
 	return (
 		<div className="space-y-5">
-			<div>
-				<h2 className="text-[15px] font-semibold tracking-tight transition-smooth hover:text-pi-text-secondary">Account</h2>
-				<p className="mt-0.5 text-2xs leading-relaxed text-pi-text-muted">
-					Sign in to an AI provider so the assistant can talk to it. OAuth
-					opens the provider's website; API keys stay on your machine. Some
-					providers also accept environment variables.
-				</p>
+			<div className="flex items-start justify-between gap-4">
+				<div>
+					<h2 className="text-[15px] font-semibold tracking-tight transition-smooth hover:text-pi-text-secondary">Providers</h2>
+					<p className="mt-0.5 text-2xs leading-relaxed text-pi-text-muted">
+						Sign in to an AI provider so the assistant can talk to it. OAuth
+						opens the provider's website; API keys stay on your machine. Some
+						providers also accept environment variables.
+					</p>
+				</div>
+				<div
+					role="group"
+					aria-label="Providers layout"
+					className="mt-0.5 flex shrink-0 items-center rounded-pi-md border border-pi-border p-0.5"
+				>
+					{(
+						[
+							["list", "List view", Rows3],
+							["grid", "Grid view", LayoutGrid],
+						] as const
+					).map(([id, label, Icon]) => (
+						<button
+							key={id}
+							type="button"
+							aria-pressed={view === id}
+							aria-label={label}
+							title={label}
+							onClick={() => {
+								setView(id);
+								try {
+									localStorage.setItem("a-coder-providers-view", id);
+								} catch {
+									// ignore
+								}
+							}}
+							className={`flex h-6 w-6 items-center justify-center rounded-[5px] transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+								view === id
+									? "bg-pi-surface-raised text-pi-text"
+									: "text-pi-text-faint hover:text-pi-text"
+							}`}
+						>
+							<Icon className="h-3.5 w-3.5" />
+						</button>
+					))}
+				</div>
 			</div>
+
+			<HostedModelsCard />
 
 			{loadError && (
 				<div className="rounded-md bg-pi-error-soft px-3 py-2 text-2xs text-pi-error transition-smooth">
@@ -195,7 +242,7 @@ export function AccountSection() {
 							{providers.length} provider{providers.length === 1 ? "" : "s"}
 						</span>
 					</header>
-					<div className="space-y-2">
+					<div className={view === "grid" ? "grid grid-cols-1 gap-2 sm:grid-cols-2" : "space-y-2"}>
 						{providers.map((p) => (
 							<ProviderCard
 								key={p.id}
@@ -524,5 +571,75 @@ function ProviderCard({
 				</div>
 			)}
 			</Card>
+	);
+}
+
+const COMMUNITY_URL =
+	"https://www.skool.com/open-source-ai-builders-club/about?ref=da946a67c5c646e991b96ea9ce7ad9e4";
+
+/** Hosted-model announcement.
+ *
+ *  Sits above the provider list because it is the one thing on this page that
+ *  is about us rather than about someone else's API. Asymmetric: copy on the
+ *  left, a region motif on the right, one primary action. */
+function HostedModelsCard() {
+	return (
+		<div className="relative overflow-hidden rounded-[18px] border border-pi-border bg-pi-surface">
+			{/* Region motif: latitude arcs with one lit node for the AU/NZ region. */}
+			<svg
+				aria-hidden
+				viewBox="0 0 240 160"
+				className="pointer-events-none absolute -right-6 -top-4 h-[190px] w-[260px] text-pi-text-faint"
+			>
+				<g fill="none" stroke="currentColor" strokeOpacity="0.22">
+					<ellipse cx="168" cy="30" rx="150" ry="96" />
+					<ellipse cx="168" cy="30" rx="112" ry="72" />
+					<ellipse cx="168" cy="30" rx="74" ry="48" />
+					<ellipse cx="168" cy="30" rx="36" ry="24" />
+					<path d="M18 30h300M60 6l200 48M60 54l200-48" strokeOpacity="0.12" />
+				</g>
+				<circle cx="120" cy="86" r="3.5" style={{ fill: "var(--pi-accent)" }} />
+				<circle cx="120" cy="86" r="10" style={{ fill: "var(--pi-accent)", fillOpacity: 0.16 }} />
+				<circle cx="120" cy="86" r="18" style={{ fill: "var(--pi-accent)", fillOpacity: 0.08 }} />
+			</svg>
+
+			<div className="relative flex flex-col gap-4 p-5">
+				<div className="flex items-center gap-2">
+					<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
+						Amaara Cloud · AU / Oceania
+					</span>
+					<span className="rounded-full border border-pi-border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-pi-text-muted">
+						Coming soon
+					</span>
+				</div>
+
+				<div className="max-w-[26rem]">
+					<h3 className="font-serif text-[22px] leading-tight tracking-tight text-pi-text">
+						Hosted models, on Australian soil.
+					</h3>
+					<p className="mt-1 font-mono text-3xs uppercase tracking-[0.16em] text-pi-text-faint">
+						Amaara — eternal cloud
+					</p>
+					<p className="mt-2 text-2xs leading-relaxed text-pi-text-muted">
+						The same agent, running on models we host in-region: your prompts and
+						data stay in Australia and Oceania, and there are no provider keys to
+						manage. Community members get first priority when it opens.
+					</p>
+				</div>
+
+				<div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+					<button
+						type="button"
+						onClick={() => openExternalLink(COMMUNITY_URL, { forceDefault: true })}
+						className="inline-flex h-8 items-center gap-2 rounded-full bg-pi-accent px-3.5 text-xs font-medium text-pi-accent-foreground transition-hover hover:brightness-110 focus-visible:shadow-focus focus-visible:outline-none"
+					>
+						Join the community — $9 / month
+					</button>
+					<span className="font-mono text-3xs text-pi-text-faint">
+						Members get first priority on hosted access
+					</span>
+				</div>
+			</div>
+		</div>
 	);
 }

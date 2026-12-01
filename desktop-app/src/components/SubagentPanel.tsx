@@ -9,7 +9,6 @@ import {
 	FolderOpen,
 	Loader2,
 	RotateCcw,
-	Sparkles,
 	Square,
 	Terminal,
 	X,
@@ -179,11 +178,11 @@ function SubagentRow({
 	};
 
 	return (
-		<div className="rounded-lg bg-pi-surface-raised shadow-ring">
+		<div className="border-t border-pi-border first:border-t-0">
 			<button
 				type="button"
 				onClick={() => setOpen((v) => !v)}
-				className="flex w-full items-start gap-2 p-3 text-left"
+				className="group flex w-full items-start gap-2.5 py-2.5 text-left"
 			>
 				<StatusIcon status={record.status} />
 				<div className="min-w-0 flex-1">
@@ -332,8 +331,8 @@ function WorkflowRunRow({ run }: { run: WorkflowRunSummary }) {
 	};
 
 	return (
-		<div className="rounded-lg bg-pi-surface-raised shadow-ring">
-			<button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full items-start gap-2 p-3 text-left">
+		<div className="border-t border-pi-border first:border-t-0">
+			<button type="button" onClick={() => setOpen((v) => !v)} className="group flex w-full items-start gap-2.5 py-2.5 text-left">
 				<span className="mt-0.5 shrink-0 font-mono text-3xs text-pi-text-muted">{WORKFLOW_RUN_GLYPHS[run.status]}</span>
 				<div className="min-w-0 flex-1">
 					<div className="flex items-center gap-2">
@@ -411,11 +410,11 @@ function BgProcessRow({ record, now }: { record: BackgroundProcessRecord; now: n
 		.join(" · ");
 	const tail = record.output.split("\n").filter((l) => l.length > 0).slice(-15);
 	return (
-		<div className="rounded-lg bg-pi-surface-raised shadow-ring">
+		<div className="border-t border-pi-border first:border-t-0">
 			<button
 				type="button"
 				onClick={() => setOpen((v) => !v)}
-				className="flex w-full items-start gap-2 p-3 text-left"
+				className="group flex w-full items-start gap-2.5 py-2.5 text-left"
 			>
 				<StatusIcon
 					status={
@@ -544,23 +543,35 @@ export function SubagentPanel({ open, onClose }: SubagentPanelProps) {
 
 	return (
 		<ModalBackdrop ref={modalRef} aria-label="Running tasks" onClick={onClose}>
-			<ModalPanel className="max-w-lg" centered={false} onClick={(e) => e.stopPropagation()}>
-				<div className="flex items-center justify-between border-b border-pi-border px-4 py-3">
-					<div className="flex items-center gap-2">
-						<Sparkles className="h-4 w-4 text-pi-accent" />
-						<h2 className="text-[13px] font-semibold tracking-tight text-pi-text">Running tasks</h2>
-						<span className="text-2xs text-pi-text-faint">
-							{total} total{active > 0 ? ` · ${active} active` : ""}
-						</span>
+			<ModalPanel className="max-w-xl" centered={false} onClick={(e) => e.stopPropagation()}>
+				<div className="flex items-start justify-between px-5 pt-5 pb-4">
+					<div>
+						<div className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
+							Tasks
+						</div>
+						<h2 className="mt-1.5 font-serif text-[22px] leading-tight tracking-tight text-pi-text">
+							Running tasks
+						</h2>
+						<div className="mt-1.5 flex items-center gap-2 font-mono text-3xs text-pi-text-muted">
+							<span>{total} total</span>
+							<span className="h-2.5 w-px bg-pi-border" />
+							<span className={active > 0 ? "text-pi-accent" : undefined}>
+								{active} active
+							</span>
+						</div>
 					</div>
 					<IconButton variant="ghost" size="sm" icon={X} onClick={onClose} aria-label="Close" />
 				</div>
 
-				<div className="flex items-center gap-1 border-b border-pi-border px-4 py-1.5">
+				<div className="flex items-center gap-4 border-b border-pi-border px-5 pb-1.5">
 					<button
 						type="button"
 						aria-pressed={filter === "active"}
-						className={filter === "active" ? "rounded bg-pi-surface-raised px-2 py-0.5 text-2xs text-pi-text" : "rounded px-2 py-0.5 text-2xs text-pi-text-muted hover:text-pi-text"}
+						className={`-mb-px pb-1 font-mono text-3xs uppercase tracking-[0.16em] transition-colors ${
+							filter === "active"
+								? "border-b border-pi-accent text-pi-text"
+								: "border-b border-transparent text-pi-text-faint hover:text-pi-text-muted"
+						}`}
 						onClick={() => setFilter("active")}
 					>
 						Active {active}
@@ -568,7 +579,11 @@ export function SubagentPanel({ open, onClose }: SubagentPanelProps) {
 					<button
 						type="button"
 						aria-pressed={filter === "all"}
-						className={filter === "all" ? "rounded bg-pi-surface-raised px-2 py-0.5 text-2xs text-pi-text" : "rounded px-2 py-0.5 text-2xs text-pi-text-muted hover:text-pi-text"}
+						className={`-mb-px pb-1 font-mono text-3xs uppercase tracking-[0.16em] transition-colors ${
+							filter === "all"
+								? "border-b border-pi-accent text-pi-text"
+								: "border-b border-transparent text-pi-text-faint hover:text-pi-text-muted"
+						}`}
 						onClick={() => setFilter("all")}
 					>
 						All {total}
@@ -587,7 +602,7 @@ export function SubagentPanel({ open, onClose }: SubagentPanelProps) {
 					)}
 				</div>
 
-				<div className="flex-1 overflow-auto px-4 py-3">
+				<div className="flex-1 overflow-auto px-5 pt-1 pb-4">
 					{visibleTotal === 0 ? (
 						<div className="py-10 text-center">
 							<p className="text-[13px] font-medium text-pi-text-secondary">{filter === "active" ? "No active tasks" : "No tasks"}</p>
@@ -598,7 +613,7 @@ export function SubagentPanel({ open, onClose }: SubagentPanelProps) {
 							</p>
 						</div>
 					) : (
-						<div className="flex flex-col gap-2">
+						<div className="flex flex-col">
 							{visibleRuns.map((run) => (
 								<WorkflowRunRow key={run.id} run={run} />
 							))}

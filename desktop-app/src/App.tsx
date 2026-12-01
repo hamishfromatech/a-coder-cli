@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, ChevronDown, ChevronRight, ChevronsUpDown, FolderGit2, GitBranch, MessageSquare, Plus, Settings, X } from "lucide-react";
+import { Bell, ChevronDown, ChevronRight, ChevronsUpDown, GitBranch, Plus, Settings, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import { initDesktopAnalytics } from "./lib/analytics";
@@ -39,7 +39,7 @@ import { applyNamedTheme, normalizeSkin, SKIN_LIST } from "./lib/themes";
 import { useGlobalKeybindings } from "./hooks/useGlobalKeybindings";
 import { useClosedTabsStore } from "./stores/closed-tabs-store";
 import { useUpdateCheck } from "./hooks/useUpdateCheck";
-import { BrandMark } from "./components/ui/BrandMark";
+import { assetPath } from "./lib/asset-path";
 import { Loader } from "./components/ui/Loader";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { ChatBackdrop } from "./components/ChatBackdrop";
@@ -61,14 +61,13 @@ import { ProjectPicker } from "./components/ProjectPicker";
 import { RightSidebar } from "./components/RightSidebar";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { listNavItems } from "./lib/settings-schema";
-import { Tip } from "./components/ui/Tip";
 import { TodoPanel } from "./components/TodoPanel";
 import { RuntimePanel } from "./components/RuntimePanel";
 import { TaskPanel } from "./components/TaskPanel";
-import { SessionActions, Toolbar } from "./components/Toolbar";
+import { SessionActions } from "./components/Toolbar";
+import { Capabilities } from "./components/Capabilities";
 import { SessionList } from "./components/SessionList";
 import { SessionPicker } from "./components/SessionPicker";
-import { SessionTabs } from "./components/SessionTabs";
 import { SessionTree } from "./components/SessionTree";
 import { SidebarProjects } from "./components/SidebarProjects";
 import { StatusBar } from "./components/StatusBar";
@@ -99,6 +98,7 @@ export default function App() {
 		setShowModelPicker(true);
 	}, []);
 	const [showSettings, setShowSettings] = useState(false);
+	const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
 	const [showFindBar, setShowFindBar] = useState(false);
 	const [showCommandPalette, setShowCommandPalette] = useState(false);
 	const [showCommandCenter, setShowCommandCenter] = useState(false);
@@ -1413,8 +1413,19 @@ export default function App() {
 		<div className="flex h-full w-full flex-col overflow-hidden bg-pi-bg text-pi-text">
 			{/* ================== Startup loading screen ================== */}
 			{!showOnboarding && <ConnectingOverlay pickerOpen={showProjectPicker} />}
-			{/* ================== Custom titlebar ================== */}
-			<Titlebar />
+			{/* ================== Custom titlebar (identity + tabs + actions) ================== */}
+			<Titlebar
+				onShowMemory={() => setShowMemory(true)}
+				onToggleBrowser={() => {
+					if (rightSidebarOpen && rightSidebarTab === "browser") {
+						setRightSidebarOpen(false);
+					} else {
+						setRightSidebarTab("browser");
+						setRightSidebarOpen(true);
+					}
+				}}
+				browserOpen={rightSidebarOpen && rightSidebarTab === "browser"}
+			/>
 
 			{/* ================== Main row ================== */}
 			<div className="flex min-h-0 flex-1">
@@ -1430,6 +1441,8 @@ export default function App() {
 					needsBackgroundInputCount={needsBackgroundInputCount}
 					backgroundFinishedCount={backgroundFinishedCount}
 					onFocusBackground={focusBackgroundSession}
+					capabilitiesOpen={capabilitiesOpen}
+					onOpenCapabilities={() => setCapabilitiesOpen((open) => !open)}
 				/>
 				{leftSidebarOpen && (
 					<>
@@ -1458,8 +1471,16 @@ export default function App() {
 
 				{/* ================== Main column ================== */}
 				<main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-					<SessionTabs />
-					{ideMode ? (
+					{capabilitiesOpen ? (
+						<Capabilities
+							cwd={projectPath}
+							onClose={() => setCapabilitiesOpen(false)}
+							onOpenSettings={() => {
+								setCapabilitiesOpen(false);
+								setShowSettings(true);
+							}}
+						/>
+					) : ideMode ? (
 						projectPath ? (
 							<IdeWorkspace projectPath={projectPath} cwd={cwd ?? undefined} />
 						) : (
@@ -1469,21 +1490,6 @@ export default function App() {
 						)
 					) : (
 						<>
-						<header className="relative z-30 flex h-9 shrink-0 items-center justify-between border-b border-pi-border bg-pi-bg/60 px-3 backdrop-blur">
-						<Toolbar
-							onShowMemory={() => setShowMemory(true)}
-							onToggleBrowser={() => {
-								if (rightSidebarOpen && rightSidebarTab === "browser") {
-									setRightSidebarOpen(false);
-								} else {
-									setRightSidebarTab("browser");
-									setRightSidebarOpen(true);
-								}
-							}}
-							browserOpen={rightSidebarOpen && rightSidebarTab === "browser"}
-						/>
-					</header>
-
 					<ChatContainer>
 						<ChatBackdrop />
 						<MessageList />
@@ -1694,29 +1700,28 @@ function SidebarContent({
 
 	return (
 		<>
-			{/* Workspace switcher */}
-			<div className="flex items-center border-b border-pi-border p-3">
+			{/* Workspace masthead: eyebrow, project, collapse. The app identity
+			    already lives in the titlebar, so the drawer opens on the thing the
+			    drawer is about. */}
+			<div className="flex items-start gap-2 border-b border-pi-border px-4 pb-3 pt-3.5">
 				<button
 					onClick={onOpenPicker}
-					className="group flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-hover active-press hover:bg-pi-surface-raised focus-visible:shadow-focus focus-visible:outline-none"
+					className="group min-w-0 flex-1 text-left focus-visible:outline-none"
 				>
-					{/* The two-line label's ink centre sits ~1.5px below the row's box
-					    centre (13px title, then an 11px line with descenders), so the
-					    tile is nudged onto it. Same offset as ProjectPicker's row. */}
-					<BrandMark className="h-7 w-7 translate-y-[1.5px]" />
-					<div className="min-w-0 flex-1">
-						<div className="truncate text-[13px] font-semibold tracking-tight">A-Coder</div>
-						<div className="flex items-center gap-1 truncate text-2xs text-pi-text-muted">
-							<FolderGit2 className="h-3 w-3 shrink-0 transition-smooth" />
-							<span className="truncate">{projectName}</span>
-						</div>
+					<p className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
+						Workspace
+					</p>
+					<div className="mt-1 flex items-baseline gap-1.5">
+						<span className="truncate font-serif text-[17px] leading-tight tracking-tight text-pi-text">
+							{projectName}
+						</span>
+						<ChevronsUpDown className="h-3 w-3 shrink-0 translate-y-px text-pi-text-faint transition-colors group-hover:text-pi-text-muted" />
 					</div>
-					<ChevronsUpDown className="h-3.5 w-3.5 shrink-0 text-pi-text-faint transition-smooth group-hover:text-pi-text-muted" />
 				</button>
 				{onCollapse && (
 					<button
 						onClick={onCollapse}
-						className="ml-1 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-pi-text-faint transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="mt-0.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-pi-md text-pi-text-faint transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 						aria-label="Collapse sidebar"
 					>
 						<ChevronRight className="h-3.5 w-3.5" />
@@ -1725,7 +1730,7 @@ function SidebarContent({
 			</div>
 
 			{section === "sessions" ? (
-				<div className="flex-1 overflow-auto px-2 py-3">
+				<div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 py-3">
 					<SessionList />
 					{!simple && showTree && (
 						<div className="mt-1.5 border-t border-pi-border pt-1.5">
@@ -1799,12 +1804,12 @@ interface SidebarRailProps {
 	needsBackgroundInputCount: number;
 	backgroundFinishedCount: number;
 	onFocusBackground: () => void;
+	capabilitiesOpen: boolean;
+	onOpenCapabilities: () => void;
 }
 
 function SidebarRail({
 	activeSection,
-	simple,
-	onOpenPicker,
 	onOpenSettings,
 	onToggleSection,
 	needsBackgroundInput,
@@ -1812,85 +1817,103 @@ function SidebarRail({
 	needsBackgroundInputCount,
 	backgroundFinishedCount,
 	onFocusBackground,
+	capabilitiesOpen,
+	onOpenCapabilities,
 }: SidebarRailProps) {
 	return (
-		<aside data-tour-id="tour-left-rail" className="flex w-12 shrink-0 flex-col items-center gap-1 border-r border-pi-border bg-pi-surface py-2">
+		<aside
+			data-tour-id="tour-left-rail"
+			className="flex w-6 shrink-0 flex-col items-center gap-3 border-r border-pi-border bg-pi-surface/80 py-2"
+		>
 			<button
 				onClick={() => onToggleSection("sessions")}
-				className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-hover hover:brightness-105"
+				className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-hover hover:brightness-110 focus-visible:shadow-focus focus-visible:outline-none"
 				aria-label="Toggle sidebar"
 				title="Toggle sidebar"
 			>
-				<BrandMark className="h-6 w-6" />
+				<img
+					src={assetPath("app-icon.png")}
+					alt=""
+					aria-hidden
+					className="h-4 w-4 rounded-[3px]"
+					draggable={false}
+				/>
 			</button>
-			<div className="my-1 h-px w-5 bg-pi-border" />
-			<RailIcon
-				icon={MessageSquare}
+			<RailLabel
 				label="Sessions"
 				onClick={() => onToggleSection("sessions")}
 				active={activeSection === "sessions"}
 				badge={needsBackgroundInputCount + backgroundFinishedCount}
 				badgeTone={needsBackgroundInputCount > 0 ? "warning" : "success"}
 			/>
-			<RailIcon
-				icon={FolderGit2}
+			<RailLabel
 				label="Projects"
 				onClick={() => onToggleSection("projects")}
 				active={activeSection === "projects"}
 			/>
-			{!simple && <RailIcon icon={Plus} label="New / open project" onClick={onOpenPicker} />}
+			<RailLabel
+				label="Capabilities"
+				onClick={onOpenCapabilities}
+				active={capabilitiesOpen}
+			/>
 			<div className="flex-1" />
 			<BackgroundAttentionOrb
 				needsInput={needsBackgroundInput}
 				finished={hasBackgroundFinished}
 				onClick={onFocusBackground}
 			/>
-			<div className="my-1 h-px w-5 bg-pi-border" />
-			<RailIcon icon={Settings} label="Settings" onClick={onOpenSettings} />
+			<RailLabel label="Settings" onClick={onOpenSettings} />
 		</aside>
 	);
 }
 
-function RailIcon({
-	icon: IconCmp,
+/** Vertical section label: the rail is 24px wide, so the words are set in a
+ *  rotated run (bottom-to-top) like a book spine. Active sections brighten and
+ *  take an accent hairline on the inner edge; a badge dot marks background
+ *  sessions that need attention. */
+function RailLabel({
 	label,
 	onClick,
+	active = false,
 	badge = 0,
 	badgeTone = "success",
-	active = false,
 }: {
-	icon: typeof FolderGit2;
 	label: string;
 	onClick: () => void;
+	active?: boolean;
 	badge?: number;
 	badgeTone?: "warning" | "success";
-	active?: boolean;
 }) {
 	const accessibilityLabel = badge > 0 ? `${label} (${badge} need attention)` : label;
 	return (
-		<Tip content={accessibilityLabel} placement="row">
-			<button
-				onClick={onClick}
-				className={`relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-md transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
-					active
-						? "bg-pi-accent-soft text-pi-accent"
-						: "text-pi-text-muted hover:bg-pi-surface-raised hover:text-pi-text"
-				}`}
-				aria-label={accessibilityLabel}
+		<button
+			onClick={onClick}
+			aria-label={accessibilityLabel}
+			className={`group relative flex w-6 shrink-0 cursor-pointer items-center justify-center rounded-md py-2 transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+				active ? "text-pi-text" : "text-pi-text-faint hover:text-pi-text-muted"
+			}`}
+		>
+			<span
+				className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-[0.16em]"
+				style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
 			>
-				<IconCmp className="h-4 w-4" />
-				{badge > 0 && (
-					<span
-						aria-hidden
-						className={`absolute -right-0.5 -top-0.5 flex h-3.5 min-w-3.5 items-center justify-center rounded-full px-0.5 font-mono text-[8px] font-semibold text-white ${
-							badgeTone === "warning" ? "bg-pi-warning" : "bg-pi-success"
-						}`}
-					>
-						{badge > 9 ? "9+" : badge}
-					</span>
-				)}
-			</button>
-		</Tip>
+				{label}
+			</span>
+			{active && (
+				<span
+					aria-hidden
+					className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-pi-accent"
+				/>
+			)}
+			{badge > 0 && (
+				<span
+					aria-hidden
+					className={`absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full ${
+						badgeTone === "warning" ? "bg-pi-warning" : "bg-pi-success"
+					}`}
+				/>
+			)}
+		</button>
 	);
 }
 

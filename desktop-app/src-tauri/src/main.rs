@@ -193,6 +193,7 @@ fn main() {
 			resources::remove_package,
 			resources::update_package,
 			resources::toggle_resource,
+			resources::list_skill_details,
 			share::share_session_gist,
 			tray::tray_status,
 		])

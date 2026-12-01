@@ -179,7 +179,7 @@ export interface CliSettings {
 	branchSummary?: BranchSummarySettings;
 	retry?: RetrySettings;
 	hideThinkingBlock?: boolean;
-	/** Stream Inception/Mercury diffusion refinement steps and update the text in place. Default: false. */
+	/** Stream Inception/Mercury diffusion refinement steps and update the text in place. Default: true. */
 	diffusionVisuals?: boolean;
 	externalEditor?: string;
 	shellPath?: string;

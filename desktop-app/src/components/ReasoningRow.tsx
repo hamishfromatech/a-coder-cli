@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ChevronRight } from "lucide-react";
+import { Loader2 } from "lucide-react";
+import { ChainStep } from "./ChainOfThought";
 import { useSessionStore } from "../stores/session-store";
 import { useSessionViewStore } from "../stores/session-view-store";
 import {
@@ -85,38 +86,29 @@ export function ReasoningRow({
 	}
 
 	return (
-		<div className="group/think flex min-w-0 flex-col" data-reasoning-row={rowKey}>
-			<button
-				type="button"
-				aria-expanded={open}
-				onClick={toggle}
-				className="flex min-w-0 max-w-fit items-center gap-1.5 rounded-md py-1.5 pl-2 pr-1.5 text-left text-2xs text-pi-text-faint transition-hover hover:bg-pi-surface-overlay/60 hover:text-pi-text focus-visible:bg-pi-surface-overlay/60 focus-visible:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+		<div data-reasoning-row={rowKey}>
+			<ChainStep
+				open={open}
+				onToggle={toggle}
+				icon={
+					live ? (
+						<Loader2 className="h-3 w-3 animate-spin text-pi-accent" />
+					) : (
+						<span className="h-1.5 w-1.5 rounded-full bg-pi-text-faint" />
+					)
+				}
+				label={label}
 			>
-				<span className="truncate">{label}</span>
-				<span
-					aria-hidden
-					className={`flex h-4 shrink-0 items-center justify-center transition-opacity duration-150 ${
-						open
-							? "opacity-80"
-							: "opacity-0 group-hover/think:opacity-80 group-has-[:focus-visible]/think:opacity-80"
-					}`}
-				>
-					<ChevronRight
-						className={`h-3 w-3 transition-transform duration-150 ${open ? "rotate-90" : ""}`}
-					/>
-				</span>
-			</button>
-			{open && (
 				<div
 					ref={bodyRef}
 					onScroll={onScroll}
-					className={`mt-0.5 w-full min-w-0 overflow-y-auto pb-1.5 pl-2 pr-2 font-mono text-2xs leading-relaxed text-pi-text-muted ${
+					className={`w-full min-w-0 overflow-y-auto font-mono text-2xs leading-relaxed text-pi-text-muted ${
 						live ? "max-h-40" : ""
 					}`}
 				>
 					<p className="m-0 whitespace-pre-wrap">{body}</p>
 				</div>
-			)}
+			</ChainStep>
 		</div>
 	);
 }

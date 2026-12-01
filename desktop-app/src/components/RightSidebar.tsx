@@ -30,15 +30,16 @@ const PANELS_WITH_OWN_HEADER = new Set<RightSidebarTab>([
 const TABS: {
 	id: RightSidebarTab;
 	label: string;
+	short: string;
 	icon: typeof GitBranch;
 }[] = [
-	{ id: "files", label: "Files", icon: FileText },
-	{ id: "git", label: "Git changes", icon: GitBranch },
-	{ id: "browser", label: "Browser", icon: Globe },
-	{ id: "office", label: "Office", icon: CalendarClock },
-	{ id: "voice", label: "Voice call", icon: PhoneCall },
-	{ id: "cron", label: "Scheduled", icon: AlarmClock },
-	{ id: "activity", label: "Decisions", icon: Inbox },
+	{ id: "files", label: "Files", short: "Files", icon: FileText },
+	{ id: "git", label: "Git changes", short: "Git", icon: GitBranch },
+	{ id: "browser", label: "Browser", short: "Web", icon: Globe },
+	{ id: "office", label: "Office", short: "Office", icon: CalendarClock },
+	{ id: "voice", label: "Voice call", short: "Voice", icon: PhoneCall },
+	{ id: "cron", label: "Scheduled", short: "Cron", icon: AlarmClock },
+	{ id: "activity", label: "Decisions", short: "Log", icon: Inbox },
 ];
 
 export function RightSidebar({ projectPath }: Props) {
@@ -63,15 +64,15 @@ export function RightSidebar({ projectPath }: Props) {
 				rightSidebarTab === "browser" ? "bg-transparent" : "bg-pi-surface"
 			}`}
 		>
-			{/* Vertical icon rail: the sidebar's inner edge. Tooltips carry the
-			    names; the active panel repeats its name in a slim header. */}
+			{/* Vertical text rail: the sidebar's inner edge, mirroring the left
+			    rail so both edges of the app read the same. */}
 			<div
 				role="tablist"
 				aria-label="Right sidebar panels"
 				aria-orientation="vertical"
-				className="flex w-11 shrink-0 flex-col gap-1 border-r border-pi-border bg-pi-surface px-1 py-2"
+				className="flex w-6 shrink-0 flex-col items-center gap-2 border-l border-pi-border bg-pi-surface py-3"
 			>
-				{TABS.map(({ id, label, icon: Icon }) => {
+				{TABS.map(({ id, label, short, icon: Icon }) => {
 					const active = rightSidebarTab === id;
 					return (
 						<button
@@ -83,29 +84,33 @@ export function RightSidebar({ projectPath }: Props) {
 								triggerHaptic("selection");
 								setRightSidebarTab(id);
 							}}
-							className={`relative flex h-9 w-full cursor-pointer items-center justify-center rounded-md transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
-								active
-									? "bg-pi-surface-raised text-pi-text shadow-ring hover:shadow-card-hover"
-									: "text-pi-text-muted hover:bg-pi-surface-raised hover:text-pi-text hover:shadow-card-hover"
+							className={`relative flex w-full cursor-pointer items-center justify-center px-1 py-1.5 transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
+								active ? "text-pi-text" : "text-pi-text-faint hover:text-pi-text-muted"
 							}`}
 						>
-							<Icon className="h-4 w-4 transition-smooth" />
+							<span
+								className="font-mono text-3xs uppercase tracking-[0.2em] [writing-mode:vertical-rl] rotate-180"
+								aria-hidden
+							>
+								{short}
+							</span>
+							<Icon className="sr-only" aria-hidden />
 							{id === "voice" && callActive && !active && (
-								<span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" />
+								<span className="absolute right-0.5 top-1 h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" />
 							)}
 							{id === "office" && officeCallActive && !active && (
-								<span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+								<span className="absolute right-0.5 top-1 h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
 							)}
 							{id === "activity" && attention > 0 && (
 								<span
-									className="absolute right-0.5 top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-pi-accent px-1 text-[9px] font-semibold leading-none text-pi-accent-foreground"
+									className="absolute right-0 top-0.5 flex h-3 min-w-3 items-center justify-center rounded-full bg-pi-accent px-0.5 text-[8px] font-semibold leading-none text-pi-accent-foreground"
 									aria-label={`${attention} items need attention`}
 								>
 									{attention > 9 ? "9+" : attention}
 								</span>
 							)}
 							{active && (
-								<span className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-pi-accent" />
+								<span className="absolute inset-y-1 right-0 w-px bg-pi-accent" />
 							)}
 						</button>
 					);
@@ -116,8 +121,8 @@ export function RightSidebar({ projectPath }: Props) {
 			    chrome), then the panel itself. */}
 			<div className="flex min-w-0 flex-1 flex-col">
 				{rightSidebarTab !== "browser" && !PANELS_WITH_OWN_HEADER.has(rightSidebarTab) && (
-					<div className="flex h-8 shrink-0 items-center border-b border-pi-border px-3">
-						<span className="text-3xs font-medium uppercase tracking-wide text-pi-text-muted">
+					<div className="flex h-9 shrink-0 items-center border-b border-pi-border px-3">
+						<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
 							{activeLabel}
 						</span>
 					</div>

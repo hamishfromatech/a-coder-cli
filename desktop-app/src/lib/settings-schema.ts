@@ -220,7 +220,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 	{
 		id: "account",
 		navId: "account",
-		label: "Account",
+		label: "Providers",
 		description: "Sign in to AI providers so the assistant can talk to them.",
 	},
 
@@ -412,7 +412,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 			{
 				path: "diffusionVisuals",
 				label: "Diffusion visuals",
-				hint: "On Inception Mercury, watch the answer refine itself in place. Other models are unaffected.",
+				hint: "On Inception Mercury, watch the answer refine itself in place instead of typing out. Other models are unaffected.",
 				kind: "toggle",
 				runtimeSync: "diffusionVisuals",
 			},
@@ -902,33 +902,12 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 	},
 
 	// ---- External tools ---------------------------------------------------
-	{
-		id: "external-tools",
-		navId: "external-tools",
-		label: "Integrations",
-		description: "Connect the assistant to other apps and data sources.",
-		fields: [
-			{
-				path: "mcpServers",
-				label: "External tools & data sources",
-				hint: "Let the assistant use extra tools or read files from other apps.",
-				kind: "custom",
-				widget: "mcpServers",
-			},
-		],
-	},
 
 	// ---- Skills -----------------------------------------------------------
 	// No fields — fully custom UI for managing skills and advanced resources.
 	// (The Composio card was removed with the SDK integration: Composio is an
 	// mcpServers entry now — "composio", seeded on fresh installs; manage its
 	// consumer key there or via COMPOSIO_API_KEY.)
-	{
-		id: "resources",
-		navId: "resources",
-		label: "Skills",
-		description: "Teach the assistant new abilities by turning skills on or off and adding skill packs.",
-	},
 
 	// ---- Keybindings ------------------------------------------------------
 	// No fields — fully custom UI editing keybindings.json (not settings.json).

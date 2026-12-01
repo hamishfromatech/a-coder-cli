@@ -10,7 +10,6 @@ import { pickLoadingVerb } from "../lib/loading-verbs";
 import { loadOlderHistory } from "../lib/history";
 import { useSessionViewStore } from "../stores/session-view-store";
 import { useSwitchStore } from "../stores/switch-store";
-import { summarizeCompactionSummary } from "../lib/compaction-summary";
 import { messageKey } from "../lib/message-key";
 import { formatMessageTimestamp } from "../lib/message-time";
 import { inlineDataUrl, loadAttachmentDataUrl } from "../lib/attachment-cache";
@@ -19,7 +18,6 @@ import { Loader } from "./ui/Loader";
 import { useSettingsStore } from "../stores/settings-store";
 import { ModalBackdrop } from "./ui/Modal";
 import {
-	Bot,
 	Check,
 	Loader2,
 	AlertCircle,
@@ -27,8 +25,6 @@ import {
 	Image as ImageIcon,
 	Pencil,
 	RotateCcw,
-	GitBranch,
-	Scissors,
 } from "lucide-react";
 import * as rpc from "../lib/rpc";
 import { MarkdownTextContent } from "./markdown/MarkdownText";
@@ -109,11 +105,6 @@ export function MessageList() {
 	const listRef = useRef<HTMLDivElement>(null);
 	const suppressAutoScrollRef = useRef(false);
 	const [autoScroll, setAutoScroll] = useState(true);
-	const [transcriptMode, setTranscriptMode] = useState(false);
-	const [transcriptEntries, setTranscriptEntries] = useState<rpc.TranscriptEntry[]>([]);
-	const [transcriptStart, setTranscriptStart] = useState(0);
-	const [transcriptHasMore, setTranscriptHasMore] = useState(false);
-	const [transcriptLoading, setTranscriptLoading] = useState(false);
 
 	useEffect(() => {
 		const el = listRef.current;
@@ -128,47 +119,7 @@ export function MessageList() {
 		return () => el.removeEventListener("scroll", onScroll);
 	}, []);
 
-	useEffect(() => {
-		if (!transcriptMode) return;
-		let cancelled = false;
-		setTranscriptLoading(true);
-		void rpc
-			.getTranscriptPage({ limit: 500 })
-			.then((page) => {
-				if (cancelled) return;
-				setTranscriptEntries(page.entries);
-				setTranscriptStart(page.start);
-				setTranscriptHasMore(page.hasMore);
-			})
-			.catch((error) => {
-				if (!cancelled) {
-					toast.error(
-						"Failed to load transcript",
-						error instanceof Error ? error.message : String(error),
-					);
-				}
-			})
-			.finally(() => {
-				if (!cancelled) setTranscriptLoading(false);
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, [transcriptMode, sessionFile]);
 
-	const loadOlderTranscript = async () => {
-		setTranscriptLoading(true);
-		try {
-			const page = await rpc.getTranscriptPage({ limit: 200, before: transcriptStart });
-			setTranscriptEntries((previous) => [...page.entries, ...previous]);
-			setTranscriptStart(page.start);
-			setTranscriptHasMore(page.hasMore);
-		} catch (error) {
-			toast.error("Failed to load older transcript", error instanceof Error ? error.message : String(error));
-		} finally {
-			setTranscriptLoading(false);
-		}
-	};
 
 	const lastMessage = streamingMessage ?? messages[messages.length - 1];
 	useEffect(() => {
@@ -225,37 +176,6 @@ export function MessageList() {
 			)
 		) : (
 		<div ref={listRef} className="chat-surface flex-1 overflow-y-auto">
-			<div className="sticky top-0 z-20 flex justify-end px-4 pt-2">
-				<button
-					type="button"
-					onClick={() => setTranscriptMode((value) => !value)}
-					aria-pressed={transcriptMode}
-					className="rounded-full border border-pi-border bg-pi-surface-overlay/90 px-3 py-1 text-[11px] tracking-tight text-pi-text-muted shadow-ring backdrop-blur-sm transition-colors hover:text-pi-text"
-				>
-					{transcriptMode ? "Context view" : "Full transcript"}
-				</button>
-			</div>
-			{transcriptMode ? (
-				<div className="chat-column mx-auto flex flex-col gap-6 py-6">
-					{transcriptHasMore && (
-						<div className="flex justify-center">
-							<button
-								type="button"
-								onClick={() => void loadOlderTranscript()}
-								disabled={transcriptLoading}
-								className="rounded-full border border-pi-border px-3 py-1 text-[11px] tracking-tight text-pi-text-muted transition-colors hover:text-pi-text disabled:opacity-50"
-							>
-								{transcriptLoading ? "Loading transcript…" : "Load older transcript"}
-							</button>
-						</div>
-					)}
-					<TranscriptEntries
-						entries={transcriptEntries}
-						hideThinkingBlock={hideThinkingBlock}
-						approvalRequest={approvalRequest}
-					/>
-				</div>
-			) : (
 			<div className="chat-column mx-auto flex flex-col gap-6 py-8">
 				{sessionLoading && messages.length > 0 && (
 					<div className="sticky top-0 z-10 mx-auto flex items-center gap-2 rounded-full border border-pi-border bg-pi-surface-overlay/90 px-3 py-1 text-2xs text-pi-text-muted shadow-ring backdrop-blur-sm">
@@ -312,127 +232,12 @@ export function MessageList() {
 					</div>
 				)}
 			</div>
-			)}
 		</div>
 		);
 
 	return (
 		<div key={sessionFile ?? "new"} className="session-enter flex min-h-0 flex-1 flex-col">
 			{body}
-		</div>
-	);
-}
-
-function TranscriptEntries({
-	entries,
-	hideThinkingBlock,
-	approvalRequest,
-}: {
-	entries: rpc.TranscriptEntry[];
-	hideThinkingBlock: boolean;
-	approvalRequest: UiRequest | undefined;
-}) {
-	const messages = useMemo(
-		() => entries.filter((entry) => entry.type === "message" && entry.message).map((entry) => entry.message as AgentMessage),
-		[entries],
-	);
-	const toolResults = useToolResultsById(messages);
-	let messageIndex = 0;
-
-	return (
-		<>
-			{entries.map((entry) => {
-				if (entry.type === "message" && entry.message) {
-					const index = messageIndex++;
-					return (
-						<div key={entry.id} className="chat-row">
-							<ErrorBoundary label="transcript message">
-								<MessageItem
-									message={entry.message}
-									index={index}
-									hideThinkingBlock={hideThinkingBlock}
-									approvalToolCallId={undefined}
-									approvalRequest={approvalRequest}
-									toolResults={toolResults}
-									readOnly
-								/>
-							</ErrorBoundary>
-						</div>
-					);
-				}
-				if (entry.type === "compaction") {
-					return (
-						<TranscriptBoundary
-							key={entry.id}
-							kind="compaction"
-							summary={entry.summary ?? ""}
-							tokensBefore={entry.tokensBefore}
-							firstKeptEntryId={entry.firstKeptEntryId}
-						/>
-					);
-				}
-				if (entry.type === "branch_summary") {
-					return (
-						<TranscriptBoundary
-							key={entry.id}
-							kind="branch"
-							summary={entry.summary ?? ""}
-							fromId={entry.fromId}
-						/>
-					);
-				}
-				return null;
-			})}
-		</>
-	);
-}
-
-function TranscriptBoundary({
-	kind,
-	summary,
-	tokensBefore,
-	firstKeptEntryId,
-	fromId,
-}: {
-	kind: "compaction" | "branch";
-	summary: string;
-	tokensBefore?: number;
-	firstKeptEntryId?: string;
-	fromId?: string;
-}) {
-	const Icon = kind === "compaction" ? Scissors : GitBranch;
-	const view = kind === "compaction" ? summarizeCompactionSummary(summary) : undefined;
-	const ledgerParts: string[] = [];
-	if (view?.constraintCount) ledgerParts.push(`${view.constraintCount} constraints`);
-	if (view?.decisionCount) ledgerParts.push(`${view.decisionCount} decisions`);
-	if (view?.failureCount) ledgerParts.push(`${view.failureCount} failed attempts`);
-	return (
-		<div className="rounded-xl border border-dashed border-pi-border bg-pi-surface/40 p-3.5">
-			<div className="flex items-center gap-2 text-3xs font-medium uppercase tracking-[0.08em] text-pi-text-faint">
-				<Icon className="h-3 w-3" />
-				{kind === "compaction" ? "Compaction boundary" : "Branch summary"}
-				{tokensBefore !== undefined && (
-					<span className="ml-auto normal-case tracking-normal">
-						{tokensBefore.toLocaleString()} tokens before
-					</span>
-				)}
-			</div>
-			{view?.narrative && (
-				<div className="mt-2 text-[12px] leading-relaxed text-pi-text-secondary">
-					<MarkdownTextContent text={view.narrative} isRunning={false} />
-				</div>
-			)}
-			{view?.hasLedger && (
-				<div className="mt-2 text-4xs text-pi-text-faint">
-					Epoch {view.epoch ?? 1}
-					{ledgerParts.length > 0 ? ` · ${ledgerParts.join(" · ")} preserved` : ""}
-				</div>
-			)}
-			<div className="mt-2 text-4xs text-pi-text-faint">
-				{kind === "compaction"
-					? `Earlier turns remain available above this boundary${firstKeptEntryId ? `; context kept from ${firstKeptEntryId}` : ""}.`
-					: `Summarized branch${fromId ? ` from ${fromId}` : ""}.`}
-			</div>
 		</div>
 	);
 }
@@ -523,9 +328,29 @@ function EmptyState() {
 	return (
 		<div className="chat-surface flex flex-1 flex-col items-center justify-center text-center">
 			<div className="chat-column flex flex-col items-center">
-				<h1 className="mb-1.5 select-none text-[2.75rem] font-bold uppercase leading-[0.9] tracking-[0.08em] text-pi-text/90">
-					A-Coder
-				</h1>
+				{/* The wordmark is the empty state. Drawn as text that is stretched to
+				    the container's exact width, so it always spans the composer rather
+				    than approximating it with a viewport-sized font. */}
+				<svg
+					role="img"
+					aria-label="A-Coder"
+					viewBox="0 0 700 104"
+					className="mb-4 w-full select-none text-pi-text/90"
+				>
+					<text
+						x="350"
+						y="86"
+						textAnchor="middle"
+						textLength="700"
+						lengthAdjust="spacingAndGlyphs"
+						fill="currentColor"
+						fontSize="112"
+						fontWeight="800"
+						letterSpacing="-2"
+					>
+						A-CODER
+					</text>
+				</svg>
 				<p className="m-0 max-w-md text-center text-[13px] leading-normal tracking-tight text-pi-text-muted">
 					Send a task, file, or rough idea. I&rsquo;ll inspect the repo and turn it into the next concrete step.
 				</p>
@@ -901,10 +726,7 @@ function AssistantMessageItem({
 	let copyPlaced = false;
 
 	return (
-		<div className="group/msg flex justify-start gap-3">
-			<div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-pi-accent-soft text-pi-accent">
-				<Bot className="h-3.5 w-3.5" />
-			</div>
+		<div className="group/msg flex min-w-0 flex-col gap-2.5">
 			<div className="relative flex min-w-0 flex-1 flex-col gap-2.5">
 				<MessageTimestamp timestamp={message.timestamp} className="px-1" />
 				{timeline.map((item) => {

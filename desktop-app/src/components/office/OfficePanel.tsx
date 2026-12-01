@@ -1113,8 +1113,8 @@ export function OfficePanel() {
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div className="flex items-center justify-between border-b border-pi-border px-3 py-2">
-				<span className="text-xs font-semibold text-pi-text">A-Coder Virtual Office</span>
+			<div className="flex h-9 items-center justify-between border-b border-pi-border px-3">
+				<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">Office</span>
 				<div className="flex items-center gap-0.5">
 					<Button
 						variant={floorView ? "default" : "ghost"}

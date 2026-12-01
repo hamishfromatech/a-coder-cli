@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
-	ChevronDown,
 	Code2,
 	Copy,
 	FileDown,
@@ -21,14 +20,21 @@ import * as rpc from "../lib/rpc";
 import { isMacOS } from "../lib/platform";
 import { triggerHaptic } from "../lib/haptics";
 import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../lib/escape-layers";
-import { BrandMark } from "./ui/BrandMark";
 import { WindowControls } from "./WindowControls";
+import { SessionTabs } from "./SessionTabs";
+import { Toolbar } from "./Toolbar";
 import { openHud } from "../lib/hud";
 import { readPinnedSessions, togglePin } from "../lib/session-pins";
 import { confirm } from "../stores/confirm-store";
 import { toast } from "../stores/toast-store";
 
-export function Titlebar() {
+export interface TitlebarProps {
+	onShowMemory: () => void;
+	onToggleBrowser: () => void;
+	browserOpen: boolean;
+}
+
+export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: TitlebarProps) {
 	const [editingName, setEditingName] = useState(false);
 	const [nameDraft, setNameDraft] = useState("");
 	const [titleMenu, setTitleMenu] = useState<{ top: number; left: number } | null>(null);
@@ -57,7 +63,6 @@ export function Titlebar() {
 	const sessionName = useSessionStore((s) => s.sessionName);
 	const setSessionName = useSessionStore((s) => s.setSessionName);
 	const sessionFile = useSessionStore((s) => s.sessionFile);
-	const status = useSessionStore((s) => s.status);
 
 	useEffect(() => {
 		if (!titleMenu) return;
@@ -184,7 +189,7 @@ export function Titlebar() {
 	return (
 		<div
 			data-tauri-drag-region
-			className="flex h-9 shrink-0 select-none items-center border-b border-pi-border bg-pi-surface/70 backdrop-blur"
+			className="flex h-9 shrink-0 select-none items-center bg-pi-surface/70 backdrop-blur"
 		>
 			{/* Left slot: (macOS traffic lights) + left sidebar toggle. macOS 26's
 				traffic lights are ~14pt buttons with ~23pt spacing: the cluster spans
@@ -203,64 +208,44 @@ export function Titlebar() {
 				</SidebarToggle>
 			</div>
 
-			{/* Brand & session title. One 8px scale from the toggle through the status
-			    dot and brand tile to the title; every child centres on the 36px band. */}
-			<div data-tauri-drag-region className="flex h-full flex-1 items-center gap-2 px-2">
-				<span
-					className={`h-1.5 w-1.5 shrink-0 rounded-full ${status === "error" ? "bg-pi-error" : status === "connecting" ? "bg-pi-warning" : "bg-pi-success"}`}
-					aria-hidden
-					style={{ pointerEvents: "none" }}
-				/>
-				{/* Direct flex item: an inline wrapper would add the label's line box
-				    around the 20px tile and leave the mark 1.6px high. */}
-				<BrandMark className="h-5 w-5" style={{ pointerEvents: "none" }} />
-				<div className="flex items-center gap-1.5 truncate text-xs">
-					<span className="font-semibold tracking-tight text-pi-text">A-Coder</span>
-					{editingName ? (
-						<input
-							autoFocus
-							value={nameDraft}
-							onChange={(e) => setNameDraft(e.target.value)}
-							onBlur={() => void commitName()}
-							onKeyDown={(e) => {
-								if (e.key === "Enter") {
-									e.preventDefault();
-									void commitName();
-								} else if (e.key === "Escape") {
-									e.preventDefault();
-									setEditingName(false);
-								}
-							}}
-							placeholder="Untitled session"
-							className="w-48 rounded-pi-md border border-pi-border bg-pi-surface-raised px-1.5 py-0.5 text-xs text-pi-text transition-smooth focus:shadow-focus focus:outline-none"
-						/>
-					) : (
-						<button
-							type="button"
-							onClick={(e) => {
-								e.stopPropagation();
-								openTitleMenu(e.currentTarget);
-							}}
-							aria-label="Session actions"
-							aria-haspopup="menu"
-							aria-expanded={Boolean(titleMenu)}
-							className="flex cursor-pointer items-center gap-1 rounded-pi-md px-1.5 py-0.5 text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
-						>
-							<span className="truncate">{sessionName || "Untitled session"}</span>
-							<ChevronDown className="h-3 w-3 shrink-0 text-pi-text-faint transition-smooth" />
-						</button>
-					)}
+			{/* Brand, then the open-session tabs. One row carries the identity, the
+			    tabs and the occasional actions, so no toolbar band sits above the
+			    transcript. */}
+			{/* Rename lands inline in the chrome; there is no brand cluster here any
+			    more, the icon lives in the rail and the window title carries the app. */}
+			{editingName && (
+				<div data-tauri-drag-region className="flex h-full shrink-0 items-center pl-2">
+					<input
+						autoFocus
+						value={nameDraft}
+						onChange={(e) => setNameDraft(e.target.value)}
+						onBlur={() => void commitName()}
+						onKeyDown={(e) => {
+							if (e.key === "Enter") {
+								e.preventDefault();
+								void commitName();
+							} else if (e.key === "Escape") {
+								e.preventDefault();
+								setEditingName(false);
+							}
+						}}
+						placeholder="Untitled session"
+						className="w-48 rounded-pi-md border border-pi-border bg-pi-surface-raised px-1.5 py-0.5 text-xs text-pi-text transition-smooth focus:shadow-focus focus:outline-none"
+					/>
 				</div>
-			</div>
+			)}
 
-			{/* Center spacer */}
-			<div data-tauri-drag-region className="flex-1" />
+			{/* Open-session tabs fill the middle of the bar. */}
+			<div className="mx-2 flex h-full min-w-0 flex-1 items-center">
+				<SessionTabs onOpenMenu={openTitleMenu} />
+			</div>
 
 			{/* Right slot: right sidebar controls. Simple mode rests them out of
 			    the chrome; the command palette still opens every pane. */}
 			{/* IDE workspace toggle: one click into the editor surface (visible
 			    in every interface mode; the palette and rail stay secondary). */}
 			<div className="flex h-full shrink-0 items-center gap-0.5 pl-1">
+				<Toolbar compact onShowMemory={onShowMemory} onToggleBrowser={onToggleBrowser} browserOpen={browserOpen} />
 				<button
 					onClick={() => {
 						triggerHaptic("selection");

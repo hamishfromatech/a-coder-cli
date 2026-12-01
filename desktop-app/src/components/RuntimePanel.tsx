@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Bot, Check, ChevronDown, Sparkles, Terminal, X } from "lucide-react";
+import { Check, ChevronDown, Sparkles, Terminal, X } from "lucide-react";
 import { useSessionStore } from "../stores/session-store";
 import type { BackgroundProcessRecord, SubAgentRecord } from "../lib/rpc";
 import { cn } from "../lib/cn";
@@ -102,55 +102,80 @@ export function RuntimePanel() {
 	return (
 		<div className="chat-composer shrink-0 pb-1 pt-2">
 			<div className="chat-column">
-				<div className="rounded-xl border border-pi-border bg-pi-surface/70 backdrop-blur transition-smooth">
+				{/* Ledger block, not a card: one hairline above, one under the header,
+				    rows divided by hairlines. */}
+				<div className="border-t border-pi-border">
 					<button
 						type="button"
 						onClick={() => setCollapsed((v) => !v)}
-						className="flex w-full items-center gap-2 px-3 py-2 text-left transition-hover hover:bg-pi-surface-raised/50"
+						className="group flex w-full items-center gap-2.5 py-1.5 text-left"
 					>
-						<Bot className="h-3.5 w-3.5 shrink-0 text-pi-accent" />
-						<span className="min-w-0 flex-1 truncate text-2xs font-semibold uppercase tracking-wide text-pi-text-secondary">
+						<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
 							Agents
 						</span>
-						<span className="font-mono pi-tabular text-3xs text-pi-text-faint">
+						<span className="font-mono pi-tabular text-3xs text-pi-text-muted">
 							{subs.length + bgs.length}
 						</span>
 						{activeCount > 0 && (
-							<span className="pi-dot h-1 w-1 rounded-full bg-pi-accent" />
+							<span className="flex items-center gap-1 font-mono text-3xs text-pi-accent">
+								<span className="pi-dot h-1 w-1 animate-pulse rounded-full bg-pi-accent" />
+								{activeCount} live
+							</span>
 						)}
-						<ChevronDown
-							className={cn(
-								"h-3 w-3 shrink-0 text-pi-text-faint transition-smooth",
-								collapsed && "-rotate-90",
-							)}
-						/>
+						<span className="ml-auto flex items-center gap-1 font-mono text-3xs text-pi-text-faint opacity-0 transition-smooth group-hover:opacity-100">
+							{collapsed ? "open" : "close"}
+							<ChevronDown
+								className={cn(
+									"h-3 w-3 shrink-0 transition-smooth",
+									collapsed && "-rotate-90",
+								)}
+							/>
+						</span>
 					</button>
 
 					{!collapsed && (
-						<div className="flex flex-col gap-1 px-3 pb-2">
+						<div className="border-t border-pi-border">
 							{subs.length > 0 && (
-								<p className="px-1.5 pt-1 text-4xs font-medium uppercase tracking-[0.08em] text-pi-text-faint">
-									Sub-agents
-								</p>
+								<div className="flex items-baseline gap-2 pt-2 pb-1">
+									<span className="font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
+										Sub-agents
+									</span>
+									<span className="font-mono pi-tabular text-4xs text-pi-text-faint">
+										{subs.length}
+									</span>
+								</div>
 							)}
-			{subs.map((rec) => (
-								<SubAgentRow key={rec.id} sub={rec} onOpen={openViewer} />
-							))}
+							{subs.length > 0 && (
+								<div className="divide-y divide-pi-border/60">
+									{subs.map((rec) => (
+										<SubAgentRow key={rec.id} sub={rec} onOpen={openViewer} />
+									))}
+								</div>
+							)}
 							{bgs.length > 0 && (
-								<p className="px-1.5 pt-2 text-4xs font-medium uppercase tracking-[0.08em] text-pi-text-faint">
-									Background terminal
-								</p>
+								<div className="flex items-baseline gap-2 pt-3 pb-1">
+									<span className="font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
+										Background
+									</span>
+									<span className="font-mono pi-tabular text-4xs text-pi-text-faint">
+										{bgs.length}
+									</span>
+								</div>
 							)}
-							{bgs.map((rec) => (
-								<BackgroundRow key={rec.id} proc={rec} onOpen={openViewer} />
-							))}
-							<button
-								type="button"
-								onClick={openViewer}
-								className="mt-1 self-start rounded-md px-1.5 py-0.5 font-mono text-3xs text-pi-text-faint transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
-							>
-								Full logs &amp; details ↗
-							</button>
+							<div className="divide-y divide-pi-border/60">
+								{bgs.map((rec) => (
+									<BackgroundRow key={rec.id} proc={rec} onOpen={openViewer} />
+								))}
+							</div>
+							<div className="flex items-center justify-end border-t border-pi-border/60 pt-1.5">
+								<button
+									type="button"
+									onClick={openViewer}
+									className="font-mono text-3xs text-pi-text-muted underline decoration-pi-border underline-offset-2 transition-hover hover:text-pi-text"
+								>
+									Full logs &amp; details
+								</button>
+							</div>
 						</div>
 					)}
 				</div>
@@ -166,7 +191,7 @@ function SubAgentRow({ sub, onOpen }: { sub: SubAgentRecord; onOpen: () => void 
 		<button
 			type="button"
 			onClick={onOpen}
-			className="group flex min-h-6 w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition-hover hover:bg-pi-surface-raised/50"
+			className="group flex min-h-6 w-full items-center gap-2 py-1 text-left transition-hover hover:bg-pi-surface/50"
 		>
 			<StatusGlyph status={sub.status} />
 			<span className="flex size-3.5 shrink-0 items-center justify-center text-pi-text-faint" aria-hidden>
@@ -200,7 +225,7 @@ function BackgroundRow({ proc, onOpen }: { proc: BackgroundProcessRecord; onOpen
 		<button
 			type="button"
 			onClick={onOpen}
-			className="group flex min-h-6 w-full items-center gap-2 rounded-md px-1.5 py-1 text-left transition-hover hover:bg-pi-surface-raised/50"
+			className="group flex min-h-6 w-full items-center gap-2 py-1 text-left transition-hover hover:bg-pi-surface/50"
 		>
 			<StatusGlyph status={proc.status} />
 			<span className="flex size-3.5 shrink-0 items-center justify-center text-pi-text-faint" aria-hidden>

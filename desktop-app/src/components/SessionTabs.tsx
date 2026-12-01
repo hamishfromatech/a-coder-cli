@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Loader2, Plus, X } from "lucide-react";
+import { ChevronDown, Loader2, Plus, X } from "lucide-react";
 import * as rpc from "../lib/rpc";
 import { useTabsStore } from "../stores/tabs-store";
 import { useSessionStore } from "../stores/session-store";
@@ -15,12 +15,13 @@ function TabUnreadDot({ path, active }: { path: string; active: boolean }) {
 	return <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-accent" aria-label={`${unread} unread background updates`} />;
 }
 
-/** Top-of-main session tab strip — the OpenCode-style "open sessions" row.
+/** Session tab strip, mounted inside the titlebar so the app has one top row.
  *  Each tab is a session file; clicking switches the engine, the "+" starts a
  *  new session, and the close button drops the tab (switching to a neighbor, or
  *  starting a new session if it was the last one). Tabs drag to reorder and
- *  close on middle click; ⌘⇧[ / ⌘⇧] cycle like browser tabs. */
-export function SessionTabs() {
+ *  close on middle click; ⌘⇧[ / ⌘⇧] cycle like browser tabs. The active tab
+ *  carries the session-actions caret (rename / pin / fork / delete). */
+export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement) => void }) {
 	const tabs = useTabsStore((s) => s.tabs);
 	const activePath = useTabsStore((s) => s.activePath);
 	const closeTab = useTabsStore((s) => s.closeTab);
@@ -92,8 +93,8 @@ export function SessionTabs() {
 	if (tabs.length === 0) return null;
 
 	return (
-		<div className="relative" aria-busy={busy}>
-			<div className="flex h-9 shrink-0 items-stretch gap-0.5 border-b border-pi-border bg-pi-surface/70 px-1.5 backdrop-blur">
+		<div className="relative flex h-full min-w-0 flex-1 items-center" aria-busy={busy}>
+			<div className="flex h-full min-w-0 flex-1 items-stretch gap-0.5">
 				<div role="tablist" aria-label="Open sessions" className="flex min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto">
 					{tabs.map((tab) => {
 						const active = tab.path === activePath;
@@ -127,9 +128,6 @@ export function SessionTabs() {
 										: "text-pi-text-muted hover:bg-pi-surface-raised/60 hover:text-pi-text"
 								} ${dragPath === tab.path ? "opacity-50" : ""}`}
 							>
-								{active && (
-									<span className="absolute inset-x-1.5 -top-px h-0.5 rounded-full bg-pi-accent" />
-								)}
 								<button
 									type="button"
 									onClick={() => void switchTo(tab.path)}
@@ -148,6 +146,21 @@ export function SessionTabs() {
 										</span>
 									)}
 								</button>
+								{active && onOpenMenu && (
+									<button
+										type="button"
+										onClick={(event) => {
+											event.stopPropagation();
+										onOpenMenu(event.currentTarget);
+									}}
+										disabled={busy}
+										className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-pi-text-faint transition-smooth hover:bg-pi-surface-overlay hover:text-pi-text disabled:cursor-default focus-visible:outline-none"
+										aria-label="Session actions"
+										aria-haspopup="menu"
+									>
+										<ChevronDown className="h-3 w-3" />
+									</button>
+								)}
 								<button
 									type="button"
 									onClick={() => void onClose(tab.path)}

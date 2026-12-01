@@ -577,8 +577,8 @@ export function ExplorerTree({
 
 	return (
 		<div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-			<div className="flex h-8 shrink-0 items-center gap-1.5 border-b border-pi-border px-3">
-				<span className="text-2xs font-semibold uppercase tracking-widest text-pi-text-muted">
+			<div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-pi-border px-3">
+				<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
 					{title}
 				</span>
 				<div className="ml-auto flex items-center gap-0.5">

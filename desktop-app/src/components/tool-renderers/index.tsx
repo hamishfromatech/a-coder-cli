@@ -142,12 +142,33 @@ export const RichToolCall = memo(function RichToolCall({
 		);
 
 	return (
-		<div className="group/tool w-full overflow-hidden rounded-lg border border-pi-border bg-pi-surface/60 transition-smooth hover:bg-pi-surface">
+		<div className="group/tool relative w-full">
+			<span
+				aria-hidden
+				className="absolute bottom-0 left-[7px] top-0 w-px bg-pi-border"
+			/>
 			<button
 				onClick={() => setOpen(!open)}
-				className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left transition-hover"
+				aria-expanded={open}
+				className="flex w-full items-center gap-2 py-1 pl-[26px] pr-1 text-left transition-hover focus-visible:outline-none"
 			>
-				{statusGlyph}
+				<span className="relative -ml-[19px] flex h-4 w-4 shrink-0 items-center justify-center">
+					<span
+						className={`flex items-center justify-center transition-opacity ${
+							open ? "opacity-0" : "opacity-100 group-hover/tool:opacity-0"
+						}`}
+					>
+						{statusGlyph}
+					</span>
+					<ChevronRight
+						aria-hidden
+						className={`absolute h-3 w-3 text-pi-text-muted transition-all ${
+							open
+								? "rotate-90 opacity-100"
+								: "opacity-0 group-hover/tool:opacity-100 group-focus-within/tool:opacity-100"
+						}`}
+					/>
+				</span>
 				<span className="font-mono text-2xs font-medium text-pi-text-secondary">
 					{toolCall.name}
 				</span>
@@ -227,11 +248,6 @@ export const RichToolCall = memo(function RichToolCall({
 						{copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
 					</span>
 				</span>
-				<ChevronRight
-					className={`h-3 w-3 shrink-0 text-pi-text-faint transition-transform ${
-						open ? "rotate-90" : ""
-					}`}
-				/>
 			</button>
 			{computerResult && (
 				<div className="flex items-start gap-2 border-t border-pi-border/60 px-2.5 py-1 text-3xs">
@@ -256,7 +272,7 @@ export const RichToolCall = memo(function RichToolCall({
 				</div>
 			)}
 			{open && (
-				<div className="border-t border-pi-border bg-pi-bg/40">
+				<div className="ml-[26px] border-l border-transparent">
 					{diff ? (
 						<>
 							<div className="flex items-center justify-between px-2.5 pt-1.5">

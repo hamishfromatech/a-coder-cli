@@ -73,14 +73,12 @@ import { AccountSection } from "./panels/widgets/AccountSection";
 import { CustomProvidersSection } from "./panels/widgets/CustomProvidersSection";
 import { LlamaCppSection } from "./panels/widgets/LlamaCppSection";
 import { KeybindingsSection } from "./panels/widgets/KeybindingsSection";
-import { McpServersEditor } from "./panels/widgets/McpServersEditor";
 import { PackagesEditor } from "./panels/widgets/PackagesEditor";
 import { ComputerUseWidget } from "./panels/widgets/ComputerUseWidget";
 import { BrowserSettingsWidget } from "./panels/widgets/BrowserSettingsWidget";
 import { OfficeSection } from "./panels/widgets/OfficeSection";
 import { PathListInput } from "./panels/widgets/PathListInput";
 import { PermissionPoliciesEditor } from "./panels/widgets/PermissionPoliciesEditor";
-import { ResourcesSection } from "./panels/widgets/ResourcesSection";
 import { BenchRunnerSection } from "./panels/widgets/BenchRunnerSection";
 import { VoiceSection } from "./panels/widgets/VoiceSection";
 import { MobileAccessSection } from "./panels/widgets/MobileAccessSection";
@@ -118,7 +116,6 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 	updates: RefreshCw,
 };
 
-const FIRST_LAUNCH_KEY = "a-coder-first-launch-dismissed";
 const HIGHLIGHT_MS = 2200;
 
 function fieldDomId(path: string): string {
@@ -395,7 +392,6 @@ function FieldRow({
 	disabled,
 	settings,
 	onUpdateField,
-	scope,
 	highlighted,
 }: {
 	spec: CliSettingsFieldSpec;
@@ -500,7 +496,7 @@ function FieldRow({
 					/>
 				);
 			case "custom":
-				return renderCustom(spec, value, onChange, settings, onUpdateField, scope);
+				return renderCustom(spec, value, onChange, settings, onUpdateField);
 			default:
 				return null;
 		}
@@ -558,7 +554,6 @@ function renderCustom(
 	onChange: (v: unknown) => void,
 	settings: CliSettings,
 	onUpdateField: (path: string, value: unknown) => void,
-	scope: Scope = "global",
 ): React.ReactNode {
 	switch (spec.widget) {
 		case "theme":
@@ -612,14 +607,6 @@ function renderCustom(
 					onUpdateField={onUpdateField}
 				/>
 			);
-		case "mcpServers":
-			return (
-				<McpServersEditor
-					value={value as Record<string, unknown>[] | undefined}
-					onChange={(v) => onChange(v)}
-					scope={scope}
-				/>
-			);
 		case "permissionPolicies":
 			return (
 				<PermissionPoliciesEditor
@@ -634,8 +621,6 @@ function renderCustom(
 					onChange={(v) => onChange(v as unknown)}
 				/>
 			);
-		case "resources":
-			return <ResourcesSection />;
 		case "benchRunner":
 			return <BenchRunnerSection />;
 		case "completionSound":
@@ -1253,40 +1238,6 @@ function SearchResultsView({
 // First-launch banner
 // ============================================================================
 
-function FirstLaunchBanner({ onDismiss, onGoToAccount }: { onDismiss: () => void; onGoToAccount: () => void }) {
-	return (
-		<div className="mb-4 flex items-start gap-3 rounded-lg border border-pi-accent/30 bg-pi-accent-soft px-4 py-3 transition-smooth hover:bg-pi-accent-soft">
-			<div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-pi-accent text-pi-accent-foreground active-press">
-				<Sparkles className="h-3.5 w-3.5" />
-			</div>
-			<div className="min-w-0 flex-1">
-				<div className="text-xs font-semibold text-pi-text">
-					Welcome to A-Coder
-				</div>
-				<p className="mt-0.5 text-2xs leading-relaxed text-pi-text-secondary">
-					Sign in to an AI provider to start chatting. You can do that any time
-					from the Account section.
-				</p>
-			</div>
-			<div className="flex shrink-0 items-center gap-1.5">
-				<Button
-					variant="primary"
-					size="sm"
-					onClick={onGoToAccount}
-				>
-					Sign in
-				</Button>
-				<IconButton
-					variant="ghost"
-					size="sm"
-					icon={X}
-					onClick={onDismiss}
-					aria-label="Dismiss"
-				/>
-			</div>
-		</div>
-	);
-}
 
 // ============================================================================
 // Main panel — upgraded with better transitions, hover states, and layout polish
@@ -1332,14 +1283,6 @@ export function SettingsPanel({
 	const aliveRef = useRef(true);
 	const searchInputRef = useRef<HTMLInputElement>(null);
 	const bodyRef = useRef<HTMLDivElement>(null);
-	const [showFirstLaunch, setShowFirstLaunch] = useState(() => {
-		try {
-			return localStorage.getItem(FIRST_LAUNCH_KEY) !== "1";
-		} catch {
-			return true;
-		}
-	});
-	const [authEmpty, setAuthEmpty] = useState<boolean | null>(null);
 	const modalRef = useRef<HTMLDivElement>(null);
 	useModalA11y(modalRef, true, onClose);
 
@@ -1406,17 +1349,6 @@ export function SettingsPanel({
 	useEffect(() => {
 		if (!projectAvailable && scope === "project") setScope("global");
 	}, [projectAvailable, scope]);
-
-	// Check auth.json to drive the first-launch banner.
-	useEffect(() => {
-		rpc
-			.readAuthFile()
-			.then((data) => {
-				const keys = Object.keys((data as Record<string, unknown>) ?? {});
-				setAuthEmpty(keys.length === 0);
-			})
-			.catch(() => setAuthEmpty(null));
-	}, []);
 
 	const markSaved = useCallback(() => {
 		if (!aliveRef.current) return;
@@ -1559,14 +1491,6 @@ export function SettingsPanel({
 		return () => window.removeEventListener("keydown", onKey);
 	}, []);
 
-	const dismissFirstLaunch = useCallback(() => {
-		setShowFirstLaunch(false);
-		try {
-			localStorage.setItem(FIRST_LAUNCH_KEY, "1");
-		} catch {
-			// ignore
-		}
-	}, []);
 
 	const handleSaved = useCallback(() => {
 		if (pendingSave.current) clearTimeout(pendingSave.current.timer);
@@ -1612,7 +1536,6 @@ export function SettingsPanel({
 		}
 	}, []);
 
-	const showBanner = showFirstLaunch && authEmpty === true && !searching;
 	const headerTitle = searching
 		? "Search results"
 		: (section?.label ?? "Settings");
@@ -1634,20 +1557,23 @@ export function SettingsPanel({
 					{/* =================== Left nav =================== */}
 					<nav
 						aria-label="Settings sections"
-						className="flex w-60 shrink-0 flex-col overflow-y-auto border-r border-pi-border px-3 py-5"
+						className="flex w-60 shrink-0 flex-col overflow-y-auto border-r border-pi-border px-4 py-5"
 					>
-						<div className="mb-4 px-1 text-2xs font-semibold uppercase tracking-wider text-pi-text-faint">
+						<div className="mb-4 font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
 							Settings
 						</div>
 
-						{/* Scope toggle */}
-						<div className="mb-2 flex gap-0.5 rounded-md bg-pi-surface-raised p-0.5 shadow-ring">
+						{/* Scope: two text tabs, current one ruled. */}
+						<div className="mb-1 flex items-center gap-4" role="tablist" aria-label="Settings scope">
 							{(["global", "project"] as const).map((value) => {
 								const disabled = value === "project" && !projectAvailable;
+								const active = scope === value;
 								return (
 									<button
 										key={value}
 										type="button"
+										role="tab"
+										aria-selected={active}
 										onClick={() => changeScope(value)}
 										disabled={disabled}
 										title={
@@ -1657,10 +1583,10 @@ export function SettingsPanel({
 													? "Settings for every project"
 													: "Settings for this project only"
 										}
-										className={`flex h-6 flex-1 items-center justify-center rounded text-3xs font-semibold uppercase tracking-wider transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 ${
-											scope === value
-												? "bg-pi-accent text-pi-accent-foreground shadow-sm hover:bg-pi-accent-hover"
-												: "text-pi-text-muted hover:bg-pi-surface-overlay hover:text-pi-text"
+										className={`-mb-px pb-1 font-mono text-3xs uppercase tracking-[0.16em] transition-colors focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 ${
+											active
+												? "border-b border-pi-accent text-pi-text"
+												: "border-b border-transparent text-pi-text-faint hover:text-pi-text-muted"
 										}`}
 									>
 										{value === "global" ? "Global" : "Project"}
@@ -1668,20 +1594,20 @@ export function SettingsPanel({
 								);
 							})}
 						</div>
-						<p className="mb-4 px-1 text-3xs leading-relaxed text-pi-text-faint">
+						<p className="mb-2 text-3xs leading-relaxed text-pi-text-faint">
 							{scope === "global"
 								? "Applies everywhere."
 								: "Overrides Global for this project."}
 						</p>
 
 						{/* Grouped nav items */}
-						<div className="space-y-4">
+						<div>
 							{navGroups.map((group) => (
 								<div key={group.label}>
-									<div className="mb-1 px-1 text-3xs font-semibold uppercase tracking-[0.14em] text-pi-text-faint">
+									<div className="mb-1 mt-4 border-t border-pi-border/60 pt-3 font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
 										{group.label}
 									</div>
-									<div className="space-y-0.5">
+									<div>
 										{group.items.map(({ id, label }) => {
 											const Icon = NAV_ICONS[id] ?? SettingsIcon;
 											const active = activeNavId === id;
@@ -1691,23 +1617,20 @@ export function SettingsPanel({
 													type="button"
 													onClick={() => selectNav(id)}
 													aria-current={active ? "page" : undefined}
-													className={`relative flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
-														active
-															? "bg-pi-surface-raised text-pi-text"
-															: "text-pi-text-muted hover:bg-pi-surface-raised hover:text-pi-text"
+													className={`relative flex w-full items-center gap-2 py-1.5 pl-2 pr-1 text-left transition-colors focus-visible:outline-none hover:bg-pi-surface/40 ${
+														active ? "text-pi-text" : "text-pi-text-muted hover:text-pi-text"
 													}`}
 												>
 													{active && (
-														<span className="absolute left-0 top-1/2 h-4 w-0.5 -translate-y-1/2 rounded-full bg-pi-accent" />
+														<span className="absolute inset-y-1 left-0 w-px bg-pi-accent" />
 													)}
+													{!active && <span className="absolute inset-y-1 left-0 w-px bg-transparent" />}
 													<Icon
-														className={`h-4 w-4 shrink-0 transition-smooth ${
-															active
-																? "text-pi-accent"
-																: "text-pi-text-muted"
+														className={`h-3.5 w-3.5 shrink-0 ${
+															active ? "text-pi-text" : "text-pi-text-faint"
 														}`}
 													/>
-													<span className="truncate text-xs font-medium">
+													<span className={`truncate text-xs ${active ? "font-medium" : ""}`}>
 														{label}
 													</span>
 												</button>
@@ -1724,7 +1647,7 @@ export function SettingsPanel({
 						{/* Header */}
 						<div className="flex shrink-0 items-center justify-between gap-4 border-b border-pi-border px-6 py-4">
 							<div className="min-w-0">
-								<h2 className="text-[15px] font-semibold tracking-tight">
+								<h2 className="font-serif text-[22px] leading-tight tracking-tight text-pi-text">
 									{headerTitle}
 								</h2>
 								{headerDescription && (
@@ -1762,7 +1685,7 @@ export function SettingsPanel({
 										placeholder="Search all settings…"
 										aria-label="Search all settings"
 										aria-keyshortcuts="/"
-										className="w-60 rounded-md bg-pi-surface-raised py-1.5 pl-8 pr-8 text-xs text-pi-text placeholder:text-pi-text-faint shadow-ring transition-smooth focus:shadow-focus focus:outline-none"
+										className="w-60 border-b border-pi-border bg-transparent py-1.5 pl-7 pr-8 text-xs text-pi-text placeholder:text-pi-text-faint transition-colors focus:border-pi-text-muted focus:outline-none"
 									/>
 									{search ? (
 										<button
@@ -1813,21 +1736,13 @@ export function SettingsPanel({
 								/>
 							) : (
 								<>
-									{showBanner && (
-										<FirstLaunchBanner
-											onDismiss={dismissFirstLaunch}
-											onGoToAccount={() => selectNav("account")}
-										/>
-									)}
 									{sections.map((s, index) => (
 										<div
 											key={s.id}
 											id={sectionDomId(s.id)}
-											className={`scroll-mt-6 space-y-6 rounded-lg transition-smooth ${
-												highlightSectionId === s.id
-													? "ring-2 ring-pi-accent/50"
-													: ""
-											}`}
+											className={`scroll-mt-6 space-y-6 transition-smooth ${
+												index > 0 ? "mt-8 border-t border-pi-border pt-7" : ""
+											} ${highlightSectionId === s.id ? "ring-2 ring-pi-accent/50" : ""}`}
 										>
 											{isMergedPage && index > 0 && (
 												<header className="pt-2">
@@ -1847,9 +1762,7 @@ export function SettingsPanel({
 												<CustomProvidersSection />
 											) : s.id === "keybindings" ? (
 												<KeybindingsSection />
-											) : s.id === "resources" ? (
-												<ResourcesSection search={search} />
-											) : s.id === "voice" ? (
+																			) : s.id === "voice" ? (
 												<VoiceSection />
 											) : s.id === "mobile" ? (
 												<MobileAccessSection />

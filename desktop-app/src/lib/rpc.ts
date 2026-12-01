@@ -1952,6 +1952,25 @@ export async function resolveResources(cwd?: string): Promise<ResolvedPaths> {
 	return raw?.data ?? { extensions: [], skills: [], prompts: [], themes: [] };
 }
 
+export interface SkillDetail {
+	path: string;
+	enabled: boolean;
+	name: string;
+	description: string;
+	source: string;
+	scope: string;
+	origin: string;
+}
+
+/** Skills with display metadata for the Capabilities surface. Reads each
+ *  skill's SKILL.md header in Rust so the list shows real names. */
+export async function listSkillDetails(cwd?: string | null): Promise<SkillDetail[]> {
+	const raw = (await invoke("list_skill_details", { args: { cwd: cwd ?? undefined } })) as
+		| SkillDetail[]
+		| null;
+	return raw ?? [];
+}
+
 export async function listPackages(cwd?: string): Promise<ConfiguredPackage[]> {
 	const raw = (await invoke("list_packages", { args: { cwd } })) as {
 		success?: boolean;

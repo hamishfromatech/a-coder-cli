@@ -24,14 +24,14 @@ export function SidebarProjects({
 	};
 
 	return (
-		<div className="space-y-0.5">
+		<div>
 			{recentProjects.length === 0 ? (
 				<button
 					onClick={() => {
 						triggerHaptic("selection");
 						onAdd();
 					}}
-					className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex w-full items-center gap-2 border-b border-pi-border/40 py-2 pl-2 pr-1 text-left text-xs text-pi-text-muted transition-hover hover:text-pi-text focus-visible:outline-none"
 				>
 					<FolderPlus className="h-3.5 w-3.5 shrink-0" />
 					Add folder…
@@ -45,10 +45,16 @@ export function SidebarProjects({
 							<div
 								key={path}
 								aria-busy={opening}
-								className={`group/proj flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
-									isActive ? "bg-pi-accent-soft" : "hover:bg-pi-surface-raised"
-								} ${pending && !opening ? "opacity-60" : ""}`}
+								className={`group/proj relative flex cursor-pointer items-center gap-2 border-b border-pi-border/40 py-2 pl-2 pr-1 transition-colors focus-visible:outline-none hover:bg-pi-surface/40 ${
+									pending && !opening ? "opacity-60" : ""
+								}`}
 							>
+								{isActive && (
+									<span
+										aria-hidden
+										className="absolute inset-y-1 left-0 w-px bg-pi-accent"
+									/>
+								)}
 								<button
 									type="button"
 									disabled={Boolean(pending)}
@@ -63,14 +69,14 @@ export function SidebarProjects({
 										<Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-pi-accent" />
 									) : (
 										<Folder
-											className={`h-3.5 w-3.5 shrink-0 ${
-												isActive ? "text-pi-accent" : "text-pi-text-muted"
+											className={`h-3 w-3 shrink-0 ${
+												isActive ? "text-pi-accent" : "text-pi-text-faint"
 											}`}
 										/>
 									)}
 									<span
-										className={`truncate text-xs font-medium ${
-											isActive ? "text-pi-accent" : "text-pi-text"
+										className={`truncate text-xs ${
+											isActive ? "font-medium text-pi-text" : "text-pi-text-muted"
 										}`}
 									>
 										{opening ? "Opening…" : displayName(path)}
@@ -98,7 +104,7 @@ export function SidebarProjects({
 							triggerHaptic("selection");
 							onAdd();
 						}}
-						className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="flex w-full items-center gap-2 py-2 pl-2 pr-1 text-left text-xs text-pi-text-faint transition-hover hover:text-pi-text focus-visible:outline-none"
 					>
 						<FolderPlus className="h-3.5 w-3.5 shrink-0" />
 						Add folder…
