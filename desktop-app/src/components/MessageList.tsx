@@ -623,7 +623,7 @@ function UserMessageItem({
 	const images = extractUserImages(message);
 
 	return (
-		<div className="flex max-w-[min(88%,42rem)] flex-col items-end gap-1.5">
+		<div className="flex max-w-[88%] flex-col items-end gap-1.5">
 			<div className="group/msg flex min-w-0 max-w-full flex-col items-end">
 				<MessageTimestamp timestamp={message.timestamp} align="end" className="pr-1" />
 				<div className="flex max-w-full items-start justify-end gap-2">

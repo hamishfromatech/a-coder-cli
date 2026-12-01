@@ -81,7 +81,7 @@ export function QueuePanel({ onSend }: QueuePanelProps) {
 	};
 
 	return (
-		<div className="chat-composer-column pb-1.5">
+		<div className="chat-column pb-1.5">
 			<div className="rounded-xl border border-pi-border bg-pi-surface/70 backdrop-blur transition-smooth">
 				<button
 					type="button"

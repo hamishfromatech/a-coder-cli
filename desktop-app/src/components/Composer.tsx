@@ -683,7 +683,7 @@ export function Composer() {
 				}}
 			/>
 
-			<div className="chat-composer-column relative">
+			<div className="chat-column relative">
 				<div className="pi-composer-fade pointer-events-none absolute inset-x-0 -top-4 h-8 rounded-t-2xl" />
 				<ComposerBreadcrumb />
 				<div
