@@ -18,6 +18,7 @@ import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { shortHash } from "../utils/hash.ts";
 import { headersToRecord } from "../utils/headers.ts";
 import { getPiUserAgent } from "../utils/pi-user-agent.ts";
+import { markThinkingCompleted, markThinkingStarted } from "../utils/reasoning-timing.ts";
 import { extractRetryAfterMs } from "../utils/retry.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
 import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
@@ -575,6 +576,7 @@ async function consumeChatStream(
 			return;
 		}
 		if (block.type === "thinking") {
+			markThinkingCompleted(block);
 			stream.push({
 				type: "thinking_end",
 				contentIndex: blockIndex(),
@@ -648,6 +650,7 @@ async function consumeChatStream(
 					if (!currentBlock || currentBlock.type !== "thinking") {
 						finishCurrentBlock(currentBlock);
 						currentBlock = { type: "thinking", thinking: "" };
+						markThinkingStarted(currentBlock);
 						output.content.push(currentBlock);
 						stream.push({ type: "thinking_start", contentIndex: blockIndex(), partial: output });
 					}

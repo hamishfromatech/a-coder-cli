@@ -1031,11 +1031,15 @@ describe("openai-completions tool_choice", () => {
 
 		expect(response.content).toHaveLength(6);
 		expect(response.content[0]).toEqual({ type: "text", text: "answer 1 answer 2\n" });
-		expect(response.content[1]).toEqual({
+		expect(response.content[1]).toMatchObject({
 			type: "thinking",
 			thinking: "think 1 think 2",
 			thinkingSignature: "reasoning_content",
 		});
+		const streamedThinking = response.content[1];
+		if (streamedThinking.type !== "thinking") throw new Error("expected a thinking block");
+		expect(streamedThinking.startedAt).toBeTypeOf("number");
+		expect(streamedThinking.completedAt).toBeTypeOf("number");
 		const readCall = response.content[2];
 		const grepCall = response.content[3];
 		const listCall = response.content[4];
@@ -1254,13 +1258,16 @@ describe("openai-completions tool_choice", () => {
 			{ apiKey: "test" },
 		).result();
 
-		expect(response.content).toEqual([
-			{
-				type: "thinking",
-				thinking: "think",
-				thinkingSignature: "reasoning_content",
-			},
-		]);
+		expect(response.content).toHaveLength(1);
+		expect(response.content[0]).toMatchObject({
+			type: "thinking",
+			thinking: "think",
+			thinkingSignature: "reasoning_content",
+		});
+		const thinkingBlock = response.content[0];
+		if (thinkingBlock.type !== "thinking") throw new Error("expected a thinking block");
+		expect(thinkingBlock.startedAt).toBeTypeOf("number");
+		expect(thinkingBlock.completedAt).toBeTypeOf("number");
 	});
 
 	it("keeps non-OpenCode Go reasoning deltas on the original reasoning field", async () => {
@@ -1281,13 +1288,12 @@ describe("openai-completions tool_choice", () => {
 			{ apiKey: "test" },
 		).result();
 
-		expect(response.content).toEqual([
-			{
-				type: "thinking",
-				thinking: "think",
-				thinkingSignature: "reasoning",
-			},
-		]);
+		expect(response.content).toHaveLength(1);
+		expect(response.content[0]).toMatchObject({
+			type: "thinking",
+			thinking: "think",
+			thinkingSignature: "reasoning",
+		});
 	});
 
 	it("replays OpenCode Go reasoning thinking blocks as reasoning_content", () => {

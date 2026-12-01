@@ -43,6 +43,7 @@ export * from "./utils/event-stream.ts";
 export * from "./utils/identity.ts";
 export * from "./utils/json-parse.ts";
 export * from "./utils/overflow.ts";
+export * from "./utils/reasoning-timing.ts";
 export * from "./utils/retry.ts";
 export * from "./utils/streaming-json.ts";
 export { contentText, getSystemMessageText, renderSystemMessageUpdate } from "./utils/text.ts";

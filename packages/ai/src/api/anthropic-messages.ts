@@ -28,6 +28,7 @@ import type {
 	StreamFunction,
 	StreamOptions,
 	TextContent,
+	ThinkingContent,
 	Tool,
 	ToolResultMessage,
 } from "../types.ts";
@@ -44,6 +45,7 @@ import {
 import { getPiUserAgent } from "../utils/pi-user-agent.ts";
 import { getProviderEnvValue } from "../utils/provider-env.ts";
 import { retryProviderRequest } from "../utils/provider-retry.ts";
+import { markThinkingCompleted, markThinkingStarted } from "../utils/reasoning-timing.ts";
 import { extractRetryAfterMs } from "../utils/retry.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
 import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
@@ -644,20 +646,24 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 						openBlocks.set(event.index, { contentIndex: output.content.length - 1 });
 						stream.push({ type: "text_start", contentIndex: output.content.length - 1, partial: output });
 					} else if (event.content_block.type === "thinking") {
-						output.content.push({
+						const thinkingBlock: ThinkingContent = {
 							type: "thinking",
 							thinking: event.content_block.thinking ?? "",
 							thinkingSignature: event.content_block.signature ?? "",
-						});
+						};
+						markThinkingStarted(thinkingBlock);
+						output.content.push(thinkingBlock);
 						openBlocks.set(event.index, { contentIndex: output.content.length - 1 });
 						stream.push({ type: "thinking_start", contentIndex: output.content.length - 1, partial: output });
 					} else if (event.content_block.type === "redacted_thinking") {
-						output.content.push({
+						const thinkingBlock: ThinkingContent = {
 							type: "thinking",
 							thinking: "[Reasoning redacted]",
 							thinkingSignature: event.content_block.data,
 							redacted: true,
-						});
+						};
+						markThinkingStarted(thinkingBlock);
+						output.content.push(thinkingBlock);
 						openBlocks.set(event.index, { contentIndex: output.content.length - 1 });
 						stream.push({ type: "thinking_start", contentIndex: output.content.length - 1, partial: output });
 					} else if (event.content_block.type === "tool_use") {
@@ -726,6 +732,7 @@ export const stream: StreamFunction<"anthropic-messages", AnthropicOptions> = (
 								partial: output,
 							});
 						} else if (block.type === "thinking") {
+							markThinkingCompleted(block);
 							stream.push({
 								type: "thinking_end",
 								contentIndex: index,

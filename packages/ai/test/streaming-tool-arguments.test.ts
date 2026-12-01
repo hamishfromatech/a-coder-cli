@@ -318,7 +318,7 @@ const PATHS: readonly Path[] = [
 /** Own keys a content block may carry; anything else is stream state leaking into partial messages. */
 const BLOCK_KEYS: Record<string, readonly string[]> = {
 	text: ["type", "text", "textSignature"],
-	thinking: ["type", "thinking", "thinkingSignature", "redacted"],
+	thinking: ["type", "thinking", "thinkingSignature", "redacted", "startedAt", "completedAt"],
 	toolCall: ["type", "id", "name", "arguments", "argumentsError", "thoughtSignature", "namespace"],
 };
 

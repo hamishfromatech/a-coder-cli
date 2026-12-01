@@ -497,6 +497,10 @@ export interface ThinkingContent {
 	type: "thinking";
 	thinking: string;
 	thinkingSignature?: string; // Provider-specific opaque or serialized reasoning replay data
+	/** Epoch ms when the provider opened this reasoning block. */
+	startedAt?: number;
+	/** Epoch ms when the provider closed this reasoning block. */
+	completedAt?: number;
 	/** When true, the thinking content was redacted by safety filters. The opaque
 	 *  encrypted payload is stored in `thinkingSignature` so it can be passed back
 	 *  to the API for multi-turn continuity. */

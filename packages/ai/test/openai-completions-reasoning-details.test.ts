@@ -120,7 +120,7 @@ describe("openai-completions reasoning_details streaming", () => {
 
 		const assistantMessage = await runOpenAICompletionsStream();
 		const thinking = assistantMessage.content.find((block) => block.type === "thinking");
-		expect(thinking).toEqual({
+		expect(thinking).toMatchObject({
 			type: "thinking",
 			thinking: "",
 			thinkingSignature: JSON.stringify([reasoningDetail]),
@@ -169,7 +169,7 @@ describe("openai-completions reasoning_details streaming", () => {
 		const assistantMessage = await runOpenAICompletionsStream();
 		const expectedReasoningDetails = [signedReasoningTextDetail, reasoningDetail, reasoningSummaryDetail];
 		const thinking = assistantMessage.content.find((block) => block.type === "thinking");
-		expect(thinking).toEqual({
+		expect(thinking).toMatchObject({
 			type: "thinking",
 			thinking: signedReasoningTextDetail.text,
 			thinkingSignature: JSON.stringify(expectedReasoningDetails),
@@ -238,7 +238,7 @@ describe("openai-completions reasoning_details streaming", () => {
 
 		const assistantMessage = await runOpenAICompletionsStream();
 		const thinking = assistantMessage.content.find((block) => block.type === "thinking");
-		expect(thinking).toEqual({
+		expect(thinking).toMatchObject({
 			type: "thinking",
 			thinking: "",
 			thinkingSignature: JSON.stringify(expectedReasoningDetails),

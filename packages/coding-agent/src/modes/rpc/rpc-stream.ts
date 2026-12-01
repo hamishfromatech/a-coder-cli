@@ -215,7 +215,7 @@ export class RpcSessionEventStream {
 					),
 				];
 			}
-			if (assistant.type === "toolcall_end") {
+			if (assistant.type === "toolcall_end" || assistant.type === "thinking_end") {
 				return [
 					this.envelope(
 						{
@@ -227,8 +227,9 @@ export class RpcSessionEventStream {
 					),
 				];
 			}
-			// start/text_start/text_end/thinking_start/thinking_end/toolcall_start/
-			// toolcall_delta carry no information the deltas + final message lack.
+			// start/text_start/text_end/thinking_start/toolcall_start/toolcall_delta
+			// carry no information the deltas + final message lack. thinking_end does:
+			// its block is closed and carries the reasoning timing.
 			return [];
 		}
 

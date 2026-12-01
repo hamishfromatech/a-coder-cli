@@ -30,6 +30,7 @@ import type {
 } from "../types.ts";
 import type { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { shortHash } from "../utils/hash.ts";
+import { markThinkingCompleted, markThinkingStarted } from "../utils/reasoning-timing.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
 import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
 import {
@@ -456,6 +457,7 @@ export async function processResponsesStream<TApi extends Api>(
 	const createSlot = (outputIndex: number, item: ResponseOutputItem): ResponsesOutputSlot | undefined => {
 		if (item.type === "reasoning") {
 			const block: ThinkingContent = { type: "thinking", thinking: "" };
+			markThinkingStarted(block);
 			output.content.push(block);
 			const slot = {
 				type: "thinking",
@@ -673,6 +675,7 @@ export async function processResponsesStream<TApi extends Api>(
 				slot.block.thinking = summaryText || contentText || slot.block.thinking;
 				slot.block.thinkingSignature = JSON.stringify(item);
 				reasoningBlocksById.set(item.id, slot.block);
+				markThinkingCompleted(slot.block);
 				stream.push({
 					type: "thinking_end",
 					contentIndex: slot.contentIndex,

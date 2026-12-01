@@ -415,14 +415,18 @@ describe("Anthropic raw SSE parsing", () => {
 		});
 		const result = await stream.result();
 
-		expect(result.content).toEqual([
-			{ type: "text", text: "Initial text plus delta" },
-			{
-				type: "thinking",
-				thinking: "Initial thinking plus delta",
-				thinkingSignature: "initial signature plus delta",
-			},
-		]);
+		expect(result.content[0]).toEqual({ type: "text", text: "Initial text plus delta" });
+		expect(result.content[1]).toMatchObject({
+			type: "thinking",
+			thinking: "Initial thinking plus delta",
+			thinkingSignature: "initial signature plus delta",
+		});
+		expect(result.content).toHaveLength(2);
+		const thinkingBlock = result.content[1];
+		if (thinkingBlock.type !== "thinking") throw new Error("expected a thinking block");
+		expect(thinkingBlock.startedAt).toBeTypeOf("number");
+		expect(thinkingBlock.completedAt).toBeTypeOf("number");
+		expect(thinkingBlock.completedAt!).toBeGreaterThanOrEqual(thinkingBlock.startedAt!);
 	});
 
 	it("preserves refusal stop details from message_delta", async () => {
