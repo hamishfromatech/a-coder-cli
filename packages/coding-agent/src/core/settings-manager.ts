@@ -330,6 +330,7 @@ export interface Settings {
 	retry?: RetrySettings;
 	hideThinkingBlock?: boolean;
 	showCacheMissNotices?: boolean; // default: false - show cache cost and provider recovery notices
+	diffusionVisuals?: boolean; // default: false - stream Inception/Mercury diffusion refinement steps in place
 	externalEditor?: string; // Command for Ctrl+G external editor; takes precedence over VISUAL/EDITOR
 	statusLine?: string; // Shell command whose first stdout line renders as an extra footer row (JSON context on stdin)
 	shellPath?: string; // Custom shell path (e.g., for Cygwin users on Windows); supports leading ~ expansion
@@ -1442,6 +1443,10 @@ export class SettingsManager {
 		return this.settings.showCacheMissNotices ?? false;
 	}
 
+	getDiffusionVisuals(): boolean {
+		return this.settings.diffusionVisuals ?? false;
+	}
+
 	getExternalEditorCommand(): string {
 		const configuredEditor = this.settings.externalEditor;
 		if (typeof configuredEditor === "string" && configuredEditor.trim() !== "") {
@@ -1472,6 +1477,12 @@ export class SettingsManager {
 	setShowCacheMissNotices(show: boolean): void {
 		this.globalSettings.showCacheMissNotices = show;
 		this.markModified("showCacheMissNotices");
+		this.save();
+	}
+
+	setDiffusionVisuals(enabled: boolean): void {
+		this.globalSettings.diffusionVisuals = enabled;
+		this.markModified("diffusionVisuals");
 		this.save();
 	}
 

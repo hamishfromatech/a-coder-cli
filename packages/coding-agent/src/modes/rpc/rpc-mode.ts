@@ -1296,6 +1296,11 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				return success(id, "set_follow_up_mode");
 			}
 
+			case "set_diffusion_visuals": {
+				session.setDiffusionVisualsEnabled(command.enabled);
+				return success(id, "set_diffusion_visuals");
+			}
+
 			// =================================================================
 			// Compaction
 			// =================================================================

@@ -69,6 +69,7 @@ export interface SettingsConfig {
 	blockImages: boolean;
 	enableSkillCommands: boolean;
 	computerUse: boolean;
+	diffusionVisuals: boolean;
 	steeringMode: "all" | "one-at-a-time";
 	followUpMode: "all" | "one-at-a-time";
 	transport: Transport;
@@ -113,6 +114,7 @@ export interface SettingsCallbacks {
 	onBlockImagesChange: (blocked: boolean) => void;
 	onEnableSkillCommandsChange: (enabled: boolean) => void;
 	onComputerUseChange: (enabled: boolean) => void;
+	onDiffusionVisualsChange: (enabled: boolean) => void;
 	onSteeringModeChange: (mode: "all" | "one-at-a-time") => void;
 	onFollowUpModeChange: (mode: "all" | "one-at-a-time") => void;
 	onTransportChange: (transport: Transport) => void;
@@ -620,6 +622,14 @@ export class SettingsSelectorComponent extends Container {
 				values: ["true", "false"],
 			},
 			{
+				id: "diffusion-visuals",
+				label: "Diffusion visuals",
+				description:
+					"Show Inception Mercury refining its answer in place (streams denoising steps; no effect on other models)",
+				currentValue: config.diffusionVisuals ? "true" : "false",
+				values: ["true", "false"],
+			},
+			{
 				id: "mermaid-rendering",
 				label: "Mermaid diagrams",
 				description: "Render Mermaid code blocks as Unicode diagrams",
@@ -1008,6 +1018,9 @@ export class SettingsSelectorComponent extends Container {
 						break;
 					case "hide-thinking":
 						callbacks.onHideThinkingBlockChange(newValue === "true");
+						break;
+					case "diffusion-visuals":
+						callbacks.onDiffusionVisualsChange(newValue === "true");
 						break;
 					case "mermaid-rendering":
 						callbacks.onMermaidRenderingModeChange(newValue as MermaidRenderingMode);

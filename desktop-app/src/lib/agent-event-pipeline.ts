@@ -228,8 +228,9 @@ function applyAssistantDelta(event: {
 	contentIndex: number;
 	kind: "text" | "thinking";
 	delta: string;
+	replace?: boolean;
 }): void {
-	if (!event.delta) return;
+	if (!event.delta && !event.replace) return;
 	if (!assistantStream || assistantStream.messageId !== event.messageId) {
 		// The stream start was dropped (e.g. it landed during a history fetch).
 		// Continue from the in-flight slice, if one is already painted.
@@ -242,8 +243,10 @@ function applyAssistantDelta(event: {
 	const index = Math.max(0, event.contentIndex);
 	const block = content[index] as { type?: string; text?: string; thinking?: string } | undefined;
 	if (event.kind === "text") {
-		if (block?.type === "text") block.text = (block.text ?? "") + event.delta;
-		else content[index] = { type: "text", text: event.delta } as never;
+		// A diffusion refinement step replaces the text instead of appending.
+		const text = event.replace ? event.delta : (block?.text ?? "") + event.delta;
+		if (block?.type === "text") block.text = text;
+		else content[index] = { type: "text", text } as never;
 	} else {
 		if (block?.type === "thinking") block.thinking = (block.thinking ?? "") + event.delta;
 		else content[index] = { type: "thinking", thinking: event.delta } as never;

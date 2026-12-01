@@ -120,6 +120,27 @@ describe("SettingsManager", () => {
 		});
 	});
 
+	describe("diffusionVisuals", () => {
+		it("defaults to off and round-trips through settings.json", async () => {
+			const manager = SettingsManager.create(projectDir, agentDir);
+			expect(manager.getDiffusionVisuals()).toBe(false);
+
+			manager.setDiffusionVisuals(true);
+			const settingsPath = join(agentDir, "settings.json");
+			let persisted = false;
+			for (let attempt = 0; attempt < 50 && !persisted; attempt++) {
+				await new Promise((resolve) => setTimeout(resolve, 20));
+				try {
+					persisted = JSON.parse(readFileSync(settingsPath, "utf8")).diffusionVisuals === true;
+				} catch {
+					// not written yet
+				}
+			}
+			expect(persisted).toBe(true);
+			expect(SettingsManager.create(projectDir, agentDir).getDiffusionVisuals()).toBe(true);
+		});
+	});
+
 	beforeEach(() => {
 		// Clean up and create fresh directories
 		if (existsSync(testDir)) {

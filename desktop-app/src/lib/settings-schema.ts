@@ -72,7 +72,8 @@ export interface CliSettingsFieldSpec {
 		| "autoCompaction"
 		| "autoRetry"
 		| "cronModel"
-		| "cronDurable";
+		| "cronDurable"
+		| "diffusionVisuals";
 	/** If true, this field is tucked behind a per-card "Show advanced" disclosure */
 	advanced?: boolean;
 }
@@ -407,6 +408,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 				label: "Hide the AI's working notes",
 				hint: "Don't show the step-by-step thinking behind each reply.",
 				kind: "toggle",
+			},
+			{
+				path: "diffusionVisuals",
+				label: "Diffusion visuals",
+				hint: "On Inception Mercury, watch the answer refine itself in place. Other models are unaffected.",
+				kind: "toggle",
+				runtimeSync: "diffusionVisuals",
 			},
 			{
 				path: "autocompleteMaxVisible",
@@ -1103,6 +1111,9 @@ export function applyRuntimeSync(path: string, value: unknown): void {
 			return;
 		case "cron.durable":
 			void rpc.setCronDurableRuns(Boolean(value)).catch(() => {});
+			return;
+		case "diffusionVisuals":
+			void rpc.setDiffusionVisuals(Boolean(value)).catch(() => {});
 			return;
 	}
 }

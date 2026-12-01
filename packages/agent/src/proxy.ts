@@ -36,7 +36,7 @@ class ProxyMessageEventStream extends EventStream<AssistantMessageEvent, Assista
 export type ProxyAssistantMessageEvent =
 	| { type: "start" }
 	| { type: "text_start"; contentIndex: number }
-	| { type: "text_delta"; contentIndex: number; delta: string }
+	| { type: "text_delta"; contentIndex: number; delta: string; replace?: boolean }
 	| { type: "text_end"; contentIndex: number; contentSignature?: string }
 	| { type: "thinking_start"; contentIndex: number }
 	| { type: "thinking_delta"; contentIndex: number; delta: string }
@@ -68,6 +68,7 @@ type ProxySerializableStreamOptions = Pick<
 	| "transport"
 	| "thinkingBudgets"
 	| "maxRetryDelayMs"
+	| "diffusion"
 >;
 
 export interface ProxyStreamOptions extends ProxySerializableStreamOptions {
@@ -110,6 +111,7 @@ function buildProxyRequestOptions(options: ProxyStreamOptions): ProxySerializabl
 		transport: options.transport,
 		thinkingBudgets: options.thinkingBudgets,
 		maxRetryDelayMs: options.maxRetryDelayMs,
+		diffusion: options.diffusion,
 	};
 }
 
@@ -274,11 +276,18 @@ function processProxyEvent(
 		case "text_delta": {
 			const content = partial.content[proxyEvent.contentIndex];
 			if (content?.type === "text") {
-				content.text += proxyEvent.delta;
+				// A `replace` delta carries the new full text because the proxy
+				// strips `partial` to save bandwidth.
+				if (proxyEvent.replace) {
+					content.text = proxyEvent.delta;
+				} else {
+					content.text += proxyEvent.delta;
+				}
 				return {
 					type: "text_delta",
 					contentIndex: proxyEvent.contentIndex,
-					delta: proxyEvent.delta,
+					delta: proxyEvent.replace ? "" : proxyEvent.delta,
+					...(proxyEvent.replace ? { replace: true } : {}),
 					partial,
 				};
 			}

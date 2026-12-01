@@ -36,6 +36,14 @@ interface RpcStreamOptions {
 
 type Frame = Record<string, unknown>;
 
+/** Full text of a streamed text block at an event, used when a delta is a rewrite. */
+function textAt(message: unknown, contentIndex: number): string {
+	const content = (message as { content?: unknown[] } | undefined)?.content;
+	const block = Array.isArray(content) ? content[contentIndex] : undefined;
+	const text = block as { type?: string; text?: unknown } | undefined;
+	return text?.type === "text" && typeof text.text === "string" ? text.text : "";
+}
+
 /** Event types whose latency matters or that mark a structural boundary. */
 const IMMEDIATE_EVENTS = new Set([
 	"agent_start",
@@ -183,19 +191,25 @@ export class RpcSessionEventStream {
 			if (!delta) return [this.envelope(event, override)];
 			const messageId = this.assistantMessageIds.get(sessionKey) ?? "";
 			const assistant = event.assistantMessageEvent as
-				| { type?: string; contentIndex?: number; delta?: string }
+				| { type?: string; contentIndex?: number; delta?: string; replace?: boolean; partial?: unknown }
 				| undefined;
 			if (!assistant)
 				return [this.envelope({ type: "message_snapshot", messageId, message: event.message }, override)];
 			if (assistant.type === "text_delta" || assistant.type === "thinking_delta") {
+				const contentIndex = assistant.contentIndex ?? 0;
+				// A rewrite has no appended suffix, so send the block's new full text
+				// and let the client replace instead of append.
+				const replacement =
+					assistant.type === "text_delta" && assistant.replace ? textAt(event.message, contentIndex) : undefined;
 				return [
 					this.envelope(
 						{
 							type: "message_delta",
 							messageId,
-							contentIndex: assistant.contentIndex ?? 0,
+							contentIndex,
 							kind: assistant.type === "text_delta" ? "text" : "thinking",
-							delta: assistant.delta ?? "",
+							delta: replacement ?? assistant.delta ?? "",
+							...(replacement === undefined ? {} : { replace: true }),
 						},
 						override,
 					),

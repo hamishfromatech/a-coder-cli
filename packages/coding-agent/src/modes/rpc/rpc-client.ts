@@ -305,6 +305,13 @@ export class RpcClient {
 	}
 
 	/**
+	 * Set Inception diffusion visualisation (rewrite streamed text in place).
+	 */
+	async setDiffusionVisuals(enabled: boolean): Promise<void> {
+		await this.send({ type: "set_diffusion_visuals", enabled });
+	}
+
+	/**
 	 * Compact session context.
 	 */
 	async compact(customInstructions?: string): Promise<CompactionResult> {

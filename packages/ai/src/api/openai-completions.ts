@@ -36,6 +36,7 @@ import type {
 	ToolCall,
 	ToolResultMessage,
 } from "../types.ts";
+import { resolveCumulativeContent } from "../utils/diffusion-content.ts";
 import { formatProviderError, normalizeProviderError } from "../utils/error-body.ts";
 import { AssistantMessageEventStream } from "../utils/event-stream.ts";
 import { shortHash } from "../utils/hash.ts";
@@ -193,6 +194,7 @@ type ResolvedOpenAICompletionsCompat = Omit<
 	| "deferredToolsMode"
 	| "supportsThinkingTokenBudget"
 	| "thinkingTokenBudgetField"
+	| "supportsDiffusion"
 	| "vllmPriority"
 > & {
 	cacheControlFormat?: OpenAICompletionsCompat["cacheControlFormat"];
@@ -200,6 +202,7 @@ type ResolvedOpenAICompletionsCompat = Omit<
 	deferredToolsMode?: OpenAICompletionsCompat["deferredToolsMode"];
 	supportsThinkingTokenBudget?: OpenAICompletionsCompat["supportsThinkingTokenBudget"];
 	thinkingTokenBudgetField?: OpenAICompletionsCompat["thinkingTokenBudgetField"];
+	supportsDiffusion?: OpenAICompletionsCompat["supportsDiffusion"];
 	vllmPriority?: OpenAICompletionsCompat["vllmPriority"];
 };
 
@@ -383,6 +386,7 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 		try {
 			const apiKey = getClientApiKey(model.provider, options?.apiKey, options?.headers);
 			const compat = getCompat(model);
+			const diffusion = options?.diffusion === true && compat.supportsDiffusion === true;
 			const grammarToolInputProperties = createGrammarToolInputProperties(
 				context.tools,
 				compat.supportsOpenAIGrammarTools,
@@ -612,13 +616,29 @@ export const stream: StreamFunction<"openai-completions", OpenAICompletionsOptio
 						choice.delta.content.length > 0
 					) {
 						const block = ensureTextBlock();
-						block.text += choice.delta.content;
-						stream.push({
-							type: "text_delta",
-							contentIndex: getContentIndex(block),
-							delta: choice.delta.content,
-							partial: output,
-						});
+						const contentIndex = getContentIndex(block);
+						if (diffusion) {
+							// Cumulative chunk: the content is the new full text of the block.
+							const update = resolveCumulativeContent(block.text, choice.delta.content);
+							if (update.changed) {
+								block.text = choice.delta.content;
+								stream.push({
+									type: "text_delta",
+									contentIndex,
+									delta: update.delta,
+									...(update.replace ? { replace: true } : {}),
+									partial: output,
+								});
+							}
+						} else {
+							block.text += choice.delta.content;
+							stream.push({
+								type: "text_delta",
+								contentIndex,
+								delta: choice.delta.content,
+								partial: output,
+							});
+						}
 					}
 
 					// Some endpoints return reasoning in reasoning_content (llama.cpp),
@@ -1032,6 +1052,12 @@ function buildParams(
 			if (routing.order) gatewayOptions.order = routing.order;
 			(params as any).providerOptions = { gateway: gatewayOptions };
 		}
+	}
+
+	// Only diffusion-capable models accept this field, so the setting is a no-op
+	// elsewhere rather than a rejected request.
+	if (options?.diffusion && compat.supportsDiffusion) {
+		(params as typeof params & { diffusing?: boolean }).diffusing = true;
 	}
 
 	// Last so custom keys override the named request fields.
@@ -1731,6 +1757,7 @@ function detectCompat(model: Model<"openai-completions">): ResolvedOpenAIComplet
 	const cacheControlFormat = provider === "openrouter" && model.id.startsWith("anthropic/") ? "anthropic" : undefined;
 
 	return {
+		supportsDiffusion: false,
 		supportsStore: !isNonStandard,
 		supportsDeveloperRole: isOpenRouterDeveloperRoleModel || (!isNonStandard && !isOpenRouter),
 		supportsReasoningEffort:
@@ -1785,6 +1812,7 @@ function getCompat(model: Model<"openai-completions">): ResolvedOpenAICompletion
 	if (!model.compat) return detected;
 
 	return {
+		supportsDiffusion: model.compat.supportsDiffusion ?? detected.supportsDiffusion,
 		supportsStore: model.compat.supportsStore ?? detected.supportsStore,
 		supportsDeveloperRole: model.compat.supportsDeveloperRole ?? detected.supportsDeveloperRole,
 		supportsReasoningEffort: model.compat.supportsReasoningEffort ?? detected.supportsReasoningEffort,

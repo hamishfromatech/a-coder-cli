@@ -206,6 +206,13 @@ export interface StreamOptions extends ProviderRequestOptions<Model<Api>> {
 	 */
 	transport?: Transport;
 	/**
+	 * Ask a diffusion model to stream its intermediate denoising steps
+	 * (`diffusing: true`). Chunks then carry the full text so far instead of an
+	 * increment, and the provider emits rewrites for the display to update in
+	 * place. Providers and models without the capability ignore it.
+	 */
+	diffusion?: boolean;
+	/**
 	 * Prompt cache retention preference. Providers map this to their supported values.
 	 * Default: "short".
 	 */
@@ -734,7 +741,18 @@ export interface Context {
 export type AssistantMessageEvent =
 	| { type: "start"; partial: AssistantMessage }
 	| { type: "text_start"; contentIndex: number; partial: AssistantMessage }
-	| { type: "text_delta"; contentIndex: number; delta: string; partial: AssistantMessage }
+	| {
+			type: "text_delta";
+			contentIndex: number;
+			delta: string;
+			/**
+			 * True when the block text was rewritten rather than extended (diffusion
+			 * refinement). `partial` holds the new full text and `delta` is empty so
+			 * append-only consumers never duplicate text.
+			 */
+			replace?: boolean;
+			partial: AssistantMessage;
+	  }
 	| { type: "text_end"; contentIndex: number; content: string; partial: AssistantMessage }
 	| { type: "thinking_start"; contentIndex: number; partial: AssistantMessage }
 	| { type: "thinking_delta"; contentIndex: number; delta: string; partial: AssistantMessage }
@@ -754,6 +772,8 @@ export type AssistantMessageEvent =
  * Use this to override URL-based auto-detection for custom providers.
  */
 export interface OpenAICompletionsCompat {
+	/** Whether the model accepts `diffusing: true` and streams cumulative (refined-in-place) content. Default: false. */
+	supportsDiffusion?: boolean;
 	/** Whether the provider supports the `store` field. Default: auto-detected from URL. */
 	supportsStore?: boolean;
 	/** Whether the provider supports the `developer` role (vs `system`). Default: auto-detected from URL. */

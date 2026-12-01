@@ -24,6 +24,11 @@ describe("Inception dynamic models", () => {
 		vi.unstubAllGlobals();
 	});
 
+	test("marks the built-in Mercury models as diffusion-capable", () => {
+		expect(INCEPTION_MODELS["mercury-2"]?.compat?.supportsDiffusion).toBe(true);
+		expect(INCEPTION_MODELS["mercury-2.5"]?.compat?.supportsDiffusion).toBe(true);
+	});
+
 	test("maps live model metadata and keeps the generated compat", () => {
 		const model = createInceptionModel(MERCURY_3);
 		expect(model.id).toBe("mercury-3");
@@ -41,7 +46,7 @@ describe("Inception dynamic models", () => {
 			supported_features: ["tools"],
 			supported_endpoints: ["chat.completions"],
 		});
-		expect(mercury2.compat).toEqual(INCEPTION_MODELS["mercury-2"]?.compat);
+		expect(mercury2.compat).toEqual({ ...INCEPTION_MODELS["mercury-2"]?.compat, supportsDiffusion: true });
 	});
 
 	test("fetches the live catalog and filters non-chat/non-tool models", async () => {
