@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+	assertReleaseBranch,
 	authHeaders,
 	changedSourcePackages,
 	compareVersions,
@@ -9,6 +10,7 @@ import {
 	evaluateTagPushed,
 	highestCliReleaseTag,
 	parseUnreleased,
+	RELEASE_BRANCH,
 	validateLatestManifest,
 } from "./verify-release.mjs";
 
@@ -39,6 +41,32 @@ function assetNames() {
 		"A-Coder.Desktop_0.80.191_x64-setup.exe",
 	]);
 }
+
+test("assertReleaseBranch accepts the release branch only", () => {
+	assert.equal(RELEASE_BRANCH, "feat/desktop-unified-release");
+	const accepted = assertReleaseBranch(RELEASE_BRANCH);
+	assert.equal(accepted.ok, true);
+	assert.match(accepted.message, /feat\/desktop-unified-release/);
+});
+
+test("assertReleaseBranch refuses main as upstream-only", () => {
+	const refused = assertReleaseBranch("main");
+	assert.equal(refused.ok, false);
+	assert.match(refused.message, /main is upstream-only/);
+	assert.match(refused.message, /feat\/desktop-unified-release/);
+});
+
+test("assertReleaseBranch refuses a detached HEAD", () => {
+	assert.equal(assertReleaseBranch("").ok, false);
+	assert.match(assertReleaseBranch("").message, /detached HEAD/);
+	assert.equal(assertReleaseBranch(undefined).ok, false);
+});
+
+test("assertReleaseBranch refuses any other working branch", () => {
+	const refused = assertReleaseBranch("fix/release-main-guard");
+	assert.equal(refused.ok, false);
+	assert.match(refused.message, /fix\/release-main-guard is not the release branch/);
+});
 
 test("authHeaders sends a bearer token to api.github.com only", () => {
 	const api = "https://api.github.com/repos/hamishfromatech/a-coder-cli/releases?per_page=30";

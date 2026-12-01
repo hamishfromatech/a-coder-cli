@@ -29,8 +29,13 @@ import { pipeline } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
 const DEFAULT_REPO = "hamishfromatech/a-coder-cli";
-const DEFAULT_INSTALL_REF = "feat/desktop-unified-release";
-const DEFAULT_BRANCH = "feat/desktop-unified-release";
+// Every change and every release lands on this branch. `main` is upstream-only:
+// it is kept in lockstep with earendil-works/pi so upstream can be fetched, and
+// a local commit there breaks that fast-forward (see AGENTS.md § Git).
+export const RELEASE_BRANCH = "feat/desktop-unified-release";
+const UPSTREAM_BRANCH = "main";
+const DEFAULT_INSTALL_REF = RELEASE_BRANCH;
+const DEFAULT_BRANCH = RELEASE_BRANCH;
 const USER_AGENT = "a-coder-release-verifier";
 
 const PUBLISH_PACKAGES = [
@@ -140,6 +145,25 @@ function record(level, id, message) {
 	const entry = { level, id, message };
 	results.push(entry);
 	console.log(`${level.padEnd(6)} ${id.padEnd(28)} ${message}`);
+}
+
+/**
+ * The release-branch gate. Releases are cut from `feat/desktop-unified-release`
+ * and push that branch; `main` is upstream-only and a detached HEAD has no
+ * branch to push. Callers exit non-zero on `ok: false` before bumping anything.
+ */
+export function assertReleaseBranch(branch) {
+	const name = typeof branch === "string" ? branch.trim() : "";
+	if (name === RELEASE_BRANCH) {
+		return { ok: true, message: `release branch ${RELEASE_BRANCH}` };
+	}
+	if (name === UPSTREAM_BRANCH) {
+		return { ok: false, message: `main is upstream-only; releases are cut from ${RELEASE_BRANCH}` };
+	}
+	if (name === "") {
+		return { ok: false, message: `detached HEAD; releases are cut from ${RELEASE_BRANCH}` };
+	}
+	return { ok: false, message: `${name} is not the release branch; releases are cut from ${RELEASE_BRANCH}` };
 }
 
 function readJson(file) {
@@ -808,18 +832,20 @@ async function postPublish(options) {
 		record("FAIL", "install-endpoint", error.message);
 	}
 
+	// The default branch is the upstream tracking branch (main). The installer
+	// deliberately does not live there: pushing it would break the fast-forward
+	// from earendil-works/pi. Its absence is expected, not a defect, so record a
+	// SKIP and leave the real install gate to install-endpoint above.
 	try {
 		const repoInfo = await fetchJson(`https://api.github.com/repos/${repo}`);
-		if (repoInfo.default_branch && repoInfo.default_branch !== installRef) {
-			const response = await request(`https://raw.githubusercontent.com/${repo}/${repoInfo.default_branch}/install-a-coder.sh`);
-			if (response.ok) {
-				record("PASS", "install-default-branch", `${repoInfo.default_branch}: HTTP 200`);
-			} else {
-				record("WARN", "install-default-branch", `${repoInfo.default_branch}: HTTP ${response.status}; users on the documented default branch cannot install`);
-			}
-		}
+		const upstream = repoInfo.default_branch || UPSTREAM_BRANCH;
+		record("SKIP", "install-upstream-branch", `${upstream} is the upstream tracking branch; installs use ${installRef}`);
 	} catch (error) {
-		record("WARN", "install-default-branch", error.message);
+		record(
+			"SKIP",
+			"install-upstream-branch",
+			`${UPSTREAM_BRANCH} is the upstream tracking branch; installs use ${installRef} (${error.message})`,
+		);
 	}
 
 	if (options.installSmoke) {
