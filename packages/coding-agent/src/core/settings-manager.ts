@@ -330,7 +330,7 @@ export interface Settings {
 	retry?: RetrySettings;
 	hideThinkingBlock?: boolean;
 	showCacheMissNotices?: boolean; // default: false - show cache cost and provider recovery notices
-	diffusionVisuals?: boolean; // default: false - stream Inception/Mercury diffusion refinement steps in place
+	diffusionVisuals?: boolean; // default: true - stream Inception/Mercury diffusion refinement steps in place
 	externalEditor?: string; // Command for Ctrl+G external editor; takes precedence over VISUAL/EDITOR
 	statusLine?: string; // Shell command whose first stdout line renders as an extra footer row (JSON context on stdin)
 	shellPath?: string; // Custom shell path (e.g., for Cygwin users on Windows); supports leading ~ expansion
@@ -1444,7 +1444,7 @@ export class SettingsManager {
 	}
 
 	getDiffusionVisuals(): boolean {
-		return this.settings.diffusionVisuals ?? false;
+		return this.settings.diffusionVisuals ?? true;
 	}
 
 	getExternalEditorCommand(): string {

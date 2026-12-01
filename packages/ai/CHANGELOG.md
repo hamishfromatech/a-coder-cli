@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Mercury reasoning efforts.** Inception models now declare `reasoning_effort` support and map the agent's levels onto Mercury's `instant | low | medium | high` (the two smallest levels both send `instant`, since Mercury has no full "off"). Previously the setting was inert: the picker moved but the request carried no effort field.
+- **Mercury 3 in the Inception catalog.** The generated catalog now carries `mercury-3` (1,000,000-token context, 131,072 output tokens, $0.10 / $0.35 per million with $0.01 cache reads), so it appears in `/model` and the desktop picker without waiting for a live `/v1/models` refresh.
+
 ### Fixed
 
 - Fixed responses that end with `finish_reason: "error"` not being retried: `openai-completions` streams ([#12206](https://github.com/earendil-works/pi/issues/12206)) and Mistral streams ([#10487](https://github.com/earendil-works/pi/issues/10487)) now report the stop as `(server error)`, which the retry classifier treats as transient.

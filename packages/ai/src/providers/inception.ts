@@ -37,11 +37,23 @@ for (const model of Object.values(INCEPTION_MODELS)) {
 	STATIC_MODELS.set(model.id, model as InceptionModel);
 }
 
+/** Mercury accepts `instant | low | medium | high`; the two smallest agent
+ *  levels collapse onto `instant`, which is the lowest-latency setting. */
+export const INCEPTION_THINKING_LEVELS = {
+	off: "instant",
+	minimal: "instant",
+	low: "low",
+	medium: "medium",
+	high: "high",
+	xhigh: null,
+	max: null,
+} as const;
+
 const DEFAULT_COMPAT = {
 	supportsDiffusion: true,
+	supportsReasoningEffort: true,
 	supportsStore: false,
 	supportsDeveloperRole: false,
-	supportsReasoningEffort: false,
 	maxTokensField: "max_tokens" as const,
 	supportsStrictMode: false,
 	supportsLongCacheRetention: false,
@@ -84,7 +96,12 @@ export function createInceptionModel(entry: InceptionModelListItem): InceptionMo
 			: (previous?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }),
 		contextWindow: entry.context_length ?? previous?.contextWindow ?? 128_000,
 		maxTokens: entry.max_output_length ?? previous?.maxTokens ?? 50_000,
-		compat: { ...(previous?.compat ?? DEFAULT_COMPAT), supportsDiffusion: true },
+		thinkingLevelMap: previous?.thinkingLevelMap ?? { ...INCEPTION_THINKING_LEVELS },
+		compat: {
+			...(previous?.compat ?? DEFAULT_COMPAT),
+			supportsDiffusion: true,
+			supportsReasoningEffort: true,
+		},
 	};
 }
 

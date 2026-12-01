@@ -2738,7 +2738,22 @@ async function generateModels() {
 	// Mercury is a diffusion LM: it accepts `diffusing: true` and streams
 	// cumulative refinement steps. OpenAdapter shares the base compat below,
 	// so keep the capability scoped to Inception.
-	const inceptionDiffusionCompat = { ...inceptionCompat, supportsDiffusion: true };
+	const inceptionDiffusionCompat = {
+		...inceptionCompat,
+		supportsDiffusion: true,
+		supportsReasoningEffort: true,
+	};
+	// Mercury accepts `instant | low | medium | high`; it has no full "off", so
+	// the two smallest levels map to `instant` (its lowest-latency setting).
+	const INCEPTION_THINKING_LEVELS = {
+		off: "instant",
+		minimal: "instant",
+		low: "low",
+		medium: "medium",
+		high: "high",
+		xhigh: null,
+		max: null,
+	} as const;
 	const inceptionModels: Model<"openai-completions">[] = [
 		{
 			id: "mercury-2",
@@ -2751,6 +2766,21 @@ async function generateModels() {
 			cost: { input: 0.25, output: 0.75, cacheRead: 0.025, cacheWrite: 0 },
 			contextWindow: 128000,
 			maxTokens: 50000,
+			thinkingLevelMap: INCEPTION_THINKING_LEVELS,
+			compat: inceptionDiffusionCompat,
+		},
+		{
+			id: "mercury-3",
+			name: "Mercury 3",
+			api: "openai-completions",
+			provider: "inception",
+			baseUrl: "https://api.inceptionlabs.ai/v1",
+			reasoning: true,
+			input: ["text"],
+			cost: { input: 0.1, output: 0.35, cacheRead: 0.01, cacheWrite: 0 },
+			contextWindow: 1_000_000,
+			maxTokens: 131_072,
+			thinkingLevelMap: INCEPTION_THINKING_LEVELS,
 			compat: inceptionDiffusionCompat,
 		},
 		{
@@ -2764,6 +2794,7 @@ async function generateModels() {
 			cost: { input: 0.04, output: 0.15, cacheRead: 0.004, cacheWrite: 0 },
 			contextWindow: 260000,
 			maxTokens: 65536,
+			thinkingLevelMap: INCEPTION_THINKING_LEVELS,
 			compat: inceptionDiffusionCompat,
 		},
 	];
