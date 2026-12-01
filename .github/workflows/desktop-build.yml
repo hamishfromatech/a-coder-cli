@@ -460,6 +460,7 @@ jobs:
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          mkdir -p release-assets
           VERSION="${RELEASE_TAG#desktop-v}"
           node scripts/release-notes.mjs generate \
             --version "${VERSION}" \
