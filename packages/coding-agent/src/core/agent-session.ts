@@ -2597,6 +2597,8 @@ export class AgentSession {
 	 * @throws Error if no model selected or no API key available (when not streaming)
 	 */
 	async prompt(text: string, options?: PromptOptions): Promise<void> {
+		// A new submission (even a queued one) releases the user-stop hold.
+		this._userStopped = false;
 		// Reset per-prompt auto-continue state so a fresh user request can be nudged once.
 		this._autoContinuedForCurrentPrompt = false;
 		this._smartContinuationsForCurrentPrompt = 0;
@@ -3135,6 +3137,13 @@ export class AgentSession {
 	 * Abort current operation and wait for agent to become idle.
 	 */
 	async abort(): Promise<void> {
+		this._userStopped = true;
+		// A user stop cancels any pending automatic wake; queued notifications
+		// still ride along on the next user submit.
+		if (this._subAgentWakeTimer) {
+			clearTimeout(this._subAgentWakeTimer);
+			this._subAgentWakeTimer = undefined;
+		}
 		this.abortRetry();
 		// #8920: RPC abort must cancel an in-flight compaction/branch summary too,
 		// and only report success once the session has settled.
@@ -5818,10 +5827,13 @@ export class AgentSession {
 	 */
 	private _subAgentWakeTimer?: ReturnType<typeof setTimeout>;
 	private _subAgentWakeInFlight = false;
+	/** True after a user-initiated abort until the next user prompt; suppresses automatic <task-notification> wake turns. */
+	private _userStopped = false;
 	/** Timestamp until which wake attempts are suppressed after a failed prompt. */
 	private _subAgentWakeBackoffUntil = 0;
 
 	private _scheduleSubAgentWake(): void {
+		if (this._userStopped) return;
 		if (this._subAgentWakeTimer) return;
 		this._subAgentWakeTimer = setTimeout(() => {
 			this._subAgentWakeTimer = undefined;
@@ -5853,6 +5865,7 @@ export class AgentSession {
 	 * agent_end wakes for anything that lingers.
 	 */
 	private _wakeForPendingSubAgentNotes(): void {
+		if (this._userStopped) return;
 		if (this.isStreaming || this.isCompacting || this._subAgentWakeInFlight) return;
 		// A failing wake (no model/auth yet) backs off; retry attempts scheduled
 		// before the backoff window elapsed return early here.

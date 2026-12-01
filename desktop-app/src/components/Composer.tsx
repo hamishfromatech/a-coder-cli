@@ -82,6 +82,7 @@ export function Composer() {
 	const {
 		status,
 		isStreaming,
+		abortRequested,
 		setIsStreaming,
 		availableCommands,
 		cwd,
@@ -92,6 +93,7 @@ export function Composer() {
 		useShallow((s) => ({
 			status: s.status,
 			isStreaming: s.isStreaming,
+			abortRequested: s.abortRequested,
 			setIsStreaming: s.setIsStreaming,
 			availableCommands: s.availableCommands,
 			cwd: s.cwd,
@@ -763,9 +765,9 @@ export function Composer() {
 						)}
 					</>
 				)}
-				{isStreaming ? (
+				{isStreaming || abortRequested ? (
 					<Button
-						variant="danger" size="icon" icon={Square} onClick={() => void handleAbort()} aria-label="Abort"
+						variant="danger" size="icon" icon={Square} onClick={() => void handleAbort()} aria-label={abortRequested ? "Stopping…" : "Abort"}
 					/>
 				) : (
 					<Button
