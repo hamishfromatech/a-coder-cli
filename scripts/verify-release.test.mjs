@@ -4,6 +4,8 @@ import test from "node:test";
 import {
 	changedSourcePackages,
 	compareVersions,
+	evaluateTagNaming,
+	highestCliReleaseTag,
 	parseUnreleased,
 	validateLatestManifest,
 } from "./verify-release.mjs";
@@ -40,6 +42,29 @@ test("compareVersions orders release versions numerically", () => {
 	assert.equal(compareVersions("0.80.191", "0.80.190"), 1);
 	assert.equal(compareVersions("v0.80.190", "0.80.190"), 0);
 	assert.equal(Math.sign(compareVersions("0.9.0", "0.80.0")), -1);
+});
+
+test("highestCliReleaseTag ignores desktop-only and non-semver tags", () => {
+	const releases = [
+		{ tag_name: "desktop-v0.80.217" },
+		{ tag_name: "v0.80.216" },
+		{ tag_name: "v0.80.214" },
+		{ tag_name: "nightly" },
+		{ tag_name: "v0.80.218-rc.1" },
+		{ tag_name: "v0.80.210", draft: true },
+	];
+	assert.equal(highestCliReleaseTag(releases), "v0.80.216");
+});
+
+test("highestCliReleaseTag reports no CLI release when only desktop releases exist", () => {
+	assert.equal(highestCliReleaseTag([{ tag_name: "desktop-v0.80.217" }]), null);
+	assert.equal(highestCliReleaseTag([]), null);
+});
+
+test("evaluateTagNaming fails when a desktop release already claimed the version", () => {
+	assert.equal(evaluateTagNaming({ version: "0.80.217", desktopReleaseExists: true }).level, "FAIL");
+	assert.equal(evaluateTagNaming({ version: "0.80.217", desktopReleaseExists: true, drill: true }).level, "WARN");
+	assert.equal(evaluateTagNaming({ version: "0.80.218", desktopReleaseExists: false }).level, "PASS");
 });
 
 test("parseUnreleased counts only entries inside the Unreleased section", () => {

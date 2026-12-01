@@ -66,6 +66,31 @@ describe("version checks", () => {
 		await expect(getLatestPiVersion("1.2.3")).resolves.toBe("1.2.5");
 	});
 
+	it("ignores non-version tags such as desktop-only releases", async () => {
+		const fetchMock = vi.fn(async () => Response.json({ tag_name: "desktop-v0.80.217" }));
+		vi.stubGlobal("fetch", fetchMock);
+
+		await expect(getLatestPiRelease("0.80.216")).resolves.toBeUndefined();
+		await expect(checkForNewPiVersion("0.80.216")).resolves.toBeUndefined();
+	});
+
+	it("reports an update for a normal release tag", async () => {
+		const fetchMock = vi.fn(async () => Response.json({ tag_name: "v0.80.218" }));
+		vi.stubGlobal("fetch", fetchMock);
+
+		await expect(getLatestPiRelease("0.80.217")).resolves.toEqual({ version: "0.80.218" });
+		await expect(checkForNewPiVersion("0.80.217")).resolves.toEqual({ version: "0.80.218" });
+	});
+
+	it("does not report a prerelease-shaped tag as an update", async () => {
+		// semver.valid accepts "0.80.218-rc.1", but only a plain release tag is
+		// a version the updater should offer.
+		const fetchMock = vi.fn(async () => Response.json({ tag_name: "v0.80.218-rc.1" }));
+		vi.stubGlobal("fetch", fetchMock);
+
+		await expect(getLatestPiRelease("0.80.217")).resolves.toBeUndefined();
+	});
+
 	it("returns the active package metadata from the version check api", async () => {
 		const fetchMock = vi.fn(async () =>
 			Response.json({

@@ -68,6 +68,11 @@ const DESKTOP_ASSET_CHECKS = [
 ];
 
 const VALUE_FLAGS = new Set(["version", "tag", "approval", "report", "root", "repo", "install-ref", "since-tag"]);
+
+// Only a plain release tag names a CLI version. Desktop-only tags
+// ("desktop-v*") and anything non-semver are ignored when resolving the
+// published version.
+const CLI_RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
 const BOOLEAN_FLAGS = new Set(["run-checks", "drill", "install-smoke", "verify-checksums", "npm", "help"]);
 
 const results = [];
@@ -155,6 +160,29 @@ export function compareVersions(a, b) {
 		if (diff !== 0) return diff;
 	}
 	return 0;
+}
+
+/** Highest published CLI release tag (vX.Y.Z), ignoring desktop-only and non-semver tags. */
+export function highestCliReleaseTag(releases) {
+	let highest = null;
+	for (const release of Array.isArray(releases) ? releases : []) {
+		if (!release || release.draft === true) continue;
+		const tag = typeof release.tag_name === "string" ? release.tag_name : "";
+		if (!CLI_RELEASE_TAG.test(tag)) continue;
+		if (highest === null || compareVersions(tag, highest) > 0) highest = tag;
+	}
+	return highest;
+}
+
+/** Result of the tag-naming gate: a desktop-v<version> release already claimed the number. */
+export function evaluateTagNaming({ version, desktopReleaseExists, drill = false }) {
+	if (!desktopReleaseExists) {
+		return { level: "PASS", message: `no desktop-v${version} release; v${version} is unused` };
+	}
+	return {
+		level: drill ? "WARN" : "FAIL",
+		message: `desktop-v${version} already released that version; bump the version instead of tagging v${version}`,
+	};
 }
 
 function extractSection(markdown, heading) {
@@ -339,6 +367,20 @@ async function preTag(options) {
 
 	if (branch === DEFAULT_BRANCH) {
 		record("PASS", "branch", branch);
+	} else if (branch === "") {
+		// CI checks out a tag as a detached HEAD. Accept it only when the tag
+		// commit is the current tip of the release branch on origin, so a tag
+		// cannot release a commit the branch never carried (or a re-pointed tag).
+		const head = git(root, ["rev-parse", "HEAD"]).stdout.trim();
+		const remote = git(root, ["ls-remote", "--heads", "origin", DEFAULT_BRANCH]);
+		const remoteHead = remote.status === 0 ? remote.stdout.trim().split(/\s+/)[0] : undefined;
+		if (remote.status !== 0) {
+			record(drill ? "WARN" : "FAIL", "branch", `detached; could not query origin/${DEFAULT_BRANCH}: ${remote.stderr.trim()}`);
+		} else if (remoteHead && remoteHead === head) {
+			record("PASS", "branch", `detached at ${commit}, the current origin/${DEFAULT_BRANCH} tip`);
+		} else {
+			record(drill ? "WARN" : "FAIL", "branch", `detached at ${commit}, which is not the current origin/${DEFAULT_BRANCH} tip`);
+		}
 	} else {
 		record(drill ? "WARN" : "FAIL", "branch", `${branch || "(detached)"} is not ${DEFAULT_BRANCH}`);
 	}
@@ -377,16 +419,42 @@ async function preTag(options) {
 		record("PASS", "tag-unused", `${tag} does not exist locally or on origin`);
 	}
 
+	const desktopTag = `desktop-v${version}`;
 	try {
-		const latest = await fetchJson(`https://api.github.com/repos/${DEFAULT_REPO}/releases/latest`);
-		const latestVersion = normalizeVersion(latest.tag_name ?? "0.0.0");
-		if (compareVersions(version, latestVersion) > 0) {
-			record("PASS", "version-newer", `${version} > published ${latestVersion}`);
+		const response = await request(`https://api.github.com/repos/${DEFAULT_REPO}/releases/tags/${encodeURIComponent(desktopTag)}`, {
+			headers: { Accept: "application/vnd.github+json" },
+		});
+		if (response.status === 404) {
+			const naming = evaluateTagNaming({ version, desktopReleaseExists: false });
+			record(naming.level, "tag-naming", naming.message);
+		} else if (!response.ok) {
+			record("WARN", "tag-naming", `could not check ${desktopTag}: HTTP ${response.status}`);
 		} else {
-			record(drill ? "WARN" : "FAIL", "version-newer", `${version} is not newer than published ${latestVersion}`);
+			const naming = evaluateTagNaming({ version, desktopReleaseExists: true, drill });
+			record(naming.level, "tag-naming", naming.message);
 		}
 	} catch (error) {
-		record("WARN", "version-newer", `could not read the latest GitHub release: ${error.message}`);
+		record("WARN", "tag-naming", `could not check ${desktopTag}: ${error.message}`);
+	}
+
+	try {
+		// releases/latest can point at a desktop-only release, which is not a CLI
+		// version. Resolve the highest published vX.Y.Z instead; when there is
+		// none yet, that is a skip, not a parse failure.
+		const releases = await fetchJson(`https://api.github.com/repos/${DEFAULT_REPO}/releases?per_page=30`);
+		const publishedTag = highestCliReleaseTag(releases);
+		if (!publishedTag) {
+			record("SKIP", "version-newer", "no CLI release yet; nothing to compare against");
+		} else {
+			const publishedVersion = normalizeVersion(publishedTag);
+			if (compareVersions(version, publishedVersion) > 0) {
+				record("PASS", "version-newer", `${version} > published ${publishedVersion}`);
+			} else {
+				record(drill ? "WARN" : "FAIL", "version-newer", `${version} is not newer than published ${publishedVersion}`);
+			}
+		}
+	} catch (error) {
+		record("WARN", "version-newer", `could not read published GitHub releases: ${error.message}`);
 	}
 
 	const sinceTag = options.sinceTag ?? latestTag(root);
@@ -638,7 +706,11 @@ async function postPublish(options) {
 	try {
 		const latest = await fetchJson(`https://api.github.com/repos/${repo}/releases/latest`);
 		if (latest.tag_name !== tag) {
-			record("SKIP", "updater-endpoint", `latest release is ${latest.tag_name}, not ${tag}`);
+			const latestTag = typeof latest.tag_name === "string" ? latest.tag_name : "(unknown)";
+			const reason = CLI_RELEASE_TAG.test(latestTag)
+				? `latest release is ${latestTag}, not ${tag}`
+				: `latest release is ${latestTag}, not a CLI release`;
+			record("SKIP", "updater-endpoint", reason);
 		} else {
 			const endpointManifest = JSON.parse(await fetchText(`https://github.com/${repo}/releases/latest/download/latest.json`));
 			const same = JSON.stringify(endpointManifest) === JSON.stringify(manifest);

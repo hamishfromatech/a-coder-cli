@@ -127,31 +127,50 @@ Attribution:
 
 There are two release flows: a quick manual flow for fast iteration, and the full release script for proper changelog-managed releases.
 
-### Quick release (manual, on `feat/desktop-unified-release`)
+### Quick release (on `feat/desktop-unified-release`)
 
-Use this for fast iteration when changelog updates aren't needed yet. All commands from the repo root:
+There is one sanctioned quick-release path:
 
-1. Bump the version and sync lockfiles:
-   ```bash
-   npm run version:patch
-   ```
-2. Regenerate release artifacts:
-   ```bash
-   npm run shrinkwrap:coding-agent
-   npm run install-lock:coding-agent
-   ```
-3. Stage and commit (lockfile changes need the env var):
-   ```bash
-   git add -u
-   A_CODER_CLI_ALLOW_LOCKFILE_CHANGE=1 git commit -m "chore: version bump to <version>"
-   ```
-4. Push the branch, then create and push the tag:
-   ```bash
-   git push origin feat/desktop-unified-release
-   git tag v<version>
-   git push origin v<version>
-   ```
-   The tag push triggers the full CI release pipeline. Do not rerun for the same version — if CI fails, fix and re-run the tag workflow via the GitHub Actions UI (`workflow_dispatch` with the same tag).
+```bash
+npm run release:quick -- --approval "<board approval reference>"
+```
+
+It must run from a clean `feat/desktop-unified-release` checkout whose HEAD equals `origin/feat/desktop-unified-release`, and it refuses to start without `--approval`. Add `--dry-run` to print the exact commands without changing anything.
+
+The script runs, in order and fail-fast:
+
+1. `npm run version:patch` (bumps every manifest, including `desktop-app/package.json`, `tauri.conf.json`, and `Cargo.toml`)
+2. `npm run shrinkwrap:coding-agent`
+3. `npm run install-lock:coding-agent`
+4. `node scripts/verify-release.mjs pre-tag --version <version> --approval "<approval>"`
+5. `git add -u`
+6. `git commit -m "chore: version bump to <version>"`
+7. `git push origin HEAD`
+8. `git tag -a v<version> -m "A-Coder CLI <version>"`
+9. `git push origin refs/tags/v<version>`
+
+It refuses to continue when `v<version>` already exists locally or on origin, and it never deletes, moves, or re-pushes a tag. The tag push triggers the full CI release pipeline.
+
+Run the gates yourself when needed:
+
+```bash
+node scripts/verify-release.mjs pre-tag --version <version> --approval "<approval>"
+node scripts/verify-release.mjs post-publish --tag v<version>
+```
+
+### Tag naming
+
+| Tag | Use | What it does |
+| --- | --- | --- |
+| `v<version>` | Every version bump, quick or full | Builds CLI binaries and desktop installers, stages and publishes the unified GitHub Release, and is what `releases/latest` must resolve to. |
+| `desktop-v<version>` | Desktop-only change sets where the CLI version did not move | Builds desktop installers only. It does not release the CLI, does not create CLI assets, and takes "Latest" away from the CLI release. |
+
+- `v<version>` is the ONLY tag an agent pushes for a version. A version bump always ships as `v<version>`.
+- `desktop-v<version>` is never a substitute for `v<version>`.
+- Never delete, move, or re-point a tag. When CI fails, fix forward with a new version, or re-run the same tag with `workflow_dispatch` in the GitHub Actions UI.
+- Both tag paths are gated in CI: `build-binaries.yml` runs `verify-release.mjs pre-tag` in a `preflight` job and will not build or publish when it fails, and `desktop-build.yml` runs `tag-check` to require the tag version to match `package.json`, `desktop-app/package.json`, `tauri.conf.json`, and `Cargo.toml` before any build runner starts.
+
+Why this is strict: a `desktop-v*` release holding GitHub's "Latest" breaks the CLI update check (it used to parse `desktop-v0.80.217` as a version), and an incomplete version bump (tauri/Cargo left behind) publishes a mislabeled desktop build after a full CI run.
 
 ### Full release (via release script, on `main`)
 
@@ -191,12 +210,13 @@ Use this for proper releases with changelog management. Requires a clean working
 
 ### Desktop-only release
 
-Pushing a `desktop-v*` tag (e.g. `desktop-v0.80.30`) triggers `desktop-build.yml`'s release job, which builds and publishes desktop installers as a standalone GitHub Release. Use this when only the desktop app changed and the CLI version is unchanged. The unified `v*` tag flow already includes desktop installers in the same release, so this is only for desktop-only updates.
+Pushing a `desktop-v*` tag (e.g. `desktop-v0.80.30`) triggers `desktop-build.yml`'s release job, which builds and publishes desktop installers as a standalone GitHub Release. Use this only when the desktop app changed and the CLI version did not move; it is never a substitute for a version bump, and the tag version must match every app manifest (`tag-check` fails before the build matrix starts otherwise). The unified `v*` tag flow already includes desktop installers in the same release, so this is only for desktop-only updates.
 
 ### After the release
 
 - **CI publishes npm packages** (opt-in): the `publish-npm` job in `build-binaries.yml` uses npm trusted publishing through GitHub Actions OIDC with environment `npm-publish`. The publish step (and the npm upgrade that supports it) only run when the `ENABLE_NPM_PUBLISH` repo variable is `true` (default: off); `build`/`check`/`test` still run on every release to gate it. No local `npm publish`, `npm whoami`, OTP, or WebAuthn flow is required. The GitHub Release + `latest.json` (used by both auto-updaters) are published by the separate `publish-github-release` job, which does not depend on `publish-npm`, so auto-update works regardless of whether npm publishing is enabled.
 - **If CI publish fails** (when enabled): inspect the failed `publish-npm` job. The publish helper is idempotent and skips package versions already present on npm, so rerun the tag workflow after fixing CI or transient npm issues. Do not rerun `npm run release:patch`/`npm run release:minor` or re-push the tag for the same version.
+- **Confirm the update endpoint**: `node scripts/verify-release.mjs post-publish --tag v<version>` checks the release assets, the updater manifest, and that `releases/latest` resolves to the CLI release. If `latest` is a `desktop-v*` release, the updater-endpoint check reports SKIP with that tag; the CLI release must still be the one users see.
 - **Install locally** to verify the release:
    ```bash
    curl -sSf https://raw.githubusercontent.com/hamishfromatech/pi-mono/feat/desktop-unified-release/install-a-coder.sh | bash

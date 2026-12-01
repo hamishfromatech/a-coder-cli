@@ -37,11 +37,43 @@ env:
   npm_config_min_release_age: 0
 
 jobs:
+  # Release gates for `v*` tag pushes. verify-release.mjs refuses a wrong
+  # branch, a dirty tree, a missing approval, a version-lockstep mismatch, a
+  # reused tag, changelog gaps, a desktop-only tag that already claimed the
+  # version, and a version that is not newer than the highest CLI release.
+  # Branch pushes and workflow_dispatch skip this job; `build` allows a skipped
+  # preflight so their behaviour is unchanged.
+  preflight:
+    runs-on: ubuntu-latest
+    if: ${{ startsWith(github.ref, 'refs/tags/v') }}
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          # Changelog coverage diffs from the previous v* tag, and the branch
+          # check compares the tag commit with origin/feat/desktop-unified-release.
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - name: Verify release gates
+        # verify-release.mjs uses only node builtins, git and fetch, so no
+        # dependency install is needed.
+        run: |
+          node scripts/verify-release.mjs pre-tag \
+            --version "${GITHUB_REF_NAME#v}" \
+            --approval "automated tag push: ${GITHUB_REF_NAME}"
+
   # Keep the public GitHub Release publication last. Binary assets are staged in
   # a draft release first; cleanup removes the draft if later publishing fails.
   build:
+    needs: preflight
     runs-on: ubuntu-latest
-    if: ${{ inputs.npm_publish_only != true }}
+    # A skipped preflight (branch push / workflow_dispatch) must not skip the
+    # build; a failed preflight must.
+    if: ${{ inputs.npm_publish_only != true && (needs.preflight.result == 'success' || needs.preflight.result == 'skipped') }}
     permissions:
       contents: read
     env:

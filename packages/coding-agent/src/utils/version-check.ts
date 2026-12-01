@@ -8,6 +8,10 @@ import { getPiUserAgent } from "./pi-user-agent.ts";
 const LATEST_VERSION_URL =
 	process.env.A_CODER_LATEST_VERSION_URL ?? "https://api.github.com/repos/hamishfromatech/pi-mono/releases/latest";
 const DEFAULT_VERSION_CHECK_TIMEOUT_MS = 10000;
+// A release tag is the only thing that names a version. Desktop-only tags such
+// as "desktop-v0.80.217" can hold GitHub's "Latest" and must not be reported
+// as an update (or as a junk version string).
+const RELEASE_TAG_PATTERN = /^v?\d+\.\d+\.\d+$/;
 
 export interface LatestPiRelease {
 	version: string;
@@ -70,8 +74,8 @@ export async function getLatestPiRelease(
 		note?: unknown;
 	};
 	// GitHub releases/latest returns tag_name ("vX.Y.Z"); strip the leading v.
-	const fromTag =
-		typeof data.tag_name === "string" && data.tag_name.trim() ? data.tag_name.trim().replace(/^v/, "") : undefined;
+	const rawTag = typeof data.tag_name === "string" ? data.tag_name.trim() : "";
+	const fromTag = RELEASE_TAG_PATTERN.test(rawTag) ? rawTag.replace(/^v/, "") : undefined;
 	const fromField = typeof data.version === "string" && data.version.trim() ? data.version.trim() : undefined;
 	const version = fromTag ?? fromField;
 	if (!version) return undefined;

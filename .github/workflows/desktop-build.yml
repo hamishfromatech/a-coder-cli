@@ -54,7 +54,57 @@ env:
   npm_config_min_release_age: 0
 
 jobs:
+  # Guard tag releases before any runner spends build minutes: the tag version
+  # must match every app manifest. This is the gate that catches an incomplete
+  # version bump (0.80.215 left tauri.conf.json and Cargo.toml behind and
+  # published a mislabeled desktop build). Branch pushes, PRs and
+  # workflow_dispatch pass trivially.
+  tag-check:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify tag version matches the app manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "${GITHUB_REF}" != refs/tags/v* && "${GITHUB_REF}" != refs/tags/desktop-v* ]]; then
+            echo "Not a tag ref (${GITHUB_REF}); skipping the version check."
+            exit 0
+          fi
+
+          tag_version="${GITHUB_REF_NAME#desktop-v}"
+          tag_version="${tag_version#v}"
+
+          failed=0
+          check() {
+            local file="$1"
+            local actual="$2"
+            if [[ "$actual" != "$tag_version" ]]; then
+              echo "::error file=${file}::tag ${GITHUB_REF_NAME} is version ${tag_version}, but ${file} is ${actual:-missing}"
+              failed=1
+            else
+              echo "${file}: ${actual}"
+            fi
+          }
+
+          check "package.json" "$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync("package.json", "utf8")).version)')"
+          check "desktop-app/package.json" "$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync("desktop-app/package.json", "utf8")).version)')"
+          check "desktop-app/src-tauri/tauri.conf.json" "$(node -e 'process.stdout.write(JSON.parse(require("node:fs").readFileSync("desktop-app/src-tauri/tauri.conf.json", "utf8")).version)')"
+          cargo_version="$(sed -n '/^\[package\]/,/^\[/p' desktop-app/src-tauri/Cargo.toml | sed -n 's/^version = "\(.*\)"$/\1/p' | head -n1)"
+          check "desktop-app/src-tauri/Cargo.toml" "$cargo_version"
+
+          if (( failed )); then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match the app manifests; bump every manifest to ${tag_version} before tagging."
+            exit 1
+          fi
+
   build:
+    needs: tag-check
     strategy:
       fail-fast: false
       matrix:
@@ -415,7 +465,7 @@ jobs:
   # condition is false). Publish the draft manually after reviewing assets.
   # ──────────────────────────────────────────────────────────────────────────
   release:
-    needs: build
+    needs: [build, tag-check]
     if: startsWith(github.ref, 'refs/tags/desktop-v')
     runs-on: ubuntu-latest
     permissions:
