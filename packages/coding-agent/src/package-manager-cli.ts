@@ -51,7 +51,12 @@ import {
 } from "./utils/cli-self-update.ts";
 import { canonicalizePath, getCwdRelativePath } from "./utils/paths.ts";
 import { getPiUserAgent } from "./utils/pi-user-agent.ts";
-import { getGitHubReleaseDownloadUrl, getLatestPiRelease, isNewerPackageVersion } from "./utils/version-check.ts";
+import {
+	getGitHubReleaseDownloadUrl,
+	getLatestPiReleaseResult,
+	isNewerPackageVersion,
+	type LatestPiReleaseFailure,
+} from "./utils/version-check.ts";
 import {
 	cleanupWindowsSelfUpdateQuarantine,
 	quarantineWindowsNativeDependencies,
@@ -753,18 +758,71 @@ interface SelfUpdatePlan {
 	note?: string;
 }
 
-async function getSelfUpdatePlan(force: boolean): Promise<SelfUpdatePlan> {
-	let latestRelease: Awaited<ReturnType<typeof getLatestPiRelease>>;
-	try {
-		latestRelease = await getLatestPiRelease(VERSION);
-	} catch (error: unknown) {
-		const message = error instanceof Error ? error.message : String(error);
-		throw new Error(`Could not determine latest ${APP_NAME} version: ${message}`);
-	}
-	if (!latestRelease) {
-		throw new Error(`Could not determine latest ${APP_NAME} version.`);
-	}
+/** Thrown when the latest release cannot be determined; the message is the
+ *  rendered diagnostic (reason + fix), printed by the update command. */
+class SelfUpdatePlanError extends Error {}
 
+function formatRateLimitReset(resetAt: string): string {
+	const date = new Date(resetAt);
+	if (Number.isNaN(date.getTime())) return resetAt;
+	return `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+}
+
+/** User-facing reason for a failed latest-release lookup. */
+export function formatSelfUpdateFailure(result: LatestPiReleaseFailure): string {
+	const headline = `Could not determine latest ${APP_NAME} version.`;
+	switch (result.status) {
+		case "disabled":
+			return [
+				headline,
+				result.source === "A_CODER_CLI_OFFLINE"
+					? `Version checks are disabled because A_CODER_CLI_OFFLINE is set (or ${APP_NAME} was started with --offline).`
+					: "Version checks are disabled because A_CODER_CLI_SKIP_VERSION_CHECK is set.",
+				`Unset it to let the updater look up the latest release on GitHub.`,
+			].join("\n");
+		case "rate-limited": {
+			const lines = [
+				headline,
+				result.authenticated
+					? `GitHub returned HTTP ${result.httpStatus} for ${result.url}. The GitHub API rate limit for your token is exhausted.`
+					: `GitHub returned HTTP ${result.httpStatus} for ${result.url}. The unauthenticated API limit (60 requests per hour per IP) is exhausted.`,
+			];
+			if (result.resetAt) {
+				lines.push(`GitHub resets the limit at ${formatRateLimitReset(result.resetAt)}.`);
+			}
+			lines.push(
+				result.authenticated
+					? "Fix: wait for the reset before retrying."
+					: "Fix: set GH_TOKEN (or GITHUB_TOKEN) to a GitHub token and retry, or wait for the reset before retrying.",
+			);
+			return lines.join("\n");
+		}
+		case "not-found":
+			return [
+				headline,
+				`GitHub returned HTTP 404 for ${result.url}; the repository or its latest release was not found.`,
+			].join("\n");
+		case "non-version-tag":
+			return [
+				headline,
+				`GitHub's latest release is tagged "${result.tag}", which is not a version tag (expected vX.Y.Z).`,
+				'A desktop-only or prerelease tag is holding "Latest"; publish a vX.Y.Z release so latest resolves to the CLI.',
+			].join("\n");
+		case "http-error":
+			return [headline, `GitHub returned HTTP ${result.httpStatus} for ${result.url}.`].join("\n");
+		case "invalid-response":
+			return [headline, `GitHub's response from ${result.url} did not include a release tag.`].join("\n");
+		case "network-error":
+			return [headline, `The request to ${result.url} failed: ${result.message}`].join("\n");
+	}
+}
+
+async function getSelfUpdatePlan(force: boolean): Promise<SelfUpdatePlan> {
+	const latestReleaseResult = await getLatestPiReleaseResult(VERSION);
+	if (latestReleaseResult.status !== "ok") {
+		throw new SelfUpdatePlanError(formatSelfUpdateFailure(latestReleaseResult));
+	}
+	const latestRelease = latestReleaseResult.release;
 	const packageName = latestRelease.packageName ?? PACKAGE_NAME;
 	const installSpec = `${packageName}@${latestRelease.version}`;
 	if (force || packageName !== PACKAGE_NAME || isNewerPackageVersion(latestRelease.version, VERSION)) {
@@ -1084,7 +1142,17 @@ export async function handlePackageCommand(
 						process.exitCode = 1;
 						return true;
 					}
-					const selfUpdatePlan = await getSelfUpdatePlan(options.force);
+					let selfUpdatePlan: SelfUpdatePlan;
+					try {
+						selfUpdatePlan = await getSelfUpdatePlan(options.force);
+					} catch (error: unknown) {
+						if (error instanceof SelfUpdatePlanError) {
+							console.error(chalk.red(error.message));
+							process.exitCode = 1;
+							return true;
+						}
+						throw error;
+					}
 					if (!selfUpdatePlan.shouldRun) {
 						return true;
 					}

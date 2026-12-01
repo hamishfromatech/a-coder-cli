@@ -1,12 +1,15 @@
 import { compare, valid } from "semver";
 import { INSTALLER_REPO } from "../config.ts";
+import { authHeaders } from "./github-auth.ts";
 import { getPiUserAgent } from "./pi-user-agent.ts";
 
 // This fork publishes releases via GitHub, so the latest-version check
 // queries the repo's releases/latest API (tag_name) rather than the
 // upstream a-coder-cli.dev endpoint. Override with A_CODER_LATEST_VERSION_URL.
+// The repository was renamed from `pi-mono` to `a-coder-cli`; name it directly
+// so every check does not spend a 301 redirect first.
 const LATEST_VERSION_URL =
-	process.env.A_CODER_LATEST_VERSION_URL ?? "https://api.github.com/repos/hamishfromatech/pi-mono/releases/latest";
+	process.env.A_CODER_LATEST_VERSION_URL ?? "https://api.github.com/repos/hamishfromatech/a-coder-cli/releases/latest";
 const DEFAULT_VERSION_CHECK_TIMEOUT_MS = 10000;
 // A release tag is the only thing that names a version. Desktop-only tags such
 // as "desktop-v0.80.217" can hold GitHub's "Latest" and must not be reported
@@ -18,6 +21,23 @@ export interface LatestPiRelease {
 	packageName?: string;
 	note?: string;
 }
+
+/**
+ * Outcome of a latest-release lookup. Every failure keeps the reason instead
+ * of collapsing to `undefined`, so the update command can say what went wrong
+ * (rate limit, missing release, desktop-only tag, network) and what to do.
+ */
+export type LatestPiReleaseResult =
+	| { status: "ok"; release: LatestPiRelease }
+	| { status: "disabled"; source: "A_CODER_CLI_OFFLINE" | "A_CODER_CLI_SKIP_VERSION_CHECK" }
+	| { status: "rate-limited"; httpStatus: number; url: string; authenticated: boolean; resetAt?: string }
+	| { status: "not-found"; httpStatus: number; url: string }
+	| { status: "non-version-tag"; tag: string; url: string }
+	| { status: "http-error"; httpStatus: number; url: string }
+	| { status: "invalid-response"; url: string }
+	| { status: "network-error"; url: string; message: string };
+
+export type LatestPiReleaseFailure = Exclude<LatestPiReleaseResult, { status: "ok" }>;
 
 export function comparePackageVersions(leftVersion: string, rightVersion: string): number | undefined {
 	const left = valid(leftVersion.trim());
@@ -50,43 +70,121 @@ export function getGitHubReleaseDownloadUrl(version: string, assetName: string):
 	return `https://github.com/${repo}/releases/download/${toReleaseTag(version)}/${assetName}`;
 }
 
-export async function getLatestPiRelease(
-	currentVersion: string,
-	options: { timeoutMs?: number } = {},
-): Promise<LatestPiRelease | undefined> {
-	if (process.env.A_CODER_CLI_SKIP_VERSION_CHECK || process.env.A_CODER_CLI_OFFLINE) return undefined;
+function getVersionCheckDisabledSource(): LatestPiReleaseFailure | undefined {
+	if (process.env.A_CODER_CLI_OFFLINE) {
+		return { status: "disabled", source: "A_CODER_CLI_OFFLINE" };
+	}
+	if (process.env.A_CODER_CLI_SKIP_VERSION_CHECK) {
+		return { status: "disabled", source: "A_CODER_CLI_SKIP_VERSION_CHECK" };
+	}
+	return undefined;
+}
 
-	const response = await fetch(LATEST_VERSION_URL, {
-		headers: {
-			"User-Agent": getPiUserAgent(currentVersion),
-			accept: "application/vnd.github+json",
-		},
-		signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_VERSION_CHECK_TIMEOUT_MS),
-	});
-	if (!response.ok) return undefined;
+/** Epoch-seconds header as an ISO timestamp; undefined when absent or unparsable. */
+function parseRateLimitReset(value: string | null): string | undefined {
+	if (!value) return undefined;
+	const seconds = Number(value);
+	if (!Number.isFinite(seconds) || seconds <= 0) return undefined;
+	return new Date(seconds * 1000).toISOString();
+}
 
-	const data = (await response.json()) as {
-		tag_name?: unknown;
-		// Fall back fields for the legacy a-coder-cli.dev shape, in case
-		// A_CODER_LATEST_VERSION_URL points at an endpoint that returns it.
-		version?: unknown;
-		packageName?: unknown;
-		note?: unknown;
-	};
-	// GitHub releases/latest returns tag_name ("vX.Y.Z"); strip the leading v.
+interface LatestReleasePayload {
+	tag_name?: unknown;
+	// Fall back fields for the legacy a-coder-cli.dev shape, in case
+	// A_CODER_LATEST_VERSION_URL points at an endpoint that returns it.
+	version?: unknown;
+	packageName?: unknown;
+	note?: unknown;
+}
+
+function parseReleasePayload(url: string, data: LatestReleasePayload): LatestPiReleaseResult {
 	const rawTag = typeof data.tag_name === "string" ? data.tag_name.trim() : "";
+	// GitHub releases/latest returns tag_name ("vX.Y.Z"); strip the leading v.
 	const fromTag = RELEASE_TAG_PATTERN.test(rawTag) ? rawTag.replace(/^v/, "") : undefined;
+	if (rawTag && !fromTag) {
+		return { status: "non-version-tag", tag: rawTag, url };
+	}
 	const fromField = typeof data.version === "string" && data.version.trim() ? data.version.trim() : undefined;
 	const version = fromTag ?? fromField;
-	if (!version) return undefined;
+	if (!version) {
+		return { status: "invalid-response", url };
+	}
 	const packageName =
 		typeof data.packageName === "string" && data.packageName.trim() ? data.packageName.trim() : undefined;
 	const note = typeof data.note === "string" && data.note.trim() ? data.note.trim() : undefined;
 	return {
-		version,
-		packageName,
-		...(note ? { note } : {}),
+		status: "ok",
+		release: {
+			version,
+			packageName,
+			...(note ? { note } : {}),
+		},
 	};
+}
+
+/**
+ * Look up the latest published release, keeping the failure reason. Never
+ * throws: network errors, timeouts, bad statuses, and unparsable bodies all
+ * come back as a typed result.
+ */
+export async function getLatestPiReleaseResult(
+	currentVersion: string,
+	options: { timeoutMs?: number } = {},
+): Promise<LatestPiReleaseResult> {
+	const disabled = getVersionCheckDisabledSource();
+	if (disabled) return disabled;
+
+	const url = LATEST_VERSION_URL;
+	const authorization = authHeaders(url);
+	let response: Response;
+	try {
+		response = await fetch(url, {
+			headers: {
+				"User-Agent": getPiUserAgent(currentVersion),
+				accept: "application/vnd.github+json",
+				...authorization,
+			},
+			signal: AbortSignal.timeout(options.timeoutMs ?? DEFAULT_VERSION_CHECK_TIMEOUT_MS),
+		});
+	} catch (error: unknown) {
+		const message = error instanceof Error ? error.message : String(error);
+		return { status: "network-error", url, message };
+	}
+
+	if (!response.ok) {
+		if (response.status === 403 || response.status === 429) {
+			const resetAt = parseRateLimitReset(response.headers.get("x-ratelimit-reset"));
+			return {
+				status: "rate-limited",
+				httpStatus: response.status,
+				url,
+				authenticated: "Authorization" in authorization,
+				...(resetAt ? { resetAt } : {}),
+			};
+		}
+		if (response.status === 404) {
+			return { status: "not-found", httpStatus: response.status, url };
+		}
+		return { status: "http-error", httpStatus: response.status, url };
+	}
+
+	let data: LatestReleasePayload;
+	try {
+		data = (await response.json()) as LatestReleasePayload;
+	} catch {
+		return { status: "invalid-response", url };
+	}
+	return parseReleasePayload(url, data);
+}
+
+/** Latest release, or undefined on any failure. Callers that need the reason
+ *  use getLatestPiReleaseResult instead. */
+export async function getLatestPiRelease(
+	currentVersion: string,
+	options: { timeoutMs?: number } = {},
+): Promise<LatestPiRelease | undefined> {
+	const result = await getLatestPiReleaseResult(currentVersion, options);
+	return result.status === "ok" ? result.release : undefined;
 }
 
 export async function getLatestPiVersion(
@@ -97,13 +195,9 @@ export async function getLatestPiVersion(
 }
 
 export async function checkForNewPiVersion(currentVersion: string): Promise<LatestPiRelease | undefined> {
-	try {
-		const latestRelease = await getLatestPiRelease(currentVersion);
-		if (latestRelease && isNewerPackageVersion(latestRelease.version, currentVersion)) {
-			return latestRelease;
-		}
-		return undefined;
-	} catch {
-		return undefined;
+	const latestRelease = await getLatestPiRelease(currentVersion);
+	if (latestRelease && isNewerPackageVersion(latestRelease.version, currentVersion)) {
+		return latestRelease;
 	}
+	return undefined;
 }
