@@ -153,13 +153,13 @@ function main() {
 		run(NPM, ["run", "version:patch"], { dryRun: true });
 		run(NPM, ["run", "shrinkwrap:coding-agent"], { dryRun: true });
 		run(NPM, ["run", "install-lock:coding-agent"], { dryRun: true });
-		run(process.execPath, ["scripts/verify-release.mjs", "pre-tag", "--version", version, "--approval", options.approval], {
-			dryRun: true,
-		});
 		run("git", ["add", "-u"], { dryRun: true });
 		run("git", ["commit", "-m", `chore: version bump to ${version}`], {
 			dryRun: true,
 			env: { A_CODER_CLI_ALLOW_LOCKFILE_CHANGE: "1" },
+		});
+		run(process.execPath, ["scripts/verify-release.mjs", "pre-tag", "--version", version, "--approval", options.approval], {
+			dryRun: true,
 		});
 		run("git", ["push", "origin", "HEAD"], { dryRun: true });
 		run("git", ["tag", "-a", tag, "-m", `A-Coder CLI ${version}`], { dryRun: true });
@@ -177,11 +177,13 @@ function main() {
 	assertTagUnused(tag, options);
 	run(NPM, ["run", "shrinkwrap:coding-agent"]);
 	run(NPM, ["run", "install-lock:coding-agent"]);
-	run(process.execPath, ["scripts/verify-release.mjs", "pre-tag", "--version", bumped, "--approval", options.approval]);
 	run("git", ["add", "-u"]);
 	run("git", ["commit", "-m", `chore: version bump to ${bumped}`], {
 		env: { A_CODER_CLI_ALLOW_LOCKFILE_CHANGE: "1" },
 	});
+	// Verify after the bump is committed: the pre-tag clean-tree gate must see a
+	// clean checkout.
+	run(process.execPath, ["scripts/verify-release.mjs", "pre-tag", "--version", bumped, "--approval", options.approval]);
 	run("git", ["push", "origin", "HEAD"]);
 	assertTagUnused(tag, options);
 	run("git", ["tag", "-a", tag, "-m", `A-Coder CLI ${bumped}`]);

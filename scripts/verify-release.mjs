@@ -3,8 +3,9 @@
  * Verify an A-Coder release before the tag ships and after it publishes.
  *
  * Pre-tag checks read the local checkout and never touch the network except to
- * confirm the candidate is newer than the latest published release and that the
- * tag is not already on `origin`.
+ * confirm the candidate is newer than the latest published release and to read
+ * the tag state on `origin` (unused before a tag push; pointing at HEAD with
+ * `--tag-pushed`, the CI tag-push context).
  *
  * Post-publish checks read the public GitHub release, the updater manifest, the
  * installer endpoint, and optionally download assets for checksum verification.
@@ -73,7 +74,7 @@ const VALUE_FLAGS = new Set(["version", "tag", "approval", "report", "root", "re
 // ("desktop-v*") and anything non-semver are ignored when resolving the
 // published version.
 const CLI_RELEASE_TAG = /^v\d+\.\d+\.\d+$/;
-const BOOLEAN_FLAGS = new Set(["run-checks", "drill", "install-smoke", "verify-checksums", "npm", "help"]);
+const BOOLEAN_FLAGS = new Set(["run-checks", "drill", "install-smoke", "verify-checksums", "npm", "tag-pushed", "help"]);
 
 const results = [];
 let reportContext = {};
@@ -88,6 +89,7 @@ pre-tag options:
   --approval <ref>      Board approval comment URL or id (required unless --drill)
   --run-checks          Run npm run check and ./test.sh
   --since-tag <tag>     Diff base for changelog coverage (default: latest tag)
+  --tag-pushed          Tag-push context: the tag is already on origin and must point at HEAD
   --drill               Downgrade release-only gates to warnings for a dry run
   --root <path>         Repo root (default: current directory)
   --report <path>       Write a Markdown report
@@ -183,6 +185,20 @@ export function evaluateTagNaming({ version, desktopReleaseExists, drill = false
 		level: drill ? "WARN" : "FAIL",
 		message: `desktop-v${version} already released that version; bump the version instead of tagging v${version}`,
 	};
+}
+
+/** Result of the tag-pushed gate: origin carries the tag and it points at HEAD. */
+export function evaluateTagPushed({ head, remoteTagSha, drill = false }) {
+	if (!remoteTagSha) {
+		return { level: drill ? "WARN" : "FAIL", message: `tag is not on origin (HEAD ${head.slice(0, 7)})` };
+	}
+	if (remoteTagSha !== head) {
+		return {
+			level: drill ? "WARN" : "FAIL",
+			message: `origin tag points at ${remoteTagSha.slice(0, 7)}, HEAD is ${head.slice(0, 7)}`,
+		};
+	}
+	return { level: "PASS", message: `origin tag points at HEAD (${head.slice(0, 7)})` };
 }
 
 function extractSection(markdown, heading) {
@@ -368,18 +384,16 @@ async function preTag(options) {
 	if (branch === DEFAULT_BRANCH) {
 		record("PASS", "branch", branch);
 	} else if (branch === "") {
-		// CI checks out a tag as a detached HEAD. Accept it only when the tag
-		// commit is the current tip of the release branch on origin, so a tag
-		// cannot release a commit the branch never carried (or a re-pointed tag).
-		const head = git(root, ["rev-parse", "HEAD"]).stdout.trim();
-		const remote = git(root, ["ls-remote", "--heads", "origin", DEFAULT_BRANCH]);
-		const remoteHead = remote.status === 0 ? remote.stdout.trim().split(/\s+/)[0] : undefined;
-		if (remote.status !== 0) {
-			record(drill ? "WARN" : "FAIL", "branch", `detached; could not query origin/${DEFAULT_BRANCH}: ${remote.stderr.trim()}`);
-		} else if (remoteHead && remoteHead === head) {
-			record("PASS", "branch", `detached at ${commit}, the current origin/${DEFAULT_BRANCH} tip`);
+		// CI checks out a tag as a detached HEAD. The tag commit must be contained
+		// in the release branch on origin; a later branch commit must not block a
+		// correct release, but a tag the branch never carried must.
+		const contained = git(root, ["merge-base", "--is-ancestor", "HEAD", `origin/${DEFAULT_BRANCH}`]);
+		if (contained.status === 0) {
+			record("PASS", "branch", `detached at ${commit}, contained in origin/${DEFAULT_BRANCH}`);
+		} else if (contained.status === 1) {
+			record(drill ? "WARN" : "FAIL", "branch", `detached at ${commit}, not contained in origin/${DEFAULT_BRANCH}`);
 		} else {
-			record(drill ? "WARN" : "FAIL", "branch", `detached at ${commit}, which is not the current origin/${DEFAULT_BRANCH} tip`);
+			record(drill ? "WARN" : "FAIL", "branch", `detached; could not compare with origin/${DEFAULT_BRANCH}: ${contained.stderr.trim()}`);
 		}
 	} else {
 		record(drill ? "WARN" : "FAIL", "branch", `${branch || "(detached)"} is not ${DEFAULT_BRANCH}`);
@@ -409,14 +423,40 @@ async function preTag(options) {
 	}
 
 	const localTag = git(root, ["rev-parse", "-q", "--verify", `refs/tags/${tag}`]);
-	const remoteTags = git(root, ["ls-remote", "--tags", "origin", `refs/tags/${tag}`]);
-	const remoteExists = remoteTags.status === 0 && remoteTags.stdout.trim() !== "";
-	if (localTag.status === 0 || remoteExists) {
-		record(drill ? "WARN" : "FAIL", "tag-unused", `${tag} already exists${remoteExists ? " on origin" : " locally"}`);
-	} else if (remoteTags.status !== 0) {
-		record(drill ? "WARN" : "FAIL", "tag-unused", `could not query origin: ${remoteTags.stderr.trim()}`);
+	if (options.tagPushed === true) {
+		// Tag-push context: the tag was just pushed to origin, so it exists by
+		// design and must point at the commit this workflow is building.
+		const head = git(root, ["rev-parse", "HEAD"]).stdout.trim();
+		const remoteTags = git(root, ["ls-remote", "--tags", "origin", `refs/tags/${tag}`, `refs/tags/${tag}^{}`]);
+		if (remoteTags.status !== 0) {
+			record(drill ? "WARN" : "FAIL", "tag-pushed", `could not query origin: ${remoteTags.stderr.trim()}`);
+		} else {
+			// An annotated tag advertises both the tag object and the peeled
+			// commit; compare the commit, or every annotated tag would mismatch.
+			const refs = new Map(
+				remoteTags.stdout
+					.split("\n")
+					.map((line) => line.trim())
+					.filter(Boolean)
+					.map((line) => {
+						const [sha, ref] = line.split(/\s+/);
+						return [ref, sha];
+					}),
+			);
+			const remoteTagSha = refs.get(`refs/tags/${tag}^{}`) ?? refs.get(`refs/tags/${tag}`);
+			const pushed = evaluateTagPushed({ head, remoteTagSha, drill });
+			record(pushed.level, "tag-pushed", pushed.message);
+		}
 	} else {
-		record("PASS", "tag-unused", `${tag} does not exist locally or on origin`);
+		const remoteTags = git(root, ["ls-remote", "--tags", "origin", `refs/tags/${tag}`]);
+		const remoteExists = remoteTags.status === 0 && remoteTags.stdout.trim() !== "";
+		if (localTag.status === 0 || remoteExists) {
+			record(drill ? "WARN" : "FAIL", "tag-unused", `${tag} already exists${remoteExists ? " on origin" : " locally"}`);
+		} else if (remoteTags.status !== 0) {
+			record(drill ? "WARN" : "FAIL", "tag-unused", `could not query origin: ${remoteTags.stderr.trim()}`);
+		} else {
+			record("PASS", "tag-unused", `${tag} does not exist locally or on origin`);
+		}
 	}
 
 	const desktopTag = `desktop-v${version}`;
@@ -457,7 +497,13 @@ async function preTag(options) {
 		record("WARN", "version-newer", `could not read published GitHub releases: ${error.message}`);
 	}
 
-	const sinceTag = options.sinceTag ?? latestTag(root);
+	let sinceTag = options.sinceTag ?? latestTag(root);
+	if (!options.sinceTag && sinceTag === tag) {
+		// A tag-push checkout already sits on the candidate tag; diff from the
+		// previous v* tag so changelog coverage sees this release's changes.
+		const previous = git(root, ["describe", "--tags", "--abbrev=0", "--match", "v*", `${tag}^`]);
+		sinceTag = previous.status === 0 ? previous.stdout.trim() : null;
+	}
 	const changed = [];
 	if (sinceTag) {
 		const diff = git(root, ["diff", "--name-only", `${sinceTag}..HEAD`]);

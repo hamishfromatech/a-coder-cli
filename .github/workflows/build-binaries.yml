@@ -64,7 +64,8 @@ jobs:
         run: |
           node scripts/verify-release.mjs pre-tag \
             --version "${GITHUB_REF_NAME#v}" \
-            --approval "automated tag push: ${GITHUB_REF_NAME}"
+            --approval "automated tag push: ${GITHUB_REF_NAME}" \
+            --tag-pushed
 
   # Keep the public GitHub Release publication last. Binary assets are staged in
   # a draft release first; cleanup removes the draft if later publishing fails.

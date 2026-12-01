@@ -142,12 +142,14 @@ The script runs, in order and fail-fast:
 1. `npm run version:patch` (bumps every manifest, including `desktop-app/package.json`, `tauri.conf.json`, and `Cargo.toml`)
 2. `npm run shrinkwrap:coding-agent`
 3. `npm run install-lock:coding-agent`
-4. `node scripts/verify-release.mjs pre-tag --version <version> --approval "<approval>"`
-5. `git add -u`
-6. `git commit -m "chore: version bump to <version>"`
+4. `git add -u`
+5. `git commit -m "chore: version bump to <version>"`
+6. `node scripts/verify-release.mjs pre-tag --version <version> --approval "<approval>"`
 7. `git push origin HEAD`
 8. `git tag -a v<version> -m "A-Coder CLI <version>"`
 9. `git push origin refs/tags/v<version>`
+
+The pre-tag verify runs after the bump is committed (so the clean-tree gate sees a clean checkout) and before anything is pushed.
 
 It refuses to continue when `v<version>` already exists locally or on origin, and it never deletes, moves, or re-pushes a tag. The tag push triggers the full CI release pipeline.
 

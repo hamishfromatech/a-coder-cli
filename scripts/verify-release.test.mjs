@@ -5,6 +5,7 @@ import {
 	changedSourcePackages,
 	compareVersions,
 	evaluateTagNaming,
+	evaluateTagPushed,
 	highestCliReleaseTag,
 	parseUnreleased,
 	validateLatestManifest,
@@ -65,6 +66,14 @@ test("evaluateTagNaming fails when a desktop release already claimed the version
 	assert.equal(evaluateTagNaming({ version: "0.80.217", desktopReleaseExists: true }).level, "FAIL");
 	assert.equal(evaluateTagNaming({ version: "0.80.217", desktopReleaseExists: true, drill: true }).level, "WARN");
 	assert.equal(evaluateTagNaming({ version: "0.80.218", desktopReleaseExists: false }).level, "PASS");
+});
+
+test("evaluateTagPushed passes only when the origin tag points at HEAD", () => {
+	const head = "a".repeat(40);
+	assert.equal(evaluateTagPushed({ head, remoteTagSha: head }).level, "PASS");
+	assert.equal(evaluateTagPushed({ head, remoteTagSha: "b".repeat(40) }).level, "FAIL");
+	assert.equal(evaluateTagPushed({ head, remoteTagSha: undefined }).level, "FAIL");
+	assert.equal(evaluateTagPushed({ head, remoteTagSha: "b".repeat(40), drill: true }).level, "WARN");
 });
 
 test("parseUnreleased counts only entries inside the Unreleased section", () => {
