@@ -296,6 +296,52 @@
 			},
 			"additionalProperties": false
 		},
+		"branding": {
+			"type": "object",
+			"description": "Optional branding strings. Defaults: agentName = the CLI app name, promptSymbol = \"❯\", toolPrefix = \"┊\".",
+			"properties": {
+				"agentName": {
+					"type": "string",
+					"description": "Agent name used by branding surfaces (default: the CLI app name)"
+				},
+				"promptSymbol": {
+					"type": "string",
+					"description": "Prompt symbol for branding surfaces (default: \"❯\")"
+				},
+				"toolPrefix": {
+					"type": "string",
+					"description": "Prefix glyph for running-activity rows (default: \"┊\")"
+				}
+			},
+			"additionalProperties": false
+		},
+		"spinner": {
+			"type": "object",
+			"description": "Optional spinner data. Defaults: both frame lists use the Loader's braille frames; omitting verbs falls back to the built-in LOADING_VERBS list.",
+			"properties": {
+				"waitingFrames": {
+					"type": "array",
+					"items": { "type": "string" },
+					"description": "Frames for a waiting spinner (default: braille frames)"
+				},
+				"thinkingFrames": {
+					"type": "array",
+					"items": { "type": "string" },
+					"description": "Frames for a thinking/tool spinner (default: braille frames)"
+				},
+				"verbs": {
+					"type": "array",
+					"items": { "type": "string" },
+					"description": "Loading verbs that replace LOADING_VERBS when present"
+				}
+			},
+			"additionalProperties": false
+		},
+		"toolGlyphs": {
+			"type": "object",
+			"description": "Per-tool glyph overrides for the running-activity feed. Tools without an entry fall back to \"⚡\".",
+			"additionalProperties": { "type": "string" }
+		},
 		"export": {
 			"type": "object",
 			"description": "Optional colors for HTML export (defaults derived from userMessageBg if not specified)",

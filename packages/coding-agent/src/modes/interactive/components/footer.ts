@@ -3,6 +3,8 @@ import { type Component, truncateToWidth, visibleWidth } from "@earendil-works/p
 import type { AgentSession } from "../../../core/agent-session.ts";
 import { areExperimentalFeaturesEnabled } from "../../../core/experimental.ts";
 import type { ReadonlyFooterDataProvider } from "../../../core/footer-data-provider.ts";
+import { getBackgroundProcesses } from "../../../core/stores/background-process-store.ts";
+import { formatDuration } from "../../../utils/duration.ts";
 import { theme } from "../theme/theme.ts";
 
 /**
@@ -101,6 +103,12 @@ export class FooterComponent implements Component {
 	private autoCompactEnabled = true;
 	private session: AgentSession;
 	private footerData: ReadonlyFooterDataProvider;
+	/** Wall-clock start of the live prompt, undefined when no turn is running. */
+	private turnStartedAt: number | undefined;
+	/** Wall-clock end of the last completed prompt; drives the idle-since slot. */
+	private lastTurnFinishedAt: number | undefined;
+	/** In-progress persistent tasks, mirrored from the task panel. */
+	private activeTaskCount = 0;
 
 	constructor(session: AgentSession, footerData: ReadonlyFooterDataProvider) {
 		this.session = session;
@@ -109,6 +117,16 @@ export class FooterComponent implements Component {
 
 	setSession(session: AgentSession): void {
 		this.session = session;
+	}
+
+	/** One slot: live elapsed while a turn runs, idle-since once it finishes. */
+	setTurnTiming(startedAt: number | undefined, finishedAt: number | undefined): void {
+		this.turnStartedAt = startedAt;
+		this.lastTurnFinishedAt = finishedAt;
+	}
+
+	setActiveTaskCount(count: number): void {
+		this.activeTaskCount = count;
 	}
 
 	setAutoCompactEnabled(enabled: boolean): void {
@@ -141,8 +159,13 @@ export class FooterComponent implements Component {
 		let totalCacheWrite = 0;
 		let totalCost = 0;
 		let latestCacheHitRate: number | undefined;
+		let compactionCount = 0;
 
 		for (const entry of this.session.sessionManager.getEntries()) {
+			if (entry.type === "compaction") {
+				compactionCount++;
+				continue;
+			}
 			if (entry.type === "message" && entry.message.role === "assistant") {
 				totalInput += entry.message.usage.input;
 				totalOutput += entry.message.usage.output;
@@ -192,6 +215,29 @@ export class FooterComponent implements Component {
 		if ((totalCacheRead > 0 || totalCacheWrite > 0) && latestCacheHitRate !== undefined) {
 			addSegment("cacheHit", `CH${latestCacheHitRate.toFixed(1)}%`, 28);
 		}
+
+		// Operational segments. Timings reuse the live indicator/status-rail render
+		// tick; no new polling timer is installed here.
+		const now = Date.now();
+		const header = this.session.sessionManager.getHeader?.();
+		const headerTime = header ? new Date(header.timestamp).getTime() : Number.NaN;
+		if (Number.isFinite(headerTime)) {
+			addSegment("duration", formatDuration(now - headerTime), 60);
+		}
+		if (this.turnStartedAt !== undefined) {
+			addSegment("turnElapsed", `⏱ ${formatDuration(now - this.turnStartedAt)}`, 59);
+		} else if (this.lastTurnFinishedAt !== undefined) {
+			addSegment("idleSince", `✓ ${formatDuration(now - this.lastTurnFinishedAt)}`, 59);
+		}
+		if (compactionCount > 0) addSegment("compactions", `⟳ ${compactionCount}`, 42);
+		if (this.activeTaskCount > 0) addSegment("bgTasks", `▸ ${this.activeTaskCount}`, 47);
+		const runningProcesses = getBackgroundProcesses().filter((record) => record.status === "running").length;
+		if (runningProcesses > 0) addSegment("bgProcesses", `⚙ ${runningProcesses}`, 46);
+		const runningSubagents =
+			typeof this.session.listSubAgents === "function"
+				? this.session.listSubAgents().filter((record) => record.status === "running").length
+				: 0;
+		if (runningSubagents > 0) addSegment("bgSubagents", `⛓ ${runningSubagents}`, 45);
 
 		// Show cost with "(sub)" indicator if using OAuth subscription
 		const usingSubscription = state.model ? this.session.modelRegistry.isUsingOAuth(state.model) : false;

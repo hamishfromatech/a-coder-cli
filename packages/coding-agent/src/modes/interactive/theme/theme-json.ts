@@ -94,6 +94,21 @@ const ThemeJsonSchema = Type.Object({
 			infoBg: Type.Optional(ColorValueSchema),
 		}),
 	),
+	branding: Type.Optional(
+		Type.Object({
+			agentName: Type.Optional(Type.String()),
+			promptSymbol: Type.Optional(Type.String()),
+			toolPrefix: Type.Optional(Type.String()),
+		}),
+	),
+	spinner: Type.Optional(
+		Type.Object({
+			waitingFrames: Type.Optional(Type.Array(Type.String())),
+			thinkingFrames: Type.Optional(Type.Array(Type.String())),
+			verbs: Type.Optional(Type.Array(Type.String())),
+		}),
+	),
+	toolGlyphs: Type.Optional(Type.Record(Type.String(), Type.String())),
 });
 
 const compiledThemeSchema = Compile(ThemeJsonSchema);

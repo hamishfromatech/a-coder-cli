@@ -70,6 +70,15 @@
 		"thinkingMax": "okhsl(20 99% 63%)",
 		"bashMode": "okhsl(159 64% 65%)"
 	},
+	"branding": {
+		"agentName": "A-Coder",
+		"promptSymbol": "❯",
+		"toolPrefix": "┊"
+	},
+	"spinner": {
+		"waitingFrames": ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"],
+		"thinkingFrames": ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+	},
 	"export": {
 		"pageBg": "okhsl(262 14% 16%)",
 		"cardBg": "okhsl(264 13% 19%)",

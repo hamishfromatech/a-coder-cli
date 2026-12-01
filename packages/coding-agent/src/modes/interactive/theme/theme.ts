@@ -23,7 +23,7 @@ import {
 	type TextAttributes,
 } from "@earendil-works/pi-tui";
 import chalk from "chalk";
-import { getCustomThemesDir, getThemesDir } from "../../../config.ts";
+import { APP_NAME, getCustomThemesDir, getThemesDir } from "../../../config.ts";
 import type { SourceInfo } from "../../../core/source-info.ts";
 import { closeWatcher, watchWithErrorHandler } from "../../../utils/fs-watch.ts";
 import { getHighlightLanguageCount, highlight, supportsLanguage } from "../../../utils/syntax-highlight.ts";
@@ -236,12 +236,56 @@ function detectAppearance(foregrounds: Color[], backgrounds: Color[]): ThemeAppe
 }
 
 // ============================================================================
+// Branding & spinner data (optional theme JSON blocks)
+// ============================================================================
+
+/** Branding strings a theme can override; absent values keep the CLI's defaults. */
+export interface ThemeBranding {
+	agentName: string;
+	promptSymbol: string;
+	toolPrefix: string;
+}
+
+/** Optional spinner faces and loading verbs carried by a theme. */
+export interface ThemeSpinner {
+	waitingFrames: readonly string[];
+	thinkingFrames: readonly string[];
+	/** Custom loading verbs; undefined falls back to `LOADING_VERBS`. */
+	verbs?: readonly string[];
+}
+
+export const DEFAULT_THEME_BRANDING: Readonly<ThemeBranding> = {
+	agentName: APP_NAME,
+	promptSymbol: "❯",
+	toolPrefix: "┊",
+};
+
+/** Same frames the TUI's Loader renders when no theme overrides them. */
+const DEFAULT_SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"] as const;
+
+export const DEFAULT_THEME_SPINNER: Readonly<ThemeSpinner> = {
+	waitingFrames: DEFAULT_SPINNER_FRAMES,
+	thinkingFrames: DEFAULT_SPINNER_FRAMES,
+};
+
+/**
+ * Glyph for a tool with no `toolGlyphs` entry: the TUI's existing background
+ * activity glyph, matching the upstream CLI's default tool emoji.
+ */
+export const DEFAULT_TOOL_GLYPH = "⚡";
+
+export const DEFAULT_TOOL_GLYPHS: Readonly<Record<string, string>> = {};
+
+// ============================================================================
 // Theme Class
 // ============================================================================
 
 export class Theme {
 	readonly name?: string;
 	readonly sourcePath?: string;
+	readonly branding: Readonly<ThemeBranding>;
+	readonly spinner: Readonly<ThemeSpinner>;
+	readonly toolGlyphs: Readonly<Record<string, string>>;
 	sourceInfo?: SourceInfo;
 	private mode: TerminalColorMode;
 	// Precomputed escape sequences keep fg()/bg() on the render hot path to a lookup and concat.
@@ -269,10 +313,31 @@ export class Theme {
 			appearance?: ThemeAppearance;
 			/** Foreground tokens to render faint (SGR 2). */
 			dim?: readonly ThemeColor[];
+			/** Optional branding block from the theme JSON. */
+			branding?: Partial<ThemeBranding>;
+			/** Optional spinner block from the theme JSON. */
+			spinner?: Partial<ThemeSpinner>;
+			/** Optional per-tool glyph overrides from the theme JSON. */
+			toolGlyphs?: Record<string, string>;
 		} = {},
 	) {
 		this.name = options.name;
 		this.sourcePath = options.sourcePath;
+		this.branding = {
+			agentName: options.branding?.agentName ?? DEFAULT_THEME_BRANDING.agentName,
+			promptSymbol: options.branding?.promptSymbol ?? DEFAULT_THEME_BRANDING.promptSymbol,
+			toolPrefix: options.branding?.toolPrefix ?? DEFAULT_THEME_BRANDING.toolPrefix,
+		};
+		this.spinner = {
+			waitingFrames: options.spinner?.waitingFrames?.length
+				? [...options.spinner.waitingFrames]
+				: DEFAULT_THEME_SPINNER.waitingFrames,
+			thinkingFrames: options.spinner?.thinkingFrames?.length
+				? [...options.spinner.thinkingFrames]
+				: DEFAULT_THEME_SPINNER.thinkingFrames,
+			verbs: options.spinner?.verbs?.length ? [...options.spinner.verbs] : undefined,
+		};
+		this.toolGlyphs = { ...DEFAULT_TOOL_GLYPHS, ...options.toolGlyphs };
 		this.sourceInfo = options.sourceInfo;
 		this.mode = mode;
 		this.dimTokens = new Set(options.dim);
@@ -312,6 +377,11 @@ export class Theme {
 	 */
 	get appearance(): ThemeAppearance {
 		return this.ownAppearance ?? getTerminalTheme();
+	}
+
+	/** Glyph for a tool name, falling back to the shared activity glyph. */
+	getToolGlyph(toolName: string): string {
+		return this.toolGlyphs[toolName] ?? DEFAULT_TOOL_GLYPH;
 	}
 
 	/**
@@ -619,6 +689,9 @@ function createTheme(themeJson: ThemeJson, mode?: TerminalColorMode, sourcePath?
 		name: themeJson.name,
 		sourcePath,
 		appearance: themeJson.appearance,
+		branding: themeJson.branding,
+		spinner: themeJson.spinner,
+		toolGlyphs: themeJson.toolGlyphs,
 	});
 }
 
