@@ -22,6 +22,7 @@ const emptyUsage: Usage = {
 };
 
 const compat = {
+	supportsDiffusion: false,
 	supportsStore: true,
 	supportsDeveloperRole: true,
 	supportsReasoningEffort: true,

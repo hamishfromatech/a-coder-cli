@@ -38,6 +38,26 @@ function frame(encoder: AssistantMessageFrameEncoder, event: AssistantMessageEve
 }
 
 describe("assistant message frames", () => {
+	it("replaces the block on a diffusion rewrite and keeps later appends", () => {
+		const partial = seed();
+		const encoder = new AssistantMessageFrameEncoder();
+		const frames: AssistantMessageFrame[] = [frame(encoder, { type: "start", partial })];
+		partial.content.push({ type: "text", text: "The answer is 4" });
+		frames.push(frame(encoder, { type: "text_start", contentIndex: 0, partial }));
+		partial.content[0] = { type: "text", text: "The answer is four" };
+		frames.push(frame(encoder, { type: "text_delta", contentIndex: 0, delta: "", replace: true, partial }));
+		partial.content[0] = { type: "text", text: "The answer is four." };
+		frames.push(frame(encoder, { type: "text_delta", contentIndex: 0, delta: ".", partial }));
+
+		expect(frames.at(-2)).toEqual({
+			type: "text_delta",
+			contentIndex: 0,
+			delta: "The answer is four",
+			replace: true,
+		});
+		expect(reduceAssistantMessageFrames(frames)?.content).toEqual([{ type: "text", text: "The answer is four." }]);
+	});
+
 	it("uses authoritative text end content and signature", () => {
 		const partial = seed();
 		const encoder = new AssistantMessageFrameEncoder();

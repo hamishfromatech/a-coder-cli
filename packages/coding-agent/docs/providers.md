@@ -107,6 +107,10 @@ pi
 
 Reference for environment variables and `auth.json` keys: [`const envMap`](https://github.com/earendil-works/pi-mono/blob/main/packages/ai/src/env-api-keys.ts) in [`packages/ai/src/env-api-keys.ts`](https://github.com/earendil-works/pi-mono/blob/main/packages/ai/src/env-api-keys.ts).
 
+#### Inception Labs (Mercury)
+
+Mercury models are diffusion language models. Turn on **Diffusion visuals** in `/settings` (or set `"diffusionVisuals": true` in `settings.json`) and a-coder-cli sends `diffusing: true`, so Inception streams each denoising step and the reply is redrawn in place as it converges instead of only appending tokens. The setting is a no-op for models without the diffusion capability; every other provider's request and output are unchanged.
+
 #### Auth File
 
 Store credentials in `~/.a-coder/cli/agent/auth.json`:

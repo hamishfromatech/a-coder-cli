@@ -136,8 +136,10 @@ export function applyBackgroundSessionEvent(sessionFile: string, event: RpcEvent
 			const index = Math.max(0, event.contentIndex);
 			const block = content[index] as { type?: string; text?: string; thinking?: string } | undefined;
 			if (event.kind === "text") {
-				if (block?.type === "text") block.text = (block.text ?? "") + event.delta;
-				else content[index] = { type: "text", text: event.delta } as never;
+				// A diffusion refinement step replaces the text instead of appending.
+				const text = event.replace ? event.delta : (block?.text ?? "") + event.delta;
+				if (block?.type === "text") block.text = text;
+				else content[index] = { type: "text", text } as never;
 			} else if (block?.type === "thinking") {
 				block.thinking = (block.thinking ?? "") + event.delta;
 			} else {

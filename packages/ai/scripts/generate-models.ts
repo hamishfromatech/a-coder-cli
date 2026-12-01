@@ -2735,6 +2735,10 @@ async function generateModels() {
 		supportsStrictMode: false,
 		supportsLongCacheRetention: false,
 	};
+	// Mercury is a diffusion LM: it accepts `diffusing: true` and streams
+	// cumulative refinement steps. OpenAdapter shares the base compat below,
+	// so keep the capability scoped to Inception.
+	const inceptionDiffusionCompat = { ...inceptionCompat, supportsDiffusion: true };
 	const inceptionModels: Model<"openai-completions">[] = [
 		{
 			id: "mercury-2",
@@ -2747,7 +2751,7 @@ async function generateModels() {
 			cost: { input: 0.25, output: 0.75, cacheRead: 0.025, cacheWrite: 0 },
 			contextWindow: 128000,
 			maxTokens: 50000,
-			compat: inceptionCompat,
+			compat: inceptionDiffusionCompat,
 		},
 		{
 			id: "mercury-2.5",
@@ -2760,7 +2764,7 @@ async function generateModels() {
 			cost: { input: 0.04, output: 0.15, cacheRead: 0.004, cacheWrite: 0 },
 			contextWindow: 260000,
 			maxTokens: 65536,
-			compat: inceptionCompat,
+			compat: inceptionDiffusionCompat,
 		},
 	];
 	allModels.push(...inceptionModels);

@@ -1142,6 +1142,7 @@ export class AgentSession {
 		this._sessionStartEvent = config.sessionStartEvent ?? { type: "session_start", reason: "startup" };
 		this._permissionMode = this.settingsManager.getPermissionMode();
 		this._noTools = config.noTools;
+		this.agent.diffusion = this.settingsManager.getDiffusionVisuals();
 
 		// Load output styles (built-in + custom files) and apply the persisted
 		// preference so the first prompt reflects the user's chosen style.
@@ -3517,6 +3518,16 @@ export class AgentSession {
 		this.settingsManager.setFollowUpMode(mode);
 	}
 
+	/**
+	 * Toggle Inception diffusion visualisation (rewrite streamed text in place).
+	 * Only diffusion-capable models honour it; elsewhere the request is unchanged.
+	 * Saves to settings.
+	 */
+	setDiffusionVisualsEnabled(enabled: boolean): void {
+		this.agent.diffusion = enabled;
+		this.settingsManager.setDiffusionVisuals(enabled);
+	}
+
 	// =========================================================================
 	// Compaction
 	// =========================================================================
@@ -4548,6 +4559,7 @@ export class AgentSession {
 		// instead of closing its extensions and then failing to rebuild them.
 		await this.settingsManager.reload();
 		this.syncQueueModesFromSettings();
+		this.agent.diffusion = this.settingsManager.getDiffusionVisuals();
 		resetApiProviders();
 		await emitSessionShutdownEvent(this._extensionRunner, { type: "session_shutdown", reason: "reload" });
 		await this._resourceLoader.reload();
@@ -5171,6 +5183,7 @@ export class AgentSession {
 					: parent.beforeToolCall,
 			afterToolCall: parent.afterToolCall,
 			transport: parent.transport,
+			diffusion: parent.diffusion,
 			toolExecution: parent.toolExecution,
 		});
 
@@ -5514,6 +5527,7 @@ export class AgentSession {
 							}
 					: parentAfterToolCall,
 				transport: parent.transport,
+				diffusion: parent.diffusion,
 				toolExecution: parent.toolExecution,
 			});
 			subAgentRef = subAgent;

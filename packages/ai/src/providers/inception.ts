@@ -38,6 +38,7 @@ for (const model of Object.values(INCEPTION_MODELS)) {
 }
 
 const DEFAULT_COMPAT = {
+	supportsDiffusion: true,
 	supportsStore: false,
 	supportsDeveloperRole: false,
 	supportsReasoningEffort: false,
@@ -83,7 +84,7 @@ export function createInceptionModel(entry: InceptionModelListItem): InceptionMo
 			: (previous?.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }),
 		contextWindow: entry.context_length ?? previous?.contextWindow ?? 128_000,
 		maxTokens: entry.max_output_length ?? previous?.maxTokens ?? 50_000,
-		compat: previous?.compat ?? DEFAULT_COMPAT,
+		compat: { ...(previous?.compat ?? DEFAULT_COMPAT), supportsDiffusion: true },
 	};
 }
 
@@ -110,6 +111,11 @@ export async function fetchInceptionModels(apiKey?: string, signal?: AbortSignal
 	return models;
 }
 
+/** Mark a catalog model as accepting `diffusing: true` (every Inception chat model is a diffusion LM). */
+function withDiffusionCapability(model: InceptionModel): InceptionModel {
+	return { ...model, compat: { ...model.compat, supportsDiffusion: true } };
+}
+
 export function inceptionProvider(): Provider<"openai-completions"> {
 	const auth = {
 		apiKey: envApiKeyAuth("Inception API key", ["INCEPTION_API_KEY"]),
@@ -119,7 +125,7 @@ export function inceptionProvider(): Provider<"openai-completions"> {
 		name: "Inception",
 		baseUrl: BASE_URL,
 		auth,
-		models: Object.values(INCEPTION_MODELS),
+		models: Object.values(INCEPTION_MODELS).map(withDiffusionCapability),
 		api: openAICompletionsApi(),
 		fetchModels: async (context) => {
 			const credentialKey = context.credential?.type === "api_key" ? context.credential.key : undefined;

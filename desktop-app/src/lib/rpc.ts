@@ -448,7 +448,10 @@ export interface MessageDeltaEvent {
 	messageId: string;
 	contentIndex: number;
 	kind: "text" | "thinking";
+	/** Appended text, or the block's new full text when `replace` is true. */
 	delta: string;
+	/** True when the text was rewritten and `delta` replaces the block instead of appending. */
+	replace?: boolean;
 }
 
 /** Full partial assistant message at a block boundary (e.g. tool-call end). */
@@ -1349,6 +1352,8 @@ export const setSteeringMode = (mode: MessageDeliveryMode) =>
 	sendCommand({ type: "set_steering_mode", mode });
 export const setFollowUpMode = (mode: MessageDeliveryMode) =>
 	sendCommand({ type: "set_follow_up_mode", mode });
+export const setDiffusionVisuals = (enabled: boolean) =>
+	sendCommand({ type: "set_diffusion_visuals", enabled });
 
 // ---- compaction ----
 export const compact = (customInstructions?: string) =>

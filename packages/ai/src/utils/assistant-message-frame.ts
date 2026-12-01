@@ -8,7 +8,7 @@ import { parseStreamingJson } from "./json-parse.ts";
 export type AssistantMessageFrame =
 	| { type: "start"; partial: AssistantMessage }
 	| { type: "text_start"; contentIndex: number; content: TextContent }
-	| { type: "text_delta"; contentIndex: number; delta: string }
+	| { type: "text_delta"; contentIndex: number; delta: string; replace?: boolean }
 	| { type: "text_end"; contentIndex: number; content: string; textSignature?: string }
 	| { type: "thinking_start"; contentIndex: number; content: ThinkingContent }
 	| { type: "thinking_delta"; contentIndex: number; delta: string }
@@ -173,8 +173,21 @@ export class AssistantMessageFrameEncoder {
 				});
 				return { type: "text_start", contentIndex: event.contentIndex, content: cloneTextContent(content) };
 			}
-			case "text_delta":
-				return this.encodeTextDelta(event.contentIndex, event.delta, "text");
+			case "text_delta": {
+				if (!event.replace) {
+					return this.encodeTextDelta(event.contentIndex, event.delta, "text");
+				}
+				// A rewrite carries the new full text in place of the append suffix.
+				const block = eventBlock(event);
+				if (block.type !== "text") {
+					throw new Error(`text_delta event points to ${block.type} block at index ${event.contentIndex}`);
+				}
+				const state = this.block(event.contentIndex, "text");
+				if (state.kind === "toolCall") throw new Error("Unreachable text encoder state");
+				state.coveredChars = block.text.length;
+				state.deltaChars = block.text.length;
+				return { type: "text_delta", contentIndex: event.contentIndex, delta: block.text, replace: true };
+			}
 			case "text_end": {
 				const content = eventBlock(event);
 				if (content.type !== "text") {
@@ -397,7 +410,8 @@ export function reduceAssistantMessageFrames(frames: Iterable<AssistantMessageFr
 			case "text_delta": {
 				const { block } = activeBlock(message, states, frame.contentIndex, "text", frame.type);
 				if (block.type !== "text") throw new Error("Unreachable text frame state");
-				block.text += frame.delta;
+				if (frame.replace) block.text = frame.delta;
+				else block.text += frame.delta;
 				break;
 			}
 			case "text_end": {

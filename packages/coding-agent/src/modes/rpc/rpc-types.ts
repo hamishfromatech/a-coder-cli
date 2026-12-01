@@ -121,6 +121,8 @@ export type RpcCommand =
 	// Queue modes
 	| { id?: string; type: "set_steering_mode"; mode: "all" | "one-at-a-time" }
 	| { id?: string; type: "set_follow_up_mode"; mode: "all" | "one-at-a-time" }
+	// Streamed-text presentation (Inception diffusion refinement steps)
+	| { id?: string; type: "set_diffusion_visuals"; enabled: boolean }
 
 	// Compaction
 	| { id?: string; type: "compact"; customInstructions?: string }
@@ -530,6 +532,7 @@ export type RpcResponse =
 	// Queue modes
 	| { id?: string; type: "response"; command: "set_steering_mode"; success: true }
 	| { id?: string; type: "response"; command: "set_follow_up_mode"; success: true }
+	| { id?: string; type: "response"; command: "set_diffusion_visuals"; success: true }
 
 	// Compaction
 	| { id?: string; type: "response"; command: "compact"; success: true; data: CompactionResult }
@@ -934,7 +937,10 @@ export interface RpcMessageDeltaEvent {
 	messageId: string;
 	contentIndex: number;
 	kind: "text" | "thinking";
+	/** Appended text, or the block's new full text when `replace` is true. */
 	delta: string;
+	/** True when the text was rewritten and `delta` must replace the block instead of appending. */
+	replace?: boolean;
 }
 
 /** Full partial assistant message, sent at block boundaries (tool-call end)

@@ -406,6 +406,17 @@ describe("contract-2 streaming deltas", () => {
 		expect((streaming as { content: Array<{ text?: string }> }).content[0]?.text).toBe("Hello");
 	});
 
+	it("replaces in-progress text on a diffusion rewrite", () => {
+		const deps = makeDeps();
+		processAgentEvent(start(), deps);
+		processAgentEvent(delta("The answer is 4"), deps);
+		processAgentEvent(delta("The answer is four", { replace: true }), deps);
+
+		vi.advanceTimersByTime(16);
+		const streaming = useSessionStore.getState().streamingMessage;
+		expect((streaming as { content: Array<{ text?: string }> }).content[0]?.text).toBe("The answer is four");
+	});
+
 	it("keeps the committed transcript array identity stable while streaming", () => {
 		const deps = makeDeps();
 		useSessionStore.getState().appendMessage(user("hello"));

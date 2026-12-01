@@ -5671,6 +5671,7 @@ export class InteractiveMode {
 					blockImages: this.settingsManager.getBlockImages(),
 					enableSkillCommands: this.settingsManager.getEnableSkillCommands(),
 					computerUse: this.settingsManager.getComputerUseEnabled(),
+					diffusionVisuals: this.settingsManager.getDiffusionVisuals(),
 					steeringMode: this.session.steeringMode,
 					followUpMode: this.session.followUpMode,
 					transport: this.settingsManager.getTransport(),
@@ -5744,6 +5745,9 @@ export class InteractiveMode {
 						// Persisted here; takes effect when a session (re)builds its tool
 						// runtime (new session or /reload).
 						this.settingsManager.setComputerUseEnabled(enabled);
+					},
+					onDiffusionVisualsChange: (enabled) => {
+						this.session.setDiffusionVisualsEnabled(enabled);
 					},
 					onSteeringModeChange: (mode) => {
 						this.session.setSteeringMode(mode);
