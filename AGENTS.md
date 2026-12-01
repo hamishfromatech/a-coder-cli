@@ -191,7 +191,13 @@ Use this for proper releases with changelog management. Requires a clean working
 
 ### Desktop-only release
 
-Pushing a `desktop-v*` tag (e.g. `desktop-v0.80.30`) triggers `desktop-build.yml`'s release job, which builds and publishes desktop installers as a standalone GitHub Release. Use this when only the desktop app changed and the CLI version is unchanged. The unified `v*` tag flow already includes desktop installers in the same release, so this is only for desktop-only updates.
+Pushing a `desktop-v*` tag (e.g. `desktop-v0.80.30`) triggers `desktop-build.yml`'s release job, which builds the desktop installers and publishes a standalone GitHub Release **including `latest.json`** for the Tauri updater. Use this when only the desktop app changed and the CLI version is unchanged. The unified `v*` tag flow already includes desktop installers (and its own `latest.json`) in the same release, so this is only for desktop-only updates.
+
+Auto-update contract by path:
+
+- The updater endpoint is `https://github.com/hamishfromatech/a-coder-cli/releases/latest/download/latest.json`, so only a **published** (non-draft) release carrying `latest.json` is visible to installed apps.
+- `desktop-v*`: this path now generates `latest.json` in the release job (arch-distinct macOS updater archives) and publishes the release (not a draft). A `desktop-v*` release without `latest.json` is structurally invisible to installed apps.
+- `v*` (unified): generates `latest.json` in `build-binaries.yml`'s `publish-github-release` step after the draft is staged. The unified desktop build depends on the published `@earendil-works/pi-ai` version (desktop-app pins it); with `ENABLE_NPM_PUBLISH` off that version may not resolve on the registry and the unified run can fail mid-build. If it does, use the `desktop-v*` path for desktop-only changes or enable npm publishing first.
 
 ### After the release
 

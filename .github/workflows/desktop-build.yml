@@ -407,13 +407,11 @@ jobs:
             desktop-app/src-tauri/target/${{ matrix.target }}/release/bundle/*
 
   # ──────────────────────────────────────────────────────────────────────────
-  # Release job (legacy standalone path): runs after the build matrix succeeds
-  # but ONLY on `desktop-v*` tags. The unified release flow is driven by
-  # build-binaries.yml, which calls this workflow via `workflow_call` on `v*`
-  # tags and stages desktop artifacts into the same GitHub Release as the CLI
-  # binaries. When called that way this job is skipped (the `desktop-v*`
-  # condition is false). Publish the draft manually after reviewing assets.
-  # ──────────────────────────────────────────────────────────────────────────
+  # Release job (standalone desktop-only path): runs after the build matrix
+  # succeeds but ONLY on `desktop-v*` tags. It stages installers AND the
+  # Tauri updater manifest (`latest.json`), arch-distinct macOS updater
+  # archives, and publishes the release (not a draft) so installed apps see
+  # the update via /releases/latest/download/latest.json.
   release:
     needs: build
     if: startsWith(github.ref, 'refs/tags/desktop-v')
@@ -431,31 +429,25 @@ jobs:
           path: artifacts
           merge-multiple: false
 
-      - name: Flatten artifacts
+      - name: Flatten installers into release-assets
         run: |
-          # Flatten the per-target artifact directories into a single release/
-          # directory so the release lists one file per asset.
-          mkdir -p release
+          set -euo pipefail
+          mkdir -p release-assets
           find artifacts -type f \( \
             -name '*.dmg' -o \
-            -name '*.app.tar.gz' -o \
-            -name '*.app.tar.gz.sig' -o \
             -name '*.deb' -o \
+            -name '*.rpm' -o \
             -name '*.AppImage' -o \
             -name '*.AppImage.sig' -o \
-            -name '*.rpm' -o \
-            -name '*.exe' -o \
+            -name '*-setup.exe' -o \
+            -name '*-setup.exe.sig' -o \
             -name '*.msi' -o \
-            -name '*.exe.sig' -o \
-            -name '*.msi.sig' \
-          \) -exec cp {} release/ \;
-
-          ls -la release/
+            -name '*.msi.sig' -o \
+            -name '*.exe.sig' \
+          \) -exec cp {} release-assets/ \;
 
       - name: Generate release notes
         env:
-          # Optional: AI-written notes via Ollama cloud (glm-5.3-flash); falls
-          # back to the desktop changelog extraction when unset or failing.
           OLLAMA_API_KEY: ${{ secrets.OLLAMA_API_KEY }}
           RELEASE_TAG: ${{ github.ref_name }}
         run: |
@@ -475,12 +467,85 @@ jobs:
             "Download the installer for your platform below. macOS builds are signed and notarized; Windows builds are signed with an EV certificate." \
             > release-assets/RELEASE_NOTES.md
 
+      - name: Generate Tauri updater latest.json
+        env:
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require("fs");
+          const path = require("path");
+          const tag = process.env.RELEASE_TAG;
+          const repo = process.env.GH_REPO;
+          const version = tag.replace(/^desktop-v/, "");
+          const pubDate = new Date().toISOString();
+          const base = `https://github.com/${repo}/releases/download/${tag}`;
+          const root = "artifacts";
+
+          const specs = [
+            ["darwin-aarch64", "a-coder-desktop-aarch64-apple-darwin", "*.app.tar.gz", "*.app.tar.gz.sig"],
+            ["darwin-x86_64",  "a-coder-desktop-x86_64-apple-darwin",  "*.app.tar.gz", "*.app.tar.gz.sig"],
+            ["linux-x86_64",   "a-coder-desktop-x86_64-unknown-linux-gnu", "*.AppImage", "*.AppImage.sig"],
+            ["windows-x86_64", "a-coder-desktop-x86_64-pc-windows-msvc", "*-setup.exe", "*-setup.exe.sig"],
+          ];
+
+          function matchName(glob) {
+            return (name) => {
+              const re = new RegExp("^" + glob.replace(/[.+^${}()|[\]\\]/g, "\$&").replace(/\*/g, ".*") + "$");
+              return re.test(name);
+            };
+          }
+          function findRec(dir, test) {
+            if (!fs.existsSync(dir)) return null;
+            for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, e.name);
+              if (e.isDirectory()) { const r = findRec(full, test); if (r) return r; }
+              else if (e.isFile() && test(e.name)) return full;
+            }
+            return null;
+          }
+
+          const platforms = {};
+          for (const [key, targetDir, archiveGlob, sigGlob] of specs) {
+            const dir = path.join(root, targetDir);
+            const archive = findRec(dir, matchName(archiveGlob));
+            const sig = findRec(dir, matchName(sigGlob));
+            if (!archive || !sig) { console.error(`  skipping ${key} (missing archive or signature in ${targetDir})`); continue; }
+            const arch = key === "darwin-aarch64" ? "aarch64" : key === "darwin-x86_64" ? "x86_64" : null;
+            let assetBase = path.basename(archive);
+            let sigBase = path.basename(sig);
+            if (arch) {
+              const renamedAsset = assetBase.replace(/\.app\.tar\.gz$/, `.${arch}.app.tar.gz`);
+              fs.copyFileSync(archive, path.join("release-assets", renamedAsset.replace(/ /g, ".")));
+              const renamedSig = sigBase.replace(/\.app\.tar\.gz\.sig$/, `.${arch}.app.tar.gz.sig`);
+              fs.copyFileSync(sig, path.join("release-assets", renamedSig.replace(/ /g, ".")));
+              assetBase = renamedAsset;
+              sigBase = renamedSig;
+            }
+            platforms[key] = {
+              signature: fs.readFileSync(sig, "utf8").trim(),
+              url: `${base}/${assetBase.replace(/ /g, ".")}`,
+            };
+          }
+
+          let notes = `A-Coder Desktop ${tag}`;
+          for (const f of ["release-assets/RELEASE_NOTES.md", "RELEASE_NOTES.md"]) {
+            try { const t = fs.readFileSync(f, "utf8").trim(); if (t) { notes = t.length > 12000 ? `${t.slice(0,12000).trimEnd()}\n\n…` : t; break; } } catch {}
+          }
+
+          const manifest = { version, notes, pub_date: pubDate, platforms };
+          fs.writeFileSync("release-assets/latest.json", JSON.stringify(manifest, null, 2) + "\n");
+          console.log("Generated latest.json:");
+          console.log(fs.readFileSync("release-assets/latest.json", "utf8"));
+          NODE
+
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
         with:
           name: A-Coder Desktop ${{ github.ref_name }}
           body_path: release-assets/RELEASE_NOTES.md
-          draft: true
+          draft: false
           prerelease: false
-          files: release/*
+          files: release-assets/*
           tag_name: ${{ github.ref_name }}
