@@ -623,10 +623,12 @@ function UserMessageItem({
 	const images = extractUserImages(message);
 
 	return (
-		<div className="flex max-w-[88%] flex-col items-end gap-1.5">
-			<div className="group/msg flex min-w-0 max-w-full flex-col items-end">
-				<MessageTimestamp timestamp={message.timestamp} align="end" className="pr-1" />
-				<div className="flex max-w-full items-start justify-end gap-2">
+		<div className="flex w-full flex-col items-end gap-1.5">
+			<div className="group/msg flex w-full min-w-0 flex-col items-end">
+				{/* Actions share the timestamp line so a full-width bubble never has to
+				    make room for them: the row is always there, so revealing the
+				    buttons on hover or focus cannot shift the bubble. */}
+				<div className="flex w-full min-w-0 items-center justify-end gap-2">
 					{text.length > 0 && !readOnly && (
 						<UserMessageActions
 							text={text}
@@ -634,18 +636,19 @@ function UserMessageItem({
 							disabled={streaming}
 						/>
 					)}
-					<div className="pi-glass w-fit min-w-0 max-w-full space-y-2 break-words rounded-xl border border-pi-border px-3.5 py-2.5 text-[13px] leading-relaxed text-pi-text">
-						{text.length > 0 && (
-							<MarkdownTextContent text={text} isRunning={false} />
-						)}
-						{images.length > 0 && (
-							<div className="flex flex-wrap gap-2">
-								{images.map((img, idx) => (
-									<ImageBlock key={idx} image={img} />
-								))}
-							</div>
-						)}
-					</div>
+					<MessageTimestamp timestamp={message.timestamp} align="end" className="pr-1" />
+				</div>
+				<div className="pi-glass w-full min-w-0 space-y-2 break-words rounded-xl border border-pi-border px-3.5 py-2.5 text-[13px] leading-relaxed text-pi-text">
+					{text.length > 0 && (
+						<MarkdownTextContent text={text} isRunning={false} />
+					)}
+					{images.length > 0 && (
+						<div className="flex flex-wrap gap-2">
+							{images.map((img, idx) => (
+								<ImageBlock key={idx} image={img} />
+							))}
+						</div>
+					)}
 				</div>
 			</div>
 		</div>
@@ -742,7 +745,7 @@ function UserMessageActions({
 		"flex h-6 w-6 items-center justify-center rounded-md text-pi-text-faint transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-40 disabled:hover:bg-transparent";
 
 	return (
-		<div className="mt-0.5 flex items-center gap-0.5 self-start rounded-md border border-transparent opacity-0 transition-hover group-hover/msg:opacity-100 group-focus-within/msg:opacity-100">
+		<div className="flex items-center gap-0.5 rounded-md border border-transparent opacity-0 transition-hover group-hover/msg:opacity-100 group-focus-within/msg:opacity-100">
 			<button
 				onClick={onRetry}
 
