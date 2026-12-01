@@ -23,13 +23,11 @@ import {
 	Check,
 	Loader2,
 	ChevronRight,
-	ChevronUp,
 	AlertCircle,
 	Copy,
 	Image as ImageIcon,
 	Pencil,
 	RotateCcw,
-	Sparkles,
 	GitBranch,
 	Scissors,
 } from "lucide-react";
@@ -969,53 +967,54 @@ function ThinkingBlocks({
 			// ignore
 		}
 	};
+	// Quiet disclosure row: one line of text, no card. The caret lives to the
+	// right of the title and is only painted on hover, focus or while open,
+	// so the transcript reads as a message rather than a stack of panels. The
+	// click target hugs the title (`max-w-fit`) and the copy action sits in
+	// its own slot at the far right so the two never overlap.
 	return (
-		<div className="group/think overflow-hidden rounded-lg border border-pi-border bg-pi-surface/50">
-			{/* Sibling buttons, not nested: the label toggles the card, the copy
-				button owns the card's content and appears on card hover. */}
-			<div className="flex w-full items-center gap-1.5 px-2.5 py-1.5 text-2xs text-pi-text-faint">
+		<div className="group/think flex min-w-0 flex-col px-1">
+			<div className="flex w-full min-w-0 items-center text-2xs text-pi-text-faint">
 				<button
+					type="button"
+					aria-expanded={open}
 					onClick={() => setOpen((o) => !o)}
-					className="flex min-w-0 flex-1 items-center gap-1.5 text-left transition-hover hover:text-pi-text-muted focus-visible:shadow-focus focus-visible:outline-none"
+					className="-mx-1.5 flex min-w-0 max-w-fit items-center gap-1.5 rounded-md px-1.5 text-left transition-hover hover:bg-pi-surface-overlay/60 hover:text-pi-text focus-visible:bg-pi-surface-overlay/60 focus-visible:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 				>
-					<Sparkles className="h-3 w-3 shrink-0 text-pi-accent" />
-					<span className="font-medium uppercase tracking-wide">Thinking</span>
-					<span className="font-mono text-3xs text-pi-text-faint">
+					<span className="truncate">Thinking</span>
+					<span className="shrink-0 font-mono text-3xs text-pi-text-faint">
 						{thinking.length} {thinking.length === 1 ? "block" : "blocks"}
+					</span>
+					<span
+						aria-hidden
+						className={`flex h-4 shrink-0 items-center justify-center transition-opacity duration-150 ${
+							open
+								? "opacity-80"
+								: "opacity-0 group-hover/think:opacity-80 group-has-[:focus-visible]/think:opacity-80"
+						}`}
+					>
+						<ChevronRight
+							className={`h-3 w-3 transition-transform duration-150 ${open ? "rotate-90" : ""}`}
+						/>
 					</span>
 				</button>
 				<button
+					type="button"
 					onClick={onCopy}
 					aria-label="Copy thinking"
-					className="flex shrink-0 items-center rounded p-0.5 text-pi-text-faint opacity-0 transition-opacity hover:text-pi-text group-hover/think:opacity-100 focus-visible:opacity-100 focus-visible:shadow-focus focus-visible:outline-none"
+					className="ml-auto flex shrink-0 items-center rounded p-0.5 text-pi-text-faint opacity-0 transition-opacity hover:text-pi-text group-hover/think:opacity-100 group-has-[:focus-visible]/think:opacity-100 focus-visible:opacity-100 focus-visible:shadow-focus focus-visible:outline-none"
 				>
 					{copied ? <Check className="h-3 w-3 text-pi-success" /> : <Copy className="h-3 w-3" />}
 				</button>
-				<ChevronRight
-					aria-hidden
-					onClick={() => setOpen((o) => !o)}
-					className={`h-3 w-3 shrink-0 cursor-pointer text-pi-text-faint transition-transform duration-150 hover:text-pi-text ${open ? "rotate-90 opacity-80" : "opacity-60 group-hover/think:opacity-80"}`}
-				/>
 			</div>
 			{open && (
-				<>
-					<div className="border-t border-pi-border px-2.5 py-2 font-mono text-2xs leading-relaxed text-pi-text-muted">
-						{thinking.map((t, i) => (
-							<pre key={i} className="m-0 whitespace-pre-wrap">
-								{t.thinking}
-							</pre>
-						))}
-					</div>
-					{/* Collapse affordance at the card's foot — the header sits above
-						long content, so the way back is where the reading ends. */}
-					<button
-						onClick={() => setOpen(false)}
-						aria-label="Collapse thinking"
-						className="flex w-full items-center justify-center border-t border-pi-border py-1 text-pi-text-faint transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
-					>
-						<ChevronUp className="h-3 w-3" />
-					</button>
-				</>
+				<div className="mt-1.5 mb-0.5 space-y-2 pl-1.5 font-mono text-2xs leading-relaxed text-pi-text-muted">
+					{thinking.map((t, i) => (
+						<p key={i} className="m-0 whitespace-pre-wrap">
+							{t.thinking}
+						</p>
+					))}
+				</div>
 			)}
 		</div>
 	);
