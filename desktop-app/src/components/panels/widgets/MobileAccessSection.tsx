@@ -301,7 +301,7 @@ export function MobileAccessSection() {
 		const done = await ask({
 			title: `Remove ${device.name}?`,
 			message:
-				"This clears the device's record from the pairing registry. To revoke a credential that is already paired, rotate the pairing token.",
+				"This revokes the device: its next connection is rejected with 401, and the block survives a bridge restart. To revoke every device and issue a new token, rotate instead.",
 			confirmLabel: "Remove device",
 			danger: true,
 			onConfirm: async () => {
@@ -547,8 +547,8 @@ export function MobileAccessSection() {
 						</div>
 					)}
 					<p className="border-t border-pi-border px-3.5 py-2 text-4xs leading-relaxed text-pi-text-faint">
-						Removing a device clears its registry record. Rotate the token to invalidate credentials that are
-						already paired.
+						Removing a device revokes it — its next connection is rejected with 401 and the block survives a restart.
+						Rotating the token revokes every device and issues a new one.
 					</p>
 				</CardBody>
 			</Card>
