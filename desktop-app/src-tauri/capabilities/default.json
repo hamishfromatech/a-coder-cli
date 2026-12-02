@@ -7,7 +7,7 @@
   ],
   "permissions": [
     "dialog:allow-open",
-		"dialog:allow-save",
+    "dialog:allow-save",
     "shell:allow-open",
     "core:event:allow-listen",
     "core:event:allow-unlisten",
@@ -32,6 +32,8 @@
     "core:window:allow-hide",
     "core:window:allow-unminimize",
     "updater:default",
-    "process:default"
+    "process:default",
+    "core:window:allow-set-position",
+    "core:window:allow-outer-position"
   ]
 }

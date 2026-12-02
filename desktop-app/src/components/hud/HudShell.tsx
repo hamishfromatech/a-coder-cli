@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { beginWindowMove, beginWindowResize } from "../../lib/window-drag";
 import { X, GripHorizontal } from "lucide-react";
 import { rendererLog } from "../../lib/renderer-log";
 
@@ -169,21 +170,13 @@ export function HudShell() {
 		};
 	}, []);
 
-	const win = getCurrentWindow();
-
 	const beginDrag = (e: React.PointerEvent) => {
-		// Explicit API call — the injected data-tauri-drag-region listener is
-		// flaky in a transparent, undecorated WKWebView window.
-		e.preventDefault();
-		rendererLog("[hud] drag begin");
-		win.startDragging().catch((e) => rendererLog(`[hud] drag failed: ${e}`));
+		beginWindowMove(e);
 	};
 
 	const beginResize = (e: React.PointerEvent, direction: ResizeDirection) => {
-		e.preventDefault();
 		e.stopPropagation();
-		rendererLog("[hud] resize begin " + direction);
-		win.startResizeDragging(direction).catch((e) => rendererLog(`[hud] resize failed: ${e}`));
+		beginWindowResize(e, direction);
 	};
 
 	const closeHud = () => {
