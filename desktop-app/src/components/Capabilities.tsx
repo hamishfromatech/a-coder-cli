@@ -10,7 +10,6 @@ type ScopeFilter = "all" | "builtin" | "project" | "off";
 interface CapabilitiesProps {
 	cwd?: string | null;
 	onClose: () => void;
-	onOpenSettings: () => void;
 }
 
 /** Capabilities surface.
@@ -20,7 +19,7 @@ interface CapabilitiesProps {
  *  a left index that carries the filters and their counts. One authored
  *  entrance (staggered row reveal) and one hover cue (a hairline that fills),
  *  nothing else moving. */
-export function Capabilities({ cwd, onClose, onOpenSettings }: CapabilitiesProps) {
+export function Capabilities({ cwd, onClose }: CapabilitiesProps) {
 	const [tab, setTab] = useState<Tab>("skills");
 	const [query, setQuery] = useState("");
 	const [filter, setFilter] = useState<ScopeFilter>("all");
@@ -71,6 +70,48 @@ export function Capabilities({ cwd, onClose, onOpenSettings }: CapabilitiesProps
 			}, 450);
 		},
 		[cwd],
+	);
+
+	const [adding, setAdding] = useState<string | null>(null);
+
+	/** Install a catalog entry in place: Capabilities owns MCP configuration, so
+	 *  adding never leaves this surface for the settings modal. */
+	const addFromCatalog = useCallback(
+		async (entry: rpc.McpCatalogEntry) => {
+			if (adding) return;
+			setAdding(entry.id);
+			try {
+				let current = serverConfig;
+				if (current === undefined) {
+					const file = await rpc.readSettingsFile({
+						scope: "global",
+						cwd: cwd ?? undefined,
+					});
+					current = (file.mcpServers as Record<string, unknown>[] | undefined) ?? [];
+				}
+				const name = entry.config.name || entry.name;
+				const exists = (current ?? []).some(
+					(server) => (server as { name?: string }).name === name,
+				);
+				if (exists) {
+					toast.info(`${name} is already configured`);
+					setConfigOpen(true);
+					return;
+				}
+				writeServerConfig([...(current ?? []), { ...entry.config, disabled: false }]);
+				setConfigOpen(true);
+				toast.success(`Added ${entry.title || name}`);
+				window.setTimeout(() => void loadIntegrations(), 1600);
+			} catch (e) {
+				toast.error(
+					`Could not add ${entry.title || entry.name}`,
+					e instanceof Error ? e.message : String(e),
+				);
+			} finally {
+				setAdding(null);
+			}
+		},
+		[adding, serverConfig, cwd, writeServerConfig],
 	);
 
 	const loadSkills = useCallback(async () => {
@@ -319,7 +360,7 @@ export function Capabilities({ cwd, onClose, onOpenSettings }: CapabilitiesProps
 								{visibleServers.length === 0 ? (
 									<Nothing
 										title="No servers configured"
-										body="Add an MCP server in Settings → MCP servers to give the agent new tools."
+										body="Pick one from Available below to install it, or configure a server by hand — everything stays on this page."
 									/>
 								) : (
 									visibleServers.map((server, index) => (
@@ -336,7 +377,8 @@ export function Capabilities({ cwd, onClose, onOpenSettings }: CapabilitiesProps
 											index={index + 1}
 											entry={entry}
 											delay={index * 22}
-											onAdd={onOpenSettings}
+											adding={adding === entry.id}
+											onAdd={() => void addFromCatalog(entry)}
 										/>
 									))}
 								</LedgerSection>
@@ -547,11 +589,13 @@ function CatalogRow({
 	index,
 	entry,
 	delay,
+	adding,
 	onAdd,
 }: {
 	index: number;
 	entry: rpc.McpCatalogEntry;
 	delay: number;
+	adding: boolean;
 	onAdd: () => void;
 }) {
 	return (
@@ -574,8 +618,15 @@ function CatalogRow({
 				</h3>
 				<p className="mt-0.5 truncate text-2xs text-pi-text-muted">{entry.description}</p>
 			</div>
-			<span className="mt-1 shrink-0 font-mono text-3xs uppercase tracking-wider text-pi-text-faint transition-colors group-hover:text-pi-text">
-				Add
+			<span className="mt-1 flex shrink-0 items-center gap-1.5 font-mono text-3xs uppercase tracking-wider text-pi-text-faint transition-colors group-hover:text-pi-text">
+				{adding ? (
+					<>
+						<Loader2 className="h-3 w-3 animate-spin" />
+						Adding
+					</>
+				) : (
+					"Add"
+				)}
 			</span>
 		</button>
 	);

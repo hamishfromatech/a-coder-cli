@@ -526,7 +526,7 @@ export function McpServersEditor({ value, onChange, scope = "global" }: Props) {
 														flow?.phase === "starting" ||
 														flow?.phase === "browser"
 													}
-													className="inline-flex h-7 items-center gap-1.5 rounded-md bg-pi-accent px-2.5 text-2xs font-medium text-[var(--pi-accent-foreground)] transition-hover active-press disabled:opacity-40"
+													className="inline-flex h-7 items-center gap-1.5 rounded-md bg-pi-accent px-2.5 text-2xs font-medium text-pi-accent-foreground transition-hover active-press disabled:opacity-40"
 												>
 													{flow?.phase === "starting" ? (
 														<Loader2 className="h-3 w-3 animate-spin" />

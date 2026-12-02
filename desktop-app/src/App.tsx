@@ -1475,10 +1475,6 @@ export default function App() {
 						<Capabilities
 							cwd={projectPath}
 							onClose={() => setCapabilitiesOpen(false)}
-							onOpenSettings={() => {
-								setCapabilitiesOpen(false);
-								setShowSettings(true);
-							}}
 						/>
 					) : ideMode ? (
 						projectPath ? (

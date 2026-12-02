@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import { beginWindowMove } from "../lib/window-drag";
 import { createPortal } from "react-dom";
 import {
 	Code2,
@@ -180,25 +182,31 @@ export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: Titleba
 		}
 	};
 
-	// Frameless window: this bar is the only titlebar. The root element and
-	// its empty wrappers carry data-tauri-drag-region (drag + double-click
-	// maximize, handled by Tauri's injected script); buttons and the session
-	// name control stay interactive. macOS keeps native overlay traffic
-	// lights (tauri.macos.conf.json), so the left slot reserves space for
-	// them; Windows/Linux render custom controls flush at the right edge.
+	// Frameless window: this bar is the only titlebar. Controls keep their own
+	// behaviour through the hit test; every gap in the bar moves the window.
+	const INTERACTIVE =
+		"button, a, input, textarea, select, [role='button'], [role='tab'], [role='menuitem'], [draggable='true'], [data-no-drag]";
+	const onTitlebarMouseDown = (event: React.MouseEvent<HTMLDivElement>) => {
+		if (event.button !== 0) return;
+		const target = event.target as HTMLElement;
+		if (target.closest(INTERACTIVE)) return;
+		if (event.detail === 2) {
+			void getCurrentWindow().toggleMaximize();
+			return;
+		}
+		beginWindowMove(event);
+	};
+
 	return (
 		<div
-			data-tauri-drag-region
+			onMouseDown={onTitlebarMouseDown}
 			className="relative z-40 flex h-9 shrink-0 select-none items-center bg-pi-surface/70 backdrop-blur"
 		>
 			{/* Left slot: (macOS traffic lights) + left sidebar toggle. macOS 26's
 				traffic lights are ~14pt buttons with ~23pt spacing: the cluster spans
 				16 + 2×23 + 14 = 76px from the configured x:16 inset, so the slot must
 				clear 76px plus breathing room. */}
-			<div
-				data-tauri-drag-region
-				className={`flex h-full shrink-0 items-center gap-1 ${isMacOS ? "pl-[96px]" : "pl-1"}`}
-			>
+			<div className={`flex h-full shrink-0 items-center gap-1 ${isMacOS ? "pl-[96px]" : "pl-1"}`}>
 				<SidebarToggle
 					onClick={toggleLeftSidebar}
 					active={leftSidebarOpen}
@@ -214,7 +222,7 @@ export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: Titleba
 			{/* Rename lands inline in the chrome; there is no brand cluster here any
 			    more, the icon lives in the rail and the window title carries the app. */}
 			{editingName && (
-				<div data-tauri-drag-region className="flex h-full shrink-0 items-center pl-2">
+				<div className="flex h-full shrink-0 items-center pl-2">
 					<input
 						autoFocus
 						value={nameDraft}
@@ -261,7 +269,7 @@ export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: Titleba
 				</button>
 			</div>
 			{!simple && (
-				<div data-tauri-drag-region className="flex h-full shrink-0 items-center gap-0.5 px-1.5">
+				<div className="flex h-full shrink-0 items-center gap-0.5 px-1.5">
 					{(
 						[
 							{ tab: "files", label: "Files", icon: FileText },
