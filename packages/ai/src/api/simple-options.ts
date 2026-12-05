@@ -55,6 +55,9 @@ export function buildBaseOptions(
 		maxRetryDelayMs: options?.maxRetryDelayMs,
 		metadata: options?.metadata,
 		env: options?.env,
+		// Forwarded to diffusion-capable adapters (Inception/Mercury) so they
+		// send `diffusing: true` and emit rewrite deltas. No-op elsewhere.
+		diffusion: options?.diffusion,
 	};
 }
 

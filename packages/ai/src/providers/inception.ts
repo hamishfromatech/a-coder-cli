@@ -84,7 +84,10 @@ export function createInceptionModel(entry: InceptionModelListItem): InceptionMo
 		api: "openai-completions",
 		provider: "inception",
 		baseUrl: BASE_URL,
-		reasoning: previous?.reasoning ?? false,
+		// Every Inception chat model is a Mercury diffusion LM and supports reasoning
+		// effort, so live-refreshed models (e.g. a future mercury-3 not yet in the
+		// static catalog) default to reasoning enabled rather than off.
+		reasoning: previous?.reasoning ?? true,
 		input: entry.input_modalities ? [...input] : (previous?.input ?? ["text"]),
 		cost: hasPricing
 			? {
