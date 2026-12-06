@@ -2413,8 +2413,9 @@ export class AgentSession {
 		const triage = this.settingsManager.getTriageSettings();
 		const enabled = gate.servers.filter((server) => !server.disabled);
 		if (!triage.enabled || triage.mcp.mode === "off" || enabled.length === 0 || !requestText.trim()) {
+			// Triage off means old behaviour exactly: every server registers as it
+			// discovers, including late, so no freeze.
 			selectAllMcpServers(gate);
-			freezeMcpGate(gate);
 			return;
 		}
 
@@ -2437,7 +2438,6 @@ export class AgentSession {
 				const model = await this._decisionGateModel();
 				if (!model) {
 					selectAllMcpServers(gate);
-					freezeMcpGate(gate);
 					return;
 				}
 				const result = await decideMcpTriage(
@@ -2474,7 +2474,6 @@ export class AgentSession {
 				console.error("[mcp-triage] failed:", error instanceof Error ? error.message : String(error));
 			}
 			selectAllMcpServers(gate);
-			freezeMcpGate(gate);
 			return;
 		}
 
