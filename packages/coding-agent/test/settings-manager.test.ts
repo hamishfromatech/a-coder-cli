@@ -121,23 +121,24 @@ describe("SettingsManager", () => {
 	});
 
 	describe("diffusionVisuals", () => {
-		it("defaults to off and round-trips through settings.json", async () => {
+		it("defaults to on and round-trips an explicit off through settings.json", async () => {
 			const manager = SettingsManager.create(projectDir, agentDir);
-			expect(manager.getDiffusionVisuals()).toBe(false);
+			expect(manager.getDiffusionVisuals()).toBe(true);
 
-			manager.setDiffusionVisuals(true);
+			manager.setDiffusionVisuals(false);
 			const settingsPath = join(agentDir, "settings.json");
 			let persisted = false;
 			for (let attempt = 0; attempt < 50 && !persisted; attempt++) {
 				await new Promise((resolve) => setTimeout(resolve, 20));
 				try {
-					persisted = JSON.parse(readFileSync(settingsPath, "utf8")).diffusionVisuals === true;
+					persisted = JSON.parse(readFileSync(settingsPath, "utf8")).diffusionVisuals === false;
 				} catch {
 					// not written yet
 				}
 			}
 			expect(persisted).toBe(true);
-			expect(SettingsManager.create(projectDir, agentDir).getDiffusionVisuals()).toBe(true);
+			// A persisted explicit false must win over the on-by-default fallback.
+			expect(SettingsManager.create(projectDir, agentDir).getDiffusionVisuals()).toBe(false);
 		});
 	});
 
