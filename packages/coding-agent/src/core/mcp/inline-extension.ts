@@ -3,7 +3,7 @@ import type { CallToolResult, ContentBlock, ReadResourceResult } from "@modelcon
 import type { ExtensionFactory, ExtensionUIContext } from "../extensions/types.ts";
 import type { McpDiscoveredTool } from "./client.ts";
 import { McpClient } from "./client.ts";
-import { type McpToolGate, offerMcpServerTools } from "./gate.ts";
+import { forceMcpServer, type McpToolGate, markMcpServerSettled, offerMcpServerTools } from "./gate.ts";
 import { McpOAuthRequiredError } from "./oauth.ts";
 import { jsonSchemaToTypeBox } from "./schema.ts";
 import { clearMcpServerStates, countMcpServerErrors, getMcpServerStates, setMcpServerState } from "./status-store.ts";
@@ -422,6 +422,10 @@ export function createMcpExtensionFactory(options: McpExtensionFactoryOptions): 
 					});
 					recomputeMcpChip();
 					return { tools: [], error: discoveryError };
+				} finally {
+					// The session waits for this to build a stable tool list before its
+					// first request, and the gate freezes afterwards.
+					markMcpServerSettled(options.gate, client.serverName);
 				}
 			};
 
@@ -429,8 +433,8 @@ export function createMcpExtensionFactory(options: McpExtensionFactoryOptions): 
 			reconnectHandlers.set(client.serverName, async () => {
 				invalidateDiscovery();
 				// An explicit reconnect means the user wants this server's tools, so
-				// release it past a triage selection that dropped it.
-				options.gate?.selection?.add(client.serverName);
+				// release it past the triage selection and the post-prompt freeze.
+				if (options.gate) forceMcpServer(options.gate, client.serverName);
 				await discover();
 			});
 

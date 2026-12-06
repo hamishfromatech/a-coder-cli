@@ -143,41 +143,48 @@ function tokenizeForRanking(text: string): string[] {
 		.filter((token) => token.length > 1);
 }
 
+export interface RankedDocument<T> {
+	item: T;
+	score: number;
+}
+
 /**
- * Rank skills against a query with BM25 over name + description.
+ * Rank documents that carry a name and a description with BM25.
  *
- * Deterministic and model-free. This is the shortlist that fits a System One
- * `choice` question (26 options), and the fallback when no decision model is
- * reachable. Name tokens are weighted above description tokens because a
- * skill's name is the strongest statement of what it does. Ties break on name
- * so an identical request always yields an identical order, which keeps the
- * prompt prefix stable across runs.
+ * Deterministic and model-free, which is why it can sit in front of a cache: an
+ * identical query always yields an identical order, so the prompt prefix stays
+ * byte-stable across runs. Name tokens are weighted above description tokens
+ * because a name is the strongest statement of what a thing does.
  */
-export function rankSkills(skills: Skill[], query: string, limit = 24): RankedSkill[] {
-	if (skills.length === 0 || limit <= 0) return [];
+export function rankByQuery<T extends { name: string; description: string }>(
+	documents: readonly T[],
+	query: string,
+	limit = 24,
+): RankedDocument<T>[] {
+	if (documents.length === 0 || limit <= 0) return [];
 	const terms = tokenizeForRanking(query);
 	if (terms.length === 0) {
-		return skills
+		return documents
 			.slice()
 			.sort((a, b) => a.name.localeCompare(b.name))
 			.slice(0, limit)
-			.map((skill) => ({ skill, score: 0 }));
+			.map((item) => ({ item, score: 0 }));
 	}
 
-	const documents = skills.map((skill) => {
-		const nameTokens = tokenizeForRanking(skill.name.replace(/-/g, " "));
-		const descriptionTokens = tokenizeForRanking(skill.description);
+	const scored = documents.map((doc) => {
+		const nameTokens = tokenizeForRanking(doc.name.replace(/-/g, " "));
+		const descriptionTokens = tokenizeForRanking(doc.description);
 		const frequency = new Map<string, number>();
 		for (const token of nameTokens) frequency.set(token, (frequency.get(token) ?? 0) + 3);
 		for (const token of descriptionTokens) frequency.set(token, (frequency.get(token) ?? 0) + 1);
-		return { skill, frequency, length: nameTokens.length * 3 + descriptionTokens.length };
+		return { item: doc, frequency, length: nameTokens.length * 3 + descriptionTokens.length };
 	});
 
-	const averageLength = documents.reduce((sum, doc) => sum + doc.length, 0) / documents.length || 1;
+	const averageLength = scored.reduce((sum, doc) => sum + doc.length, 0) / scored.length || 1;
 	const documentFrequency = new Map<string, number>();
 	for (const term of new Set(terms)) {
 		let count = 0;
-		for (const doc of documents) {
+		for (const doc of scored) {
 			if (doc.frequency.has(term)) count += 1;
 		}
 		documentFrequency.set(term, count);
@@ -185,21 +192,30 @@ export function rankSkills(skills: Skill[], query: string, limit = 24): RankedSk
 
 	const k1 = 1.2;
 	const b = 0.75;
-	const scored = documents.map((doc) => {
+	const ranked = scored.map((doc) => {
 		let score = 0;
 		for (const term of terms) {
 			const frequency = doc.frequency.get(term) ?? 0;
 			if (frequency === 0) continue;
 			const df = documentFrequency.get(term) ?? 0;
-			const idf = Math.log(1 + (documents.length - df + 0.5) / (df + 0.5));
+			const idf = Math.log(1 + (scored.length - df + 0.5) / (df + 0.5));
 			score += idf * ((frequency * (k1 + 1)) / (frequency + k1 * (1 - b + (b * doc.length) / averageLength)));
 		}
-		return { skill: doc.skill, score };
+		return { item: doc.item, score };
 	});
 
-	scored.sort((left, right) => right.score - left.score || left.skill.name.localeCompare(right.skill.name));
-	const matched = scored.filter((entry) => entry.score > 0);
-	return (matched.length > 0 ? matched : scored).slice(0, limit);
+	ranked.sort((left, right) => right.score - left.score || left.item.name.localeCompare(right.item.name));
+	const matched = ranked.filter((entry) => entry.score > 0);
+	return (matched.length > 0 ? matched : ranked).slice(0, limit);
+}
+
+/**
+ * Rank skills against a query. The shortlist that fits a System One `choice`
+ * question (26 options) is built from this, and it is the fallback whenever no
+ * decision model is reachable.
+ */
+export function rankSkills(skills: Skill[], query: string, limit = 24): RankedSkill[] {
+	return rankByQuery(skills, query, limit).map((entry) => ({ skill: entry.item, score: entry.score }));
 }
 
 /**

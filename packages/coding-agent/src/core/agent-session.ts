@@ -134,7 +134,7 @@ function getComputerActionArg(args: Record<string, unknown> | undefined): string
 }
 
 import { AuthStorageCredentialStore } from "./decisions-credentials.ts";
-import { applyMcpSelection, selectAllMcpServers } from "./mcp/gate.ts";
+import { applyMcpSelection, awaitMcpServersSettled, freezeMcpGate, selectAllMcpServers } from "./mcp/gate.ts";
 import { decideMcpTriage } from "./mcp/triage.ts";
 import {
 	AUTO_MODE_SAFE_TOOL_NAMES,
@@ -182,6 +182,7 @@ import { allToolNames, createAllToolDefinitions, createTool, type ToolName } fro
 import type { PlanExitDecision } from "./tools/plan-mode.ts";
 import { createSendMessageTool } from "./tools/teams.ts";
 import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
+import { shouldReuseVerdict, TriageCache, type TriageVerdict, verdictKeywords } from "./triage-cache.ts";
 import { createAgentWorktree, hasWorktreeChanges, removeAgentWorktree, type WorktreeInfo } from "./worktree.ts";
 
 // ============================================================================
@@ -2379,12 +2380,30 @@ export class AgentSession {
 	private _skillsTriageDone = false;
 	/** Same, for the MCP server selection. */
 	private _mcpTriageDone = false;
+	/** Per-agent verdict cache: the same agent keeps the same prompt prefix. */
+	private _triageCache: TriageCache | null = null;
+	/** Verdict this session reused, if any. */
+	private _triageVerdict: TriageVerdict | null = null;
+	/** True when the cached verdict covered this request. */
+	private _triageReused = false;
+
+	/** Bound on waiting for the selected MCP servers to settle before freezing. */
+	private static readonly MCP_SETTLE_TIMEOUT_MS = 2500;
 
 	/**
 	 * Decide which MCP servers' tools this request gets. Discovery runs in the
 	 * background and queues registrations on the gate; this releases the
 	 * selected servers and drops the rest. Any failure releases everything, so
 	 * a missing decision model costs tokens, never tools.
+	 */
+	/**
+	 * Decide which MCP servers' tools this request gets, and freeze the tool list.
+	 *
+	 * Order matters for the prefix cache: triage selects, the selected servers are
+	 * given a bounded window to finish discovering, and only then does the gate
+	 * freeze. A tool that registers after the first prompt would land near the top
+	 * of the prompt and invalidate every cached token below it, so late arrivals
+	 * wait for `/mcp reconnect` instead.
 	 */
 	private async _maybeSelectMcp(requestText: string): Promise<void> {
 		if (this._mcpTriageDone) return;
@@ -2395,60 +2414,111 @@ export class AgentSession {
 		const enabled = gate.servers.filter((server) => !server.disabled);
 		if (!triage.enabled || triage.mcp.mode === "off" || enabled.length === 0 || !requestText.trim()) {
 			selectAllMcpServers(gate);
+			freezeMcpGate(gate);
 			return;
 		}
+
+		let selectedNames: string[] | undefined;
+		let cacheable = false;
 		try {
-			if (!this._decisionsModels) this._decisionsModels = this._builtinDecisionsModels();
-			const models = this._decisionsModels;
-			const model = await this._decisionGateModel();
-			if (!model) {
-				selectAllMcpServers(gate);
-				return;
-			}
-			const result = await decideMcpTriage(
-				{
-					requestText,
-					servers: gate.servers,
-					// The chosen skills name the tools the task runs through, which is
-					// what tells the classifier "comments" means a browser, not a scheduler.
-					...(this._skillsTriage ? { skills: this._skillsTriage } : {}),
-					minProbability: triage.mcp.minProbability,
-					maxServers: triage.mcp.maxServers,
-					alwaysInclude: triage.mcp.alwaysInclude,
-					signal: AbortSignal.timeout(triage.timeoutMs),
-				},
-				models,
-				model,
-			);
-			applyMcpSelection(
-				gate,
-				result.selected.map((server) => server.name),
-			);
-			if (process.env.A_CODER_CLI_MCP_TRIAGE_DEBUG === "1") {
-				console.error(
-					"[mcp-triage]",
-					JSON.stringify({
-						source: result.source,
-						reason: result.reason,
-						selected: result.selected.map((s) => s.name),
-						tokensIn: result.tokensIn,
-					}),
+			if (this._triageReused && this._triageVerdict) {
+				selectedNames = this._triageVerdict.servers.filter((name) =>
+					enabled.some((server) => server.name === name),
 				);
+				if (selectedNames.length > 0 && process.env.A_CODER_CLI_MCP_TRIAGE_DEBUG === "1") {
+					console.error("[mcp-triage] reused", JSON.stringify({ selected: selectedNames }));
+				}
+			}
+			// An empty server list is a real verdict ("this work needs no MCP"), so
+			// only classify when nothing is cached at all.
+			if (selectedNames === undefined) {
+				if (!this._decisionsModels) this._decisionsModels = this._builtinDecisionsModels();
+				const models = this._decisionsModels;
+				const model = await this._decisionGateModel();
+				if (!model) {
+					selectAllMcpServers(gate);
+					freezeMcpGate(gate);
+					return;
+				}
+				const result = await decideMcpTriage(
+					{
+						requestText,
+						servers: gate.servers,
+						// The chosen skills name the tools the task runs through, which is
+						// what tells the classifier "comments" means a browser, not a scheduler.
+						...(this._skillsTriage ? { skills: this._skillsTriage } : {}),
+						minProbability: triage.mcp.minProbability,
+						maxServers: triage.mcp.maxServers,
+						alwaysInclude: triage.mcp.alwaysInclude,
+						signal: AbortSignal.timeout(triage.timeoutMs),
+					},
+					models,
+					model,
+				);
+				selectedNames = result.selected.map((server) => server.name);
+				cacheable = result.source === "decision";
+				if (process.env.A_CODER_CLI_MCP_TRIAGE_DEBUG === "1") {
+					console.error(
+						"[mcp-triage]",
+						JSON.stringify({
+							source: result.source,
+							reason: result.reason,
+							selected: selectedNames,
+							tokensIn: result.tokensIn,
+						}),
+					);
+				}
 			}
 		} catch (error) {
 			if (process.env.A_CODER_CLI_MCP_TRIAGE_DEBUG === "1") {
 				console.error("[mcp-triage] failed:", error instanceof Error ? error.message : String(error));
 			}
 			selectAllMcpServers(gate);
+			freezeMcpGate(gate);
+			return;
 		}
+
+		applyMcpSelection(gate, selectedNames);
+		await awaitMcpServersSettled(gate, selectedNames, AgentSession.MCP_SETTLE_TIMEOUT_MS);
+		freezeMcpGate(gate);
+		this._rememberVerdict(selectedNames, cacheable, requestText);
+	}
+
+	/** The per-agent verdict cache, created on first use. */
+	private _triageCacheFor(): TriageCache {
+		this._triageCache ??= new TriageCache(join(getAgentDir(), "triage-cache.json"));
+		return this._triageCache;
+	}
+
+	/** Same agent, same workspace, same model = same key. */
+	private _triageCacheKey(): string {
+		const model = this.model ? `${this.model.provider}/${this.model.id}` : "none";
+		return [process.env.PAPERCLIP_AGENT_ID ?? process.env.A_CODER_AGENT_ID ?? "cli", this._cwd, model].join("\u0000");
 	}
 
 	/**
-	 * Choose the skills for this session's first request. Runs once: a decision
-	 * model picks from a deterministic shortlist, and any failure (no model,
-	 * timeout, `none`, low confidence) falls back to the ranking alone. A note
-	 * in the prompt tells the model the list is a shortlist and how to search
-	 * the rest, so nothing becomes unreachable.
+	 * Persist the selection so the next wake of this agent advertises the same
+	 * skills and servers. Re-classifying every wake optimises each prompt and
+	 * pays for it with a full re-prefill every time.
+	 */
+	private _rememberVerdict(servers: string[], cacheable: boolean, requestText: string): void {
+		if (!cacheable) return;
+		const triage = this.settingsManager.getTriageSettings();
+		if (!triage.cache) return;
+		const verdict: TriageVerdict = {
+			skills: this._skillsTriage?.map((skill) => skill.name) ?? [],
+			servers,
+			keywords: verdictKeywords(requestText),
+			updatedAt: Date.now(),
+		};
+		this._triageVerdict = verdict;
+		this._triageCacheFor().write(this._triageCacheKey(), verdict);
+	}
+
+	/**
+	 * Choose the skills for this session's first request. Reuses this agent's
+	 * cached verdict when the request still points at work it covers, otherwise
+	 * runs the decision model (or ranking) and refreshes the verdict.
 	 */
 	private async _maybeSelectSkills(requestText: string): Promise<void> {
 		if (this._skillsTriageDone) return;
@@ -2458,6 +2528,33 @@ export class AgentSession {
 		if (!requestText.trim()) return;
 		const candidates = this._filterVisibleSkills(this._resourceLoader.getSkills().skills);
 		if (candidates.length <= triage.skills.inject) return;
+
+		// B: keep the prefix stable for this agent unless the request moved on.
+		const gate = this._resourceLoader.getMcpToolGate?.();
+		const serverDocs = (gate?.servers ?? [])
+			.filter((server) => !server.disabled)
+			.map((server) => ({ name: server.name, description: server.description ?? "" }));
+		const cached = triage.cache ? this._triageCacheFor().read(this._triageCacheKey()) : undefined;
+		if (
+			shouldReuseVerdict(cached, {
+				requestText,
+				skillNames: candidates.map((skill) => skill.name),
+				serverDocs,
+				ttlMs: triage.cacheTtlMs,
+			})
+		) {
+			const byName = new Map(candidates.map((skill) => [skill.name, skill]));
+			const injected = (cached?.skills ?? []).map((name) => byName.get(name)).filter((skill) => skill !== undefined);
+			if (injected.length > 0) {
+				this._triageVerdict = cached ?? null;
+				this._triageReused = true;
+				if (process.env.A_CODER_CLI_TRIAGE_DEBUG === "1") {
+					console.error("[skills-triage] reused", JSON.stringify({ skills: cached?.skills ?? [] }));
+				}
+				this._applySkillsShortlist(injected, candidates.length);
+				return;
+			}
+		}
 
 		let result = rankSkillSelection(candidates, requestText, triage.skills.inject);
 		if (triage.skills.mode === "decision") {
@@ -2485,10 +2582,15 @@ export class AgentSession {
 		}
 
 		if (result.inject.length === 0) return;
-		this._skillsTriage = result.inject;
-		const shown = result.inject.map((skill) => skill.name).join(", ");
+		this._applySkillsShortlist(result.inject, candidates.length);
+	}
+
+	/** Inject a skill shortlist and say in the prompt that it is one. */
+	private _applySkillsShortlist(inject: Skill[], total: number): void {
+		this._skillsTriage = inject;
+		const shown = inject.map((skill) => skill.name).join(", ");
 		this._skillsTriageNote = [
-			`The available_skills list above is a shortlist chosen for this request: ${result.inject.length} of ${candidates.length} skills (${shown}).`,
+			`The available_skills list above is a shortlist chosen for this request: ${inject.length} of ${total} skills (${shown}).`,
 			"Call skill_search with a description of the task whenever a needed skill may not be listed, then load it with the skill tool.",
 		].join("\n");
 		this.rebuildSystemPrompt();

@@ -261,8 +261,10 @@ export interface TriageSettings {
 	mcp?: TriageMcpSettings;
 	/** Decision model for triage; falls back to `decisions`. */
 	model?: DecisionsSettings;
-	/** Reuse a verdict for an identical request instead of reclassifying. Default: true. */
+	/** Reuse a verdict for this agent instead of reclassifying every wake. Default: true. */
 	cache?: boolean;
+	/** How long a verdict stays valid. Default: 12 hours. */
+	cacheTtlMs?: number;
 	/** Upper bound on one classification round trip. Default: 4000. */
 	timeoutMs?: number;
 }
@@ -273,6 +275,7 @@ export interface ResolvedTriageSettings {
 	mcp: { mode: "decision" | "off"; minProbability: number; maxServers: number; alwaysInclude: string[] };
 	model: DecisionsSettings;
 	cache: boolean;
+	cacheTtlMs: number;
 	timeoutMs: number;
 }
 
@@ -1623,6 +1626,7 @@ export class SettingsManager {
 			},
 			model: { provider: triage?.model?.provider, model: triage?.model?.model },
 			cache: triage?.cache !== false,
+			cacheTtlMs: Math.max(60_000, triage?.cacheTtlMs ?? 12 * 60 * 60 * 1000),
 			timeoutMs: Math.max(250, triage?.timeoutMs ?? 4000),
 		};
 	}
