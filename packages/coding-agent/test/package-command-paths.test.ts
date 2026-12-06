@@ -19,6 +19,7 @@ import { ENV_AGENT_DIR, PACKAGE_NAME, VERSION } from "../src/config.ts";
 import { ProjectTrustStore } from "../src/core/trust-manager.ts";
 import { main } from "../src/main.ts";
 import { handlePackageCommand } from "../src/package-manager-cli.ts";
+import { DEFAULT_LATEST_RELEASE_API_URL, getGitHubReleaseDownloadUrl } from "../src/utils/version-check.ts";
 
 describe("package commands", () => {
 	let tempDir: string;
@@ -35,6 +36,12 @@ describe("package commands", () => {
 		const [major = "0", minor = "0", patch = "0"] = VERSION.split(".");
 		return `${major}.${minor}.${Number.parseInt(patch, 10) + 1}`;
 	}
+
+	// The managed-update flow queries these endpoints; they must match the defaults in
+	// src/utils/version-check.ts. The drift-guard test below fails if either side moves
+	// without the other.
+	const LATEST_RELEASE_API_URL = "https://api.github.com/repos/hamishfromatech/a-coder-cli/releases/latest";
+	const RELEASE_DOWNLOAD_BASE = "https://github.com/hamishfromatech/a-coder-cli/releases/download";
 
 	// Managed staged updates only run on POSIX; Windows keeps the installer path.
 	const itManaged = it.skipIf(process.platform === "win32");
@@ -78,14 +85,14 @@ describe("package commands", () => {
 		checksumLine: string,
 		assetName: string,
 	): void {
-		const releaseBase = `https://github.com/hamishfromatech/pi-mono/releases/download/v${targetVersion}`;
+		const releaseBase = `${RELEASE_DOWNLOAD_BASE}/v${targetVersion}`;
 		const assetUrl = `${releaseBase}/${assetName}`;
 		const checksumsUrl = `${releaseBase}/SHA256SUMS`;
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: string | URL | Request) => {
 				const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-				if (url === "https://api.github.com/repos/hamishfromatech/pi-mono/releases/latest") {
+				if (url === LATEST_RELEASE_API_URL) {
 					return Response.json({ tag_name: `v${targetVersion}` });
 				}
 				if (url === assetUrl) {
@@ -472,6 +479,11 @@ describe("package commands", () => {
 		} finally {
 			errorSpy.mockRestore();
 		}
+	});
+
+	it("fails when managed-update mocks drift from the version-check default URLs", () => {
+		expect(DEFAULT_LATEST_RELEASE_API_URL).toBe(LATEST_RELEASE_API_URL);
+		expect(getGitHubReleaseDownloadUrl("9.8.7", "guard-asset")).toBe(`${RELEASE_DOWNLOAD_BASE}/v9.8.7/guard-asset`);
 	});
 
 	itManaged("updates installer-managed installations through a staged verified release", async () => {
