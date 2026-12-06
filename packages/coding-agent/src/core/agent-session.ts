@@ -2412,14 +2412,14 @@ export class AgentSession {
 	private async _loadMcpServerTools(serverName: string): Promise<number | undefined> {
 		const gate = this.resourceLoader.getMcpToolGate?.();
 		if (!gate) return undefined;
-		const countMcpTools = (): number =>
-			[...this._toolRegistry.keys()].filter((name) => name.startsWith("mcp__")).length;
-		const before = countMcpTools();
+		// Count this server's own tools: a delta is 0 when they were already
+		// attached, which reads as "nothing happened" instead of "already there".
+		const countServerTools = (): number =>
+			[...this._toolRegistry.keys()].filter((name) => name.startsWith(`mcp__${serverName}__`)).length;
 		forceMcpServer(gate, serverName);
 		await awaitMcpServersSettled(gate, [serverName], AgentSession.MCP_SETTLE_TIMEOUT_MS);
 		this.rebuildSystemPrompt();
-		const after = countMcpTools();
-		return Math.max(0, after - before);
+		return countServerTools();
 	}
 
 	/**

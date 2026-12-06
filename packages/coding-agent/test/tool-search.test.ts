@@ -28,7 +28,7 @@ describe("tool_search", () => {
 			content: Array<{ text: string }>;
 		};
 		expect(loaded).toEqual(["github"]);
-		expect(result.content[0]?.text).toContain("Loaded 7 tools from github");
+		expect(result.content[0]?.text).toContain("Attached 7 tools from github");
 	});
 
 	it("does not attach when load is false", async () => {
@@ -48,6 +48,23 @@ describe("tool_search", () => {
 			undefined as never,
 		);
 		expect(loaded).toEqual([]);
+	});
+
+	it("reports a server that has no tools", async () => {
+		const tool = createToolSearchToolDefinition({
+			getServers: () => servers,
+			loadServer: async () => 0,
+		});
+		const result = (await tool.execute(
+			"call-5",
+			{ query: "github issue" } as never,
+			undefined,
+			undefined,
+			undefined as never,
+		)) as {
+			content: Array<{ text: string }>;
+		};
+		expect(result.content[0]?.text).toContain("has no tools available");
 	});
 
 	it("says what is connected when nothing matches", async () => {

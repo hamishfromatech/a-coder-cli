@@ -93,7 +93,12 @@ export function createToolSearchToolDefinition(
 			let loaded: string | undefined;
 			if (shouldLoad && options.loadServer) {
 				const count = await options.loadServer(best);
-				loaded = count !== undefined ? `Loaded ${count} tool${count === 1 ? "" : "s"} from ${best}.` : undefined;
+				if (count !== undefined) {
+					loaded =
+						count > 0
+							? `Attached ${count} tool${count === 1 ? "" : "s"} from ${best}.`
+							: `${best} has no tools available (its connection may have failed).`;
+				}
 			}
 
 			const lines = matches.map((match) => `- ${describe(match.item)}`);

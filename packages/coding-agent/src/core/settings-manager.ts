@@ -471,6 +471,11 @@ function deepMergeObjects(base: Record<string, unknown>, overrides: Record<strin
 export const DEFAULT_TOOL_NAMES: readonly string[] = [
 	"read",
 	"bash",
+	// The prompt advertises the skill shortlist and the MCP server catalog, so the
+	// tools that act on them have to be reachable by default.
+	"skill",
+	"skill_search",
+	"tool_search",
 	"edit",
 	"write",
 	"ask_user_question",
