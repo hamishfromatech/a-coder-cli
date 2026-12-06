@@ -1544,6 +1544,8 @@ Add a lazy wrapper `src/api/<api-id>.lazy.ts` (`<name>Api()` via `lazyApi()`) so
 - Map image-generation provider model data to the standardized `ImagesModel` interface via `scripts/generate-image-models.ts`
 - Handle provider-specific quirks (pricing format, capability flags, model ID transformations)
 
+**Build never regenerates catalogs.** `npm run build` runs `build:offline`: it validates the committed `src/providers/data/*.json` via `check:model-data`, compiles, and copies that data into `dist/`. Nothing in build/check/test re-fetches upstream (models.dev or provider catalog APIs), so QA stays reproducible offline and git state stays clean. Catalog refresh is an explicit step: `scripts/release.mjs` runs it during releases, CI binary builds set `PI_SKIP_GENERATE=1` to reuse the committed data verbatim, and a human can run `npm run generate-models` / `npm run generate-image-models` manually when they intend to refresh upstream data (review the diff and commit the result).
+
 #### 4. Provider Factory (`src/providers/<id>.ts`)
 
 - `createProvider()` wiring catalog + auth + the lazy API wrapper

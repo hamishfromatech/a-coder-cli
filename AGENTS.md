@@ -33,6 +33,8 @@
 - Put issue-specific regressions under `packages/coding-agent/test/suite/regressions/` named `<issue-number>-<short-slug>.test.ts`.
 - For ad-hoc scripts, `write` them to a temp file (e.g. `/tmp`), run, edit if needed, remove when done. Don't embed multi-line scripts in `bash` commands.
 - Never commit unless the user asks.
+- `npm run build` in `packages/ai` compiles from the committed model catalog (`src/providers/data/*.json`) and never re-fetches upstream. Refresh the catalog only explicitly (`npm --prefix packages/ai run generate-models`, or a release via `scripts/release.mjs`), review the diff, and commit it — unreviewed regeneration makes check/test see live upstream state and silently dirties git.
+- tsx-based commands (e.g. `generate-models`) can fail under the Paperclip harness `$TMPDIR` with `Error: listen EINVAL: invalid argument .../tsx-501/*.pipe`. Not a repo bug: export `TMPDIR=/private/tmp/<dir>` and re-run.
 
 ## Dependency and Install Security
 

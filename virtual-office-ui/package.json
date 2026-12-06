@@ -5,6 +5,7 @@
 	"type": "module",
 	"description": "Virtual office floor visualization for Your Office — SVG floor plan with coworker avatars, walk animations, meeting pods, and speech bubbles. Standalone dev mode runs on a mock feed; the desktop app embeds the same components fed by office RPC events.",
 	"scripts": {
+		"clean": "shx rm -rf dist",
 		"dev": "vite",
 		"build": "vite build",
 		"typecheck": "tsc --noEmit"
