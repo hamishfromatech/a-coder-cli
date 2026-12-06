@@ -32,8 +32,28 @@ export interface BuildSystemPromptOptions {
 	skills?: Skill[];
 	/** Note appended after the skills section (e.g. when only a shortlist is shown). */
 	skillsNote?: string;
+	/** Connected MCP servers, listed by name so an unselected one stays findable. */
+	mcpServers?: Array<{ name: string; description?: string }>;
 	/** Pre-loaded sub-agent definitions (for the available-sub-agents system reminder). */
 	agents?: AgentDefinition[];
+}
+
+/**
+ * Every connected server, one line each.
+ *
+ * Only the servers triage selected carry tool schemas, and a model that cannot
+ * see what else exists either improvises with bash or decides the capability is
+ * missing. A name and a one-line description is a few hundred tokens for the
+ * whole fleet, and it is what makes `tool_search` usable.
+ */
+function renderMcpServers(servers: Array<{ name: string; description?: string }>): string {
+	if (servers.length === 0) return "";
+	const lines = servers.map((server) => {
+		const description = server.description?.replace(/\s+/g, " ").trim();
+		const summary = description && description.length > 120 ? `${description.slice(0, 120)}…` : description;
+		return summary ? `- ${server.name}: ${summary}` : `- ${server.name}`;
+	});
+	return `\n\nConnected MCP servers (their tools are attached only when the task needs them; call tool_search with a server name to attach them):\n${lines.join("\n")}`;
 }
 
 /** Build the system prompt with tools, guidelines, and context */
@@ -50,6 +70,7 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
 		memory,
 		skills: providedSkills,
 		skillsNote,
+		mcpServers: providedMcpServers,
 		agents: providedAgents,
 	} = options;
 	const resolvedCwd = cwd;
@@ -65,6 +86,7 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
 
 	const contextFiles = providedContextFiles ?? [];
 	const skills = providedSkills ?? [];
+	const mcpServers = providedMcpServers ?? [];
 	const agents = providedAgents ?? [];
 	const tools = selectedTools || ["read", "bash", "edit", "write"];
 	const skillFileReadTool = (["read", "bash"] as const).find((tool) => tools.includes(tool));
@@ -96,7 +118,7 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
 
 		// Append skills when a tool capable of reading their files is available.
 		if (skillFileReadTool && skills.length > 0) {
-			prompt += formatSkillsForPrompt(skills, skillFileReadTool);
+			prompt += formatSkillsForPrompt(skills, skillFileReadTool, tools.includes("skill"));
 			if (skillsNote) {
 				prompt += `\n\n${skillsNote}`;
 			}
@@ -251,6 +273,9 @@ A-Coder documentation (read only when the user asks about A-Coder itself, its SD
 			prompt += `\n\n${skillsNote}`;
 		}
 	}
+
+	// List every connected server by name; only selected ones carry schemas.
+	prompt += renderMcpServers(mcpServers);
 
 	if (surface === "desktop") {
 		prompt += formatDesktopSection();

@@ -8,6 +8,22 @@ import type { ResourceDiagnostic } from "./diagnostics.ts";
 import { SOP_FILE_SUFFIX, validateSop } from "./sop.ts";
 import { createSyntheticSourceInfo, type SourceInfo } from "./source-info.ts";
 
+/**
+ * Installers disambiguate a skill copied twice by suffixing its name with a
+ * content hash (`hormozi-hooks--06b687c17c`). That is a file name, not a skill
+ * name: left alone it adds a near-identical entry for every copy, which flattens
+ * the ranking (identical documents everywhere) and bloats the prompt. Stripping
+ * the suffix lets the ordinary name-collision rule keep one copy.
+ */
+const INSTALLER_SUFFIX = /--[0-9a-f]{8,}$/;
+
+/** The skill name an installer meant, without its content-hash suffix. */
+export function normalizeSkillName(name: string): string {
+	// Only strip when something remains: a short hash-like name stays as authored.
+	const stripped = name.replace(INSTALLER_SUFFIX, "");
+	return stripped.length >= 3 ? stripped : name;
+}
+
 /** Max name length per spec */
 const MAX_NAME_LENGTH = 64;
 
@@ -425,8 +441,10 @@ function loadSkillFromFile(
 			diagnostics.push({ type: "warning", message: error, path: filePath });
 		}
 
-		// Use name from frontmatter, or fall back to parent directory name
-		const name = frontmatter.name || parentDirName;
+		// Use name from frontmatter, or fall back to parent directory name. Either
+		// can carry an installer's content-hash suffix, which names the copy, not
+		// the skill, so it is normalised before validation and collision checks.
+		const name = normalizeSkillName(frontmatter.name || parentDirName);
 
 		// Validate name
 		const nameErrors = validateName(name);
@@ -473,7 +491,11 @@ function loadSkillFromFile(
  * Skills with disableModelInvocation=true are excluded from the prompt
  * (they can only be invoked explicitly via /skill:name commands).
  */
-export function formatSkillsForPrompt(skills: Skill[], fileReadTool: "read" | "bash" = "read"): string {
+export function formatSkillsForPrompt(
+	skills: Skill[],
+	fileReadTool: "read" | "bash" = "read",
+	hasSkillTool = false,
+): string {
 	const visibleSkills = skills.filter((s) => !s.disableModelInvocation);
 
 	if (visibleSkills.length === 0) {
@@ -494,7 +516,11 @@ export function formatSkillsForPrompt(skills: Skill[], fileReadTool: "read" | "b
 		lines.push("  <skill>");
 		lines.push(`    <name>${escapeXml(skill.name)}</name>`);
 		lines.push(`    <description>${escapeXml(skill.description)}</description>`);
-		lines.push(`    <location>${escapeXml(skill.filePath)}</location>`);
+		// With the skill tool the name is enough to load it, and a path per skill
+		// is thousands of tokens across a library.
+		if (!hasSkillTool) {
+			lines.push(`    <location>${escapeXml(skill.filePath)}</location>`);
+		}
 		lines.push("  </skill>");
 	}
 

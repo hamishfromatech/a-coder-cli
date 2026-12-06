@@ -134,7 +134,13 @@ function getComputerActionArg(args: Record<string, unknown> | undefined): string
 }
 
 import { AuthStorageCredentialStore } from "./decisions-credentials.ts";
-import { applyMcpSelection, awaitMcpServersSettled, freezeMcpGate, selectAllMcpServers } from "./mcp/gate.ts";
+import {
+	applyMcpSelection,
+	awaitMcpServersSettled,
+	forceMcpServer,
+	freezeMcpGate,
+	selectAllMcpServers,
+} from "./mcp/gate.ts";
 import { decideMcpTriage } from "./mcp/triage.ts";
 import {
 	AUTO_MODE_SAFE_TOOL_NAMES,
@@ -2397,6 +2403,26 @@ export class AgentSession {
 	 * a missing decision model costs tokens, never tools.
 	 */
 	/**
+	 * Attach one server's tools now, for `tool_search` and `/mcp reconnect`.
+	 *
+	 * The gate is frozen once the prompt is built, so this is the one deliberate
+	 * way past it: releasing a server costs the next request a re-prefill, which
+	 * is why the model asks rather than the harness guessing.
+	 */
+	private async _loadMcpServerTools(serverName: string): Promise<number | undefined> {
+		const gate = this.resourceLoader.getMcpToolGate?.();
+		if (!gate) return undefined;
+		const countMcpTools = (): number =>
+			[...this._toolRegistry.keys()].filter((name) => name.startsWith("mcp__")).length;
+		const before = countMcpTools();
+		forceMcpServer(gate, serverName);
+		await awaitMcpServersSettled(gate, [serverName], AgentSession.MCP_SETTLE_TIMEOUT_MS);
+		this.rebuildSystemPrompt();
+		const after = countMcpTools();
+		return Math.max(0, after - before);
+	}
+
+	/**
 	 * Decide which MCP servers' tools this request gets, and freeze the tool list.
 	 *
 	 * Order matters for the prefix cache: triage selects, the selected servers are
@@ -2697,6 +2723,13 @@ export class AgentSession {
 			customPrompt: loaderSystemPrompt,
 			appendSystemPrompt,
 			selectedTools: validToolNames,
+			// Names only: the prompt lists what is connected so tool_search has something to find.
+			mcpServers: (this.resourceLoader.getMcpToolGate?.()?.servers ?? [])
+				.filter((server) => !server.disabled)
+				.map((server) => ({
+					name: server.name,
+					...(server.description ? { description: server.description } : {}),
+				})),
 			toolSnippets,
 			promptGuidelines,
 			surface: this._surface,
@@ -4760,6 +4793,12 @@ export class AgentSession {
 						// Search reaches the same full library, so a skill left out of the
 						// prompt's shortlist is still discoverable by description.
 						getSkills: () => this.resourceLoader.getSkills().skills,
+					},
+					toolSearch: {
+						// Every configured server stays discoverable by name; loading one
+						// attaches its tools late, through the same gate /mcp reconnect uses.
+						getServers: () => this.resourceLoader.getMcpToolGate?.()?.servers ?? [],
+						loadServer: (serverName) => this._loadMcpServerTools(serverName),
 					},
 					decide: {
 						settings: this.settingsManager.getDecisionsSettings(),

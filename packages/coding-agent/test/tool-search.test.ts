@@ -1,0 +1,90 @@
+import { describe, expect, it } from "vitest";
+import { normalizeSkillName } from "../src/core/skills.ts";
+import { createToolSearchToolDefinition } from "../src/core/tools/tool-search.ts";
+
+describe("tool_search", () => {
+	const servers = [
+		{ name: "trypost", description: "Schedule posts to Facebook, LinkedIn and TikTok through platform APIs." },
+		{ name: "chrome-devtools", description: "Drive the user's real Chrome browser: open pages, click, type." },
+		{ name: "github", description: "GitHub pull requests, issues, reviews and repository files." },
+	];
+
+	it("finds the server a request names and attaches it", async () => {
+		const loaded: string[] = [];
+		const tool = createToolSearchToolDefinition({
+			getServers: () => servers,
+			loadServer: async (name) => {
+				loaded.push(name);
+				return 7;
+			},
+		});
+		const result = (await tool.execute(
+			"call-1",
+			{ query: "create a github issue" } as never,
+			undefined,
+			undefined,
+			undefined as never,
+		)) as {
+			content: Array<{ text: string }>;
+		};
+		expect(loaded).toEqual(["github"]);
+		expect(result.content[0]?.text).toContain("Loaded 7 tools from github");
+	});
+
+	it("does not attach when load is false", async () => {
+		const loaded: string[] = [];
+		const tool = createToolSearchToolDefinition({
+			getServers: () => servers,
+			loadServer: async (name) => {
+				loaded.push(name);
+				return 1;
+			},
+		});
+		await tool.execute(
+			"call-2",
+			{ query: "post to tiktok", load: false } as never,
+			undefined,
+			undefined,
+			undefined as never,
+		);
+		expect(loaded).toEqual([]);
+	});
+
+	it("says what is connected when nothing matches", async () => {
+		const tool = createToolSearchToolDefinition({ getServers: () => servers });
+		const result = (await tool.execute(
+			"call-3",
+			{ query: "zzz" } as never,
+			undefined,
+			undefined,
+			undefined as never,
+		)) as { content: Array<{ text: string }> };
+		expect(result.content[0]?.text).toContain("Connected: trypost, chrome-devtools, github");
+	});
+
+	it("never offers a disabled server", async () => {
+		const tool = createToolSearchToolDefinition({
+			getServers: () => [...servers, { name: "godot", description: "godot engine", disabled: true }],
+		});
+		const result = (await tool.execute(
+			"call-4",
+			{ query: "godot" } as never,
+			undefined,
+			undefined,
+			undefined as never,
+		)) as { content: Array<{ text: string }> };
+		expect(result.content[0]?.text).not.toContain("godot:");
+	});
+});
+
+describe("normalizeSkillName", () => {
+	it("drops an installer's content-hash suffix", () => {
+		expect(normalizeSkillName("hormozi-hooks--06b687c17c")).toBe("hormozi-hooks");
+		expect(normalizeSkillName("landing-page-copy--3e37facf2a")).toBe("landing-page-copy");
+	});
+
+	it("leaves a real name alone", () => {
+		expect(normalizeSkillName("hormozi-hooks")).toBe("hormozi-hooks");
+		expect(normalizeSkillName("v2--beta")).toBe("v2--beta");
+	});
+});

@@ -124,6 +124,7 @@ import { createReadTool, createReadToolDefinition, type ReadToolOptions } from "
 import { createScheduleTaskTool, createScheduleTaskToolDefinition } from "./schedule.ts";
 import { createSkillTool, createSkillToolDefinition, type SkillToolOptions } from "./skill.ts";
 import { createSkillSearchTool, createSkillSearchToolDefinition, type SkillSearchToolOptions } from "./skill-search.ts";
+import { createToolSearchTool, createToolSearchToolDefinition, type ToolSearchToolOptions } from "./tool-search.ts";
 import { createWriteTool, createWriteToolDefinition, type WriteToolOptions } from "./write.ts";
 
 export type Tool = AgentTool<any>;
@@ -131,6 +132,7 @@ export type ToolDef = ToolDefinition<any, any>;
 export type ToolName =
 	| "skill"
 	| "skill_search"
+	| "tool_search"
 	| "read"
 	| "bash"
 	| "edit"
@@ -155,6 +157,7 @@ export type ToolName =
 export const allToolNames: Set<ToolName> = new Set([
 	"skill",
 	"skill_search",
+	"tool_search",
 	"read",
 	"bash",
 	"edit",
@@ -191,6 +194,7 @@ export interface ToolsOptions {
 	schedule?: { getService: () => CronToolService | undefined };
 	skill?: SkillToolOptions;
 	skillSearch?: SkillSearchToolOptions;
+	toolSearch?: ToolSearchToolOptions;
 	decide?: DecideToolDefinitionContext;
 }
 
@@ -200,6 +204,8 @@ export function createToolDefinition(toolName: ToolName, cwd: string, options?: 
 			return createSkillToolDefinition(options?.skill ?? { getSkills: () => [] });
 		case "skill_search":
 			return createSkillSearchToolDefinition(options?.skillSearch ?? { getSkills: () => [] });
+		case "tool_search":
+			return createToolSearchToolDefinition(options?.toolSearch ?? { getServers: () => [] });
 		case "read":
 			return createReadToolDefinition(cwd, options?.read);
 		case "bash":
@@ -323,6 +329,7 @@ export function createAllToolDefinitions(cwd: string, options?: ToolsOptions): R
 	return {
 		skill: createSkillToolDefinition(options?.skill ?? { getSkills: () => [] }),
 		skill_search: createSkillSearchToolDefinition(options?.skillSearch ?? { getSkills: () => [] }),
+		tool_search: createToolSearchToolDefinition(options?.toolSearch ?? { getServers: () => [] }),
 		read: createReadToolDefinition(cwd, options?.read),
 		bash: createBashToolDefinition(cwd, options?.bash),
 		edit: createEditToolDefinition(cwd, options?.edit),
@@ -408,6 +415,7 @@ export function createAllTools(cwd: string, options?: ToolsOptions): Record<Tool
 		decide: createDecideTool(options?.decide),
 		skill: createSkillTool(options?.skill ?? { getSkills: () => [] }),
 		skill_search: createSkillSearchTool(options?.skillSearch ?? { getSkills: () => [] }),
+		tool_search: createToolSearchTool(options?.toolSearch ?? { getServers: () => [] }),
 		team_create: createTeamCreateTool(),
 		team_delete: createTeamDeleteTool(),
 		send_message: createSendMessageTool(),

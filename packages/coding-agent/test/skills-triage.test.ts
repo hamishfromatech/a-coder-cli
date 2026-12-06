@@ -95,7 +95,7 @@ describe("decideSkillTriage", () => {
 			usage: { inputTokens: 210, outputTokens: 1 },
 		});
 		const result = await decideSkillTriage(
-			{ requestText: "reply to TikTok comments", skills: SKILLS },
+			{ requestText: "reply to TikTok comments", skills: SKILLS, strategy: "choice" },
 			models,
 			MODEL,
 		);
@@ -109,7 +109,11 @@ describe("decideSkillTriage", () => {
 		const models = decisionsReturning({
 			answers: { primary: { type: "choice", choice: "none", confidence: 0.8 } },
 		});
-		const result = await decideSkillTriage({ requestText: "make a PDF invoice", skills: SKILLS }, models, MODEL);
+		const result = await decideSkillTriage(
+			{ requestText: "make a PDF invoice", skills: SKILLS, strategy: "choice" },
+			models,
+			MODEL,
+		);
 		expect(result.source).toBe("rank");
 		expect(result.inject[0]?.name).toBe("pdf");
 		expect(result.reason).toContain("none");
@@ -120,7 +124,7 @@ describe("decideSkillTriage", () => {
 			answers: { primary: { type: "choice", choice: "skill_1", confidence: 0.1 } },
 		});
 		const result = await decideSkillTriage(
-			{ requestText: "reply to TikTok comments", skills: SKILLS, minConfidence: 0.5 },
+			{ requestText: "reply to TikTok comments", skills: SKILLS, minConfidence: 0.5, strategy: "choice" },
 			models,
 			MODEL,
 		);
@@ -134,7 +138,45 @@ describe("decideSkillTriage", () => {
 				throw new Error("connect ECONNREFUSED");
 			}),
 		} as unknown as DecisionsModels;
-		const result = await decideSkillTriage({ requestText: "make a PDF", skills: SKILLS }, models, MODEL);
+		const result = await decideSkillTriage(
+			{ requestText: "make a PDF", skills: SKILLS, strategy: "choice" },
+			models,
+			MODEL,
+		);
+		expect(result.source).toBe("rank");
+		expect(result.inject.length).toBeGreaterThan(0);
+	});
+
+	it("selects a set when the model answers yes per candidate", async () => {
+		// Two skills share terms with this request, so two questions are asked.
+		const models = decisionsReturning({
+			answers: {
+				skill_1: { type: "noul", noul: 0.91 },
+				skill_2: { type: "noul", noul: 0.62 },
+			},
+		});
+		const result = await decideSkillTriage(
+			{ requestText: "reply to TikTok comments and write hooks", skills: SKILLS, strategy: "noul" },
+			models,
+			MODEL,
+		);
+		expect(result.source).toBe("decision");
+		expect(result.inject.length).toBe(2);
+		expect(result.inject.map((skill) => skill.name)).toContain("tiktok-comment-replies");
+	});
+
+	it("falls back to ranking when nothing clears the floor", async () => {
+		const models = decisionsReturning({
+			answers: {
+				skill_1: { type: "noul", noul: 0.02 },
+				skill_2: { type: "noul", noul: 0.01 },
+			},
+		});
+		const result = await decideSkillTriage(
+			{ requestText: "reply to TikTok comments", skills: SKILLS, strategy: "noul" },
+			models,
+			MODEL,
+		);
 		expect(result.source).toBe("rank");
 		expect(result.inject.length).toBeGreaterThan(0);
 	});
@@ -145,7 +187,11 @@ describe("decideSkillTriage", () => {
 			async (..._args: unknown[]) => ({ stopReason: "stop", answers: {} }) as DecisionResult,
 		);
 		const models = { postDecisions } as unknown as DecisionsModels;
-		await decideSkillTriage({ requestText: "anything", skills: many, shortlistLimit: 24 }, models, MODEL);
+		await decideSkillTriage(
+			{ requestText: "anything", skills: many, shortlistLimit: 24, strategy: "choice" },
+			models,
+			MODEL,
+		);
 		const context = postDecisions.mock.calls[0]?.[1] as unknown as {
 			questions: { primary: { criteria: Record<string, string> } };
 		};

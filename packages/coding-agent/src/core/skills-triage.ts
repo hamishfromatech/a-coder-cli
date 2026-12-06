@@ -20,6 +20,10 @@ const DEFAULTS = {
 	shortlistLimit: 24,
 	inject: 2,
 	minConfidence: 0.35,
+	/** A skill is injected when the classifier says the request needs it. */
+	minProbability: 0.5,
+	/** Below this, even the best candidate is not worth pinning to the prompt. */
+	floorProbability: 0.2,
 	maxStateChars: 4000,
 } as const;
 
@@ -33,7 +37,14 @@ export interface SkillTriageOptions {
 	shortlistLimit?: number;
 	inject?: number;
 	minConfidence?: number;
+	minProbability?: number;
 	maxStateChars?: number;
+	/**
+	 * How the decision model adjudicates the shortlist. `noul` asks one yes/no
+	 * per candidate, which returns a set; `choice` asks for a single best pick,
+	 * which is what this used to do and what the ablation keeps.
+	 */
+	strategy?: "choice" | "noul";
 	/** Cancels the decision-model round trip. */
 	signal?: AbortSignal;
 }
@@ -124,6 +135,11 @@ export async function decideSkillTriage(
 
 	const state = buildSkillTriageState(options.requestText, options.maxStateChars);
 	const shortlist = rankSkills(candidates, state, shortlistLimit);
+
+	if ((options.strategy ?? "noul") === "noul") {
+		return decideSkillSet({ candidates, shortlist, state, inject, options, models, model });
+	}
+
 	const byOption = new Map<string, Skill>();
 	const criteria: Record<string, string> = {};
 	shortlist.forEach((entry, index) => {
@@ -185,5 +201,97 @@ export async function decideSkillTriage(
 		};
 	} catch (error) {
 		return rankFallback(candidates, state, inject, error instanceof Error ? error.message : String(error));
+	}
+}
+
+interface SkillSetInput {
+	candidates: Skill[];
+	shortlist: ReturnType<typeof rankSkills>;
+	state: string;
+	inject: number;
+	options: SkillTriageOptions;
+	models: DecisionsModels;
+	model: DecisionsModel<never> | DecisionsModel<string>;
+}
+
+/**
+ * Ask one yes/no question per shortlisted skill.
+ *
+ * A 25-way `choice` answers "which one is best" and throws away everything else,
+ * which for a task needing two skills means the second is guesswork. A set of
+ * `noul` answers is the shape of the question: each candidate is judged on its
+ * own merits, the survivors are ranked by probability, and the top `inject`
+ * are used. One request, 24 questions.
+ */
+async function decideSkillSet(input: SkillSetInput): Promise<SkillTriageResult> {
+	const minProbability = input.options.minProbability ?? DEFAULTS.minProbability;
+	const questions: DecisionsContext["questions"] = {};
+	const byKey = new Map<string, Skill>();
+	input.shortlist.forEach((entry, index) => {
+		const key = `skill_${index + 1}`;
+		byKey.set(key, entry.skill);
+		const description = entry.skill.description.replace(/\s+/g, " ").trim();
+		const body = description.length > 240 ? `${description.slice(0, 240)}…` : description;
+		questions[key] = {
+			type: "noul",
+			instructions: `Does this request need the skill "${entry.skill.name}"? ${body}`,
+		};
+	});
+
+	try {
+		const result = await input.models.postDecisions(
+			input.model,
+			{ state: input.state, questions },
+			input.options.signal ? { signal: input.options.signal } : {},
+		);
+		if (result.stopReason !== "stop") {
+			return rankFallback(
+				input.candidates,
+				input.state,
+				input.inject,
+				result.errorMessage ?? "decision model failed",
+			);
+		}
+		const scored: Array<{ skill: Skill; probability: number }> = [];
+		for (const [key, answer] of Object.entries(result.answers)) {
+			if (answer.type !== "noul") continue;
+			const skill = byKey.get(key);
+			if (skill) scored.push({ skill, probability: answer.noul });
+		}
+		if (scored.length === 0) {
+			return rankFallback(input.candidates, input.state, input.inject, "decision model returned no answers");
+		}
+		scored.sort((left, right) => right.probability - left.probability);
+		const selected = scored.filter((entry) => entry.probability >= minProbability).slice(0, input.inject);
+		if (selected.length === 0) {
+			const best = scored[0];
+			const floor =
+				input.options.minProbability !== undefined
+					? Math.min(DEFAULTS.floorProbability, input.options.minProbability)
+					: DEFAULTS.floorProbability;
+			if (best.probability < floor) {
+				return rankFallback(
+					input.candidates,
+					input.state,
+					input.inject,
+					"no candidate reached the probability floor",
+				);
+			}
+			selected.push(best);
+		}
+		return {
+			inject: selected.map((entry) => entry.skill),
+			confidence: selected[0].probability,
+			source: "decision",
+			...(result.usage?.inputTokens !== undefined ? { tokensIn: result.usage.inputTokens } : {}),
+			...(result.usage?.outputTokens !== undefined ? { tokensOut: result.usage.outputTokens } : {}),
+		};
+	} catch (error) {
+		return rankFallback(
+			input.candidates,
+			input.state,
+			input.inject,
+			error instanceof Error ? error.message : String(error),
+		);
 	}
 }
