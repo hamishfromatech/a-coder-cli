@@ -24,6 +24,8 @@ export interface TriageVerdict {
 	skills: string[];
 	/** MCP server names whose tools were advertised. */
 	servers: string[];
+	/** True once the MCP layer recorded a real selection; absent means it has not run. */
+	mcpDecided?: boolean;
 	/** Significant words of the request that produced this verdict. */
 	keywords: string[];
 	/** Epoch ms of the classification that produced this verdict. */
@@ -149,10 +151,10 @@ function keywordOverlap(left: readonly string[], right: readonly string[]): numb
 	return shared / (a.size + b.size - shared);
 }
 
-/** True when the request actually names the skill, rather than ranking it by default. */
-function requestNamesSkill(skillName: string, requestText: string): boolean {
+/** True when the request actually names the entity, rather than ranking it by default. */
+function requestNamesEntity(name: string, requestText: string): boolean {
 	const request = new Set(verdictKeywords(requestText));
-	for (const token of verdictKeywords(skillName.replace(/-/g, " "))) {
+	for (const token of verdictKeywords(name.replace(/-/g, " "))) {
 		if (request.has(token)) return true;
 	}
 	return false;
@@ -161,10 +163,11 @@ function requestNamesSkill(skillName: string, requestText: string): boolean {
 /**
  * Whether a cached verdict still fits this request.
  *
- * Reuse requires the TTL to hold and the request to look like the one that
- * produced the verdict: either enough shared words, or the skill the request
- * points at most strongly is already in the verdict. Anything else means the
- * agent has moved to different work, and a new prefix is worth the re-prefill.
+ * Reuse requires the TTL to hold, the request not to name a server the verdict
+ * lacks, and the request to look like the one that produced the verdict: either
+ * enough shared words, or the skill the request points at most strongly is
+ * already in the verdict. Anything else means the agent has moved to different
+ * work, and a new prefix is worth the re-prefill.
  */
 export function shouldReuseVerdict(
 	verdict: TriageVerdict | undefined,
@@ -183,6 +186,16 @@ export function shouldReuseVerdict(
 	if (now - verdict.updatedAt > ttl) return false;
 
 	const threshold = input.minSimilarity ?? 0.34;
+	// A request that names a server the verdict does not carry has moved on, even
+	// when the surrounding words still overlap.
+	const bestServer = rankByQuery(input.serverDocs, input.requestText, 1)[0]?.item.name;
+	if (
+		bestServer !== undefined &&
+		!verdict.servers.includes(bestServer) &&
+		requestNamesEntity(bestServer, input.requestText)
+	) {
+		return false;
+	}
 	if (keywordOverlap(verdict.keywords ?? [], verdictKeywords(input.requestText)) >= threshold) return true;
 
 	const bestSkill = rankByQuery(
@@ -191,7 +204,7 @@ export function shouldReuseVerdict(
 		1,
 	)[0]?.item.name;
 	return (
-		bestSkill !== undefined && verdict.skills.includes(bestSkill) && requestNamesSkill(bestSkill, input.requestText)
+		bestSkill !== undefined && verdict.skills.includes(bestSkill) && requestNamesEntity(bestSkill, input.requestText)
 	);
 }
 

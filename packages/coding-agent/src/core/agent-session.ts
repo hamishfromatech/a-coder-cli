@@ -2373,11 +2373,6 @@ export class AgentSession {
 		return Array.from(unique);
 	}
 
-	/**
-	 * easy-agent `paths` frontmatter: conditional skills are excluded from the
-	 * model-visible skill listing until one of their path patterns matches a
-	 * file touched this session. Sticky: activation persists for the session.
-	 */
 	/** Skill shortlist chosen for this session's request; null until triage runs. */
 	private _skillsTriage: Skill[] | null = null;
 	/** Explains the shortlist to the model (and how to search the rest). */
@@ -2398,12 +2393,6 @@ export class AgentSession {
 	/** Longer bound for a server the model asked for explicitly. */
 	private static readonly MCP_LOAD_TIMEOUT_MS = 8000;
 
-	/**
-	 * Decide which MCP servers' tools this request gets. Discovery runs in the
-	 * background and queues registrations on the gate; this releases the
-	 * selected servers and drops the rest. Any failure releases everything, so
-	 * a missing decision model costs tokens, never tools.
-	 */
 	/**
 	 * Attach one server's tools now, for `tool_search` and `/mcp reconnect`.
 	 *
@@ -2452,7 +2441,7 @@ export class AgentSession {
 		let selectedNames: string[] | undefined;
 		let cacheable = false;
 		try {
-			if (this._triageReused && this._triageVerdict) {
+			if (this._triageReused && this._triageVerdict?.mcpDecided) {
 				selectedNames = this._triageVerdict.servers.filter((name) =>
 					enabled.some((server) => server.name === name),
 				);
@@ -2510,7 +2499,7 @@ export class AgentSession {
 		applyMcpSelection(gate, selectedNames);
 		await awaitMcpServersSettled(gate, selectedNames, AgentSession.MCP_SETTLE_TIMEOUT_MS);
 		freezeMcpGate(gate);
-		this._rememberVerdict(selectedNames, cacheable, requestText);
+		if (cacheable) this._saveVerdict(selectedNames, true, requestText);
 	}
 
 	/** The per-agent verdict cache, created on first use. */
@@ -2526,17 +2515,18 @@ export class AgentSession {
 	}
 
 	/**
-	 * Persist the selection so the next wake of this agent advertises the same
-	 * skills and servers. Re-classifying every wake optimises each prompt and
-	 * pays for it with a full re-prefill every time.
+	 * Persist the verdict so the next wake of this agent advertises the same
+	 * skills and servers. The skills half is saved as soon as skills are chosen,
+	 * with `mcpDecided: false` until the MCP layer has actually classified, so a
+	 * session with no MCP triage still keeps a stable skill prefix.
 	 */
-	private _rememberVerdict(servers: string[], cacheable: boolean, requestText: string): void {
-		if (!cacheable) return;
+	private _saveVerdict(servers: string[], mcpDecided: boolean, requestText: string): void {
 		const triage = this.settingsManager.getTriageSettings();
 		if (!triage.cache) return;
 		const verdict: TriageVerdict = {
 			skills: this._skillsTriage?.map((skill) => skill.name) ?? [],
 			servers,
+			mcpDecided,
 			keywords: verdictKeywords(requestText),
 			updatedAt: Date.now(),
 		};
@@ -2612,6 +2602,10 @@ export class AgentSession {
 
 		if (result.inject.length === 0) return;
 		this._applySkillsShortlist(result.inject, candidates.length);
+		// Save the skills half now. MCP triage runs afterwards and rewrites the
+		// verdict with the server half; if it is off, absent or fails, the skill
+		// prefix stays stable anyway.
+		this._saveVerdict([], false, requestText);
 	}
 
 	/** Inject a skill shortlist and say in the prompt that it is one. */
@@ -2625,6 +2619,11 @@ export class AgentSession {
 		this.rebuildSystemPrompt();
 	}
 
+	/**
+	 * easy-agent `paths` frontmatter: conditional skills are excluded from the
+	 * model-visible skill listing until one of their path patterns matches a
+	 * file touched this session. Sticky: activation persists for the session.
+	 */
 	private _filterVisibleSkills(skills: Skill[]): Skill[] {
 		if (this._conditionalSkillsActive.size === 0) {
 			return skills.filter((skill) => !skill.paths?.length);

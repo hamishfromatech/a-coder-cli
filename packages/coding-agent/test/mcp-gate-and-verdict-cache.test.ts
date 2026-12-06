@@ -99,6 +99,32 @@ describe("triage verdict cache", () => {
 		).toBe(true);
 	});
 
+	it("refreshes when the request names a server the verdict does not carry", () => {
+		expect(
+			shouldReuseVerdict(verdict, {
+				requestText: "post the weekly update to the skool community with chrome devtools",
+				skillNames: ["skool-posting"],
+				serverDocs: [
+					{ name: "trypost", description: "schedule posts to social accounts" },
+					{ name: "chrome-devtools", description: "drive a live browser for comment replies" },
+				],
+			}),
+		).toBe(false);
+	});
+
+	it("reuses when the request names a server the verdict already carries", () => {
+		expect(
+			shouldReuseVerdict(verdict, {
+				requestText: "post the weekly update to the skool community with trypost",
+				skillNames: ["skool-posting"],
+				serverDocs: [
+					{ name: "trypost", description: "schedule posts to social accounts" },
+					{ name: "chrome-devtools", description: "drive a live browser for comment replies" },
+				],
+			}),
+		).toBe(true);
+	});
+
 	it("refreshes when the agent has moved to different work", () => {
 		expect(
 			shouldReuseVerdict(verdict, {

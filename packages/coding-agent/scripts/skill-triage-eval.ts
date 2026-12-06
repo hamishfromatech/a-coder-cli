@@ -2,11 +2,12 @@ import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { builtinDecisionsModels } from "../../ai/src/providers/all.ts";
-import { loadSkills } from "../src/core/skills.ts";
+import { loadSkills, rankSkills } from "../src/core/skills.ts";
 import { decideSkillTriage } from "../src/core/skills-triage.ts";
 
 const AGENT_DIR = join(homedir(), ".a-coder", "cli", "agent");
-const bundled = join(homedir(), "Downloads", "Code", "A-Coder", "a-coder-cli", "packages", "coding-agent", "skills");
+// This script lives in packages/coding-agent/scripts; the library it evaluates is next door.
+const bundled = join(import.meta.dirname, "..", "skills");
 
 const loaded = loadSkills({ cwd: homedir(), agentDir: AGENT_DIR, skillPaths: [bundled], includeDefaults: true });
 const skills = loaded.skills;
@@ -26,7 +27,6 @@ const FIXTURES = [
 	{ brief: "Make the offer sound worth it by stacking the bonuses.", expect: "bonus-stack" },
 ];
 
-const { rankSkills } = await import("../src/core/skills.ts");
 let inTop5 = 0;
 let inShortlist = 0;
 for (const fixture of FIXTURES) {
@@ -43,7 +43,12 @@ for (const fixture of FIXTURES) {
 }
 console.log(`\nBM25 recall: top-5 ${inTop5}/${FIXTURES.length}, top-24 ${inShortlist}/${FIXTURES.length}\n`);
 
-const auth = JSON.parse(readFileSync(join(AGENT_DIR, "auth.json"), "utf8"));
+let auth: Record<string, { key?: string }> | undefined;
+try {
+	auth = JSON.parse(readFileSync(join(AGENT_DIR, "auth.json"), "utf8"));
+} catch {
+	// No CLI sign-in on this machine; the environment variable is the fallback.
+}
 process.env.OLLAMA_API_KEY ??= auth?.["ollama-cloud"]?.key ?? auth?.ollama?.key;
 
 const models = builtinDecisionsModels();
