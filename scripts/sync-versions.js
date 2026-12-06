@@ -137,6 +137,22 @@ try {
 	}
 } catch {}
 
+// virtual-office-ui is an internal, unpublished UI package and stays outside
+// the lockstep train; `npm run version:*` bumps every workspace (including it),
+// so pin its version back instead of letting it drift upward on each release.
+const virtualOfficePkgPath = join(process.cwd(), 'virtual-office-ui', 'package.json');
+try {
+	const virtualOfficeRaw = readFileSync(virtualOfficePkgPath, 'utf8');
+	const virtualOfficePkg = JSON.parse(virtualOfficeRaw);
+	if (virtualOfficePkg.version !== '0.0.1') {
+		console.log(`\nvirtual-office-ui/package.json:`);
+		console.log(`  version: ${virtualOfficePkg.version} → 0.0.1`);
+		virtualOfficePkg.version = '0.0.1';
+		writeFileSync(virtualOfficePkgPath, serializeJson(virtualOfficePkg, virtualOfficeRaw));
+		workspaceUpdates++;
+	}
+} catch {}
+
 const tauriConfPath = join(process.cwd(), 'desktop-app', 'src-tauri', 'tauri.conf.json');
 try {
 	const tauriConfRaw = readFileSync(tauriConfPath, 'utf8');
