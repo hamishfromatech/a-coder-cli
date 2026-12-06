@@ -78,29 +78,29 @@ async function resizeImageInWorker(
 /**
  * Resize an image to fit within the specified max dimensions and encoded file size.
  * Runs Photon in a worker thread so WASM decoding, resizing, and encoding do not
- * block the TUI event loop. If the worker cannot be loaded (for example in some
- * Bun compiled executable layouts), fall back to in-process resizing so image
- * reads still work.
+ * block the TUI event loop. Under Bun the resize runs in-process: tearing down a
+ * worker that handled image bytes aborts the process on macOS (libmalloc
+ * "pointer being freed was not allocated" in pthread_tsd_cleanup), which killed
+ * long agent runs at the moment they read a screenshot.
  */
 export async function resizeImage(
 	inputBytes: Uint8Array,
 	mimeType: string,
 	options?: ImageResizeOptions,
 ): Promise<ResizedImage | null> {
+	// Bun compiled executables also resolve worker entrypoints by string path, not
+	// via new URL(..., import.meta.url). Do not use the worker there: the process
+	// abort above is reproducible from this call path, and a single resize costs
+	// far less than the model round-trip that follows it.
+	if (typeof process.versions.bun === "string") {
+		return resizeImageInProcess(inputBytes, mimeType, options);
+	}
+
 	const isTypeScriptRuntime = import.meta.url.endsWith(".ts");
 	const workerUrl = new URL(
 		isTypeScriptRuntime ? "./image-resize-worker.ts" : "./image-resize-worker.js",
 		import.meta.url,
 	);
-
-	// Bun compiled executables resolve worker entrypoints by string path, not via
-	// new URL(..., import.meta.url). Try the string path first under Bun so the
-	// release binary uses the embedded worker instead of falling back in-process.
-	if (typeof process.versions.bun === "string") {
-		try {
-			return await resizeImageInWorker("./src/utils/image-resize-worker.ts", inputBytes, mimeType, options);
-		} catch {}
-	}
 
 	try {
 		return await resizeImageInWorker(workerUrl, inputBytes, mimeType, options);
