@@ -1677,11 +1677,16 @@ export function createComputerTool(): AgentTool<typeof computerSchema> {
 	return wrapToolDefinition(createComputerToolDefinition());
 }
 
-/** Reset cached driver state (test seam). */
-export function resetComputerToolState(): void {
-	cachedClient?.stop();
+/**
+ * Reset cached driver state (test seam). The returned promise settles once the
+ * driver transport is down, so test cleanup that deletes its temp files next can
+ * await it instead of racing the child's final log writes.
+ */
+export function resetComputerToolState(): Promise<void> | undefined {
+	const stopping = cachedClient?.stop();
 	cachedClient = null;
 	clearTarget();
+	return stopping;
 }
 
 /** Driver availability probe for status surfaces. */
