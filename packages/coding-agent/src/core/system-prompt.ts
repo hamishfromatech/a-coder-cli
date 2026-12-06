@@ -268,7 +268,7 @@ A-Coder documentation (read only when the user asks about A-Coder itself, its SD
 
 	// Append skills when a tool capable of reading their files is available.
 	if (skillFileReadTool && skills.length > 0) {
-		prompt += formatSkillsForPrompt(skills, skillFileReadTool);
+		prompt += formatSkillsForPrompt(skills, skillFileReadTool, tools.includes("skill"));
 		if (skillsNote) {
 			prompt += `\n\n${skillsNote}`;
 		}
