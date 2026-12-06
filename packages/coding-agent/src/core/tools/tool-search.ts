@@ -78,6 +78,7 @@ export function createToolSearchToolDefinition(
 				servers.map((server) => ({ name: server.name, description: server.description ?? "" })),
 				params.query,
 				limit,
+				1,
 			).filter((match) => match.score > 0);
 
 			if (matches.length === 0) {

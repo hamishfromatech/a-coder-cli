@@ -2395,6 +2395,8 @@ export class AgentSession {
 
 	/** Bound on waiting for the selected MCP servers to settle before freezing. */
 	private static readonly MCP_SETTLE_TIMEOUT_MS = 2500;
+	/** Longer bound for a server the model asked for explicitly. */
+	private static readonly MCP_LOAD_TIMEOUT_MS = 8000;
 
 	/**
 	 * Decide which MCP servers' tools this request gets. Discovery runs in the
@@ -2417,7 +2419,9 @@ export class AgentSession {
 		const countServerTools = (): number =>
 			[...this._toolRegistry.keys()].filter((name) => name.startsWith(`mcp__${serverName}__`)).length;
 		forceMcpServer(gate, serverName);
-		await awaitMcpServersSettled(gate, [serverName], AgentSession.MCP_SETTLE_TIMEOUT_MS);
+		// A deliberate load gets a longer window than the prompt build: the model
+		// asked for this server, so waiting beats reporting an empty hand.
+		await awaitMcpServersSettled(gate, [serverName], AgentSession.MCP_LOAD_TIMEOUT_MS);
 		this.rebuildSystemPrompt();
 		return countServerTools();
 	}

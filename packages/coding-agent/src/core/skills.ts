@@ -151,12 +151,19 @@ export interface RankedSkill {
 	score: number;
 }
 
-/** Lowercase alphanumeric runs; single characters carry no signal. */
+/**
+ * Lowercase alphanumeric runs; single characters carry no signal.
+ *
+ * Trailing plurals are folded so "pages" matches "page" — the request says what
+ * the user wants, the description says what the thing does, and they rarely agree
+ * on number. Folding both sides the same way keeps matching symmetric.
+ */
 function tokenizeForRanking(text: string): string[] {
 	return text
 		.toLowerCase()
 		.split(/[^a-z0-9]+/)
-		.filter((token) => token.length > 1);
+		.filter((token) => token.length > 1)
+		.map((token) => (token.length > 4 && token.endsWith("s") && !token.endsWith("ss") ? token.slice(0, -1) : token));
 }
 
 export interface RankedDocument<T> {
@@ -176,6 +183,13 @@ export function rankByQuery<T extends { name: string; description: string }>(
 	documents: readonly T[],
 	query: string,
 	limit = 24,
+	/**
+	 * How much a name token counts against a description token. Skill names are
+	 * written to be descriptive ("tiktok-comment-replies"), so they earn the boost;
+	 * MCP server names are mostly literal ("desktop-browser"), where the same boost
+	 * lets a coincidence in the name beat the description that actually fits.
+	 */
+	nameWeight = 3,
 ): RankedDocument<T>[] {
 	if (documents.length === 0 || limit <= 0) return [];
 	const terms = tokenizeForRanking(query);
@@ -191,9 +205,13 @@ export function rankByQuery<T extends { name: string; description: string }>(
 		const nameTokens = tokenizeForRanking(doc.name.replace(/-/g, " "));
 		const descriptionTokens = tokenizeForRanking(doc.description);
 		const frequency = new Map<string, number>();
-		for (const token of nameTokens) frequency.set(token, (frequency.get(token) ?? 0) + 3);
+		for (const token of nameTokens) frequency.set(token, (frequency.get(token) ?? 0) + nameWeight);
 		for (const token of descriptionTokens) frequency.set(token, (frequency.get(token) ?? 0) + 1);
-		return { item: doc, frequency, length: nameTokens.length * 3 + descriptionTokens.length };
+		return {
+			item: doc,
+			frequency,
+			length: nameTokens.length * nameWeight + descriptionTokens.length,
+		};
 	});
 
 	const averageLength = scored.reduce((sum, doc) => sum + doc.length, 0) / scored.length || 1;

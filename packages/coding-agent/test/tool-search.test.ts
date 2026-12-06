@@ -79,6 +79,33 @@ describe("tool_search", () => {
 		expect(result.content[0]?.text).toContain("Connected: trypost, chrome-devtools, github");
 	});
 
+	it("prefers the description that fits over a literal name match", async () => {
+		const tool = createToolSearchToolDefinition({
+			getServers: () => [
+				{
+					name: "desktop-browser",
+					description: "Control the desktop browser window instance (screenshots and navigation of the app).",
+				},
+				{
+					name: "chrome-devtools",
+					description:
+						"Drive the user's real Chrome browser: open pages, read threads, click, type and send replies.",
+				},
+			],
+			loadServer: async () => 3,
+		});
+		const result = (await tool.execute(
+			"call-6",
+			{ query: "browser page snapshot" } as never,
+			undefined,
+			undefined,
+			undefined as never,
+		)) as {
+			details: { loaded?: string };
+		};
+		expect(result.details.loaded).toBe("chrome-devtools");
+	});
+
 	it("never offers a disabled server", async () => {
 		const tool = createToolSearchToolDefinition({
 			getServers: () => [...servers, { name: "godot", description: "godot engine", disabled: true }],
