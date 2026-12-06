@@ -18,7 +18,8 @@ const FIXTURES = [
 	{ brief: "Generate 20 scroll-stopping hooks for the new ad.", expect: "hormozi-hooks" },
 	{ brief: "Find the market for this offer and validate demand before we build.", expect: "market-research" },
 	{ brief: "How should we price the new coaching program?", expect: "pricing-strategy" },
-	{ brief: "Review this change for quality and bugs before it merges.", expect: "qa-review" },
+	// ponytail-review, not qa-review: qa-review is the Blender asset QA gate.
+	{ brief: "Review this change for quality and bugs before it merges.", expect: "ponytail-review" },
 	{ brief: "Spin up a new agent on the Paperclip board for the podcast.", expect: "paperclip-create-agent" },
 	{ brief: "Write landing page copy for the new product launch.", expect: "landing-page-copy" },
 	{ brief: "Turn this raw idea into a productised offer.", expect: "productize" },
