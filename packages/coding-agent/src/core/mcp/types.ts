@@ -13,6 +13,12 @@ export interface McpOAuthSettings {
 
 export interface McpServerConfig {
 	name: string;
+	/**
+	 * One-line description of what the server is for. Used by MCP triage to ask
+	 * a decision model whether a request needs it; without it the classifier
+	 * only sees the server name and transport target.
+	 */
+	description?: string;
 	transport: "stdio" | "http" | "sse";
 	commandOrUrl: string;
 	args?: string[];

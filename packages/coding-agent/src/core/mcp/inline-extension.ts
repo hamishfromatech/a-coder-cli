@@ -3,6 +3,7 @@ import type { CallToolResult, ContentBlock, ReadResourceResult } from "@modelcon
 import type { ExtensionFactory, ExtensionUIContext } from "../extensions/types.ts";
 import type { McpDiscoveredTool } from "./client.ts";
 import { McpClient } from "./client.ts";
+import { type McpToolGate, offerMcpServerTools } from "./gate.ts";
 import { McpOAuthRequiredError } from "./oauth.ts";
 import { jsonSchemaToTypeBox } from "./schema.ts";
 import { clearMcpServerStates, countMcpServerErrors, getMcpServerStates, setMcpServerState } from "./status-store.ts";
@@ -21,6 +22,11 @@ export interface McpExtensionFactoryOptions {
 	 * transports so no real server process is needed.
 	 */
 	createClient?: (server: McpServerConfig) => McpClient;
+	/**
+	 * Holds tool registration until triage decides which servers this request
+	 * needs. Omitted (tests, desktop) registers everything as before.
+	 */
+	gate?: McpToolGate;
 }
 
 /**
@@ -396,11 +402,14 @@ export function createMcpExtensionFactory(options: McpExtensionFactoryOptions): 
 					discoveredTools = await client.listTools();
 					setMcpServerState(client.serverName, { status: "ok", toolCount: discoveredTools.length });
 					recomputeMcpChip();
-					if (discoveredTools.length > MAX_FIRST_CLASS_TOOLS) {
-						registerGatewayStub(discoveredTools.length);
-					} else {
-						registerDiscoveredTools(client, discoveredTools);
-					}
+					const tools = discoveredTools;
+					offerMcpServerTools(options.gate, client.serverName, () => {
+						if (tools.length > MAX_FIRST_CLASS_TOOLS) {
+							registerGatewayStub(tools.length);
+						} else {
+							registerDiscoveredTools(client, tools);
+						}
+					});
 					return { tools: discoveredTools };
 				} catch (err) {
 					discoveryError = err instanceof Error ? err.message : String(err);
@@ -419,6 +428,9 @@ export function createMcpExtensionFactory(options: McpExtensionFactoryOptions): 
 			// `/mcp reconnect` (and doctor) drive this without a full /reload.
 			reconnectHandlers.set(client.serverName, async () => {
 				invalidateDiscovery();
+				// An explicit reconnect means the user wants this server's tools, so
+				// release it past a triage selection that dropped it.
+				options.gate?.selection?.add(client.serverName);
 				await discover();
 			});
 

@@ -133,6 +133,9 @@ function getComputerActionArg(args: Record<string, unknown> | undefined): string
 	return typeof args?.action === "string" ? args.action : "";
 }
 
+import { AuthStorageCredentialStore } from "./decisions-credentials.ts";
+import { applyMcpSelection, selectAllMcpServers } from "./mcp/gate.ts";
+import { decideMcpTriage } from "./mcp/triage.ts";
 import {
 	AUTO_MODE_SAFE_TOOL_NAMES,
 	DEFAULT_MUTATING_TOOL_NAMES,
@@ -155,6 +158,7 @@ import {
 	type SettingsManager,
 } from "./settings-manager.ts";
 import type { Skill } from "./skills.ts";
+import { decideSkillTriage, rankSkillSelection } from "./skills-triage.ts";
 import type { SlashCommandInfo } from "./slash-commands.ts";
 import { createSyntheticSourceInfo, type SourceInfo } from "./source-info.ts";
 import {
@@ -637,11 +641,20 @@ export class AgentSession {
 	 * per session (explicit settings pick first, then live local-server probes,
 	 * then OpenRouter). "unavailable" after the first failed resolution so
 	 * tool calls never pay repeated probe latencies. */
+	/**
+	 * Decisions models wired to the CLI's stored credentials. Without this the
+	 * decisions layer only sees environment keys, so a provider signed in through
+	 * `auth.json` (ollama-cloud, for example) answers 401 while chat works.
+	 */
+	private _builtinDecisionsModels(): ReturnType<typeof builtinDecisionsModels> {
+		return builtinDecisionsModels({ credentials: new AuthStorageCredentialStore(this._modelRegistry.authStorage) });
+	}
+
 	private async _decisionGateModel(): Promise<DecisionsModel<any> | undefined> {
 		if (this._decisionsModel === "unavailable") return undefined;
 		if (this._decisionsModel) return this._decisionsModel;
 		try {
-			this._decisionsModels ??= builtinDecisionsModels();
+			this._decisionsModels ??= this._builtinDecisionsModels();
 			// Cheap placeholder input: resolution must not require real state.
 			this._decisionsModel = await resolveDecideModel(
 				this._decisionsModels,
@@ -657,7 +670,7 @@ export class AgentSession {
 
 	private _decisionModels(): DecisionsModels | undefined {
 		if (!this._decisionsModels) {
-			this._decisionsModels = builtinDecisionsModels();
+			this._decisionsModels = this._builtinDecisionsModels();
 		}
 		return this._decisionsModels;
 	}
@@ -700,7 +713,7 @@ export class AgentSession {
 		const configured = this.settingsManager.getDecisionsSettings();
 		const explicit = Boolean(configured.provider || configured.model);
 		try {
-			this._decisionsModels ??= builtinDecisionsModels();
+			this._decisionsModels ??= this._builtinDecisionsModels();
 			this._cronTriageModel = await resolveDecideModel(
 				this._decisionsModels,
 				{
@@ -739,7 +752,7 @@ export class AgentSession {
 		if (this._autoContinueModel === "unavailable") return undefined;
 		if (this._autoContinueModel) return this._autoContinueModel;
 		try {
-			this._decisionsModels ??= builtinDecisionsModels();
+			this._decisionsModels ??= this._builtinDecisionsModels();
 			this._autoContinueModel = await resolveDecideModel(
 				this._decisionsModels,
 				{
@@ -2358,6 +2371,129 @@ export class AgentSession {
 	 * model-visible skill listing until one of their path patterns matches a
 	 * file touched this session. Sticky: activation persists for the session.
 	 */
+	/** Skill shortlist chosen for this session's request; null until triage runs. */
+	private _skillsTriage: Skill[] | null = null;
+	/** Explains the shortlist to the model (and how to search the rest). */
+	private _skillsTriageNote: string | null = null;
+	/** Set once triage has run (or been skipped), so it never repeats. */
+	private _skillsTriageDone = false;
+	/** Same, for the MCP server selection. */
+	private _mcpTriageDone = false;
+
+	/**
+	 * Decide which MCP servers' tools this request gets. Discovery runs in the
+	 * background and queues registrations on the gate; this releases the
+	 * selected servers and drops the rest. Any failure releases everything, so
+	 * a missing decision model costs tokens, never tools.
+	 */
+	private async _maybeSelectMcp(requestText: string): Promise<void> {
+		if (this._mcpTriageDone) return;
+		this._mcpTriageDone = true;
+		const gate = this._resourceLoader.getMcpToolGate?.();
+		if (!gate) return;
+		const triage = this.settingsManager.getTriageSettings();
+		const enabled = gate.servers.filter((server) => !server.disabled);
+		if (!triage.enabled || triage.mcp.mode === "off" || enabled.length === 0 || !requestText.trim()) {
+			selectAllMcpServers(gate);
+			return;
+		}
+		try {
+			if (!this._decisionsModels) this._decisionsModels = this._builtinDecisionsModels();
+			const models = this._decisionsModels;
+			const model = await this._decisionGateModel();
+			if (!model) {
+				selectAllMcpServers(gate);
+				return;
+			}
+			const result = await decideMcpTriage(
+				{
+					requestText,
+					servers: gate.servers,
+					// The chosen skills name the tools the task runs through, which is
+					// what tells the classifier "comments" means a browser, not a scheduler.
+					...(this._skillsTriage ? { skills: this._skillsTriage } : {}),
+					minProbability: triage.mcp.minProbability,
+					maxServers: triage.mcp.maxServers,
+					alwaysInclude: triage.mcp.alwaysInclude,
+					signal: AbortSignal.timeout(triage.timeoutMs),
+				},
+				models,
+				model,
+			);
+			applyMcpSelection(
+				gate,
+				result.selected.map((server) => server.name),
+			);
+			if (process.env.A_CODER_CLI_MCP_TRIAGE_DEBUG === "1") {
+				console.error(
+					"[mcp-triage]",
+					JSON.stringify({
+						source: result.source,
+						reason: result.reason,
+						selected: result.selected.map((s) => s.name),
+						tokensIn: result.tokensIn,
+					}),
+				);
+			}
+		} catch (error) {
+			if (process.env.A_CODER_CLI_MCP_TRIAGE_DEBUG === "1") {
+				console.error("[mcp-triage] failed:", error instanceof Error ? error.message : String(error));
+			}
+			selectAllMcpServers(gate);
+		}
+	}
+
+	/**
+	 * Choose the skills for this session's first request. Runs once: a decision
+	 * model picks from a deterministic shortlist, and any failure (no model,
+	 * timeout, `none`, low confidence) falls back to the ranking alone. A note
+	 * in the prompt tells the model the list is a shortlist and how to search
+	 * the rest, so nothing becomes unreachable.
+	 */
+	private async _maybeSelectSkills(requestText: string): Promise<void> {
+		if (this._skillsTriageDone) return;
+		this._skillsTriageDone = true;
+		const triage = this.settingsManager.getTriageSettings();
+		if (!triage.enabled || triage.skills.mode === "off") return;
+		if (!requestText.trim()) return;
+		const candidates = this._filterVisibleSkills(this._resourceLoader.getSkills().skills);
+		if (candidates.length <= triage.skills.inject) return;
+
+		let result = rankSkillSelection(candidates, requestText, triage.skills.inject);
+		if (triage.skills.mode === "decision") {
+			try {
+				if (!this._decisionsModels) this._decisionsModels = this._builtinDecisionsModels();
+				const models = this._decisionsModels;
+				const model = await this._decisionGateModel();
+				if (model) {
+					result = await decideSkillTriage(
+						{
+							requestText,
+							skills: candidates,
+							inject: triage.skills.inject,
+							minConfidence: triage.skills.minConfidence,
+							shortlistLimit: triage.skills.shortlistLimit,
+							signal: AbortSignal.timeout(triage.timeoutMs),
+						},
+						models,
+						model,
+					);
+				}
+			} catch {
+				// Ranking already produced a selection; a decision-model failure is not fatal.
+			}
+		}
+
+		if (result.inject.length === 0) return;
+		this._skillsTriage = result.inject;
+		const shown = result.inject.map((skill) => skill.name).join(", ");
+		this._skillsTriageNote = [
+			`The available_skills list above is a shortlist chosen for this request: ${result.inject.length} of ${candidates.length} skills (${shown}).`,
+			"Call skill_search with a description of the task whenever a needed skill may not be listed, then load it with the skill tool.",
+		].join("\n");
+		this.rebuildSystemPrompt();
+	}
+
 	private _filterVisibleSkills(skills: Skill[]): Skill[] {
 		if (this._conditionalSkillsActive.size === 0) {
 			return skills.filter((skill) => !skill.paths?.length);
@@ -2452,7 +2588,8 @@ export class AgentSession {
 
 		this._baseSystemPromptOptions = {
 			cwd: this._cwd,
-			skills: this._filterVisibleSkills(loadedSkills),
+			skills: this._skillsTriage ?? this._filterVisibleSkills(loadedSkills),
+			...(this._skillsTriageNote ? { skillsNote: this._skillsTriageNote } : {}),
 			agents: loadedAgents,
 			contextFiles: loadedContextFiles,
 			memory: this._loadMemoryForPrompt(),
@@ -2633,6 +2770,12 @@ export class AgentSession {
 				return;
 			}
 			let { text: currentText, images: currentImages } = processedInput;
+
+			// First request of the session: pick the skills worth injecting so the
+			// system prompt carries a shortlist instead of the whole library, then
+			// release only the MCP servers whose tools this request needs.
+			await this._maybeSelectSkills(currentText);
+			await this._maybeSelectMcp(currentText);
 
 			// UserPromptSubmit hooks: additionalContext is appended to the prompt;
 			// a blocking hook drops the prompt and records the reason as a session
@@ -4511,6 +4654,11 @@ export class AgentSession {
 						getSkills: () => this.resourceLoader.getSkills().skills,
 						getSessionId: () => this.sessionManager.getSessionId(),
 						addSessionAllowRules: (rules) => this.addSessionAllowRules(rules),
+					},
+					skillSearch: {
+						// Search reaches the same full library, so a skill left out of the
+						// prompt's shortlist is still discoverable by description.
+						getSkills: () => this.resourceLoader.getSkills().skills,
 					},
 					decide: {
 						settings: this.settingsManager.getDecisionsSettings(),

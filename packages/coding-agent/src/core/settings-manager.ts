@@ -230,6 +230,52 @@ export interface DecisionsSettings {
 	model?: string;
 }
 
+/** Which skills the session injects, and how they are chosen. */
+export interface TriageSkillsSettings {
+	/** "decision" asks a System One model, "rank" is deterministic BM25, "off" disables triage. */
+	mode?: "decision" | "rank" | "off";
+	/** How many skills to inject once the choice is made. */
+	inject?: number;
+	/** Below this confidence the deterministic ranking wins instead. */
+	minConfidence?: number;
+	/** Candidates offered to the decision model (`choice` caps at 26 options). */
+	shortlistLimit?: number;
+}
+
+/** Which MCP servers the session advertises tools for. */
+export interface TriageMcpSettings {
+	/** "decision" asks a System One model, "off" advertises every enabled server. */
+	mode?: "decision" | "off";
+	/** Probability above which a server counts as needed. */
+	minProbability?: number;
+	/** Upper bound on connected servers once triage has run. */
+	maxServers?: number;
+	/** Servers always kept, whatever the classifier says. */
+	alwaysInclude?: string[];
+}
+
+export interface TriageSettings {
+	/** Master switch. Default: true. */
+	enabled?: boolean;
+	skills?: TriageSkillsSettings;
+	mcp?: TriageMcpSettings;
+	/** Decision model for triage; falls back to `decisions`. */
+	model?: DecisionsSettings;
+	/** Reuse a verdict for an identical request instead of reclassifying. Default: true. */
+	cache?: boolean;
+	/** Upper bound on one classification round trip. Default: 4000. */
+	timeoutMs?: number;
+}
+
+export interface ResolvedTriageSettings {
+	enabled: boolean;
+	skills: { mode: "decision" | "rank" | "off"; inject: number; minConfidence: number; shortlistLimit: number };
+	mcp: { mode: "decision" | "off"; minProbability: number; maxServers: number; alwaysInclude: string[] };
+	model: DecisionsSettings;
+	cache: boolean;
+	timeoutMs: number;
+}
+
 /** Scheduled-task settings. */
 export interface CronSettings {
 	/** Triage finished scheduled runs with a System One model. Default: true. */
@@ -374,6 +420,7 @@ export interface Settings {
 	permissionPolicies?: PermissionPolicyConfig; // policy rules for "auto" mode
 	autoMode?: AutoModeSettings; // LLM classifier for "auto" mode (opt-in)
 	decisions?: DecisionsSettings; // System One decision model target for the `decide` tool + auto-mode classifier
+	triage?: TriageSettings; // Decision-model triage of the skills index and MCP servers per request
 	autoContinue?: AutoContinueSettings; // Decision-model-assisted auto-continue (default: "smart"; "off" disables)
 	cron?: CronSettings; // Scheduled-task policy, including post-run triage
 	memory?: MemoryInjectionSettings; // inject MEMORY.md contents into the system prompt
@@ -1546,6 +1593,37 @@ export class SettingsManager {
 		return {
 			provider: this.settings.decisions?.provider,
 			model: this.settings.decisions?.model,
+		};
+	}
+
+	/**
+	 * Resolved triage policy. `triage.enabled` defaults to true: the skills
+	 * index and the MCP catalogue are the two largest fixed costs in a
+	 * request, and triage falls back to deterministic ranking when no decision
+	 * model answers, so being on by default cannot break a session.
+	 */
+	getTriageSettings(): ResolvedTriageSettings {
+		const triage = this.settings.triage;
+		const skills = triage?.skills;
+		const mcp = triage?.mcp;
+		const skillsMode = skills?.mode === "off" || skills?.mode === "rank" ? skills.mode : "decision";
+		return {
+			enabled: triage?.enabled !== false,
+			skills: {
+				mode: skillsMode,
+				inject: Math.max(1, Math.min(skills?.inject ?? 2, 10)),
+				minConfidence: Math.min(Math.max(skills?.minConfidence ?? 0.35, 0), 1),
+				shortlistLimit: Math.max(2, Math.min(skills?.shortlistLimit ?? 24, 25)),
+			},
+			mcp: {
+				mode: mcp?.mode === "off" ? "off" : "decision",
+				minProbability: Math.min(Math.max(mcp?.minProbability ?? 0.5, 0), 1),
+				maxServers: Math.max(1, mcp?.maxServers ?? 8),
+				alwaysInclude: mcp?.alwaysInclude ?? [],
+			},
+			model: { provider: triage?.model?.provider, model: triage?.model?.model },
+			cache: triage?.cache !== false,
+			timeoutMs: Math.max(250, triage?.timeoutMs ?? 4000),
 		};
 	}
 

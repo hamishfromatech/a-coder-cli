@@ -149,6 +149,8 @@ function toServer(name: string, raw: unknown): McpServerConfig | undefined {
 				: undefined;
 	const resolvedName = typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : name;
 	if (!resolvedName) return undefined;
+	const description =
+		typeof entry.description === "string" && entry.description.trim() ? entry.description.trim() : undefined;
 
 	const fromIdeCommand = typeof entry.command === "string" && entry.command.length > 0;
 	const fromIdeUrl = typeof entry.url === "string" && entry.url.length > 0;
@@ -180,6 +182,7 @@ function toServer(name: string, raw: unknown): McpServerConfig | undefined {
 		name: resolvedName,
 		transport,
 		commandOrUrl,
+		...(description ? { description } : {}),
 		...(args ? { args } : {}),
 		...(env ? { env } : {}),
 		...(headers ? { headers } : {}),

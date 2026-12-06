@@ -30,6 +30,8 @@ export interface BuildSystemPromptOptions {
 	memory?: Array<{ scope: string; path: string; content: string }>;
 	/** Pre-loaded skills. */
 	skills?: Skill[];
+	/** Note appended after the skills section (e.g. when only a shortlist is shown). */
+	skillsNote?: string;
 	/** Pre-loaded sub-agent definitions (for the available-sub-agents system reminder). */
 	agents?: AgentDefinition[];
 }
@@ -47,6 +49,7 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
 		contextFiles: providedContextFiles,
 		memory,
 		skills: providedSkills,
+		skillsNote,
 		agents: providedAgents,
 	} = options;
 	const resolvedCwd = cwd;
@@ -94,6 +97,9 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
 		// Append skills when a tool capable of reading their files is available.
 		if (skillFileReadTool && skills.length > 0) {
 			prompt += formatSkillsForPrompt(skills, skillFileReadTool);
+			if (skillsNote) {
+				prompt += `\n\n${skillsNote}`;
+			}
 		}
 
 		if (surface === "desktop") {
@@ -241,6 +247,9 @@ A-Coder documentation (read only when the user asks about A-Coder itself, its SD
 	// Append skills when a tool capable of reading their files is available.
 	if (skillFileReadTool && skills.length > 0) {
 		prompt += formatSkillsForPrompt(skills, skillFileReadTool);
+		if (skillsNote) {
+			prompt += `\n\n${skillsNote}`;
+		}
 	}
 
 	if (surface === "desktop") {

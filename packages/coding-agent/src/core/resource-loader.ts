@@ -17,6 +17,7 @@ import {
 	loadExtensionsCached,
 } from "./extensions/loader.ts";
 import type { Extension, ExtensionFactory, ExtensionRuntime, LoadExtensionsResult } from "./extensions/types.ts";
+import { createMcpToolGate, type McpToolGate } from "./mcp/gate.ts";
 import { createMcpExtensionFactory } from "./mcp/inline-extension.ts";
 import { DefaultPackageManager, type PathMetadata, type ResolvedResource } from "./package-manager.ts";
 import type { PromptTemplate } from "./prompt-templates.ts";
@@ -41,6 +42,8 @@ export interface ResourceLoaderReloadOptions {
 
 export interface ResourceLoader {
 	getExtensions(): LoadExtensionsResult;
+	/** Gate that holds MCP tool registration until triage picks servers. Absent loaders never gate MCP tools. */
+	getMcpToolGate?(): McpToolGate;
 	getSkills(): { skills: Skill[]; diagnostics: ResourceDiagnostic[] };
 	getSubAgents(): AgentDefinition[];
 	getPrompts(): { prompts: PromptTemplate[]; diagnostics: ResourceDiagnostic[] };
@@ -382,11 +385,20 @@ export class DefaultResourceLoader implements ResourceLoader {
 	 * by the constructor and by reload() so MCP servers added/changed/removed
 	 * in settings.json take effect without restarting the CLI.
 	 */
+	/** Shared with the session so triage can decide which servers' tools register. */
+	private readonly mcpGate: McpToolGate = createMcpToolGate();
+
+	/** Per-session MCP tool gate; the session applies the selection. */
+	getMcpToolGate(): McpToolGate {
+		return this.mcpGate;
+	}
+
 	private rebuildInlineExtensionFactories(): void {
 		const mcpServers = this.settingsManager.getMcpServers();
+		this.mcpGate.servers = mcpServers;
 		this.extensionFactories = [
 			...(mcpServers.length > 0
-				? [createMcpExtensionFactory({ servers: mcpServers, workspaceRoots: [this.cwd] })]
+				? [createMcpExtensionFactory({ servers: mcpServers, workspaceRoots: [this.cwd], gate: this.mcpGate })]
 				: []),
 			createSubagentExtensionFactory({
 				getDefaults: () => ({

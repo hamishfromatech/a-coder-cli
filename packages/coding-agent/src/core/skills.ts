@@ -130,6 +130,78 @@ export interface LoadSkillsResult {
 	diagnostics: ResourceDiagnostic[];
 }
 
+export interface RankedSkill {
+	skill: Skill;
+	score: number;
+}
+
+/** Lowercase alphanumeric runs; single characters carry no signal. */
+function tokenizeForRanking(text: string): string[] {
+	return text
+		.toLowerCase()
+		.split(/[^a-z0-9]+/)
+		.filter((token) => token.length > 1);
+}
+
+/**
+ * Rank skills against a query with BM25 over name + description.
+ *
+ * Deterministic and model-free. This is the shortlist that fits a System One
+ * `choice` question (26 options), and the fallback when no decision model is
+ * reachable. Name tokens are weighted above description tokens because a
+ * skill's name is the strongest statement of what it does. Ties break on name
+ * so an identical request always yields an identical order, which keeps the
+ * prompt prefix stable across runs.
+ */
+export function rankSkills(skills: Skill[], query: string, limit = 24): RankedSkill[] {
+	if (skills.length === 0 || limit <= 0) return [];
+	const terms = tokenizeForRanking(query);
+	if (terms.length === 0) {
+		return skills
+			.slice()
+			.sort((a, b) => a.name.localeCompare(b.name))
+			.slice(0, limit)
+			.map((skill) => ({ skill, score: 0 }));
+	}
+
+	const documents = skills.map((skill) => {
+		const nameTokens = tokenizeForRanking(skill.name.replace(/-/g, " "));
+		const descriptionTokens = tokenizeForRanking(skill.description);
+		const frequency = new Map<string, number>();
+		for (const token of nameTokens) frequency.set(token, (frequency.get(token) ?? 0) + 3);
+		for (const token of descriptionTokens) frequency.set(token, (frequency.get(token) ?? 0) + 1);
+		return { skill, frequency, length: nameTokens.length * 3 + descriptionTokens.length };
+	});
+
+	const averageLength = documents.reduce((sum, doc) => sum + doc.length, 0) / documents.length || 1;
+	const documentFrequency = new Map<string, number>();
+	for (const term of new Set(terms)) {
+		let count = 0;
+		for (const doc of documents) {
+			if (doc.frequency.has(term)) count += 1;
+		}
+		documentFrequency.set(term, count);
+	}
+
+	const k1 = 1.2;
+	const b = 0.75;
+	const scored = documents.map((doc) => {
+		let score = 0;
+		for (const term of terms) {
+			const frequency = doc.frequency.get(term) ?? 0;
+			if (frequency === 0) continue;
+			const df = documentFrequency.get(term) ?? 0;
+			const idf = Math.log(1 + (documents.length - df + 0.5) / (df + 0.5));
+			score += idf * ((frequency * (k1 + 1)) / (frequency + k1 * (1 - b + (b * doc.length) / averageLength)));
+		}
+		return { skill: doc.skill, score };
+	});
+
+	scored.sort((left, right) => right.score - left.score || left.skill.name.localeCompare(right.skill.name));
+	const matched = scored.filter((entry) => entry.score > 0);
+	return (matched.length > 0 ? matched : scored).slice(0, limit);
+}
+
 /**
  * Validate skill name per Agent Skills spec.
  * Returns array of validation error messages (empty if valid).

@@ -162,6 +162,38 @@ export function typesafeDecisionsProvider(): DecisionsProvider {
 	});
 }
 
+/**
+ * Ollama Cloud decision models. The System One endpoint is served straight from
+ * ollama.com (`https://ollama.com/v1/systemone`) under a Bearer key, so this
+ * provider needs no local server: `OLLAMA_API_KEY` or a stored `ollama-cloud`
+ * credential is enough. Cloud input is capped at 65,536 tokens.
+ */
+export function ollamaCloudDecisionsProvider(): DecisionsProvider {
+	return createDecisionsProvider({
+		id: "ollama-cloud",
+		name: "Ollama Cloud (System One)",
+		auth: { apiKey: envApiKeyAuth("Ollama API key", ["OLLAMA_API_KEY"]) },
+		models: [
+			cloudDecisionModel("clef:27b", "Clef 27B (cloud)"),
+			cloudDecisionModel("clef-flash", "Clef Flash (cloud)"),
+		],
+		api: systemoneDecisionsApi(),
+	});
+}
+
+function cloudDecisionModel(id: string, name: string): DecisionsModel<"systemone"> {
+	return {
+		id,
+		name,
+		api: "systemone",
+		provider: "ollama-cloud",
+		baseUrl: "https://ollama.com/v1",
+		contextWindow: 65536,
+		input: ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	};
+}
+
 export function openrouterDecisionsProvider(): DecisionsProvider {
 	return createDecisionsProvider({
 		id: "openrouter",
