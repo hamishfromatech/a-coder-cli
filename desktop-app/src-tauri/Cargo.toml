@@ -1,6 +1,6 @@
 [package]
 name = "a-coder-desktop"
-version = "0.80.226"
+version = "0.80.227"
 description = "Desktop wrapper for a-coder-cli"
 authors = ["The A-Tech Corporation PTY LTD"]
 edition = "2021"
