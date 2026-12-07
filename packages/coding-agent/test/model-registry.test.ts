@@ -905,6 +905,12 @@ describe("ModelRegistry", () => {
 	});
 
 	describe("dynamic provider lifecycle", () => {
+		test("loads placeholders from dynamic providers with no generated catalog", () => {
+			const registry = ModelRegistry.create(authStorage, modelsJsonPath);
+			const models = registry.getAll().filter((model) => model.provider === "amaara");
+			expect(models.map((model) => model.id)).toEqual(["amaara/auto"]);
+		});
+
 		test("getProviderDisplayName resolves registered, OAuth, built-in, and fallback names", () => {
 			const registry = ModelRegistry.create(authStorage, modelsJsonPath);
 

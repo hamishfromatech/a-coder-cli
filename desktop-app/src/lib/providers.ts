@@ -394,6 +394,15 @@ export const PROVIDER_SPECS: ProviderSpec[] = [
 		group: "Specialty",
 	},
 	{
+		id: "amaara",
+		label: "Amaara Cloud",
+		hint: "Australian-hosted gateway for frontier models.",
+		oauth: false,
+		envVars: ["AMAARA_API_KEY"],
+		consoleUrl: "https://monitor.atechds.com/app/api-keys",
+		group: "Specialty",
+	},
+	{
 		id: "ant-ling",
 		label: "Ant Ling",
 		hint: "Ant Ling open-source access.",

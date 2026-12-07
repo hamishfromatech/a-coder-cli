@@ -21,6 +21,7 @@ import {
 	streamSimple,
 } from "@earendil-works/pi-ai/compat";
 import { registerOAuthProvider, resetOAuthProviders } from "@earendil-works/pi-ai/oauth";
+import { fetchAmaaraModels } from "@earendil-works/pi-ai/providers/amaara";
 import { fetchInceptionModels } from "@earendil-works/pi-ai/providers/inception";
 import { fetchLlamaCppModels } from "@earendil-works/pi-ai/providers/llama-cpp";
 import { fetchLMStudioModels } from "@earendil-works/pi-ai/providers/lm-studio";
@@ -441,6 +442,12 @@ export class ModelRegistry {
 	private ollamaCloudLastAttempt = 0;
 	private static readonly OLLAMA_CLOUD_REFRESH_MS = 5 * 60 * 1000;
 	private static readonly OLLAMA_CLOUD_FAILURE_RETRY_MS = 30 * 1000;
+	private amaaraRefreshPromise: Promise<void> | undefined;
+	private amaaraLastSuccess = 0;
+	private amaaraLastError: string | undefined = undefined;
+	private amaaraLastAttempt = 0;
+	private static readonly AMAARA_REFRESH_MS = 5 * 60 * 1000;
+	private static readonly AMAARA_FAILURE_RETRY_MS = 30 * 1000;
 	/** One unreachable local or cloud endpoint must not stall model discovery. */
 	private static readonly DYNAMIC_MODEL_REFRESH_TIMEOUT_MS = 3_000;
 	private openadapterRefreshPromise: Promise<void> | undefined;
@@ -535,6 +542,10 @@ export class ModelRegistry {
 		this.ollamaCloudLastAttempt = 0;
 		this.ollamaCloudLastError = undefined;
 		this.ollamaCloudRefreshPromise = undefined;
+		this.amaaraLastSuccess = 0;
+		this.amaaraLastAttempt = 0;
+		this.amaaraLastError = undefined;
+		this.amaaraRefreshPromise = undefined;
 		this.openadapterLastSuccess = 0;
 		this.openadapterLastAttempt = 0;
 		this.openadapterRefreshPromise = undefined;
@@ -628,10 +639,28 @@ export class ModelRegistry {
 
 	/** Load built-in models and apply provider/model overrides */
 	private loadBuiltInModels(): Model<Api>[] {
-		return getProviders().flatMap((provider) => {
-			const models = getModels(provider as Parameters<typeof getModels>[0]) as Model<Api>[];
-			return models.map((model) => this.applyStoredOverrides(model, provider));
-		});
+		const models: Model<Api>[] = [];
+		for (const provider of getProviders()) {
+			for (const model of getModels(provider as Parameters<typeof getModels>[0]) as Model<Api>[]) {
+				models.push(this.applyStoredOverrides(model, provider));
+			}
+		}
+		// Purely dynamic providers (Amaara, OrcaRouter, Radius) have no generated
+		// catalog but still ship a placeholder; refreshDynamicModels replaces it
+		// with the live list once auth is configured.
+		const catalogProviders = new Set<string>(getProviders());
+		for (const provider of builtinProviders()) {
+			if (catalogProviders.has(provider.id)) continue;
+			try {
+				for (const model of provider.getModels()) {
+					models.push(this.applyStoredOverrides(model, provider.id));
+				}
+			} catch {
+				// A provider catalog must not throw, but a dynamic placeholder is not
+				// worth failing startup over.
+			}
+		}
+		return models;
 	}
 
 	/** Merge custom models into built-in list by provider+id (custom wins on conflicts). */
@@ -886,6 +915,7 @@ export class ModelRegistry {
 		// black-holed host (or an MCP-heavy startup) cannot hang `--list-models`.
 		const results = await Promise.all([
 			this.refreshOllamaCloudModels(force),
+			this.refreshAmaaraModels(force),
 			this.refreshOpenAdapterModels(force),
 			this.refreshOpenRouterModels(force),
 			this.refreshInceptionModels(force),
@@ -1077,6 +1107,62 @@ export class ModelRegistry {
 
 		await promise;
 		if (force && this.inceptionLastError) return this.inceptionLastError;
+		return undefined;
+	}
+
+	/**
+	 * Refresh Amaara Cloud's model list from https://monitor.atechds.com/v1/models.
+	 * The catalog is authoritative, so the refreshed list replaces the placeholder
+	 * and any previously fetched entries. Best-effort: on failure the last-known
+	 * list remains. Concurrent calls share one in-flight fetch.
+	 *
+	 * @param force When true, bypass the success/failure caches and fetch
+	 * immediately. Returns an error message if the refresh fails.
+	 */
+	private async refreshAmaaraModels(force = false): Promise<string | undefined> {
+		if (!this.hasConfiguredAuthForProvider("amaara")) return;
+
+		const now = Date.now();
+		const recentlySucceeded = now - this.amaaraLastSuccess < ModelRegistry.AMAARA_REFRESH_MS;
+		const recentlyAttempted = now - this.amaaraLastAttempt < ModelRegistry.AMAARA_FAILURE_RETRY_MS;
+		if (!force && (this.amaaraRefreshPromise || recentlyAttempted)) {
+			return (this.amaaraRefreshPromise ?? Promise.resolve()).then(() => undefined);
+		}
+
+		this.amaaraRefreshPromise = (async () => {
+			this.amaaraLastAttempt = Date.now();
+			this.amaaraLastError = undefined;
+			if (!force && recentlySucceeded && this.models.some((model) => model.provider === "amaara")) {
+				this.amaaraRefreshPromise = undefined;
+				return;
+			}
+			try {
+				const apiKey = await this.getApiKeyForProvider("amaara");
+				if (!apiKey) return;
+
+				const refreshed = await fetchAmaaraModels(
+					apiKey,
+					AbortSignal.timeout(ModelRegistry.DYNAMIC_MODEL_REFRESH_TIMEOUT_MS),
+				);
+				if (refreshed.length === 0) return;
+
+				this.models = this.models.filter((model) => model.provider !== "amaara");
+				this.models.push(...refreshed);
+				this.amaaraLastSuccess = Date.now();
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				console.error(
+					`Failed to refresh Amaara Cloud models — keeping last known models. (${message.split("\n")[0]})`,
+				);
+				this.amaaraLastError = message;
+			} finally {
+				this.amaaraRefreshPromise = undefined;
+			}
+		})();
+		const promise = this.amaaraRefreshPromise;
+
+		await promise;
+		if (force && this.amaaraLastError) return this.amaaraLastError;
 		return undefined;
 	}
 

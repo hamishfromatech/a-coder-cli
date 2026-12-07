@@ -103,6 +103,7 @@ pi
 | Inception Labs | `INCEPTION_API_KEY` | `inception` |
 | Baseten | `BASETEN_API_KEY` | `baseten` |
 | OpenAdapter | `OPENADAPTER_API_KEY` | `openadapter` |
+| Amaara Cloud | `AMAARA_API_KEY` | `amaara` |
 | Radius gateway | configured via the Radius login flow | `radius` |
 
 Reference for environment variables and `auth.json` keys: [`const envMap`](https://github.com/earendil-works/pi-mono/blob/main/packages/ai/src/env-api-keys.ts) in [`packages/ai/src/env-api-keys.ts`](https://github.com/earendil-works/pi-mono/blob/main/packages/ai/src/env-api-keys.ts).
