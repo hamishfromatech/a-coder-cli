@@ -252,7 +252,7 @@ export default function App() {
 	// request arrived, unmounting the whole tree (black window).
 	const sessionFile = useSessionStore((s) => s.sessionFile);
 	const requestIsForCurrentSession = (r: { sessionFile?: string }) =>
-		!r.sessionFile || r.sessionFile === sessionFile;
+		!r.sessionFile || samePath(r.sessionFile, sessionFile);
 	// Confirm-style requests (permission or generic extension confirms) render
 	// inline in the transcript; full-screen modal backdrops black out on this
 	// system's WKWebView (backdrop-filter compositing), so they must never be

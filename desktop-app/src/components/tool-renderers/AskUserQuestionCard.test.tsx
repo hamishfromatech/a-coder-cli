@@ -49,6 +49,78 @@ afterEach(() => {
 	useSessionStore.getState().setQuestionRequest(null);
 });
 
+describe("AskUserQuestionCard options", () => {
+	it("selects an option when the model's question text carries surrounding whitespace", () => {
+		// The tool trims question/option text before emitting the UI request,
+		// but the card reads the raw tool-call arguments. The two must still
+		// match or the card renders read-only (every option disabled).
+		const rawQuestion = {
+			...question,
+			question: `${question.question} `,
+		};
+
+		act(() => {
+			root.render(
+				<AskUserQuestionCard
+					toolCall={{
+						name: "ask_user_question",
+						arguments: { questions: [rawQuestion] },
+					}}
+				/>,
+			);
+		});
+
+		const staging = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
+			button.textContent?.includes("Staging"),
+		);
+		expect(staging).toBeDefined();
+		expect(staging!.disabled).toBe(false);
+
+		act(() => {
+			staging!.click();
+		});
+		expect(rpc.sendUiResponse).toHaveBeenCalledWith({
+			type: "extension_ui_response",
+			id: "req-1",
+			answers: { [question.question]: "Staging" },
+		});
+	});
+	it("keeps a multi-select choice when Enter is pressed on the focused option", () => {
+		// Windows/Chromium focuses a button on click. Enter then activates the
+		// button by default, toggling the choice back off instead of continuing.
+		const multi = { ...question, multiSelect: true };
+		useSessionStore.getState().setQuestionRequest({ id: "req-1", questions: [multi] });
+
+		act(() => {
+			root.render(
+				<AskUserQuestionCard
+					toolCall={{ name: "ask_user_question", arguments: { questions: [multi] } }}
+				/>,
+			);
+		});
+
+		const staging = Array.from(container.querySelectorAll<HTMLButtonElement>("button")).find((button) =>
+			button.textContent?.includes("Staging"),
+		);
+		expect(staging).toBeDefined();
+
+		act(() => {
+			staging!.focus();
+			staging!.click();
+		});
+		expect(staging!.getAttribute("aria-pressed")).toBe("true");
+
+		act(() => {
+			staging!.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+		});
+		expect(rpc.sendUiResponse).toHaveBeenCalledWith({
+			type: "extension_ui_response",
+			id: "req-1",
+			answers: { [question.question]: "Staging" },
+		});
+	});
+});
+
 describe("AskUserQuestionCard Other input", () => {
 	it("does not submit on the first keystroke and waits for Enter", () => {
 		act(() => {

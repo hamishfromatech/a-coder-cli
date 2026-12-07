@@ -27,6 +27,7 @@ import { getCachedSessionMessages, setCachedSessionMessages } from "./session-ca
 import { applyHistoryPage, HISTORY_PAGE_SIZE } from "./history";
 import { applyBackgroundSessionEvent } from "./background-session-events";
 import { dropBackgroundSubscription, syncBackgroundSubscriptions } from "./background-sessions";
+import { samePath } from "./path-compare";
 import { toast } from "../stores/toast-store";
 import { notice } from "../stores/notice-store";
 import { voiceCall, useVoiceCallStore } from "./voice-call";
@@ -433,7 +434,7 @@ export function processAgentEvent(event: rpc.RpcEvent, deps: AgentEventDeps): vo
 		// Frames are tagged with the session/activation that produced them; drop
 		// late frames from the session we just switched away from.
 		const eventSession = (event as { sessionFile?: string }).sessionFile;
-		if (eventSession && active.sessionFile && eventSession !== active.sessionFile) return;
+		if (eventSession && active.sessionFile && !samePath(eventSession, active.sessionFile)) return;
 		const eventActivation = (event as { activationId?: number }).activationId;
 		if (
 			typeof eventActivation === "number" &&
@@ -1005,7 +1006,7 @@ export function processAgentEvent(event: rpc.RpcEvent, deps: AgentEventDeps): vo
 				// sessionFile, so a captured value is stale (null). A request for a
 				// background session is parked and promoted on activation.
 				const currentSessionFile = useSessionStore.getState().sessionFile;
-				if (requestSession && requestSession !== currentSessionFile) {
+				if (requestSession && !samePath(requestSession, currentSessionFile)) {
 					parkedQuestionsRef.set(requestSession, { id: req.id, questions: q.questions });
 				} else {
 					session.setQuestionRequest({ id: req.id, questions: q.questions });

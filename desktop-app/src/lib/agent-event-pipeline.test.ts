@@ -153,6 +153,37 @@ describe("abort latch", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Question routing across Windows path spellings
+// ---------------------------------------------------------------------------
+
+describe("question routing", () => {
+	it("activates a request whose session path differs only in spelling", () => {
+		const activeFile = String.raw`C:\Users\Hamish\session.jsonl`;
+		useSessionStore.getState().setSessionFile(activeFile);
+		const question = {
+			question: "Pick one",
+			header: "Pick",
+			options: [{ label: "A" }, { label: "B" }],
+			multiSelect: false,
+		};
+
+		processAgentEvent(
+			{
+				type: "extension_ui_request",
+				id: "q1",
+				method: "question",
+				title: "Questions",
+				questions: [question],
+				sessionFile: "c:/Users/Hamish/session.jsonl",
+			} as unknown as rpc.RpcEvent,
+			makeDeps(activeFile),
+		);
+
+		expect(useSessionStore.getState().questionRequest).toEqual({ id: "q1", questions: [question] });
+	});
+});
+
+// ---------------------------------------------------------------------------
 // Auto-continue toast
 // ---------------------------------------------------------------------------
 

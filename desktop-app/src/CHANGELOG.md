@@ -42,6 +42,7 @@
 - **MCP credentials are masked by default** in header and environment editors, with a show/hide control. The Arguments field also stopped showing a Chrome DevTools-specific placeholder for every server.
 - **Settings load on launch and on project switches.** Theme, skin and CLI settings no longer wait for Settings to be opened, so a stored dark theme applies at startup. Appearance now puts Light / Dark / Match system above the skin gallery.
 - **Session rows label message counts** instead of rendering values like `4896m`, which read as minutes. The permission badge no longer wraps to two lines, and the duplicate idle “ready” label was removed from the composer footer.
+- **Ask-user options stay selectable on Windows.** The inline question card compared the engine's trimmed question text with the raw model arguments, so a trailing space or newline left the card read-only with every option disabled; it now trims the same fields the tool normalizes. Enter on a focused option also confirms the question instead of re-activating the button (Windows/Chromium focuses buttons on click) and toggling the choice off. Question and approval routing now compares session paths with the shared Windows-aware `samePath` helper.
 
 ### Added
 

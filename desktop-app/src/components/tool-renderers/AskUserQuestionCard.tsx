@@ -23,7 +23,9 @@ interface ParsedQuestion {
 	multiSelect: boolean;
 }
 
-/** Leniently parse the questions array out of raw tool-call arguments. */
+/** Leniently parse the questions array out of raw tool-call arguments.
+ *  Trim the fields the tool normalizes before emitting its UI request, so the
+ *  request can be matched to this row even when the model pads the text. */
 function parseQuestions(args: Record<string, unknown>): ParsedQuestion[] {
 	const raw = args.questions;
 	if (!Array.isArray(raw)) return [];
@@ -31,7 +33,7 @@ function parseQuestions(args: Record<string, unknown>): ParsedQuestion[] {
 	for (const entry of raw) {
 		if (typeof entry !== "object" || entry === null) continue;
 		const row = entry as Record<string, unknown>;
-		const question = typeof row.question === "string" ? row.question : "";
+		const question = typeof row.question === "string" ? row.question.trim() : "";
 		if (!question) continue;
 		const options: ParsedQuestion["options"] = [];
 		if (Array.isArray(row.options)) {
@@ -42,17 +44,18 @@ function parseQuestions(args: Record<string, unknown>): ParsedQuestion[] {
 				}
 				if (typeof opt !== "object" || opt === null) continue;
 				const optRow = opt as Record<string, unknown>;
-				const label = typeof optRow.label === "string" ? optRow.label : "";
+				const label = typeof optRow.label === "string" ? optRow.label.trim() : "";
 				if (!label) continue;
 				options.push({
 					label,
-					description: typeof optRow.description === "string" ? optRow.description : undefined,
+					description:
+						typeof optRow.description === "string" ? optRow.description.trim() || undefined : undefined,
 				});
 			}
 		}
 		parsed.push({
 			question,
-			header: typeof row.header === "string" && row.header ? row.header : undefined,
+			header: typeof row.header === "string" && row.header.trim() ? row.header.trim() : undefined,
 			options,
 			multiSelect: row.multiSelect === true,
 		});
@@ -101,8 +104,13 @@ export const AskUserQuestionCard = memo(function AskUserQuestionCard({
 	// time; match it to this row by the first question's text (question texts
 	// are validated unique by the tool). Without a match (e.g. the request is
 	// parked for another session) the card renders read-only.
+	// The tool trims the question before emitting the request, so compare the
+	// normalized text. A strict match against the raw model arguments leaves the
+	// card read-only (every option disabled) when the model pads the question.
 	const active =
-		request && questions.length > 0 && request.questions[0]?.question === questions[0]?.question
+		request &&
+		questions.length > 0 &&
+		(request.questions[0]?.question ?? "").trim() === questions[0]?.question
 			? request
 			: null;
 
@@ -249,20 +257,23 @@ function PendingCard({ questions, request }: { questions: ParsedQuestion[]; requ
 			if (event.metaKey || event.ctrlKey || event.altKey || event.defaultPrevented) return;
 			const active = document.activeElement as HTMLElement | null;
 			const inOtherInput = active !== null && active === otherInputRef.current;
-			if (
-				active &&
+			// Option rows are buttons. On Windows/Chromium a click focuses the
+			// button, so the browser's default Enter activation would toggle the
+			// option off instead of confirming the question. Treat Enter there as
+			// confirm, like the Other field.
+			const inAskOption = active !== null && active.closest("[data-ask-option]") !== null;
+			const focusable =
+				active !== null &&
 				(active.isContentEditable ||
-					active.matches('a[href], button, input, select, textarea, [role="button"]'))
-			) {
-				if (!(inOtherInput && event.key === "Enter")) return;
-			}
+					active.matches('a[href], button, input, select, textarea, [role="button"]'));
 			if (event.key === "Enter") {
-				if (canConfirmCurrent) {
+				if ((inOtherInput || inAskOption) && canConfirmCurrent) {
 					event.preventDefault();
 					confirmCurrent();
 				}
 				return;
 			}
+			if (focusable && !inAskOption) return;
 			const key = event.key.toLowerCase();
 			if (key.length !== 1 || key < "a" || key > "z") return;
 			const index = key.charCodeAt(0) - 97;
@@ -484,6 +495,7 @@ function OptionRow({
 	return (
 		<button
 			type="button"
+			data-ask-option=""
 			onClick={onClick}
 			disabled={disabled}
 			aria-pressed={selected}
