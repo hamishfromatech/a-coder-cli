@@ -486,6 +486,9 @@ export function processAgentEvent(event: rpc.RpcEvent, deps: AgentEventDeps): vo
 			}
 			session.setIsStreaming(false);
 			if (session.abortRequested) {
+				// The user-initiated abort has finished. Clear the latch so the
+				// composer returns to Send; otherwise the Stop button stays forever.
+				session.setAbortRequested(false);
 				// A user-initiated abort also reaches agent_end; the chime is
 				// suppressed, but the call must unwind its thinking state.
 				voiceCall.notifyAgentAborted();

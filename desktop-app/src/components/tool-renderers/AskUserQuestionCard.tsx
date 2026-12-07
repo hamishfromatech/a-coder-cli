@@ -142,7 +142,10 @@ function PendingCard({ questions, request }: { questions: ParsedQuestion[]; requ
 			if (q.multiSelect) {
 				return Boolean(stage.confirmed) && (stage.choices.length > 0 || Boolean(stage.draft.trim()));
 			}
-			return stage.choices.length > 0 || Boolean(stage.draft.trim());
+			// A picked option answers immediately. Free text ("Other") needs an
+			// explicit confirm, or the first keystroke would mark the question
+			// answered and the auto-submit effect would send one character.
+			return stage.choices.length > 0 || (Boolean(stage.confirmed) && Boolean(stage.draft.trim()));
 		},
 		[staged],
 	);

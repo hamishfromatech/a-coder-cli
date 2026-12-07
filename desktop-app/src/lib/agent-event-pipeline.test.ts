@@ -135,6 +135,24 @@ describe("mergeUserEchoes", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Abort latch
+// ---------------------------------------------------------------------------
+
+describe("abort latch", () => {
+	it("clears the stop state when an aborted turn ends", () => {
+		const store = useSessionStore.getState();
+		store.setIsStreaming(true);
+		store.setAbortRequested(true);
+
+		processAgentEvent({ type: "agent_end", messages: [] } as unknown as rpc.RpcEvent, makeDeps());
+
+		const state = useSessionStore.getState();
+		expect(state.isStreaming).toBe(false);
+		expect(state.abortRequested).toBe(false);
+	});
+});
+
+// ---------------------------------------------------------------------------
 // Auto-continue toast
 // ---------------------------------------------------------------------------
 
