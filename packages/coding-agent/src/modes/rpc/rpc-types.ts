@@ -7,6 +7,11 @@
 
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Model } from "@earendil-works/pi-ai";
+import type {
+	OllamaCloudBalanceResponse,
+	OllamaCloudUsageRange,
+	OllamaCloudUsageResponse,
+} from "@earendil-works/pi-ai/providers/ollama-cloud-usage";
 import type { LlamaCppStatus, SessionStats } from "../../core/agent-session.ts";
 import type { RuntimeSessionStatus } from "../../core/agent-session-runtime.ts";
 import type { BashResult } from "../../core/bash-executor.ts";
@@ -149,6 +154,7 @@ export type RpcCommand =
 
 	// Session
 	| { id?: string; type: "get_session_stats" }
+	| { id?: string; type: "get_cloud_usage"; range?: OllamaCloudUsageRange; groupByModel?: boolean }
 	| { id?: string; type: "export_html"; outputPath?: string }
 	| { id?: string; type: "export_jsonl"; outputPath?: string }
 	| { id?: string; type: "import_jsonl"; inputPath: string }
@@ -551,6 +557,13 @@ export type RpcResponse =
 
 	// Session
 	| { id?: string; type: "response"; command: "get_session_stats"; success: true; data: SessionStats }
+	| {
+			id?: string;
+			type: "response";
+			command: "get_cloud_usage";
+			success: true;
+			data: { usage: OllamaCloudUsageResponse; balance?: OllamaCloudBalanceResponse };
+	  }
 	| { id?: string; type: "response"; command: "export_html"; success: true; data: { path: string } }
 	| { id?: string; type: "response"; command: "export_jsonl"; success: true; data: { path: string } }
 	| { id?: string; type: "response"; command: "import_jsonl"; success: true; data: { cancelled: boolean } }

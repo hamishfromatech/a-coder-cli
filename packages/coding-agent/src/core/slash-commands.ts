@@ -46,6 +46,7 @@ export const SLASH_COMMAND_HANDLER_NAMES = [
 	"name",
 	"session",
 	"context",
+	"usage",
 	"diff",
 	"office",
 	"cron",
@@ -162,6 +163,12 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDefinition> = [
 		args: "none",
 		handler: "context",
 		description: "Show context window breakdown (system prompt / tools / history / free)",
+	},
+	{
+		name: "usage",
+		args: "optional",
+		handler: "usage",
+		description: "Show Ollama Cloud usage and balance (/usage [24h|7d|30d] [models])",
 	},
 	{
 		name: "diff",

@@ -1372,6 +1372,57 @@ export const bash = (command: string, excludeFromContext = false) =>
 export const abortBash = () => sendCommand({ type: "abort_bash" });
 
 // ---- session ----
+export type CloudUsageRange = "24h" | "7d" | "30d";
+
+export interface CloudUsageCounts {
+	request_count?: number;
+	usage_usd?: number;
+	input_tokens?: number;
+	cached_input_tokens?: number;
+	output_tokens?: number;
+}
+
+export interface CloudUsageGroup extends CloudUsageCounts {
+	model: string;
+}
+
+export interface CloudUsageBucket extends CloudUsageCounts {
+	from: string;
+	until: string;
+	partial?: boolean;
+	groups?: CloudUsageGroup[];
+}
+
+export interface CloudUsageResponse {
+	range: CloudUsageRange;
+	scope?: string;
+	granularity?: "hour" | "day";
+	from?: string;
+	until?: string;
+	totals?: CloudUsageCounts & { groups?: CloudUsageGroup[] };
+	buckets?: CloudUsageBucket[];
+}
+
+export interface CloudBalanceResponse {
+	included?: {
+		balance_usd?: number;
+		allowance_usd?: number;
+		period?: { from?: string; until?: string };
+		session?: { remaining_percent?: number; resets_at?: string };
+		weekly?: { remaining_percent?: number; resets_at?: string };
+	};
+	purchased?: { balance_usd?: number };
+}
+
+export interface CloudUsageReport {
+	usage: CloudUsageResponse;
+	balance?: CloudBalanceResponse;
+}
+
+export const getCloudUsage = (options?: {
+	range?: CloudUsageRange;
+	groupByModel?: boolean;
+}) => sendCommand({ type: "get_cloud_usage", ...options }) as Promise<CloudUsageReport>;
 export const getSessionStats = () => sendCommand({ type: "get_session_stats" }) as Promise<SessionStats>;
 export const exportHtml = (outputPath?: string) =>
 	sendCommand({ type: "export_html", outputPath }) as Promise<ExportHtmlResult>;

@@ -80,6 +80,7 @@ import {
 } from "../../core/agent-session.ts";
 import { type AgentSessionRuntime, SessionImportFileNotFoundError } from "../../core/agent-session-runtime.ts";
 import { captureCliInstall, captureCliSessionEnd } from "../../core/analytics.ts";
+import { formatCloudUsage, parseCloudUsageArgs } from "../../core/cloud-usage.ts";
 import { DEFAULT_THINKING_LEVEL } from "../../core/defaults.ts";
 import type {
 	AutocompleteProviderFactory,
@@ -723,6 +724,10 @@ export class InteractiveMode {
 		context: () => {
 			this.handleContextCommand();
 			this.editor.setText("");
+		},
+		usage: async ({ arg }) => {
+			this.editor.setText("");
+			await this.handleUsageCommand(arg?.trim());
 		},
 		diff: ({ arg, rawText }) => {
 			const raw = (arg ?? "").trim();
@@ -8166,6 +8171,21 @@ export class InteractiveMode {
 		this.chatContainer.addChild(new Spacer(1));
 		this.chatContainer.addChild(new Text(lines.join("\n"), 1, 0));
 		this.ui.requestRender();
+	}
+
+	/** `/usage` — Ollama Cloud account usage and balance. */
+	private async handleUsageCommand(arg?: string): Promise<void> {
+		const parsed = parseCloudUsageArgs(arg);
+		if ("error" in parsed) {
+			this.showStatus(parsed.error);
+			return;
+		}
+		try {
+			const report = await this.session.getCloudUsage(parsed);
+			this.addCommandOutput(formatCloudUsage(report));
+		} catch (error) {
+			this.showError(error instanceof Error ? error.message : String(error));
+		}
 	}
 
 	/** `/context` — context-window breakdown (system prompt / tools / history / free). */

@@ -45,6 +45,13 @@ import {
 	streamSimple,
 } from "@earendil-works/pi-ai/compat";
 import { fetchLlamaCppServerInfo, resolveLlamaCppBaseUrl } from "@earendil-works/pi-ai/providers/llama-cpp";
+import {
+	fetchOllamaCloudBalance,
+	fetchOllamaCloudUsage,
+	type OllamaCloudBalanceResponse,
+	type OllamaCloudUsageRange,
+	type OllamaCloudUsageResponse,
+} from "@earendil-works/pi-ai/providers/ollama-cloud-usage";
 import ignore from "ignore";
 import { getAgentDir, getMemoryPath, getWorkspaceMemoryPath } from "../config.ts";
 import { getThemeByName, theme } from "../modes/interactive/theme/theme.ts";
@@ -5360,6 +5367,27 @@ export class AgentSession {
 				.join("");
 		}
 		return "";
+	}
+
+	/**
+	 * Ollama Cloud account usage and balance for /usage and the RPC client.
+	 * Balance failure is non-fatal: usage is the primary report.
+	 */
+	async getCloudUsage(
+		options: { range?: OllamaCloudUsageRange; groupByModel?: boolean; signal?: AbortSignal } = {},
+	): Promise<{ usage: OllamaCloudUsageResponse; balance?: OllamaCloudBalanceResponse }> {
+		const apiKey = await this._modelRegistry.getApiKeyForProvider("ollama-cloud");
+		if (!apiKey) {
+			throw new Error("Ollama Cloud is not signed in. Run /login ollama-cloud or set OLLAMA_API_KEY.");
+		}
+		const usage = await fetchOllamaCloudUsage({
+			apiKey,
+			range: options.range,
+			groupByModel: options.groupByModel,
+			signal: options.signal,
+		});
+		const balance = await fetchOllamaCloudBalance({ apiKey, signal: options.signal }).catch(() => undefined);
+		return { usage, balance };
 	}
 
 	/**

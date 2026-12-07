@@ -1396,6 +1396,14 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				return success(id, "get_session_stats", stats);
 			}
 
+			case "get_cloud_usage": {
+				const data = await session.getCloudUsage({
+					range: command.range,
+					groupByModel: command.groupByModel,
+				});
+				return success(id, "get_cloud_usage", data);
+			}
+
 			case "export_html": {
 				const path = await session.exportToHtml(command.outputPath);
 				return success(id, "export_html", { path });

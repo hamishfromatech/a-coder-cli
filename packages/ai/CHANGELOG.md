@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Ollama Cloud usage and balance clients.** `fetchOllamaCloudUsage()` and `fetchOllamaCloudBalance()` wrap `GET /api/usage` (24h/7d/30d, optional per-model groups) and `GET /api/balance` (legacy session/weekly percentages or included-credit periods), sharing the normal `OLLAMA_API_KEY`.
 - **Amaara Cloud provider.** A new `amaara` provider uses Amaara's OpenAI-compatible chat completions endpoint (`https://monitor.atechds.com/v1`) under `AMAARA_API_KEY`. Its live `/v1/models` catalog carries context, vision and per-million-token price metadata. The gateway's Anthropic `/v1/messages` stream is flattened (no `message` envelope) and does not forward tools, so every model, including Claude-owned ids, uses chat completions; `amaara/auto` is the default.
 - **Mercury reasoning efforts.** Inception models now declare `reasoning_effort` support and map the agent's levels onto Mercury's `instant | low | medium | high` (the two smallest levels both send `instant`, since Mercury has no full "off"). Previously the setting was inert: the picker moved but the request carried no effort field.
 - **Mercury 3 in the Inception catalog.** The generated catalog now carries `mercury-3` (1,000,000-token context, 131,072 output tokens, $0.10 / $0.35 per million with $0.01 cache reads), so it appears in `/model` and the desktop picker without waiting for a live `/v1/models` refresh.

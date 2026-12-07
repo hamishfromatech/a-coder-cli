@@ -886,6 +886,16 @@ Response:
 
 `contextUsage` is omitted when no model or context window is available. `contextUsage.tokens` and `contextUsage.percent` are `null` immediately after compaction until a fresh post-compaction assistant response provides valid usage data.
 
+#### get_cloud_usage
+
+Get Ollama Cloud account usage and remaining balance (the `/usage` command and the desktop Account card use this).
+
+```json
+{"type": "get_cloud_usage", "range": "7d", "groupByModel": true}
+```
+
+`range` is `24h` (default), `7d`, or `30d`; `groupByModel` adds `totals.groups` and `buckets[].groups`. Response `data` carries `usage` (the `GET https://ollama.com/api/usage` payload) and `balance` (the `GET https://ollama.com/api/balance` payload, omitted when that request fails). Both need the normal Ollama Cloud API key; without one the command fails with the sign-in guidance.
+
 #### export_html
 
 Export session to an HTML file.

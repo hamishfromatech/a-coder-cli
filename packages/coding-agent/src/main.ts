@@ -30,6 +30,7 @@ import { handleMcpCommand } from "./cli/mcp-command.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import { selectSession } from "./cli/session-picker.ts";
 import { shouldRunFirstTimeSetup, showFirstTimeSetup, showStartupSelector } from "./cli/startup-ui.ts";
+import { handleUsageCommand } from "./cli/usage-command.ts";
 import { ENV_SESSION_DIR, expandTildePath, getAgentDir, getPackageDir, VERSION } from "./config.ts";
 import { ACoderOAuthClient } from "./core/acoder-oauth/acoder-oauth-client.ts";
 import { type CreateAgentSessionRuntimeFactory, createAgentSessionRuntime } from "./core/agent-session-runtime.ts";
@@ -635,6 +636,11 @@ export async function main(args: string[], options?: MainOptions) {
 	}
 
 	if (await handleDoctorCommand(args)) {
+		process.exit(process.exitCode ?? 0);
+		return;
+	}
+
+	if (await handleUsageCommand(args)) {
 		process.exit(process.exitCode ?? 0);
 		return;
 	}

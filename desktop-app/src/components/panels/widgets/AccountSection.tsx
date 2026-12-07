@@ -1,7 +1,7 @@
 import { Check, ChevronDown, Copy, Eye, EyeOff, KeyRound, LayoutGrid, Loader2, LogOut, RefreshCw, Rows3, X } from "lucide-react";
-import type { OAuthLoginEvent } from "../../../lib/rpc";
+import type { CloudUsageRange, CloudUsageReport, OAuthLoginEvent } from "../../../lib/rpc";
 import { useCallback, useEffect, useState } from "react";
-import { Card } from "../../ui/Card";
+import { Card, CardBody, CardHeader } from "../../ui/Card";
 import * as rpc from "../../../lib/rpc";
 import { openExternalLink } from "../../../lib/external-link";
 import {
@@ -225,6 +225,8 @@ export function AccountSection() {
 			</div>
 
 			<HostedModelsCard />
+
+			{getProviderCredentials(auth, "ollama-cloud") && <OllamaCloudUsageCard />}
 
 			{loadError && (
 				<div className="rounded-md bg-pi-error-soft px-3 py-2 text-2xs text-pi-error transition-smooth">
@@ -571,6 +573,163 @@ function ProviderCard({
 				</div>
 			)}
 			</Card>
+	);
+}
+
+const USAGE_RANGES: CloudUsageRange[] = ["24h", "7d", "30d"];
+
+function formatUsd(value: number | undefined): string {
+	return typeof value === "number" ? `$${value.toFixed(2)}` : "—";
+}
+
+function formatCount(value: number | undefined): string {
+	return typeof value === "number" ? value.toLocaleString() : "—";
+}
+
+function formatReset(value: string | undefined): string {
+	if (!value) return "";
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return "";
+	return date.toLocaleString(undefined, {
+		month: "short",
+		day: "numeric",
+		hour: "2-digit",
+		minute: "2-digit",
+	});
+}
+
+/** Ollama Cloud account usage + remaining credits, for signed-in users. */
+function OllamaCloudUsageCard() {
+	const [range, setRange] = useState<CloudUsageRange>("24h");
+	const [report, setReport] = useState<CloudUsageReport | null>(null);
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState<string | null>(null);
+
+	const load = useCallback(
+		async (next: CloudUsageRange) => {
+			setBusy(true);
+			setError(null);
+			try {
+				setReport(await rpc.getCloudUsage({ range: next }));
+			} catch (e) {
+				setError(e instanceof Error ? e.message : String(e));
+			} finally {
+				setBusy(false);
+			}
+		},
+		[],
+	);
+
+	useEffect(() => {
+		void load("24h");
+	}, [load]);
+
+	const totals = report?.usage.totals;
+	const included = report?.balance?.included;
+	const session = included?.session;
+	const weekly = included?.weekly;
+	const purchased = report?.balance?.purchased?.balance_usd;
+
+	return (
+		<Card>
+			<CardHeader className="flex items-center gap-3">
+				<div className="min-w-0 flex-1">
+					<div className="flex items-center gap-2">
+						<span className="text-xs font-semibold text-pi-text">Ollama Cloud usage</span>
+						{busy && <Loader2 className="h-3 w-3 animate-spin text-pi-text-faint" />}
+					</div>
+					<p className="mt-0.5 text-2xs text-pi-text-muted">
+						Account-wide requests, tokens, credits and remaining balance.
+					</p>
+				</div>
+				<div className="flex shrink-0 items-center rounded-pi-md border border-pi-border p-0.5">
+					{USAGE_RANGES.map((value) => (
+						<button
+							key={value}
+							type="button"
+							aria-pressed={range === value}
+							onClick={() => {
+								setRange(value);
+								void load(value);
+							}}
+							className={`flex h-6 items-center rounded-[5px] px-2 font-mono text-3xs transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+								range === value
+									? "bg-pi-surface-overlay text-pi-text"
+									: "text-pi-text-faint hover:text-pi-text"
+							}`}
+						>
+							{value}
+						</button>
+					))}
+				</div>
+				<button
+					type="button"
+					onClick={() => void load(range)}
+					disabled={busy}
+					className="shrink-0 rounded p-1 text-pi-text-faint transition-hover active-press hover:bg-pi-surface-overlay hover:text-pi-text disabled:opacity-50"
+					aria-label="Refresh Ollama Cloud usage"
+				>
+					<RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />
+				</button>
+			</CardHeader>
+			<CardBody className="space-y-3">
+				{error ? (
+					<p className="rounded-md bg-pi-error-soft px-3 py-2 text-2xs text-pi-error">{error}</p>
+				) : (
+					<>
+						<div className="grid grid-cols-3 gap-3">
+							<div>
+								<div className="font-mono text-3xs uppercase tracking-[0.08em] text-pi-text-faint">Requests</div>
+								<div className="mt-0.5 text-sm font-semibold tabular-nums text-pi-text">
+									{formatCount(totals?.request_count)}
+								</div>
+							</div>
+							<div>
+								<div className="font-mono text-3xs uppercase tracking-[0.08em] text-pi-text-faint">Tokens</div>
+								<div className="mt-0.5 text-sm font-semibold tabular-nums text-pi-text">
+									{formatCount(totals?.input_tokens)}
+								</div>
+								<div className="text-3xs text-pi-text-faint">
+									{formatCount(totals?.cached_input_tokens)} cached · {formatCount(totals?.output_tokens)} out
+								</div>
+							</div>
+							<div>
+								<div className="font-mono text-3xs uppercase tracking-[0.08em] text-pi-text-faint">Cost</div>
+								<div className="mt-0.5 text-sm font-semibold tabular-nums text-pi-text">
+									{formatUsd(totals?.usage_usd)}
+								</div>
+							</div>
+						</div>
+
+						<div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-pi-border pt-2.5 text-2xs text-pi-text-muted">
+							{typeof included?.balance_usd === "number" ? (
+								<span>
+									Included {formatUsd(included.balance_usd)}
+									{typeof included.allowance_usd === "number" ? ` of ${formatUsd(included.allowance_usd)}` : ""}
+									{included.period?.until ? ` · resets ${formatReset(included.period.until)}` : ""}
+								</span>
+							) : (
+								<>
+									{typeof session?.remaining_percent === "number" && (
+										<span>
+											Session {session.remaining_percent.toFixed(1)}% left
+											{session.resets_at ? ` · ${formatReset(session.resets_at)}` : ""}
+										</span>
+									)}
+									{typeof weekly?.remaining_percent === "number" && (
+										<span>
+											Weekly {weekly.remaining_percent.toFixed(1)}% left
+											{weekly.resets_at ? ` · ${formatReset(weekly.resets_at)}` : ""}
+										</span>
+									)}
+								</>
+							)}
+							{typeof purchased === "number" && <span>Purchased {formatUsd(purchased)}</span>}
+						</div>
+					</>
+				)}
+			</CardBody>
+		</Card>
 	);
 }
 

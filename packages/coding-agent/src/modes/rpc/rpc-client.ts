@@ -7,6 +7,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import type { AgentEvent, AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
+import type {
+	OllamaCloudBalanceResponse,
+	OllamaCloudUsageRange,
+	OllamaCloudUsageResponse,
+} from "@earendil-works/pi-ai/providers/ollama-cloud-usage";
 import type { SessionStats } from "../../core/agent-session.ts";
 import type { BashResult } from "../../core/bash-executor.ts";
 import type { CompactionResult } from "../../core/compaction/index.ts";
@@ -374,6 +379,17 @@ export class RpcClient {
 	 */
 	async getSessionStats(): Promise<SessionStats> {
 		const response = await this.send({ type: "get_session_stats" });
+		return this.getData(response);
+	}
+
+	/**
+	 * Get Ollama Cloud account usage and balance.
+	 */
+	async getCloudUsage(options?: {
+		range?: OllamaCloudUsageRange;
+		groupByModel?: boolean;
+	}): Promise<{ usage: OllamaCloudUsageResponse; balance?: OllamaCloudBalanceResponse }> {
+		const response = await this.send({ type: "get_cloud_usage", ...options });
 		return this.getData(response);
 	}
 

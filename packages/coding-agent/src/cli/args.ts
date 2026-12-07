@@ -299,6 +299,7 @@ ${chalk.bold("Commands:")}
   ${APP_NAME} list                      List installed extensions from settings
   ${APP_NAME} config                    Open TUI to enable/disable package resources
   ${APP_NAME} doctor                    Diagnose version, config, auth, MCP, and the session store
+  ${APP_NAME} usage [--range 24h|7d|30d] [--by-model] [--json]   Show Ollama Cloud usage and balance
   ${APP_NAME} mcp status|login|logout      Manage OAuth for HTTP/SSE MCP servers
   ${APP_NAME} <command> --help          Show help for install/remove/uninstall/update/list
 
