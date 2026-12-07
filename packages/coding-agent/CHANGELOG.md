@@ -55,6 +55,7 @@
 
 ### Fixed
 
+- **macOS DMGs carry a valid bundle signature.** Without a Developer ID secret, the desktop workflow now ad-hoc signs the `.app` (`APPLE_SIGNING_IDENTITY=-`) and fails the build if `codesign --verify` rejects it. The 0.80.224 DMG shipped a linker-signed binary with no `_CodeSignature`, so Apple Silicon reported it as "damaged and can't be opened". Notarized double-click launches still require the Developer ID secrets; ad-hoc builds use the usual Gatekeeper Open Anyway flow.
 - **Desktop Stop returns to Send.** Stopping mid-turn now clears the `abortRequested` latch when `agent_end` arrives. Previously the composer stayed on the Stop button ("Stopping…") and could not send another message until a new turn started.
 - **Desktop ask-user "Other" waits for Enter.** Typing a single character in the Other field no longer marks a single-select question answered and auto-submits that character; free text now confirms on Enter or the Answer button, like the CLI prompt.
 - **Windows computer use now uses the driver's UIA contracts.** Element actions send `ui_tree_revision` so a changed tree is refused with `stale_revision` before input; `type` can target an element (required for XAML/WinUI3/UWP controls that ignore background `WM_CHAR`); `double_click` falls back to `click(count: 2)` when the driver has no dedicated tool; and the vision screenshot fallback no longer binds its pixels to a different window-state `capture_id`.

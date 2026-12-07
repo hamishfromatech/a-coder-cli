@@ -89,6 +89,8 @@ The release archive is self-contained: it carries the Bun-compiled engine plus a
 
 Drag the `.app` to `/Applications` (macOS), run the `.exe`/`.msi` (Windows), or install the `.deb`/`.AppImage` (Linux). Each installer bundles the matching engine and its Node runtime, so first launch works offline; the app asks you to pick a workspace folder.
 
+On macOS, builds are ad-hoc signed unless the Developer ID signing secrets are configured, so Gatekeeper may block the first launch: use System Settings → Privacy & Security → Open Anyway (or right-click the app → Open). A "damaged and can't be opened" message means the bundle signature is invalid; update to the latest release, or after copying the app to `/Applications` run `xattr -dr com.apple.quarantine "/Applications/A-Coder Desktop.app"` and `codesign --force --deep --sign - "/Applications/A-Coder Desktop.app"` once.
+
 **Option B — Build from source** (needs Node 22+, Rust, and the [Tauri v2 prerequisites](https://v2.tauri.app/start/prerequisites/)):
 
 ```bash

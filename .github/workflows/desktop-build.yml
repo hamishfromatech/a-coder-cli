@@ -249,11 +249,12 @@ jobs:
           security list-keychains -d user -s "$KEYCHAIN_PATH" login.keychain-db
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN_PATH"
 
-      - name: Set macOS signing env
-        # Only export APPLE_SIGNING_IDENTITY when the secret is configured. If it's
-        # absent, Tauri would codesign with an empty identity ("no identity found"
-        # -> bundle fails). With no identity exported, Tauri skips codesigning and
-        # builds an unsigned .app (fine for testing / no Apple cert).
+      - name: Choose macOS signing identity
+        # With a Developer ID secret, export the real identity and notarization
+        # credentials. Without one, ad-hoc sign the bundle (`-`) instead of
+        # shipping an unsigned .app: Apple Silicon requires at least an ad-hoc
+        # signature, and an unsigned bundle inside the DMG is reported as
+        # "damaged and can't be opened" on every Mac.
         # NOTE: the `secrets` context can't be used in a step `if:`, so the
         # non-empty check is done in the shell via env vars.
         if: matrix.platform == 'macos-latest'
@@ -269,7 +270,8 @@ jobs:
             echo "APPLE_PASSWORD=$APPLE_PASSWORD" >> "$GITHUB_ENV"
             echo "APPLE_TEAM_ID=$APPLE_TEAM_ID" >> "$GITHUB_ENV"
           else
-            echo "No APPLE_SIGNING_IDENTITY secret — building unsigned .app"
+            echo "No APPLE_SIGNING_IDENTITY secret — ad-hoc signing the .app"
+            echo "APPLE_SIGNING_IDENTITY=-" >> "$GITHUB_ENV"
           fi
 
       - name: Build desktop app (macOS)
@@ -283,6 +285,24 @@ jobs:
           # macOS runners OOM at the default ~4 GB node heap (arm64 abort).
           NODE_OPTIONS: "--max-old-space-size=6144"
         run: npm run tauri:build -- ${{ matrix.args }}
+
+      # Fail the release rather than publish a bundle macOS cannot open. This is
+      # the check that would have caught the unsigned 0.80.224 DMG: its binary
+      # was linker-signed but the bundle had no _CodeSignature, so Gatekeeper
+      # said "damaged and can't be opened" on Apple Silicon.
+      - name: Verify macOS bundle signature
+        if: matrix.platform == 'macos-latest'
+        run: |
+          set -euo pipefail
+          BUNDLE_DIR="src-tauri/target/${{ matrix.target }}/release/bundle"
+          APP_PATH="$(find "$BUNDLE_DIR" -name '*.app' -type d | head -n1)"
+          if [ -z "$APP_PATH" ]; then
+            echo "No .app bundle found in $BUNDLE_DIR"
+            exit 1
+          fi
+          echo "Verifying $APP_PATH"
+          codesign --verify --deep --strict --verbose=2 "$APP_PATH"
+          codesign -dv --verbose=4 "$APP_PATH" 2>&1 | grep -E "^(Identifier|Signature|TeamIdentifier|Sealed Resources)" || true
 
       - name: Build desktop app (Linux/Windows)
         if: matrix.platform != 'macos-latest'
