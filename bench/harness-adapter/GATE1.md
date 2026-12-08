@@ -79,7 +79,9 @@ bench/harness-adapter/
   proxy/token_proxy.py     OpenAI-compatible recording proxy (streaming-safe, byte-faithful)
   proxy/fake_upstream.py   deterministic upstream for tests, no model spend
   gate1_run.py             host leg: proxy + CLI + session parse + verifier, eight checks
+  preflight.py             host resource guard: free memory / swap / load, self-tested
   docker_gate1.sh          sandbox leg: build, run, exec CLI behind host proxy, verify
+                           (`--check` = static validation, no Docker, no spend)
   harbor/task-a/           Harbor-layout bundle (task.toml, instruction.md,
                            environment/Dockerfile, repo/, tests/test.sh, solution/solve.sh)
   probe/                   the measured 50-step probe: plan, arithmetic, cost-curve parser
@@ -93,7 +95,7 @@ Known-untested in the bundle, state plainly:
 - `task.toml` follows Terminal-Bench/Harbor layout. It has **not** been validated against an
   installed `harbor` version, because installing Harbor was deferred with the Docker run.
 
-## 4. Sandbox leg — why it did not run today
+## 4. Sandbox leg — why it did not run, and how it is now gated
 
 The host had another company's ffmpeg render active and swap at **7,209 MB of 8,192 MB
 (88%)** when this was written; load average 6-8 on 12 cores. The standing resource rule is a
@@ -101,9 +103,25 @@ hard stop on Docker work in that state, and starting a Colima VM would make it w
 Docker daemon is not running (`unix:///Users/hamishfromatech/.colima/default/docker.sock:
 no such file or directory`).
 
+Same state on 8 Dec 2026, 18:34: swap **5,302 of 6,144 MB (86.3%)**, free memory 65%, load
+9.9 on 12 cores. Free memory is fine; swap is the failing number, and it has been for hours.
+
+That judgement is now in the script rather than in my head:
+
+- `preflight.py` measures free memory, swap and 1-minute load and exits **5** (contended)
+or **6** (unmeasurable) unless free >= 25%, swap used <= 25% and load <= 2x cores.
+`docker_gate1.sh` runs it before it touches Docker and refuses with `exit 5`.
+- `preflight.py --self-test` drives the threshold logic with six synthetic readings,
+including the exact 8 Dec state, so the guard itself is tested without a VM.
+- `docker_gate1.sh --check` is a static mode: bundle files, shell syntax, Python compile,
+preflight self-test, `task.toml` parse, daemon and key presence, then the live preflight.
+No Docker, no network, no spend. **Measured green on 8 Dec 2026**: 16 PASS, 2 WARN (daemon,
+key), live preflight STOP on swap only.
+
 To finish gate 1, on a quiet host:
 
 ```bash
+bash bench/harness-adapter/docker_gate1.sh --check        # first: is the host clear?
 export UPSTREAM_AUTH_KEY=$(python3 -c "import json,os;print(json.load(open(os.path.expanduser('~/.a-coder/cli/agent/auth.json')))['ollama-cloud']['key'])")
 bash bench/harness-adapter/docker_gate1.sh
 ```
@@ -111,8 +129,18 @@ bash bench/harness-adapter/docker_gate1.sh
 It prints the same summary shape as the host leg plus `verifier_passed`, and exits non-zero
 on any failed check.
 
-## 5. What gate 1 does not cover
+## 5. Probe — deferred by the board, not by me
+
+Board answer, 8 Dec 2026 05:33Z, to card `1a7d64f8` ("Who pays for the US$50 h200x2 probe?"):
+**defer the probe**. No HF Jobs account is nominated, no token is installed, nothing is spent.
+That card is answered — it will not be re-asked.
+
+What that changes: `probe/` stays parked and correct. The gate-1 host leg, the sandbox leg and
+its guard are unaffected, because neither spends money. The US$50 cost curve needs a new
+board instruction naming the payer; the arithmetic in `probe/README.md` does not.
+
+## 6. What gate 1 does not cover
 
 Gate 2 (>=150 bundles through the six controls) and gate 3 (qualification at K=8) are
-untouched by this. The probe spends nothing until both the sandbox leg and an authenticated
-HF Jobs account exist - see `probe/README.md` §5.
+untouched by this. Real training stays unauthorised: the board's US$50 cap covers a cost
+measurement only, and the probe itself is now deferred.

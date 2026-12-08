@@ -10,6 +10,10 @@
 # Usage:
 #   export UPSTREAM_AUTH_KEY=...
 #   bash docker_gate1.sh [--upstream https://ollama.com/v1] [--model deepseek-v4.1-flash]
+#   bash docker_gate1.sh --check     # static validation only: no Docker, no spend
+#
+# Exit codes: 0 pass · 1 check failed · 3 no Docker daemon · 4 no upstream key
+#             5 host contended (preflight) · 6 preflight could not measure
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -20,15 +24,51 @@ IMAGE="the-210-gate1-task-a"
 NAME="the-210-gate1"
 PORT=8000
 OUT="${OUT:-/tmp/the-210-gate1-sandbox}"
+CHECK_ONLY=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --upstream) UPSTREAM="$2"; shift 2 ;;
     --model) MODEL="$2"; shift 2 ;;
+    --check) CHECK_ONLY=1; shift ;;
     *) echo "unknown arg: $1" >&2; exit 2 ;;
   esac
 done
 
+if [ "$CHECK_ONLY" = 1 ]; then
+  echo "== static check (no Docker, no network, no spend) =="
+  rc=0
+  for f in instruction.md task.toml environment/Dockerfile tests/test.sh solution/solve.sh \
+           repo/main.js repo/test.js repo/package.json; do
+    if [ -s "$TASK/$f" ]; then echo "PASS bundle/$f"; else echo "FAIL bundle/$f missing or empty"; rc=1; fi
+  done
+  for f in "$HERE/docker_gate1.sh" "$HERE/proxy/token_proxy.py" "$HERE/gate1_run.py"; do
+    if [ -s "$f" ]; then echo "PASS $(basename "$f") present"; else echo "FAIL $f missing"; rc=1; fi
+  done
+  bash -n "$HERE/docker_gate1.sh" && echo "PASS docker_gate1.sh syntax" || { echo "FAIL docker_gate1.sh syntax"; rc=1; }
+  bash -n "$TASK/tests/test.sh" && echo "PASS tests/test.sh syntax" || { echo "FAIL tests/test.sh syntax"; rc=1; }
+  python3 -m py_compile "$HERE/proxy/token_proxy.py" "$HERE/gate1_run.py" \
+    && echo "PASS python compile" || { echo "FAIL python compile"; rc=1; }
+  python3 "$HERE/preflight.py" --self-test >/dev/null && echo "PASS preflight self-test" \
+    || { echo "FAIL preflight self-test"; rc=1; }
+  if python3 -c 'import tomllib,sys;tomllib.load(open(sys.argv[1],"rb"))' "$TASK/task.toml" 2>/dev/null; then
+    echo "PASS task.toml parses as TOML"
+  else
+    echo "WARN task.toml not parsed (old python or invalid) - Harbor itself not installed"
+  fi
+  if docker info >/dev/null 2>&1; then echo "PASS docker daemon up"; else echo "WARN no docker daemon (start colima before running)"; fi
+  if [ -n "${UPSTREAM_AUTH_KEY:-}" ]; then echo "PASS UPSTREAM_AUTH_KEY set"; else echo "WARN UPSTREAM_AUTH_KEY unset"; fi
+  echo "== preflight (live host) =="
+  python3 "$HERE/preflight.py" || echo "STOP preflight would refuse a container on this host right now"
+  echo "would run: docker build -t $IMAGE $TASK && docker run ... && a-coder-cli ... && verifier"
+  exit $rc
+fi
+
+echo "== preflight =="
+if ! python3 "$HERE/preflight.py"; then
+  echo "FAIL: host contended; refusing to start a VM here (THE-210 gate 1). Re-run when swap is low." >&2
+  exit 5
+fi
 if ! docker info >/dev/null 2>&1; then
   echo "FAIL: no Docker daemon. Start one (colima start / Docker Desktop) and re-run." >&2
   exit 3

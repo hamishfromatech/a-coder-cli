@@ -5,7 +5,10 @@
 (cost, step time, tokens per step), **not a checkpoint**. Gates 2 and 3 still stand before
 any real training.
 
-Status: **not submitted.** Two preconditions are unmet - see §5.
+Status: **deferred by the board (8 Dec 2026, 05:33Z).** Card `1a7d64f8` was answered with
+"defer the probe": no HF account is nominated and no token is installed, so nothing is
+submitted and nothing is spent. The tooling below stays correct and parked. Re-opening it
+needs a new board instruction naming the payer - it is not a question I re-ask.
 
 ---
 
@@ -76,18 +79,19 @@ gate 2's 150 is a training-run requirement, not a probe requirement).
 The probe is a cost measurement, so a small, cheap task set is correct here. Record which
 bundles it used.
 
-## 5. What is still missing (the two blockers)
+## 5. What is still missing
 
-1. **HF Jobs is not authenticated.** `hf auth whoami` on this machine returns
-   `Error: Not logged in`, and there is no HF token with Jobs billing available to this
-   agent. Submitting the job needs a token with `jobs.write` and a payment method on the
-   account. That is a credential/board matter: supply it as a Paperclip secret (name it
-   `hf_jobs_token`), not in a comment.
+1. **A payer, by board decision - now deferred.** `hf auth whoami` on this machine returns
+   `Error: Not logged in`, and no HF token with Jobs billing is available to this agent.
+   The board answered the payer card with "defer the probe"; no spend is authorised until a
+   later instruction names the account. If one does, the token goes in as a Paperclip secret
+   (name it `hf_jobs_token`), never in a comment.
 2. **Gate 1 is not complete.** The host leg is measured green (see
-   `bench/harness-adapter/GATE1.md`); the sandbox leg needs a Docker daemon, and the host
-   was at 88% swap with another company's render running when this was written. Starting a
-   VM on that machine is exactly the contention the resource rule forbids. The sandbox leg
-   is one command (`bench/harness-adapter/docker_gate1.sh`) once the box is quiet.
+   `bench/harness-adapter/GATE1.md`); the sandbox leg needs a Docker daemon and a host that
+   passes `bench/harness-adapter/preflight.py` (free memory >= 25%, swap used <= 25%, load
+   <= 2x cores). It has failed the swap check every run since 8 Dec; the script now refuses
+   with exit 5 instead of relying on me to notice. One command when the box is quiet:
+   `bash bench/harness-adapter/docker_gate1.sh`.
 
 ## 6. What the probe will not settle
 
