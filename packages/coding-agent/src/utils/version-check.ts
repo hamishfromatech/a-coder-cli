@@ -8,8 +8,13 @@ import { getPiUserAgent } from "./pi-user-agent.ts";
 // upstream a-coder-cli.dev endpoint. Override with A_CODER_LATEST_VERSION_URL.
 // The repository was renamed from `pi-mono` to `a-coder-cli`; name it directly
 // so every check does not spend a 301 redirect first.
-const LATEST_VERSION_URL =
-	process.env.A_CODER_LATEST_VERSION_URL ?? "https://api.github.com/repos/hamishfromatech/a-coder-cli/releases/latest";
+/** Default latest-release endpoint used when A_CODER_LATEST_VERSION_URL is unset. Exported so
+ *  tests can pin their mocks to the same URL and fail loudly on drift instead of hitting
+ *  "Unexpected fetch" mid-suite. */
+export const DEFAULT_LATEST_RELEASE_API_URL =
+	"https://api.github.com/repos/hamishfromatech/a-coder-cli/releases/latest";
+
+const LATEST_VERSION_URL = process.env.A_CODER_LATEST_VERSION_URL ?? DEFAULT_LATEST_RELEASE_API_URL;
 const DEFAULT_VERSION_CHECK_TIMEOUT_MS = 10000;
 // A release tag is the only thing that names a version. Desktop-only tags such
 // as "desktop-v0.80.217" can hold GitHub's "Latest" and must not be reported
