@@ -1103,6 +1103,10 @@ export interface ForkResult {
 	cancelled: boolean;
 }
 
+export interface RewindToEntryResult {
+	text: string;
+}
+
 export interface CloneResult {
 	cancelled: boolean;
 }
@@ -1455,6 +1459,9 @@ export const removeSubagent = (subagentId: string) =>
 	sendCommand({ type: "remove_subagent", subagentId }) as Promise<{ removed: boolean }>;
 export const fork = (entryId: string) =>
 	sendCommand({ type: "fork", entryId }) as Promise<ForkResult>;
+/** Move the leaf to just before a user message in the same session file. */
+export const rewindToEntry = (entryId: string) =>
+	sendCommand({ type: "rewind_to_entry", entryId }) as Promise<RewindToEntryResult>;
 export const clone = () => sendCommand({ type: "clone" }) as Promise<CloneResult>;
 export const getForkMessages = () =>
 	sendCommand({ type: "get_fork_messages" }) as Promise<ForkMessagesResult>;
@@ -1598,6 +1605,11 @@ export async function readFileBase64(
 		path,
 	});
 	return { content: res.content, mimeType: res.mime_type };
+}
+
+/** Write base64 bytes to a path the user chose with the native save dialog. */
+export async function writeFileBase64(path: string, content: string): Promise<void> {
+	await invoke("write_file_base64", { path, content });
 }
 
 export type GitFileStatus = "modified" | "added" | "deleted" | "renamed" | "untracked";

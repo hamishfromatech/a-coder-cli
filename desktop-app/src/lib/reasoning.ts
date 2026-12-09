@@ -57,10 +57,11 @@ export function reasoningDurationMs(part: ReasoningPart): number | undefined {
 }
 
 /**
- * Label rules, matching the Hermes disclosure:
- * - live: "Thinking"
- * - completed with timing: "Thought for 12s", or "Thought briefly" when the
- *   measured whole seconds floor to zero
+ * Label rules:
+ * - live: "Thinking", or "Thinking for 12s" once timing exists — the row
+ *   counts up, so a long pass reads as work in progress
+ * - completed with timing: "Thought for 12s" / "1m 8s", or "Thought briefly"
+ *   under half a second (durations are rounded to whole seconds)
  * - completed without timing (older sessions, aborted streams): "Thought"
  * - redacted: one quiet row that names the cause
  */

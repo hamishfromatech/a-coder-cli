@@ -16,23 +16,25 @@ import { inlineDataUrl, loadAttachmentDataUrl } from "../lib/attachment-cache";
 import { toast } from "../stores/toast-store";
 import { Loader } from "./ui/Loader";
 import { useSettingsStore } from "../stores/settings-store";
-import { ModalBackdrop } from "./ui/Modal";
 import {
 	Check,
 	Loader2,
 	AlertCircle,
 	Copy,
-	Image as ImageIcon,
 	Pencil,
 	RotateCcw,
 } from "lucide-react";
 import * as rpc from "../lib/rpc";
 import { MarkdownTextContent } from "./markdown/MarkdownText";
+import { ImageLightboxGroup, ZoomableImage } from "./markdown/ZoomableImage";
+import { downscaleDataUrl } from "../lib/composer-thumbnails";
+import { fitImageFrame } from "../lib/image-frame";
+import { knownImageSize } from "../lib/image-sizes";
 import { AskUserQuestionCard } from "./tool-renderers/AskUserQuestionCard";
-import { RichToolCall } from "./tool-renderers";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { ReasoningRow } from "./ReasoningRow";
-import { buildAssistantTimeline } from "../lib/reasoning";
+import { WorkLog } from "./WorkLog";
+import { buildAssistantTimeline, type AssistantTimelineItem } from "../lib/reasoning";
 
 /** Index tool results by toolCallId, built ONCE per `messages` change.
  *
@@ -193,7 +195,7 @@ export function MessageList({ compact = false }: { compact?: boolean } = {}) {
 							type="button"
 							onClick={() => void handleLoadOlder()}
 							disabled={loadingOlder}
-							className="rounded-full border border-pi-border px-3 py-1 text-[11px] tracking-tight text-pi-text-muted transition-colors hover:text-pi-text disabled:opacity-50"
+							className="rounded-full border border-pi-border px-3 py-1 text-[11px] tracking-tight text-pi-text-muted hover-paint hover:border-pi-accent/40 hover:text-pi-text disabled:pointer-events-none disabled:opacity-50"
 						>
 							{loadingOlder ? "Loading older messages…" : "Load older messages"}
 						</button>
@@ -335,7 +337,7 @@ function EmptyState({ compact = false }: { compact?: boolean }) {
 					role="img"
 					aria-label="A-Coder"
 					viewBox="0 0 700 104"
-					className={`mb-4 w-full select-none text-pi-text/90 ${compact ? "max-w-[340px]" : ""}`}
+					className={`mb-3 w-full max-w-[430px] select-none text-pi-text/90 ${compact ? "max-w-[300px]" : ""}`}
 				>
 					<text
 						x="350"
@@ -384,27 +386,33 @@ function MessageItemImpl({
 	isStreaming?: boolean;
 	isLast?: boolean;
 }) {
+	// One lightbox group per message, so arrow keys move between the images of
+	// the message the reader opened.
 	if (message.role === "user") {
 		return (
-			<UserMessageItem
-				message={message as UserMessage}
-				index={index}
-				readOnly={readOnly}
-				streaming={isStreaming}
-			/>
+			<ImageLightboxGroup>
+				<UserMessageItem
+					message={message as UserMessage}
+					index={index}
+					readOnly={readOnly}
+					streaming={isStreaming}
+				/>
+			</ImageLightboxGroup>
 		);
 	}
 	if (message.role === "assistant") {
 		return (
-			<AssistantMessageItem
-				message={message as AssistantMessage}
-				hideThinkingBlock={hideThinkingBlock}
-				approvalToolCallId={approvalToolCallId}
-				approvalRequest={approvalRequest}
-				toolResults={toolResults}
-				isStreaming={isStreaming}
-				isLast={isLast}
-			/>
+			<ImageLightboxGroup>
+				<AssistantMessageItem
+					message={message as AssistantMessage}
+					hideThinkingBlock={hideThinkingBlock}
+					approvalToolCallId={approvalToolCallId}
+					approvalRequest={approvalRequest}
+					toolResults={toolResults}
+					isStreaming={isStreaming}
+					isLast={isLast}
+				/>
+			</ImageLightboxGroup>
 		);
 	}
 	// Tool results render inside their matching tool-call row (RichToolCall),
@@ -426,6 +434,9 @@ interface DisplayImage {
 	data?: string;
 	mimeType?: string;
 	bytes?: number;
+	/** Intrinsic size when the transcript payload carried one. */
+	width?: number;
+	height?: number;
 	attachment?: { id: string; mimeType: string; bytes: number };
 }
 
@@ -538,8 +549,9 @@ function UserMessageActions({
 			const entryId = await resolveUserEntryId(messageIndex, text);
 			let loadText = text;
 			if (entryId) {
-				const res = await rpc.fork(entryId);
-				if (res.cancelled) return;
+				// Rewind in place: same session, same file. Editing from here must
+				// not mint a session, and the abandoned branch stays in the tree.
+				const res = await rpc.rewindToEntry(entryId);
 				loadText = res.text || text;
 			}
 			window.dispatchEvent(
@@ -559,8 +571,7 @@ function UserMessageActions({
 		try {
 			const entryId = await resolveUserEntryId(messageIndex, text);
 			if (!entryId) return;
-			const res = await rpc.fork(entryId);
-			if (res.cancelled) return;
+			const res = await rpc.rewindToEntry(entryId);
 			await rpc.prompt(res.text || text);
 		} catch (e) {
 			console.error("Failed to retry message", e);
@@ -570,10 +581,13 @@ function UserMessageActions({
 	};
 
 	const btn =
-		"flex h-6 w-6 items-center justify-center rounded-md text-pi-text-faint transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-40 disabled:hover:bg-transparent";
+		"flex h-6 w-6 items-center justify-center rounded-md text-pi-text-faint hover-paint hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40";
 
 	return (
-		<div className="flex items-center gap-0.5 rounded-md border border-transparent opacity-0 transition-hover group-hover/msg:opacity-100 group-focus-within/msg:opacity-100">
+		// Hidden actions must not be hit-testable or in the tab order until the
+		// message is hovered or focused (invisible removes both). Reveal is
+		// instant; the 4px inward shift ties the row to the message it belongs to.
+		<div className="invisible pointer-events-none flex -translate-x-1 items-center gap-0.5 rounded-md border border-transparent opacity-0 group-hover/msg:visible group-hover/msg:pointer-events-auto group-hover/msg:translate-x-0 group-hover/msg:opacity-100 group-focus-within/msg:visible group-focus-within/msg:pointer-events-auto group-focus-within/msg:translate-x-0 group-focus-within/msg:opacity-100">
 			<button
 				onClick={onRetry}
 
@@ -630,60 +644,72 @@ function MessageTimestamp({
 }
 
 function ImageBlock({ image }: { image: DisplayImage }) {
-	const [open, setOpen] = useState(false);
-	const [src, setSrc] = useState<string | undefined>(() =>
+	const [full, setFull] = useState<string | undefined>(() =>
 		image.data ? inlineDataUrl(image.mimeType ?? "image/png", image.data) : undefined,
 	);
+	const [preview, setPreview] = useState<string | undefined>();
+
+	// The composer records the intrinsic size it measured at attach time; the
+	// transcript looks it up so the frame is reserved before the bytes paint.
+	const size =
+		image.width && image.height
+			? { width: image.width, height: image.height }
+			: knownImageSize({
+					mimeType: image.mimeType,
+					data: image.data,
+					bytes: image.attachment?.bytes ?? image.bytes,
+				});
+	const frame = fitImageFrame(size?.width, size?.height);
 
 	useEffect(() => {
-		if (src || !image.attachment) return;
+		if (full || !image.attachment) return;
 		let cancelled = false;
 		void loadAttachmentDataUrl(image.attachment)
 			.then((url) => {
-				if (!cancelled) setSrc(url);
+				if (!cancelled) setFull(url);
 			})
 			.catch(() => {
-				// Leave the placeholder; the transcript stays readable without the image.
+				// Leave the reserved frame; the transcript stays readable without the image.
 			});
 		return () => {
 			cancelled = true;
 		};
-	}, [src, image.attachment]);
+	}, [full, image.attachment]);
+
+	// Inline paint uses a bounded preview; the lightbox and save action keep the
+	// original resolution.
+	useEffect(() => {
+		if (!full || preview) return;
+		let cancelled = false;
+		void downscaleDataUrl(full).then((url) => {
+			if (!cancelled && url) setPreview(url);
+		});
+		return () => {
+			cancelled = true;
+		};
+	}, [full, preview]);
+
+	if (!full) {
+		return (
+			<div
+				aria-hidden
+				className="relative overflow-hidden rounded-pi-sm border border-pi-border bg-pi-surface-raised"
+				style={frame ? { width: frame.width, height: frame.height } : { width: 240, height: 160 }}
+			>
+				<span className="pi-media-progress" />
+			</div>
+		);
+	}
 
 	return (
-		<>
-			<button
-				onClick={() => src && setOpen(true)}
-				className="group relative overflow-hidden rounded-lg"
-			>
-				{src ? (
-					<img
-						src={src}
-						alt="Attached"
-						className="max-h-40 max-w-full rounded-lg border border-white/10 object-cover transition-smooth group-hover:brightness-110"
-					/>
-				) : (
-					<div className="h-24 w-32 animate-pulse rounded-lg border border-pi-border bg-pi-surface-overlay" />
-				)}
-				<div className="absolute bottom-1 right-1 rounded bg-black/50 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100">
-					<ImageIcon className="h-3 w-3" />
-				</div>
-			</button>
-			{open && src && (
-				<ModalBackdrop
-					aria-label="Image preview"
-					className="bg-black/80"
-					onClick={() => setOpen(false)}
-				>
-					<img
-						src={src}
-						alt="Attached full size"
-						className="max-h-full max-w-full rounded-lg shadow-overlay"
-						onClick={(e) => e.stopPropagation()}
-					/>
-				</ModalBackdrop>
-			)}
-		</>
+		<ZoomableImage
+			src={preview ?? full}
+			zoomSrc={full}
+			width={size?.width}
+			height={size?.height}
+			alt="Attached"
+			frameClassName="my-0"
+		/>
 	);
 }
 
@@ -728,57 +754,81 @@ function AssistantMessageItem({
 	// toggle must survive the streaming row becoming the committed one.
 	const rowKeyPrefix = `assistant:${message.timestamp}`;
 	let copyPlaced = false;
+	const live = isStreaming && isLast;
+
+	// A turn with tool work folds that work into one log. Reasoning counts as
+	// work; a structured question is a deliverable the reader must see, so it
+	// stays outside the fold.
+	const isWorkItem = (item: AssistantTimelineItem) =>
+		item.kind === "reasoning" ||
+		(item.kind === "tool" && item.toolCall.name !== "ask_user_question");
+	const firstWorkIndex = timeline.findIndex(isWorkItem);
+	const hasWork = firstWorkIndex !== -1;
+	const workItems = hasWork ? timeline.filter(isWorkItem) : [];
+
+	const renderText = (item: Extract<AssistantTimelineItem, { kind: "text" }>) => {
+		// The reply copy button belongs to the reply as a whole: one control,
+		// anchored to the first prose row.
+		const withCopy = replyText.length > 0 && !isStreaming && !copyPlaced;
+		if (withCopy) copyPlaced = true;
+		return (
+			<div key={item.key} className="relative min-w-0">
+				{withCopy && <CopyReplyButton text={replyText} />}
+				<div className="min-w-0 break-words py-0.5 text-[length:var(--conversation-text-font-size)] text-pi-text">
+					<MarkdownTextContent text={item.text} isRunning={isStreaming && isLast} />
+				</div>
+			</div>
+		);
+	};
+
+	const renderQuestion = (item: Extract<AssistantTimelineItem, { kind: "tool" }>) => (
+		// Structured questions render as an interactive inline card
+		// (hermes-style) instead of the generic collapsed tool row.
+		<AskUserQuestionCard
+			key={item.key}
+			toolCall={item.toolCall}
+			result={item.toolCall.id ? toolResults.get(item.toolCall.id) : undefined}
+		/>
+	);
+
+	const renderPassive = (item: AssistantTimelineItem) => {
+		if (item.kind === "text") return renderText(item);
+		if (item.kind === "tool" && item.toolCall.name === "ask_user_question") return renderQuestion(item);
+		return null;
+	};
 
 	return (
 		<div className="group/msg flex min-w-0 flex-col gap-2.5">
-			<div className="relative flex min-w-0 flex-1 flex-col gap-2.5">
+			<div className="relative flex min-w-0 flex-1 flex-col gap-2">
 				<MessageTimestamp timestamp={message.timestamp} className="px-1" />
-				{timeline.map((item) => {
-					if (item.kind === "reasoning") {
-						return (
+				{hasWork ? (
+					<>
+						{timeline.slice(0, firstWorkIndex).map(renderPassive)}
+						<WorkLog
+							items={workItems}
+							toolResults={toolResults}
+							messageTimestamp={message.timestamp}
+							live={live}
+							rowKeyPrefix={rowKeyPrefix}
+							approvalToolCallId={approvalToolCallId}
+							approvalRequest={approvalRequest}
+						/>
+						{timeline.slice(firstWorkIndex).map(renderPassive)}
+					</>
+				) : (
+					timeline.map((item) =>
+						item.kind === "reasoning" ? (
 							<ReasoningRow
 								key={item.key}
 								part={item.part}
-								live={isStreaming && isLast && item.part.completedAt === undefined}
+								live={live && item.part.completedAt === undefined}
 								rowKey={`${rowKeyPrefix}:${item.key}`}
 							/>
-						);
-					}
-					if (item.kind === "text") {
-						// The reply copy button belongs to the reply as a whole: one
-						// control, anchored to the first prose row.
-						const withCopy = replyText.length > 0 && !isStreaming && !copyPlaced;
-						if (withCopy) copyPlaced = true;
-						return (
-							<div key={item.key} className="relative min-w-0">
-								{withCopy && <CopyReplyButton text={replyText} />}
-								<div className="min-w-0 break-words px-1 py-1 text-[13px] leading-relaxed text-pi-text">
-									<MarkdownTextContent text={item.text} isRunning={isStreaming && isLast} />
-								</div>
-							</div>
-						);
-					}
-					return item.toolCall.name === "ask_user_question" ? (
-						// Structured questions render as an interactive inline card
-						// (hermes-style) instead of the generic collapsed tool row.
-						<AskUserQuestionCard
-							key={item.key}
-							toolCall={item.toolCall}
-							result={item.toolCall.id ? toolResults.get(item.toolCall.id) : undefined}
-						/>
-					) : (
-						<RichToolCall
-							key={item.key}
-							toolCall={item.toolCall}
-							result={item.toolCall.id ? toolResults.get(item.toolCall.id) : undefined}
-							approvalRequest={
-								approvalToolCallId && item.toolCall.id === approvalToolCallId
-									? approvalRequest
-									: undefined
-							}
-						/>
-					);
-				})}
+						) : (
+							renderPassive(item)
+						),
+					)
+				)}
 				{(message.stopReason === "error" || message.stopReason === "aborted") && message.errorMessage && (
 					<AssistantErrorBlock message={message.errorMessage} aborted={message.stopReason === "aborted"} />
 				)}
@@ -816,7 +866,7 @@ function CopyReplyButton({ text }: { text: string }) {
 			onClick={onCopy}
 
 			aria-label="Copy reply"
-			className="absolute right-0 top-0 z-10 flex items-center gap-1 rounded-md border border-pi-border bg-pi-surface px-1.5 py-0.5 text-3xs text-pi-text-muted opacity-0 transition-hover hover:bg-pi-surface-overlay hover:text-pi-text group-hover/msg:opacity-100 focus-visible:shadow-focus focus-visible:outline-none"
+			className="absolute right-0 top-0 z-10 flex items-center gap-1 rounded-md border border-pi-border bg-pi-surface px-1.5 py-0.5 text-3xs text-pi-text-muted opacity-0 invisible pointer-events-none hover-paint hover:bg-pi-surface-overlay hover:text-pi-text group-hover/msg:visible group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 group-focus-within/msg:visible group-focus-within/msg:pointer-events-auto group-focus-within/msg:opacity-100 focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:shadow-focus focus-visible:outline-none"
 		>
 			{copied ? <Check className="h-3 w-3 text-pi-success" /> : <Copy className="h-3 w-3" />}
 			{copied && <span>Copied</span>}

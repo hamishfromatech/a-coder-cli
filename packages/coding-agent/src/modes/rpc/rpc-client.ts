@@ -420,6 +420,16 @@ export class RpcClient {
 	}
 
 	/**
+	 * Rewind the active branch to just before a user message, in place.
+	 * The session file is unchanged; the next prompt appends as a sibling.
+	 * @returns Object with `text` (the message text)
+	 */
+	async rewindToEntry(entryId: string): Promise<{ text: string }> {
+		const response = await this.send({ type: "rewind_to_entry", entryId });
+		return this.getData(response);
+	}
+
+	/**
 	 * Clone the current active branch into a new session.
 	 * @returns Object with `cancelled: true` if an extension cancelled the clone
 	 */

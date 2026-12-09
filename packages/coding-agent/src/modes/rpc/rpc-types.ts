@@ -160,6 +160,7 @@ export type RpcCommand =
 	| { id?: string; type: "import_jsonl"; inputPath: string }
 	| { id?: string; type: "switch_session"; sessionPath: string; cwd?: string }
 	| { id?: string; type: "fork"; entryId: string }
+	| { id?: string; type: "rewind_to_entry"; entryId: string }
 	| { id?: string; type: "clone" }
 	| { id?: string; type: "get_fork_messages" }
 	| { id?: string; type: "get_entries"; since?: string }
@@ -589,6 +590,13 @@ export type RpcResponse =
 			command: "fork";
 			success: true;
 			data: { text: string; cancelled: boolean; activationId?: number };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "rewind_to_entry";
+			success: true;
+			data: { text: string };
 	  }
 	| {
 			id?: string;

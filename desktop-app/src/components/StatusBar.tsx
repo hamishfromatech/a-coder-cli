@@ -4,18 +4,15 @@ import {
 	BookOpen,
 	Check,
 	ChevronDown,
-	Coins,
 	Eye,
 	Hand,
-	Hash,
 	Loader2,
+	Activity,
 	Lock,
-	MessageSquare,
 	RefreshCw,
 	Shield,
 	SquareArrowOutUpRight,
 	Timer,
-	Wrench,
 	X,
 	Zap,
 } from "lucide-react";
@@ -114,6 +111,24 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 	const [hidden, setHidden] = useState<ReadonlySet<StatusBarItemId>>(() => readHiddenStatusItems());
 	const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
 	const menuRef = useRef<HTMLDivElement | null>(null);
+	const [detailsOpen, setDetailsOpen] = useState(false);
+	const detailsRef = useRef<HTMLDivElement | null>(null);
+
+	useEffect(() => {
+		if (!detailsOpen) return;
+		const onDown = (event: MouseEvent) => {
+			if (!detailsRef.current?.contains(event.target as Node)) setDetailsOpen(false);
+		};
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key === "Escape") setDetailsOpen(false);
+		};
+		document.addEventListener("mousedown", onDown);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", onDown);
+			document.removeEventListener("keydown", onKey);
+		};
+	}, [detailsOpen]);
 
 	useEffect(() => {
 		if (!menuAt) return;
@@ -245,22 +260,80 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 				)}
 			</div>
 
-			{/* Middle: context usage + stats */}
-			<div className="flex shrink-0 items-center gap-1 font-mono pi-tabular text-pi-text-muted">
-				{!simple && contextUsage && contextUsage.contextWindow > 0 && !hidden.has("context") && (
-					<ContextUsageBar usage={contextUsage} />
-				)}
-				{!simple && stats && !hidden.has("stats") && (
-					<>
-						<Stat icon={MessageSquare} label="Msgs" value={stats.totalMessages} />
-						{stats.toolCalls > 0 && (
-							<Stat icon={Wrench} label="Tools" value={stats.toolCalls} />
+			{/* Middle: one quiet control. The numbers live in its sheet, so the bar
+			    stays a status line and not a dashboard. */}
+			{!simple && (contextUsage || stats) && (
+				<div ref={detailsRef} className="relative flex shrink-0 items-center">
+					<button
+						type="button"
+						onClick={() => setDetailsOpen((v) => !v)}
+						aria-expanded={detailsOpen}
+						aria-haspopup="dialog"
+						title="Session stats"
+						className="pi-tabular flex items-center gap-1.5 rounded-pi-sm px-1.5 py-0.5 font-mono text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					>
+						<Activity className="h-3 w-3 text-pi-text-faint" />
+						{contextUsage && contextUsage.contextWindow > 0 ? (
+							<span>{Math.round(contextUsage.percent ?? 0)}%</span>
+						) : (
+							<span>Stats</span>
 						)}
-						<Stat icon={Hash} label="Tok" value={stats.tokens.total} />
-						<Stat icon={Coins} label="$" value={stats.cost.toFixed(4)} />
-					</>
-				)}
-			</div>
+						<ChevronDown
+							className={`h-3 w-3 transition-transform duration-[var(--pi-motion-base)] ${detailsOpen ? "rotate-180" : ""}`}
+						/>
+					</button>
+					{detailsOpen && (
+						<div
+							role="dialog"
+							aria-label="Session stats"
+							className="absolute bottom-full right-0 z-popover mb-1.5 w-64 overflow-hidden rounded-pi-xl border border-pi-border bg-pi-surface-overlay p-3 shadow-overlay"
+						>
+							<div className="pi-eyebrow mb-2">Session</div>
+							{contextUsage && contextUsage.contextWindow > 0 && (
+								<div className="mb-3">
+									<ContextUsageBar usage={contextUsage} />
+								</div>
+							)}
+							{stats && (
+								<dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-2xs">
+									<div className="flex items-baseline justify-between gap-2">
+										<dt className="text-pi-text-muted">Messages</dt>
+										<dd className="m-0 font-mono pi-tabular text-pi-text-secondary">
+											{stats.totalMessages.toLocaleString()}
+										</dd>
+									</div>
+									<div className="flex items-baseline justify-between gap-2">
+										<dt className="text-pi-text-muted">Tools</dt>
+										<dd className="m-0 font-mono pi-tabular text-pi-text-secondary">
+											{stats.toolCalls.toLocaleString()}
+										</dd>
+									</div>
+									<div className="flex items-baseline justify-between gap-2">
+										<dt className="text-pi-text-muted">Tokens</dt>
+										<dd className="m-0 font-mono pi-tabular text-pi-text-secondary">
+											{stats.tokens.total.toLocaleString()}
+										</dd>
+									</div>
+									<div className="flex items-baseline justify-between gap-2">
+										<dt className="text-pi-text-muted">Cost</dt>
+										<dd className="m-0 font-mono pi-tabular text-pi-text-secondary">
+											${stats.cost.toFixed(4)}
+										</dd>
+									</div>
+								</dl>
+							)}
+							{thinkingLevel && thinkingLevel !== "off" && (
+								<div className="mt-3 flex items-center justify-between border-t border-pi-border pt-2 text-2xs">
+									<span className="text-pi-text-muted">Thinking</span>
+									<span className="font-medium uppercase tracking-wide text-pi-text-secondary">
+										{thinkingLevel}
+									</span>
+								</div>
+							)}
+						</div>
+					)}
+				</div>
+			)}
 
 			{/* Right: status / streaming / compacting / error */}
 			<div className="flex items-center gap-1.5">
@@ -380,7 +453,7 @@ function ContextUsageBar({
 	const color =
 		percent > 90 ? "bg-pi-error" : percent > 70 ? "bg-pi-warning" : "bg-pi-accent";
 	return (
-		<div className="mr-2 flex w-24 flex-col gap-0.5" title={`${tokens.toLocaleString()} / ${window.toLocaleString()} tokens`}>
+		<div className="flex w-full flex-col gap-1" title={`${tokens.toLocaleString()} / ${window.toLocaleString()} tokens`}>
 			<div className="flex justify-between text-4xs text-pi-text-faint">
 				<span>Context</span>
 				<span>{Math.round(percent)}%</span>
@@ -496,26 +569,6 @@ function PermissionModePicker({ mode }: { mode: PermissionMode }) {
 				</div>
 			)}
 		</div>
-	);
-}
-
-function Stat({
-	icon: Icon,
-	label,
-	value,
-}: {
-	icon: typeof Coins;
-	label: string;
-	value: number | string;
-}) {
-	return (
-		<span className="flex items-center gap-1 rounded-pi-sm px-1.5 py-0.5">
-			<Icon className="h-3 w-3 text-pi-text-faint" />
-			<span className="text-pi-text-faint">{label}</span>
-			<span className="font-semibold text-pi-text-secondary">
-				{typeof value === "number" ? value.toLocaleString() : value}
-			</span>
-		</span>
 	);
 }
 

@@ -46,7 +46,7 @@ export function ToolResultImage({ image, index }: { image: ResultImageRef; index
 				onClick={() => src && setOpen(true)}
 				disabled={!src}
 				aria-label={`Open result image ${index + 1}`}
-				className="group relative overflow-hidden rounded-md border border-pi-border bg-pi-bg/60 transition-smooth hover:border-pi-accent/40 focus-visible:shadow-focus focus-visible:outline-none"
+				className="group relative overflow-hidden rounded-md border border-pi-border bg-pi-bg/60 hover-paint hover:border-pi-accent/40 focus-visible:shadow-focus focus-visible:outline-none"
 			>
 				{src ? (
 					<img

@@ -22,7 +22,7 @@ const THINKING_OPTIONS: { value: ThinkingLevel; label: string; detail: string }[
 ];
 
 const PILL =
-	"flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-3xs font-medium text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none";
+	"flex h-6 cursor-pointer items-center gap-1 rounded-md px-1.5 text-3xs font-medium border border-transparent text-pi-text-muted hover-paint hover:border-pi-accent/40 hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none";
 
 /** Model + thinking controls live at the composer, where they apply to the
  *  next turn, instead of occupying permanent width in the app header. */
@@ -237,7 +237,7 @@ function ModelPill({
 					aria-haspopup="listbox"
 					aria-expanded={open}
 					aria-label="Change model"
-					className="flex h-6 min-w-0 cursor-pointer items-center gap-1 px-1.5 text-3xs font-medium text-pi-text-secondary transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex h-6 min-w-0 cursor-pointer items-center gap-1 px-1.5 text-3xs font-medium text-pi-text-secondary hover-paint hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 				>
 					<Cpu className="h-3 w-3 shrink-0 text-pi-accent" />
 					<span className="max-w-40 truncate">{currentModel?.name ?? "Select model"}</span>
@@ -251,7 +251,7 @@ function ModelPill({
 					type="button"
 					onClick={onCycle}
 					aria-label="Cycle model"
-					className="flex w-5 cursor-pointer items-center justify-center border-l border-pi-border text-pi-text-muted transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex w-5 cursor-pointer items-center justify-center border-l border-pi-border text-pi-text-muted hover-paint hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 				>
 					<ChevronRight className="h-3 w-3" />
 				</button>
@@ -286,18 +286,19 @@ function ModelPill({
 							}}
 							className="w-full bg-transparent text-2xs text-pi-text placeholder:text-pi-text-faint focus:outline-none"
 						/>
+						<Tip content="Refresh models" placement="control">
 						<button
-						type="button"
-						aria-label="Refresh models"
-						title="Refresh models"
-						onClick={() => void refreshNow()}
-						className="shrink-0 rounded-sm p-0.5 text-pi-text-faint transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
-					>
-						<RefreshCw
-							className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`}
-							aria-hidden
-						/>
-					</button>
+							type="button"
+							aria-label="Refresh models"
+							onClick={() => void refreshNow()}
+							className="shrink-0 rounded-sm p-0.5 text-pi-text-faint hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						>
+							<RefreshCw
+								className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`}
+								aria-hidden
+							/>
+						</button>
+					</Tip>
 					</div>
 					<ModelList
 						rows={rows}
@@ -374,7 +375,7 @@ function ModelList({
 							data-model-idx={index}
 							onClick={() => onChoose(model)}
 							onMouseEnter={() => setHighlight(index)}
-							className={`flex w-full items-start gap-2 px-2 py-1.5 text-left transition-hover ${
+							className={`flex w-full items-start gap-2 px-2 py-1.5 text-left hover-paint ${
 								index === highlight ? "bg-pi-surface-raised" : "hover:bg-pi-surface-raised"
 							}`}
 						>
@@ -483,7 +484,7 @@ function ThinkingPill({
 								role="option"
 								aria-selected={active}
 								onClick={() => void select(option.value)}
-								className={`flex w-full items-start gap-2 px-2.5 py-1.5 text-left transition-hover focus-visible:shadow-focus focus-visible:outline-none ${active ? "bg-pi-surface-raised" : "hover:bg-pi-surface-raised"}`}
+								className={`flex w-full items-start gap-2 px-2.5 py-1.5 text-left hover-paint focus-visible:shadow-focus focus-visible:outline-none ${active ? "bg-pi-surface-raised" : "hover:bg-pi-surface-raised"}`}
 							>
 								<div className="min-w-0 flex-1">
 									<div className="flex items-center justify-between gap-2 text-2xs">

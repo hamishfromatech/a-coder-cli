@@ -2,7 +2,6 @@ import {
 	CornerDownLeft,
 	File as FileIcon,
 	FileText,
-	FolderOpen,
 	Image as ImageIcon,
 	Loader2,
 	Mic,
@@ -10,7 +9,6 @@ import {
 	PhoneCall,
 	Square,
 	UploadCloud,
-	X,
 } from "lucide-react";
 import { toast } from "../stores/toast-store";
 import { useSettingsStore } from "../stores/settings-store";
@@ -41,11 +39,15 @@ import {
 	attachmentBudgetError,
 	attachmentFromFile,
 	attachmentFromPath,
+	attachmentMetaLine,
 	buildAttachmentPrompt,
 	FILE_ATTACHMENT_MIME,
-	formatAttachmentBytes,
+	pathKindHint,
+	preparingAttachment,
+	releaseAttachmentBlob,
 	type ComposerAttachment,
 } from "../lib/composer-attachments";
+import { evictThumbnail, thumbnailFor } from "../lib/composer-thumbnails";
 import {
 	BUILTIN_COMMANDS,
 	filterSlashEntries,
@@ -59,7 +61,8 @@ import { ExtensionWidgets } from "./ExtensionWidgets";
 import { Autocomplete } from "./Autocomplete";
 import { ComposerBreadcrumb } from "./ComposerBreadcrumb";
 import { ComposerPills } from "./ComposerPills";
-import { Button, IconButton } from "./ui/Button";
+import { Button } from "./ui/Button";
+import { Tip } from "./ui/Tip";
 import { useShallow } from "zustand/react/shallow";
 
 export function Composer() {
@@ -110,37 +113,87 @@ export function Composer() {
 		setAttachments(next);
 	}, []);
 
+	/**
+	 * Attach in two beats: a chip paints immediately in the `preparing` state,
+	 * then the resolved record replaces it. Image bytes never enter this state —
+	 * the record carries path, size and intrinsic dimensions only.
+	 */
 	const loadAttachments = useCallback(
-		async (loads: Array<() => Promise<ComposerAttachment>>) => {
+		async (loads: Array<{ placeholder: ComposerAttachment; load: () => Promise<ComposerAttachment> }>) => {
 			if (loads.length === 0) return;
 			setAttachBusy(true);
-			const next = [...attachmentsRef.current];
+			const accepted: Array<{ placeholder: ComposerAttachment; load: () => Promise<ComposerAttachment> }> = [];
+			const pending = [...attachmentsRef.current];
+			for (const item of loads) {
+				if (
+					pending.some(
+						(existing) =>
+							(existing.path && existing.path === item.placeholder.path) ||
+							(!item.placeholder.path &&
+								existing.name === item.placeholder.name &&
+								existing.bytes === item.placeholder.bytes &&
+								existing.status !== "failed"),
+					)
+				) {
+					continue;
+				}
+				const error = attachmentBudgetError(
+					pending.filter((existing) => existing.status !== "failed"),
+					item.placeholder,
+				);
+				if (error) {
+					toast.warning("Attachment not added", error);
+					continue;
+				}
+				pending.push(item.placeholder);
+				accepted.push(item);
+			}
+			if (accepted.length > 0) setAttachmentState(pending);
+
 			try {
-				for (const load of loads) {
+				for (const item of accepted) {
+					const { placeholder } = item;
 					try {
-						const candidate = await load();
-						if (
-							next.some(
-								(item) =>
-									(item.path && item.path === candidate.path) ||
-									(!candidate.path &&
-										item.name === candidate.name &&
-										item.bytes === candidate.bytes),
-							)
-						) {
+						const resolved = await item.load();
+						if (!attachmentsRef.current.some((existing) => existing.id === placeholder.id)) {
+							// Removed while it was being prepared: drop the preview too.
+							evictThumbnail(resolved.id);
+							releaseAttachmentBlob(resolved.id);
 							continue;
 						}
-						const error = attachmentBudgetError(next, candidate);
+						const others = attachmentsRef.current.filter(
+							(existing) => existing.id !== placeholder.id && existing.status !== "failed",
+						);
+						const error = attachmentBudgetError(others, resolved);
 						if (error) {
 							toast.warning("Attachment not added", error);
+							evictThumbnail(resolved.id);
+							releaseAttachmentBlob(resolved.id);
+							setAttachmentState(
+								attachmentsRef.current.filter((existing) => existing.id !== placeholder.id),
+							);
 							continue;
 						}
-						next.push(candidate);
+						setAttachmentState(
+							attachmentsRef.current.map((existing) =>
+								existing.id === placeholder.id ? resolved : existing,
+							),
+						);
 					} catch (e) {
-						toast.error("Could not attach file", e instanceof Error ? e.message : String(e));
+						// The chip stays in place in the failed state and remains removable.
+						setAttachmentState(
+							attachmentsRef.current.map((existing) =>
+								existing.id === placeholder.id
+									? {
+											...existing,
+											status: "failed",
+											error: e instanceof Error ? e.message : String(e),
+										}
+									: existing,
+							),
+						);
 					}
 				}
-				if (next.length !== attachmentsRef.current.length) setAttachmentState(next);
 			} finally {
 				setAttachBusy(false);
 			}
@@ -150,14 +203,29 @@ export function Composer() {
 
 	const attachPaths = useCallback(
 		async (paths: string[]) => {
-			await loadAttachments(paths.map((path) => () => attachmentFromPath(path)));
+			await loadAttachments(
+				paths.map((path) => ({
+					placeholder: preparingAttachment(
+						path.split(/[/\\]/).pop() || path,
+						pathKindHint(path),
+						0,
+						path,
+					),
+					load: () => attachmentFromPath(path),
+				})),
+			);
 		},
 		[loadAttachments],
 	);
 
 	const attachFiles = useCallback(
 		async (files: File[]) => {
-			await loadAttachments(files.map((file) => () => attachmentFromFile(file)));
+			await loadAttachments(
+				files.map((file) => ({
+					placeholder: preparingAttachment(file.name, pathKindHint(file.name), file.size),
+					load: () => attachmentFromFile(file),
+				})),
+			);
 		},
 		[loadAttachments],
 	);
@@ -306,7 +374,6 @@ export function Composer() {
 		if ((!text.trim() && attachments.length === 0) || !connected) return;
 		const trimmed = text.trim();
 		const pending = attachments;
-		const payload = buildAttachmentPrompt(text, pending);
 		setText("");
 		setAttachmentState([]);
 
@@ -336,13 +403,20 @@ export function Composer() {
 			return;
 		}
 
-		setIsStreaming(true);
 		triggerHaptic("submit");
 		try {
+			// Image payloads are read here, at send time, and released with the
+			// prompt (see buildAttachmentPrompt).
+			const payload = await buildAttachmentPrompt(text, pending);
+			setIsStreaming(true);
 			await rpc.prompt(
 				payload.text || "Please review the attached file(s).",
 				payload.images.length > 0 ? payload.images : undefined,
 			);
+			for (const attachment of pending) {
+				evictThumbnail(attachment.id);
+				releaseAttachmentBlob(attachment.id);
+			}
 		} catch (e) {
 			setIsStreaming(false);
 			setText(trimmed);
@@ -388,18 +462,24 @@ export function Composer() {
 				return;
 			}
 			if (voiceAutoSubmit && connected) {
-				const payload = buildAttachmentPrompt(transcribed, attachmentsRef.current);
+				const pending = attachmentsRef.current;
 				setAttachmentState([]);
 				setText("");
-				setIsStreaming(true);
 				triggerHaptic("submit");
 				try {
+					const payload = await buildAttachmentPrompt(transcribed, pending);
+					setIsStreaming(true);
 					await rpc.prompt(
 						payload.text || transcribed,
 						payload.images.length > 0 ? payload.images : undefined,
 					);
+					for (const attachment of pending) {
+						evictThumbnail(attachment.id);
+						releaseAttachmentBlob(attachment.id);
+					}
 				} catch (e) {
 					setIsStreaming(false);
+					setAttachmentState(pending);
 					toast.error("Failed to send message", e instanceof Error ? e.message : String(e));
 				}
 			} else {
@@ -487,14 +567,26 @@ export function Composer() {
 			e.preventDefault();
 			if (isStreaming) {
 				if (!text.trim() && attachmentsRef.current.length === 0) return;
-				const payload = buildAttachmentPrompt(text, attachmentsRef.current);
+				const pending = attachmentsRef.current;
 				setText("");
 				setAttachmentState([]);
 				triggerHaptic("submit");
-				void rpc.steer(
-					payload.text || "Please review the attached file(s).",
-					payload.images.length > 0 ? payload.images : undefined,
-				);
+				void (async () => {
+					try {
+						const payload = await buildAttachmentPrompt(text, pending);
+						await rpc.steer(
+							payload.text || "Please review the attached file(s).",
+							payload.images.length > 0 ? payload.images : undefined,
+						);
+						for (const attachment of pending) {
+							evictThumbnail(attachment.id);
+							releaseAttachmentBlob(attachment.id);
+						}
+					} catch (e) {
+						setAttachmentState(pending);
+						toast.error("Failed to steer", e instanceof Error ? e.message : String(e));
+					}
+				})();
 			} else {
 				void handleSend();
 			}
@@ -623,8 +715,23 @@ export function Composer() {
 		return () => window.removeEventListener("a-coder:attach-files", handler);
 	}, [attachPaths]);
 
+	const chipRemoveRefs = useRef(new Map<string, HTMLButtonElement | null>());
+
 	const removeAttachment = (id: string) => {
-		setAttachmentState(attachmentsRef.current.filter((attachment) => attachment.id !== id));
+		const list = attachmentsRef.current;
+		const index = list.findIndex((attachment) => attachment.id === id);
+		const remaining = list.filter((attachment) => attachment.id !== id);
+		evictThumbnail(id);
+		releaseAttachmentBlob(id);
+		chipRemoveRefs.current.delete(id);
+		setAttachmentState(remaining);
+		// Focus lands on the neighbouring chip, or the composer when it was the
+		// last one, so keyboard removal never drops the reader out of the row.
+		const neighbour = remaining[index] ?? remaining[index - 1];
+		requestAnimationFrame(() => {
+			if (neighbour) chipRemoveRefs.current.get(neighbour.id)?.focus();
+			else textareaRef.current?.focus();
+		});
 	};
 
 	const revealAttachment = (attachment: ComposerAttachment) => {
@@ -687,10 +794,10 @@ export function Composer() {
 				<div className="pi-composer-fade pointer-events-none absolute inset-x-0 -top-5 h-9 rounded-t-[22px]" />
 				<ComposerBreadcrumb />
 				<div
-				className={`pi-glass group relative flex items-end gap-2 rounded-[22px] border border-pi-border p-2.5 transition-smooth ${
+				className={`pi-glass pi-accent-edge group relative flex items-end gap-1.5 rounded-[14px] border p-1.5 pl-2 pr-2 transition-smooth ${
 					focused
-						? "shadow-focus border-transparent"
-						: "shadow-card hover:shadow-card-hover"
+						? "border-transparent shadow-focus"
+						: "border-pi-border/70 shadow-card hover:shadow-card-hover"
 				}`}
 			>
 				<div className="relative flex-1">
@@ -716,7 +823,7 @@ export function Composer() {
 					/>
 					<textarea
 						ref={textareaRef}
-						className="min-h-[40px] max-h-48 w-full resize-none rounded-[16px] bg-transparent px-2 py-2 text-[13px] leading-relaxed text-pi-text placeholder:text-pi-text-faint focus:outline-none"
+						className="max-h-48 min-h-[38px] w-full resize-none rounded-[10px] bg-transparent px-1.5 py-2 text-[13px] leading-relaxed text-pi-text placeholder:text-pi-text-faint focus:outline-none"
 						placeholder={
 							isStreaming
 								? "Steer the agent…"
@@ -737,46 +844,70 @@ export function Composer() {
 					/>
 				</div>
 
-				<Button
-					variant="secondary"
-					size="icon"
-					icon={attachBusy ? Loader2 : Paperclip}
-					loading={attachBusy}
-					onClick={() => void pickFiles()}
-					disabled={!connected || attachBusy}
-					aria-label="Attach files or images"
-					title="Attach files or images — or drag them into the chat"
-				/>
+				<Tip content="Attach files or images" placement="control">
+					<Button
+						variant="ghost"
+						size="icon"
+						icon={Paperclip}
+						onClick={() => void pickFiles()}
+						disabled={!connected || attachBusy}
+						aria-label="Attach files or images"
+						className="text-pi-text-faint hover-paint disabled:pointer-events-none"
+					/>
+				</Tip>
 				{voiceEnabled && !isStreaming && !callActive && (
 					<>
-						<Button
-							variant={recording ? "danger" : "secondary"}
-							size="icon" icon={transcribing ? Loader2 : recording ? Square : Mic} loading={transcribing} onClick={() => void handleMic()} disabled={transcribing} aria-label={recording ? "Stop recording" : "Voice input"} className={recording ? "animate-pulse" : ""}
-						/>
-						{connected && (
+						<Tip content={recording ? "Stop recording" : "Voice input"} placement="control">
 							<Button
-								variant="secondary"
+								variant={recording ? "danger" : "ghost"}
 								size="icon"
-								icon={PhoneCall}
-								onClick={() => void voiceCall.start()}
-								aria-label="Start voice call"
-								title="Start voice call - hands-free, speak and get spoken replies"
+								icon={transcribing ? Loader2 : recording ? Square : Mic}
+								loading={transcribing}
+								onClick={() => void handleMic()}
+								disabled={transcribing}
+								aria-label={recording ? "Stop recording" : "Voice input"}
+								className={`hover-paint disabled:pointer-events-none ${recording ? "animate-pulse" : "text-pi-text-faint"}`}
 							/>
+						</Tip>
+						{connected && (
+							<Tip content="Start voice call" placement="control">
+								<Button
+									variant="ghost"
+									size="icon"
+									icon={PhoneCall}
+									onClick={() => void voiceCall.start()}
+									aria-label="Start voice call"
+									className="text-pi-text-faint hover-paint"
+								/>
+							</Tip>
 						)}
 					</>
 				)}
 				{isStreaming || abortRequested ? (
-					<Button
-						variant="danger" size="icon" icon={Square} onClick={() => void handleAbort()} aria-label={abortRequested ? "Stopping…" : "Abort"}
-					/>
+					<Tip content={abortRequested ? "Stopping" : "Stop the turn"} placement="control">
+						<Button
+							variant="danger"
+							size="icon"
+							icon={Square}
+							onClick={() => void handleAbort()}
+							aria-label={abortRequested ? "Stopping…" : "Abort"}
+							className="hover-paint"
+						/>
+					</Tip>
 				) : (
 					<Button
-						variant="primary" size="icon" icon={connected ? CornerDownLeft : Loader2} onClick={() => void handleSend()} disabled={!canSend} aria-label="Send message"
+						variant="primary"
+						size="icon"
+						icon={connected ? CornerDownLeft : Loader2}
+						onClick={() => void handleSend()}
+						disabled={!canSend}
+						aria-label="Send message"
+						className="rounded-full hover-paint disabled:pointer-events-none"
 					/>
 				)}
 			</div>
 
-			{/* Attachments: image thumbnails and file chips. */}
+			{/* Attachments: specimen labels, not bubbles. */}
 			{attachments.length > 0 && (
 				<div role="list" className="flex flex-wrap gap-2 px-1 pt-2">
 					{attachments.map((attachment) => {
@@ -792,57 +923,87 @@ export function Composer() {
 									  kind === "svg"
 									? FileText
 									: FileIcon;
+						const thumbnail = thumbnailFor(attachment.id);
+						const status = attachment.status;
+						const label = attachment.path ?? attachment.name;
 						return (
-							<div
-								key={attachment.id}
-								role="listitem"
-								className="group flex max-w-64 items-center gap-2 rounded-pi-md border border-pi-border bg-pi-surface px-2 py-1.5"
-								title={attachment.path ?? attachment.name}
-							>
-								{attachment.kind === "image" && attachment.data ? (
-									<button
-										type="button"
-										onClick={() => revealAttachment(attachment)}
-										disabled={!attachment.path}
-										className="shrink-0 overflow-hidden rounded-pi-sm focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default"
-										aria-label={`Attached image ${attachment.name}`}
+							<div key={attachment.id} role="listitem" className="max-w-56">
+								<Tip
+									placement="control"
+									content={
+										<span className="break-all">
+											{label}
+											{attachment.error ? ` — ${attachment.error}` : ""}
+										</span>
+									}
+								>
+									<div
+										className={`group relative flex w-fit max-w-56 items-center gap-2 rounded-pi-sm border bg-pi-surface px-2 py-1.5 hover-paint hover:border-pi-accent/40 hover:bg-pi-surface-raised ${
+											status === "failed" ? "border-pi-error/50" : "border-pi-border"
+										}`}
 									>
-										<img
-											src={`data:${attachment.mimeType ?? "image/png"};base64,${attachment.data}`}
-											alt=""
-											className="h-9 w-9 object-cover"
-										/>
-									</button>
-								) : (
-									<span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-pi-sm bg-pi-surface-raised text-pi-text-muted">
-										<FileTypeIcon className="h-4 w-4" />
-									</span>
-								)}
-								<div className="min-w-0 flex-1">
-									<div className="truncate text-2xs text-pi-text-secondary">{attachment.name}</div>
-									<div className="mt-0.5 flex items-center gap-1.5 text-3xs text-pi-text-faint">
-										<span>{attachment.kind === "image" ? "Image" : attachment.kind === "text" ? "Text" : "File"}</span>
-										{attachment.bytes > 0 && <span>· {formatAttachmentBytes(attachment.bytes)}</span>}
+										<button
+											type="button"
+											onClick={() => revealAttachment(attachment)}
+											disabled={!attachment.path}
+											tabIndex={attachment.path ? 0 : -1}
+											aria-label={`Reveal ${attachment.name} in file manager`}
+											className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-pi-xs border border-pi-border bg-pi-surface-raised focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default"
+										>
+											{thumbnail ? (
+												<img
+													src={thumbnail}
+													alt=""
+													draggable={false}
+													className="h-full w-full object-cover"
+												/>
+											) : (
+												<FileTypeIcon
+													aria-hidden
+													className="h-4 w-4 text-pi-text-muted"
+												/>
+											)}
+										</button>
+										<div className="min-w-0 flex-1">
+											<div className="truncate text-[12px] text-pi-text-secondary">
+												{attachment.name}
+											</div>
+											<div
+												className={`pi-meta mt-0.5 truncate ${
+													status === "failed" ? "text-pi-error" : "text-pi-text-faint"
+												}`}
+											>
+												{attachmentMetaLine(attachment)}
+											</div>
+										</div>
+										{status !== "ready" && (
+											<span
+												aria-hidden
+												className="pi-media-progress"
+												data-state={status === "failed" ? "failed" : "pending"}
+											/>
+										)}
+										{/* Remove affordance: a corner bracket, not a floating circle. */}
+										<button
+											ref={(node) => {
+												if (node) chipRemoveRefs.current.set(attachment.id, node);
+											}}
+											type="button"
+											onClick={() => removeAttachment(attachment.id)}
+											aria-label={`Remove ${attachment.name}`}
+											className="absolute -right-px -top-px h-[18px] w-[18px] rounded-pi-xs opacity-0 transition-opacity focus-visible:shadow-focus focus-visible:opacity-100 group-hover:opacity-100"
+										>
+											<span
+												aria-hidden
+												className="absolute right-[3px] top-0 h-[6px] w-px bg-pi-text-muted"
+											/>
+											<span
+												aria-hidden
+												className="absolute right-0 top-[3px] h-px w-[6px] bg-pi-text-muted"
+											/>
+										</button>
 									</div>
-								</div>
-								{attachment.path && (
-									<IconButton
-										variant="ghost"
-										size="sm"
-										icon={FolderOpen}
-										onClick={() => revealAttachment(attachment)}
-										aria-label={`Reveal ${attachment.name}`}
-										title="Reveal in file manager"
-									/>
-								)}
-								<IconButton
-									variant="ghost"
-									size="sm"
-									icon={X}
-									onClick={() => removeAttachment(attachment.id)}
-									aria-label={`Remove ${attachment.name}`}
-									title="Remove attachment"
-								/>
+								</Tip>
 							</div>
 						);
 					})}

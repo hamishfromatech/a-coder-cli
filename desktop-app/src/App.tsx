@@ -1484,6 +1484,16 @@ export default function App() {
 								Open a project (⌘K → Open project) to use the IDE workspace.
 							</div>
 						)
+					) : showSettings ? (
+						<SettingsPanel
+							variant="page"
+							onClose={() => {
+								setShowSettings(false);
+								setSettingsNavId(null);
+							}}
+							initialNavId={settingsNavId ?? undefined}
+							cwd={cwd ?? projectPath ?? undefined}
+						/>
 					) : (
 						<>
 					<ChatContainer>
@@ -1575,17 +1585,6 @@ export default function App() {
 
 			{showMemory && (
 				<MemoryModal open={showMemory} onClose={() => setShowMemory(false)} />
-			)}
-
-			{showSettings && (
-				<SettingsPanel
-					onClose={() => {
-						setShowSettings(false);
-						setSettingsNavId(null);
-					}}
-					initialNavId={settingsNavId ?? undefined}
-					cwd={cwd ?? projectPath ?? undefined}
-				/>
 			)}
 
 			{modalRequest && (

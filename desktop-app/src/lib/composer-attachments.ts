@@ -2,11 +2,19 @@
  * Composer attachments: images ride the prompt as native vision content;
  * text-like files are inlined as `<file>` blocks; everything else becomes a
  * path reference the agent can read with its normal tools.
+ *
+ * Image bytes never live in composer state. The record carries only the path
+ * (or a browser `File` held aside), the mime type, the byte count and the
+ * intrinsic size; the payload is read once at send time inside
+ * `buildAttachmentPrompt` and released immediately after.
  */
 
 import type { ImageContent } from "@earendil-works/pi-ai";
 import { getFileKind, isTextFile } from "./files";
 import { fileInfo, readFileBase64, readTextFile } from "./rpc";
+import { cacheThumbnail, createThumbnail, probeImage } from "./composer-thumbnails";
+import { formatDimensions } from "./image-frame";
+import { base64ByteLength, rememberImageSize } from "./image-sizes";
 
 export const FILE_ATTACHMENT_MIME = "application/x-a-coder-path";
 export const MAX_COMPOSER_ATTACHMENTS = 8;
@@ -18,6 +26,9 @@ export const MAX_TOTAL_INLINE_TEXT_CHARS = 120_000;
 
 export type ComposerAttachmentKind = "image" | "text" | "file";
 
+/** A chip is preparing while its size, dimensions or preview resolve. */
+export type ComposerAttachmentStatus = "preparing" | "ready" | "failed";
+
 export interface ComposerAttachment {
 	id: string;
 	kind: ComposerAttachmentKind;
@@ -25,10 +36,16 @@ export interface ComposerAttachment {
 	path?: string;
 	mimeType?: string;
 	bytes: number;
-	/** Base64 (no data URL prefix) for `image` attachments. */
-	data?: string;
-	/** Inline UTF-8 text for `text` attachments. */
+	/** Intrinsic size, when the renderer could decode the image header. */
+	width?: number;
+	height?: number;
+	/** Inline UTF-8 text for `text` attachments (bounded at 1 MB). */
 	text?: string;
+	/** Line count for inline text, cheap because the text is already in hand. */
+	lines?: number;
+	status: ComposerAttachmentStatus;
+	/** Failure reason for a chip that could not be prepared. */
+	error?: string;
 }
 
 const SUPPORTED_IMAGE_MIME = new Set([
@@ -38,6 +55,13 @@ const SUPPORTED_IMAGE_MIME = new Set([
 	"image/webp",
 	"image/bmp",
 ]);
+
+/**
+ * Browser `File` payloads (paste, dev-server drop) have no path to re-read, so
+ * the blob is retained out of band until the prompt is built or the chip is
+ * removed. This map is never part of React state.
+ */
+const attachmentBlobs = new Map<string, Blob>();
 
 let nextAttachmentId = 1;
 
@@ -52,17 +76,18 @@ export function attachmentName(path: string): string {
 export function formatAttachmentBytes(bytes: number): string {
 	if (!Number.isFinite(bytes) || bytes <= 0) return "";
 	if (bytes < 1024) return `${bytes} B`;
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+	const trim = (value: string) => value.replace(/\.0$/, "");
+	if (bytes < 1024 * 1024) return `${trim((bytes / 1024).toFixed(1))} KB`;
+	return `${trim((bytes / (1024 * 1024)).toFixed(1))} MB`;
+}
+
+export function countLines(text: string): number {
+	if (text.length === 0) return 0;
+	return text.split("\n").length;
 }
 
 function hasNul(text: string): boolean {
 	return text.includes("\u0000");
-}
-
-function base64Bytes(base64: string): number {
-	const padding = base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0;
-	return Math.floor((base64.length * 3) / 4) - padding;
 }
 
 function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
@@ -73,7 +98,19 @@ function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
 	return bytes;
 }
 
-/** Downscale large images before sending them to a provider. */
+function blobToBase64(blob: Blob): Promise<string> {
+	return new Promise((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => {
+			const result = String(reader.result ?? "");
+			resolve(result.split(",")[1] ?? "");
+		};
+		reader.onerror = () => reject(reader.error ?? new Error("Could not read file"));
+		reader.readAsDataURL(blob);
+	});
+}
+
+/** Downscale images larger than 2048 px before sending them to a provider. */
 async function normalizeImageData(
 	data: string,
 	mimeType: string,
@@ -106,15 +143,23 @@ async function normalizeImageData(
 	}
 }
 
-function imageAttachment(name: string, mimeType: string, data: string, path?: string): ComposerAttachment {
+function imageAttachment(
+	id: string,
+	name: string,
+	mimeType: string,
+	bytes: number,
+	size: { width: number; height: number } | undefined,
+	path?: string,
+): ComposerAttachment {
 	return {
-		id: mintAttachmentId(),
+		id,
 		kind: "image",
 		name,
 		path,
 		mimeType,
-		bytes: base64Bytes(data),
-		data,
+		bytes,
+		...(size ? { width: size.width, height: size.height } : {}),
+		status: "ready",
 	};
 }
 
@@ -127,6 +172,8 @@ function textAttachment(name: string, text: string, bytes: number, path?: string
 		mimeType: "text/plain",
 		bytes,
 		text,
+		lines: countLines(text),
+		status: "ready",
 	};
 }
 
@@ -143,7 +190,36 @@ function fileAttachment(
 		path,
 		mimeType,
 		bytes,
+		status: "ready",
 	};
+}
+
+/**
+ * A chip that paints immediately while its payload is being resolved. The
+ * placeholder carries the id the composer will replace it under.
+ */
+export function preparingAttachment(
+	name: string,
+	kind: ComposerAttachmentKind,
+	bytes = 0,
+	path?: string,
+): ComposerAttachment {
+	return {
+		id: mintAttachmentId(),
+		kind,
+		name,
+		path,
+		bytes,
+		status: "preparing",
+	};
+}
+
+/** Kind hint for a path before the bridge has reported its mime type. */
+export function pathKindHint(path: string): ComposerAttachmentKind {
+	const kind = getFileKind(path);
+	if (kind === "image") return "image";
+	if (isTextFile(kind)) return "text";
+	return "file";
 }
 
 /** Load a native path through the desktop bridge. */
@@ -156,9 +232,17 @@ export async function attachmentFromPath(path: string): Promise<ComposerAttachme
 		if (info.size > MAX_IMAGE_BYTES) {
 			throw new Error(`"${name}" is larger than ${formatAttachmentBytes(MAX_IMAGE_BYTES)}.`);
 		}
+		// Transient: the base64 and the decoded bytes are local to this call and
+		// dropped before the record reaches composer state.
 		const file = await readFileBase64(path);
-		const normalized = await normalizeImageData(file.content, file.mimeType || info.mimeType);
-		return imageAttachment(name, normalized.mimeType, normalized.data, path);
+		const mimeType = file.mimeType || info.mimeType;
+		const payload = file.content;
+		const bytes = base64ToBytes(payload);
+		const size = await probeImage(bytes, mimeType);
+		const thumbnail = await createThumbnail(bytes, mimeType);
+		const id = mintAttachmentId();
+		if (thumbnail) cacheThumbnail(id, thumbnail);
+		return imageAttachment(id, name, mimeType, base64ByteLength(payload), size, path);
 	}
 
 	if (isTextFile(kind) && info.size <= MAX_TEXT_FILE_BYTES) {
@@ -174,17 +258,37 @@ export async function attachmentFromPath(path: string): Promise<ComposerAttachme
 	return fileAttachment(name, info.mimeType, info.size, path);
 }
 
-/** Load a browser `File` (dev server / an HTML5 drop when Tauri does not intercept it). */
+export function hasAttachmentBlob(id: string): boolean {
+	return attachmentBlobs.has(id);
+}
+
+export function releaseAttachmentBlob(id: string): void {
+	attachmentBlobs.delete(id);
+}
+
+export function clearAttachmentBlobs(): void {
+	attachmentBlobs.clear();
+}
+
+/** Load a browser `File` (paste, or a drop the native layer did not intercept). */
 export async function attachmentFromFile(file: File): Promise<ComposerAttachment> {
 	const kind = getFileKind(file.name);
 	if (kind === "image" && SUPPORTED_IMAGE_MIME.has(file.type)) {
 		if (file.size > MAX_IMAGE_BYTES) {
 			throw new Error(`"${file.name}" is larger than ${formatAttachmentBytes(MAX_IMAGE_BYTES)}.`);
 		}
-		const dataUrl = await readFileDataUrl(file);
-		const data = dataUrl.split(",")[1] ?? "";
-		const normalized = await normalizeImageData(data, file.type);
-		return imageAttachment(file.name, normalized.mimeType, normalized.data);
+		const size = await probeImage(file, file.type);
+		const thumbnail = await createThumbnail(file, file.type);
+		const attachment = imageAttachment(
+			mintAttachmentId(),
+			file.name,
+			file.type,
+			file.size,
+			size,
+		);
+		attachmentBlobs.set(attachment.id, file);
+		if (thumbnail) cacheThumbnail(attachment.id, thumbnail);
+		return attachment;
 	}
 
 	if (isTextFile(kind) && file.size <= MAX_TEXT_FILE_BYTES) {
@@ -198,15 +302,6 @@ export async function attachmentFromFile(file: File): Promise<ComposerAttachment
 	}
 
 	return fileAttachment(file.name, file.type || "application/octet-stream", file.size);
-}
-
-function readFileDataUrl(file: File): Promise<string> {
-	return new Promise((resolve, reject) => {
-		const reader = new FileReader();
-		reader.onload = () => resolve(String(reader.result ?? ""));
-		reader.onerror = () => reject(reader.error ?? new Error("Could not read file"));
-		reader.readAsDataURL(file);
-	});
 }
 
 function escapeAttribute(value: string): string {
@@ -224,24 +319,68 @@ function fileReferenceBlock(attachment: ComposerAttachment, reason?: string): st
 	return `<file name="${escapeAttribute(label)}" type="${escapeAttribute(type)}" bytes="${attachment.bytes}">[${note}]</file>`;
 }
 
+interface ResolvedImagePayload {
+	data: string;
+	mimeType: string;
+}
+
+/** Read an image's bytes for this turn only. Never retained on the record. */
+async function resolveImagePayload(
+	attachment: ComposerAttachment,
+): Promise<ResolvedImagePayload | undefined> {
+	const mimeType = attachment.mimeType ?? "image/png";
+	if (attachment.path) {
+		try {
+			const file = await readFileBase64(attachment.path);
+			return { data: file.content, mimeType: file.mimeType || mimeType };
+		} catch {
+			return undefined;
+		}
+	}
+	const blob = attachmentBlobs.get(attachment.id);
+	if (!blob) return undefined;
+	try {
+		return { data: await blobToBase64(blob), mimeType: attachment.mimeType ?? blob.type };
+	} catch {
+		return undefined;
+	}
+}
+
 /**
- * Build the prompt text and native image content for the next turn. Inline
- * text is bounded so a dropped 1 MB source file cannot swamp the context.
+ * Build the prompt text and native image content for the next turn. Image
+ * payloads are read here, at send time, and released when this resolves.
+ * Inline text is bounded so a dropped 1 MB source file cannot swamp the
+ * context.
  */
-export function buildAttachmentPrompt(
+export async function buildAttachmentPrompt(
 	text: string,
 	attachments: ComposerAttachment[],
-): { text: string; images: ImageContent[] } {
+): Promise<{ text: string; images: ImageContent[] }> {
 	const images: ImageContent[] = [];
 	const blocks: string[] = [];
 	let remainingInline = MAX_TOTAL_INLINE_TEXT_CHARS;
 
 	for (const attachment of attachments) {
 		const label = attachment.path ?? attachment.name;
-		if (attachment.kind === "image" && attachment.data) {
-			const mimeType = attachment.mimeType ?? "image/png";
-			images.push({ type: "image", mimeType, data: attachment.data });
-			blocks.push(`<file name="${escapeAttribute(label)}" type="${escapeAttribute(mimeType)}"></file>`);
+		if (attachment.kind === "image") {
+			if (attachment.status === "failed") {
+				blocks.push(fileReferenceBlock(attachment, "This image could not be read."));
+				continue;
+			}
+			const payload = await resolveImagePayload(attachment);
+			if (!payload) {
+				blocks.push(fileReferenceBlock(attachment, "This image could not be read."));
+				continue;
+			}
+			const normalized = await normalizeImageData(payload.data, payload.mimeType);
+			if (attachment.width && attachment.height) {
+				rememberImageSize(normalized.mimeType, normalized.data, attachment.bytes, {
+					width: attachment.width,
+					height: attachment.height,
+				});
+			}
+			images.push({ type: "image", mimeType: normalized.mimeType, data: normalized.data });
+			blocks.push(`<file name="${escapeAttribute(label)}" type="${escapeAttribute(normalized.mimeType)}"></file>`);
 			continue;
 		}
 		if (attachment.kind === "text" && attachment.text !== undefined) {
@@ -280,4 +419,32 @@ export function attachmentBudgetError(
 		}
 	}
 	return null;
+}
+
+function fileKindLabel(attachment: ComposerAttachment): string {
+	if (attachment.mimeType && attachment.mimeType !== "application/octet-stream") {
+		const subtype = attachment.mimeType.split("/")[1]?.split(";")[0];
+		if (subtype && subtype !== "octet-stream") return subtype;
+	}
+	return getFileKind(attachment.path ?? attachment.name);
+}
+
+/**
+ * Second line of an attachment chip, in the mono meta role: dimensions and
+ * size for images, size and line count for inline text, file kind for path
+ * references. Pending and failed chips speak for themselves.
+ */
+export function attachmentMetaLine(attachment: ComposerAttachment): string {
+	if (attachment.status === "preparing") return "preparing";
+	if (attachment.status === "failed") return "unavailable";
+	const size = formatAttachmentBytes(attachment.bytes);
+	if (attachment.kind === "image") {
+		const dimensions = formatDimensions(attachment.width, attachment.height);
+		return [dimensions, size].filter(Boolean).join(" · ") || "image";
+	}
+	if (attachment.kind === "text") {
+		const lines = attachment.lines !== undefined ? `${attachment.lines} lines` : undefined;
+		return [size, lines].filter(Boolean).join(" · ");
+	}
+	return [fileKindLabel(attachment), size].filter(Boolean).join(" · ");
 }

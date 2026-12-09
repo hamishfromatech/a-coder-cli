@@ -1513,6 +1513,13 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				return success(id, "fork", { text: result.selectedText, cancelled: result.cancelled, activationId });
 			}
 
+			case "rewind_to_entry": {
+				// Move the leaf inside the current session file (retry / edit from
+				// here), never a new session. The next prompt appends as a sibling.
+				const result = await runtimeHost.rewindToEntry(command.entryId);
+				return success(id, "rewind_to_entry", { text: result.text });
+			}
+
 			case "clone": {
 				const leafId = session.sessionManager.getLeafId();
 				if (!leafId) {

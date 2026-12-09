@@ -154,6 +154,7 @@ fn main() {
 			fs::read_text_file,
 			fs::file_info,
 			fs::read_file_base64,
+			fs::write_file_base64,
 			fs::list_files,
 			fs::list_directory,
 			ide::write_text_file,

@@ -75,7 +75,7 @@ export function ChainStep({
 							}`}
 						/>
 					</span>
-					<span className="min-w-0 flex-1 text-xs leading-5 text-pi-text-muted transition-colors group-hover/cot:text-pi-text">
+					<span className="min-w-0 flex-1 text-xs leading-5 text-pi-text-muted hover-paint group-hover/cot:text-pi-text">
 						{label}
 					</span>
 					{meta && (

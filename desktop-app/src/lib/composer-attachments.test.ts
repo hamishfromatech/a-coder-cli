@@ -2,10 +2,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	attachmentBudgetError,
 	attachmentFromPath,
+	attachmentMetaLine,
 	attachmentName,
 	buildAttachmentPrompt,
+	countLines,
+	preparingAttachment,
 	type ComposerAttachment,
 } from "./composer-attachments";
+import {
+	cacheThumbnail,
+	cachedThumbnailCount,
+	clearThumbnails,
+	evictThumbnail,
+	thumbnailFor,
+} from "./composer-thumbnails";
 import { fileInfo, readFileBase64, readTextFile } from "./rpc";
 
 vi.mock("./rpc", () => ({
@@ -26,7 +36,9 @@ function imageAttachment(overrides: Partial<ComposerAttachment> = {}): ComposerA
 		path: "/tmp/shot.png",
 		mimeType: "image/png",
 		bytes: 4,
-		data: "iVBORw0KGgo=",
+		width: 1024,
+		height: 768,
+		status: "ready",
 		...overrides,
 	};
 }
@@ -34,6 +46,7 @@ function imageAttachment(overrides: Partial<ComposerAttachment> = {}): ComposerA
 describe("composer attachments", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		clearThumbnails();
 	});
 
 	it("extracts a display name from POSIX and Windows paths", () => {
@@ -41,7 +54,8 @@ describe("composer attachments", () => {
 		expect(attachmentName("C:\\Users\\a\\notes.md")).toBe("notes.md");
 	});
 
-	it("inlines text, attaches images, and references binary files", () => {
+	it("inlines text, reads images at send time, and references binary files", async () => {
+		mockedReadFileBase64.mockResolvedValue({ content: "iVBORw0KGgo=", mimeType: "image/png" });
 		const text: ComposerAttachment = {
 			id: "text-1",
 			kind: "text",
@@ -50,6 +64,8 @@ describe("composer attachments", () => {
 			mimeType: "text/plain",
 			bytes: 15,
 			text: "const x = 1;",
+			lines: 1,
+			status: "ready",
 		};
 		const file: ComposerAttachment = {
 			id: "file-1",
@@ -58,9 +74,10 @@ describe("composer attachments", () => {
 			path: "/tmp/manual.pdf",
 			mimeType: "application/pdf",
 			bytes: 2048,
+			status: "ready",
 		};
 
-		const result = buildAttachmentPrompt("Explain these", [imageAttachment(), text, file]);
+		const result = await buildAttachmentPrompt("Explain these", [imageAttachment(), text, file]);
 
 		expect(result.images).toEqual([
 			{ type: "image", mimeType: "image/png", data: "iVBORw0KGgo=" },
@@ -72,7 +89,7 @@ describe("composer attachments", () => {
 		expect(result.text.endsWith("Explain these")).toBe(true);
 	});
 
-	it("falls back to a path reference when inline text exceeds the budget", () => {
+	it("falls back to a path reference when inline text exceeds the budget", async () => {
 		const text: ComposerAttachment = {
 			id: "text-1",
 			kind: "text",
@@ -81,24 +98,17 @@ describe("composer attachments", () => {
 			mimeType: "text/plain",
 			bytes: 500_000,
 			text: "x".repeat(200_000),
+			lines: 1,
+			status: "ready",
 		};
 
-		const result = buildAttachmentPrompt("", [text]);
+		const result = await buildAttachmentPrompt("", [text]);
 
 		expect(result.text).toContain("too large to inline");
 		expect(result.text).not.toContain("\nx".repeat(10));
 	});
 
-	it("loads text-like paths", async () => {
-		mockedFileInfo.mockResolvedValue({ size: 5, mimeType: "application/octet-stream" });
-		mockedReadTextFile.mockResolvedValue("hello");
-
-		const attachment = await attachmentFromPath("/tmp/hello.ts");
-
-		expect(attachment).toMatchObject({ kind: "text", name: "hello.ts", text: "hello" });
-	});
-
-	it("loads supported images through base64", async () => {
+	it("keeps no image payload on the attachment record", async () => {
 		mockedFileInfo.mockResolvedValue({ size: 11, mimeType: "image/png" });
 		mockedReadFileBase64.mockResolvedValue({
 			content: "iVBORw0KGgo=",
@@ -111,8 +121,32 @@ describe("composer attachments", () => {
 			kind: "image",
 			name: "shot.png",
 			mimeType: "image/png",
-			data: "iVBORw0KGgo=",
+			status: "ready",
 		});
+		expect("data" in attachment).toBe(false);
+		expect(attachment.bytes).toBe(8);
+	});
+
+	it("reads the payload only when the prompt is built", async () => {
+		mockedFileInfo.mockResolvedValue({ size: 11, mimeType: "image/png" });
+		mockedReadFileBase64.mockResolvedValue({ content: "AAAA", mimeType: "image/png" });
+		const attachment = await attachmentFromPath("/tmp/shot.png");
+		expect(mockedReadFileBase64).toHaveBeenCalledTimes(1);
+		// The probe path consumes the transient read; building the prompt reads
+		// the file again, and the record still holds no payload.
+		await buildAttachmentPrompt("look", [attachment]);
+		expect(mockedReadFileBase64).toHaveBeenCalledTimes(2);
+		expect("data" in attachment).toBe(false);
+	});
+
+	it("loads text-like paths", async () => {
+		mockedFileInfo.mockResolvedValue({ size: 5, mimeType: "application/octet-stream" });
+		mockedReadTextFile.mockResolvedValue("hello");
+
+		const attachment = await attachmentFromPath("/tmp/hello.ts");
+
+		expect(attachment).toMatchObject({ kind: "text", name: "hello.ts", text: "hello" });
+		expect(attachment.lines).toBe(1);
 	});
 
 	it("keeps large text and binary files as path references", async () => {
@@ -139,5 +173,63 @@ describe("composer attachments", () => {
 				imageAttachment({ id: "dupe", path: "/tmp/shot.png" }),
 			),
 		).toContain("already attached");
+	});
+
+	it("speaks preparing, unavailable, and measured meta lines", () => {
+		expect(attachmentMetaLine(preparingAttachment("shot.png", "image"))).toBe("preparing");
+		expect(
+			attachmentMetaLine({
+				...imageAttachment(),
+				status: "failed",
+				error: "nope",
+			}),
+		).toBe("unavailable");
+		expect(attachmentMetaLine(imageAttachment({ bytes: 412 * 1024 }))).toBe("1024×768 · 412 KB");
+		expect(countLines("a\nb\nc")).toBe(3);
+		expect(
+			attachmentMetaLine({
+				id: "text-1",
+				kind: "text",
+				name: "main.ts",
+				bytes: 12 * 1024,
+				text: "x",
+				lines: 340,
+				status: "ready",
+			}),
+		).toBe("12 KB · 340 lines");
+		expect(
+			attachmentMetaLine({
+				id: "file-1",
+				kind: "file",
+				name: "manual.pdf",
+				mimeType: "application/pdf",
+				bytes: 2048,
+				status: "ready",
+			}),
+		).toBe("pdf · 2 KB");
+	});
+});
+
+describe("composer thumbnail cache", () => {
+	beforeEach(() => {
+		clearThumbnails();
+	});
+
+	it("keeps one bounded preview per attachment and evicts on remove", () => {
+		cacheThumbnail("attachment-1", "data:image/webp;base64,AAAA");
+		cacheThumbnail("attachment-1", "data:image/webp;base64,BBBB");
+		expect(cachedThumbnailCount()).toBe(1);
+		expect(thumbnailFor("attachment-1")).toBe("data:image/webp;base64,BBBB");
+
+		evictThumbnail("attachment-1");
+		expect(thumbnailFor("attachment-1")).toBeUndefined();
+		expect(cachedThumbnailCount()).toBe(0);
+	});
+
+	it("caps the cache so removed chips cannot pin previews", () => {
+		for (let index = 0; index < 40; index++) {
+			cacheThumbnail(`attachment-${index}`, `data:image/webp;base64,${index}`);
+		}
+		expect(cachedThumbnailCount()).toBeLessThanOrEqual(16);
 	});
 });
