@@ -2,11 +2,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	attachmentBudgetError,
 	attachmentFromPath,
+	attachmentFromFile,
 	attachmentMetaLine,
 	attachmentName,
 	buildAttachmentPrompt,
 	countLines,
 	preparingAttachment,
+	resolveAttachmentDataUrl,
 	type ComposerAttachment,
 } from "./composer-attachments";
 import {
@@ -173,6 +175,41 @@ describe("composer attachments", () => {
 				imageAttachment({ id: "dupe", path: "/tmp/shot.png" }),
 			),
 		).toContain("already attached");
+	});
+
+	it("resolves a chip's full-resolution preview on demand, never for the tile", async () => {
+		mockedReadFileBase64.mockResolvedValue({ content: "ORIGINAL", mimeType: "image/png" });
+
+		const url = await resolveAttachmentDataUrl(imageAttachment());
+
+		expect(url).toBe("data:image/png;base64,ORIGINAL");
+		expect(mockedReadFileBase64).toHaveBeenCalledWith("/tmp/shot.png");
+		// Text and failed chips have nothing to preview.
+		expect(
+			await resolveAttachmentDataUrl({
+				id: "text-1",
+				kind: "text",
+				name: "main.ts",
+				mimeType: "text/plain",
+				bytes: 3,
+				text: "abc",
+				lines: 1,
+				status: "ready",
+			}),
+		).toBeUndefined();
+		expect(
+			await resolveAttachmentDataUrl(imageAttachment({ status: "failed" })),
+		).toBeUndefined();
+	});
+
+	it("previews a browser attachment from its retained blob", async () => {
+		const file = new File([new Uint8Array([1, 2, 3])], "paste.png", { type: "image/png" });
+		const attachment = await attachmentFromFile(file);
+		expect(attachment.kind).toBe("image");
+
+		const url = await resolveAttachmentDataUrl(attachment);
+
+		expect(url?.startsWith("data:image/png;base64,")).toBe(true);
 	});
 
 	it("speaks preparing, unavailable, and measured meta lines", () => {

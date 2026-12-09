@@ -21,12 +21,15 @@ import { toast } from "../../stores/toast-store";
  * and it opens a lightbox that paints the original at full resolution.
  */
 
-interface ImageGroupEntry {
-	id: string;
+export interface ImageLightboxEntry {
 	src: string;
 	zoomSrc: string;
 	alt?: string;
 	name?: string;
+}
+
+interface ImageGroupEntry extends ImageLightboxEntry {
+	id: string;
 }
 
 interface ImageGroup {
@@ -171,20 +174,37 @@ function ZoomableImageImpl({
 					</span>
 				</div>
 			</div>
-			{open &&
-				createPortal(
-					<Lightbox
-						entries={entries}
-						startIndex={startIndex}
-						onClose={() => {
-							setOpen(false);
-							openerRef.current?.focus();
-						}}
-					/>,
-					document.body,
-				)}
+			<ImageLightbox
+				open={open}
+				entries={entries}
+				startIndex={startIndex}
+				onClose={() => {
+					setOpen(false);
+					openerRef.current?.focus();
+				}}
+			/>
 		</>
 	);
+}
+
+/**
+ * Controlled lightbox. `ZoomableImage` opens it from the transcript; composer
+ * chips open it directly with their full-resolution original. One lightbox, two
+ * entry points — do not fork it.
+ */
+export function ImageLightbox({
+	open,
+	entries,
+	startIndex = 0,
+	onClose,
+}: {
+	open: boolean;
+	entries: ImageLightboxEntry[];
+	startIndex?: number;
+	onClose: () => void;
+}) {
+	if (!open || entries.length === 0) return null;
+	return createPortal(<Lightbox entries={entries} startIndex={startIndex} onClose={onClose} />, document.body);
 }
 
 function Lightbox({
@@ -192,7 +212,7 @@ function Lightbox({
 	startIndex,
 	onClose,
 }: {
-	entries: ImageGroupEntry[];
+	entries: ImageLightboxEntry[];
 	startIndex: number;
 	onClose: () => void;
 }) {

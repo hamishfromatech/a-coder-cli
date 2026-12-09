@@ -98,16 +98,18 @@ function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> {
 	return bytes;
 }
 
-function blobToBase64(blob: Blob): Promise<string> {
+function readBlobAsDataUrl(blob: Blob): Promise<string> {
 	return new Promise((resolve, reject) => {
 		const reader = new FileReader();
-		reader.onload = () => {
-			const result = String(reader.result ?? "");
-			resolve(result.split(",")[1] ?? "");
-		};
+		reader.onload = () => resolve(String(reader.result ?? ""));
 		reader.onerror = () => reject(reader.error ?? new Error("Could not read file"));
 		reader.readAsDataURL(blob);
 	});
+}
+
+async function blobToBase64(blob: Blob): Promise<string> {
+	const dataUrl = await readBlobAsDataUrl(blob);
+	return dataUrl.split(",")[1] ?? "";
 }
 
 /** Downscale images larger than 2048 px before sending them to a provider. */
@@ -256,6 +258,33 @@ export async function attachmentFromPath(path: string): Promise<ComposerAttachme
 	}
 
 	return fileAttachment(name, info.mimeType, info.size, path);
+}
+
+/**
+ * Full-resolution data URL for a chip's lightbox and save action. Reads the
+ * original once, on demand: the path for a native attachment, the retained
+ * blob for a pasted/browser one. Never used to paint the 36px tile.
+ */
+export async function resolveAttachmentDataUrl(
+	attachment: ComposerAttachment,
+): Promise<string | undefined> {
+	if (attachment.kind !== "image" || attachment.status === "failed") return undefined;
+	const mimeType = attachment.mimeType ?? "image/png";
+	if (attachment.path) {
+		try {
+			const file = await readFileBase64(attachment.path);
+			return `data:${file.mimeType || mimeType};base64,${file.content}`;
+		} catch {
+			return undefined;
+		}
+	}
+	const blob = attachmentBlobs.get(attachment.id);
+	if (!blob) return undefined;
+	try {
+		return await readBlobAsDataUrl(blob);
+	} catch {
+		return undefined;
+	}
 }
 
 export function hasAttachmentBlob(id: string): boolean {

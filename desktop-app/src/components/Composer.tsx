@@ -1,8 +1,5 @@
 import {
 	CornerDownLeft,
-	File as FileIcon,
-	FileText,
-	Image as ImageIcon,
 	Loader2,
 	Mic,
 	Paperclip,
@@ -34,12 +31,10 @@ import { triggerHaptic } from "../lib/haptics";
 import { abortRun } from "../lib/session-abort";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { getFileKind } from "../lib/files";
 import {
 	attachmentBudgetError,
 	attachmentFromFile,
 	attachmentFromPath,
-	attachmentMetaLine,
 	buildAttachmentPrompt,
 	FILE_ATTACHMENT_MIME,
 	pathKindHint,
@@ -47,7 +42,7 @@ import {
 	releaseAttachmentBlob,
 	type ComposerAttachment,
 } from "../lib/composer-attachments";
-import { evictThumbnail, thumbnailFor } from "../lib/composer-thumbnails";
+import { evictThumbnail } from "../lib/composer-thumbnails";
 import {
 	BUILTIN_COMMANDS,
 	filterSlashEntries,
@@ -59,6 +54,7 @@ import { CommandPalette } from "./panels/CommandPalette";
 import { QueuePanel } from "./QueuePanel";
 import { ExtensionWidgets } from "./ExtensionWidgets";
 import { Autocomplete } from "./Autocomplete";
+import { AttachmentChip } from "./AttachmentChip";
 import { ComposerBreadcrumb } from "./ComposerBreadcrumb";
 import { ComposerPills } from "./ComposerPills";
 import { Button } from "./ui/Button";
@@ -910,103 +906,18 @@ export function Composer() {
 			{/* Attachments: specimen labels, not bubbles. */}
 			{attachments.length > 0 && (
 				<div role="list" className="flex flex-wrap gap-2 px-1 pt-2">
-					{attachments.map((attachment) => {
-						const kind = getFileKind(attachment.path ?? attachment.name);
-						const FileTypeIcon =
-							attachment.kind === "image"
-								? ImageIcon
-								: kind === "code" ||
-									  kind === "markdown" ||
-									  kind === "mermaid" ||
-									  kind === "html" ||
-									  kind === "csv" ||
-									  kind === "svg"
-									? FileText
-									: FileIcon;
-						const thumbnail = thumbnailFor(attachment.id);
-						const status = attachment.status;
-						const label = attachment.path ?? attachment.name;
-						return (
-							<div key={attachment.id} role="listitem" className="max-w-56">
-								<Tip
-									placement="control"
-									content={
-										<span className="break-all">
-											{label}
-											{attachment.error ? ` — ${attachment.error}` : ""}
-										</span>
-									}
-								>
-									<div
-										className={`group relative flex w-fit max-w-56 items-center gap-2 rounded-pi-sm border bg-pi-surface px-2 py-1.5 hover-paint hover:border-pi-accent/40 hover:bg-pi-surface-raised ${
-											status === "failed" ? "border-pi-error/50" : "border-pi-border"
-										}`}
-									>
-										<button
-											type="button"
-											onClick={() => revealAttachment(attachment)}
-											disabled={!attachment.path}
-											tabIndex={attachment.path ? 0 : -1}
-											aria-label={`Reveal ${attachment.name} in file manager`}
-											className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-pi-xs border border-pi-border bg-pi-surface-raised focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default"
-										>
-											{thumbnail ? (
-												<img
-													src={thumbnail}
-													alt=""
-													draggable={false}
-													className="h-full w-full object-cover"
-												/>
-											) : (
-												<FileTypeIcon
-													aria-hidden
-													className="h-4 w-4 text-pi-text-muted"
-												/>
-											)}
-										</button>
-										<div className="min-w-0 flex-1">
-											<div className="truncate text-[12px] text-pi-text-secondary">
-												{attachment.name}
-											</div>
-											<div
-												className={`pi-meta mt-0.5 truncate ${
-													status === "failed" ? "text-pi-error" : "text-pi-text-faint"
-												}`}
-											>
-												{attachmentMetaLine(attachment)}
-											</div>
-										</div>
-										{status !== "ready" && (
-											<span
-												aria-hidden
-												className="pi-media-progress"
-												data-state={status === "failed" ? "failed" : "pending"}
-											/>
-										)}
-										{/* Remove affordance: a corner bracket, not a floating circle. */}
-										<button
-											ref={(node) => {
-												if (node) chipRemoveRefs.current.set(attachment.id, node);
-											}}
-											type="button"
-											onClick={() => removeAttachment(attachment.id)}
-											aria-label={`Remove ${attachment.name}`}
-											className="absolute -right-px -top-px h-[18px] w-[18px] rounded-pi-xs opacity-0 transition-opacity focus-visible:shadow-focus focus-visible:opacity-100 group-hover:opacity-100"
-										>
-											<span
-												aria-hidden
-												className="absolute right-[3px] top-0 h-[6px] w-px bg-pi-text-muted"
-											/>
-											<span
-												aria-hidden
-												className="absolute right-0 top-[3px] h-px w-[6px] bg-pi-text-muted"
-											/>
-										</button>
-									</div>
-								</Tip>
-							</div>
-						);
-					})}
+					{attachments.map((attachment) => (
+						<div key={attachment.id} role="listitem" className="max-w-56">
+							<AttachmentChip
+								attachment={attachment}
+								onRemove={(item) => removeAttachment(item.id)}
+								onReveal={revealAttachment}
+								removeButtonRef={(node) => {
+									if (node) chipRemoveRefs.current.set(attachment.id, node);
+								}}
+							/>
+						</div>
+					))}
 				</div>
 			)}
 
