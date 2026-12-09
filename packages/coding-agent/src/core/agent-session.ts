@@ -148,6 +148,7 @@ import {
 	freezeMcpGate,
 	selectAllMcpServers,
 } from "./mcp/gate.ts";
+import { firstClassToolPrefix, gatewayToolName } from "./mcp/inline-extension.ts";
 import { decideMcpTriage } from "./mcp/triage.ts";
 import {
 	AUTO_MODE_SAFE_TOOL_NAMES,
@@ -195,6 +196,7 @@ import { allToolNames, createAllToolDefinitions, createTool, type ToolName } fro
 import type { PlanExitDecision } from "./tools/plan-mode.ts";
 import { createSendMessageTool } from "./tools/teams.ts";
 import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
+import type { McpServerLoadOutcome } from "./tools/tool-search.ts";
 import { shouldReuseVerdict, TriageCache, type TriageVerdict, verdictKeywords } from "./triage-cache.ts";
 import { createAgentWorktree, hasWorktreeChanges, removeAgentWorktree, type WorktreeInfo } from "./worktree.ts";
 
@@ -2407,19 +2409,25 @@ export class AgentSession {
 	 * way past it: releasing a server costs the next request a re-prefill, which
 	 * is why the model asks rather than the harness guessing.
 	 */
-	private async _loadMcpServerTools(serverName: string): Promise<number | undefined> {
+	private async _loadMcpServerTools(serverName: string): Promise<McpServerLoadOutcome | undefined> {
 		const gate = this.resourceLoader.getMcpToolGate?.();
 		if (!gate) return undefined;
-		// Count this server's own tools: a delta is 0 when they were already
-		// attached, which reads as "nothing happened" instead of "already there".
-		const countServerTools = (): number =>
-			[...this._toolRegistry.keys()].filter((name) => name.startsWith(`mcp__${serverName}__`)).length;
 		forceMcpServer(gate, serverName);
 		// A deliberate load gets a longer window than the prompt build: the model
 		// asked for this server, so waiting beats reporting an empty hand.
 		await awaitMcpServersSettled(gate, [serverName], AgentSession.MCP_LOAD_TIMEOUT_MS);
 		this.rebuildSystemPrompt();
-		return countServerTools();
+		// A server above MAX_FIRST_CLASS_TOOLS registers one gateway stub and no
+		// first-class tools, so counting `mcp__<server>__*` alone reported it as
+		// unreachable while its gateway sat in the tool list.
+		const names = [...this._toolRegistry.keys()];
+		const prefix = firstClassToolPrefix(serverName);
+		const gatewayTool = gatewayToolName(serverName);
+		return {
+			firstClass: names.filter((name) => name.startsWith(prefix)).length,
+			...(names.includes(gatewayTool) ? { gatewayTool } : {}),
+			timedOut: !gate.settled.has(serverName),
+		};
 	}
 
 	/**

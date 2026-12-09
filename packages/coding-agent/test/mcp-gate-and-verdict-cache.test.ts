@@ -30,7 +30,7 @@ describe("MCP tool gate", () => {
 		expect(registered).toEqual(["browser"]);
 	});
 
-	it("drops a registration that arrives after the freeze", () => {
+	it("holds a registration that arrives after the freeze", () => {
 		const gate = createMcpToolGate();
 		applyMcpSelection(gate, ["browser"]);
 		freezeMcpGate(gate);
@@ -38,6 +38,19 @@ describe("MCP tool gate", () => {
 		// The server was selected, but discovery finished after the prompt was built.
 		offerMcpServerTools(gate, "browser", () => registered.push("browser"));
 		expect(registered).toEqual([]);
+	});
+
+	it("attaches a server the selection skipped when it is forced", () => {
+		const gate = createMcpToolGate([{ name: "browser" }, { name: "scheduler" }] as never);
+		const registered: string[] = [];
+		offerMcpServerTools(gate, "browser", () => registered.push("browser"));
+		offerMcpServerTools(gate, "scheduler", () => registered.push("scheduler"));
+		applyMcpSelection(gate, ["browser"]);
+		expect(registered).toEqual(["browser"]);
+		// This is the tool_search / /mcp reconnect path: the server was not in the
+		// request, and its registration must still be there to release.
+		forceMcpServer(gate, "scheduler");
+		expect(registered).toEqual(["browser", "scheduler"]);
 	});
 
 	it("lets an explicit reconnect past the freeze", () => {

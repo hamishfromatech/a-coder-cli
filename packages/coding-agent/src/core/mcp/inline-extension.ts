@@ -68,11 +68,21 @@ function sanitizeNamePart(part: string): string {
 	return sanitized.length > 0 ? sanitized : "tool";
 }
 
+/** Registry prefix for a server's first-class tools, e.g. `mcp__chrome-devtools__`. */
+export function firstClassToolPrefix(serverName: string): string {
+	return `mcp__${sanitizeNamePart(serverName)}__`;
+}
+
 /** First-class agent-tool name for a discovered MCP tool, e.g. mcp__chrome-devtools__navigate_page. */
 export function firstClassToolName(serverName: string, toolName: string): string {
-	const name = `mcp__${sanitizeNamePart(serverName)}__${sanitizeNamePart(toolName)}`;
+	const name = `${firstClassToolPrefix(serverName)}${sanitizeNamePart(toolName)}`;
 	// Anthropic caps tool names at 128 chars; trim the composite name if needed.
 	return name.length > 128 ? name.slice(0, 128) : name;
+}
+
+/** The gateway stub registered in place of first-class tools, e.g. `mcp_trypost`. */
+export function gatewayToolName(serverName: string): string {
+	return `mcp_${serverName}`;
 }
 
 /** Names of properties the tool's input schema marks as required. */
@@ -295,7 +305,7 @@ export function createMcpExtensionFactory(options: McpExtensionFactoryOptions): 
 			const registerGatewayStub = (toolCount: number): void => {
 				try {
 					pi.registerTool({
-						name: `mcp_${client.serverName}`,
+						name: gatewayToolName(client.serverName),
 						label: `MCP: ${client.serverName}`,
 						description:
 							`Gateway to MCP server "${client.serverName}", which exposes ${toolCount} tools — too many to ` +

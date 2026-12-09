@@ -15,7 +15,7 @@ describe("tool_search", () => {
 			getServers: () => servers,
 			loadServer: async (name) => {
 				loaded.push(name);
-				return 7;
+				return { firstClass: 7, timedOut: false };
 			},
 		});
 		const result = (await tool.execute(
@@ -37,7 +37,7 @@ describe("tool_search", () => {
 			getServers: () => servers,
 			loadServer: async (name) => {
 				loaded.push(name);
-				return 1;
+				return { firstClass: 1, timedOut: false };
 			},
 		});
 		await tool.execute(
@@ -50,10 +50,10 @@ describe("tool_search", () => {
 		expect(loaded).toEqual([]);
 	});
 
-	it("reports a server that has no tools", async () => {
+	it("reports a server that registered nothing", async () => {
 		const tool = createToolSearchToolDefinition({
 			getServers: () => servers,
-			loadServer: async () => 0,
+			loadServer: async () => ({ firstClass: 0, timedOut: false }),
 		});
 		const result = (await tool.execute(
 			"call-5",
@@ -64,7 +64,39 @@ describe("tool_search", () => {
 		)) as {
 			content: Array<{ text: string }>;
 		};
-		expect(result.content[0]?.text).toContain("has no tools available");
+		expect(result.content[0]?.text).toContain("is configured but registered no tools");
+	});
+
+	it("reports a gateway-attached server as attached, not as a failed connection", async () => {
+		const tool = createToolSearchToolDefinition({
+			getServers: () => servers,
+			loadServer: async () => ({ firstClass: 0, gatewayTool: "mcp_trypost", timedOut: false }),
+		});
+		const result = (await tool.execute(
+			"call-7",
+			{ query: "post to facebook" } as never,
+			undefined,
+			undefined,
+			undefined as never,
+		)) as { content: Array<{ text: string }> };
+		expect(result.content[0]?.text).toContain("Attached trypost as a gateway");
+		expect(result.content[0]?.text).toContain("mcp_trypost");
+		expect(result.content[0]?.text).not.toContain("connection may have failed");
+	});
+
+	it("says to retry when the server had not settled", async () => {
+		const tool = createToolSearchToolDefinition({
+			getServers: () => servers,
+			loadServer: async () => ({ firstClass: 0, timedOut: true }),
+		});
+		const result = (await tool.execute(
+			"call-8",
+			{ query: "post to facebook" } as never,
+			undefined,
+			undefined,
+			undefined as never,
+		)) as { content: Array<{ text: string }> };
+		expect(result.content[0]?.text).toContain("still connecting");
 	});
 
 	it("says what is connected when nothing matches", async () => {
@@ -92,7 +124,7 @@ describe("tool_search", () => {
 						"Drive the user's real Chrome browser: open pages, read threads, click, type and send replies.",
 				},
 			],
-			loadServer: async () => 3,
+			loadServer: async () => ({ firstClass: 3, timedOut: false }),
 		});
 		const result = (await tool.execute(
 			"call-6",

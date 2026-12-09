@@ -44,11 +44,25 @@ export interface McpServerSummary {
 	disabled?: boolean;
 }
 
+/** What a server actually registered when it was attached. */
+export interface McpServerLoadOutcome {
+	/** Tools registered first-class, as `mcp__<server>__<tool>`. */
+	firstClass: number;
+	/**
+	 * Set when the server is attached through its `mcp_<server>` gateway stub
+	 * instead. Servers above `MAX_FIRST_CLASS_TOOLS` register the stub and no
+	 * first-class tools, so a first-class count alone reads as "nothing here".
+	 */
+	gatewayTool?: string;
+	/** True when discovery had not finished before the load window expired. */
+	timedOut: boolean;
+}
+
 export interface ToolSearchToolOptions {
 	/** Every configured server, so an unadvertised one can still be found. */
 	getServers: () => McpServerSummary[];
-	/** Attach one server's tools now; resolves with how many registered. */
-	loadServer?: (serverName: string) => Promise<number | undefined>;
+	/** Attach one server's tools now; resolves with what registered. */
+	loadServer?: (serverName: string) => Promise<McpServerLoadOutcome | undefined>;
 }
 
 const DEFAULT_LIMIT = 3;
@@ -92,13 +106,21 @@ export function createToolSearchToolDefinition(
 			const best = matches[0].item.name;
 			const shouldLoad = params.load !== false;
 			let loaded: string | undefined;
+			let outcome: McpServerLoadOutcome | undefined;
 			if (shouldLoad && options.loadServer) {
-				const count = await options.loadServer(best);
-				if (count !== undefined) {
-					loaded =
-						count > 0
-							? `Attached ${count} tool${count === 1 ? "" : "s"} from ${best}.`
-							: `${best} has no tools available (its connection may have failed).`;
+				outcome = await options.loadServer(best);
+				if (outcome !== undefined) {
+					if (outcome.firstClass > 0) {
+						loaded = `Attached ${outcome.firstClass} tool${outcome.firstClass === 1 ? "" : "s"} from ${best}.`;
+					} else if (outcome.gatewayTool) {
+						loaded =
+							`Attached ${best} as a gateway — it exposes more tools than fit in the tool list, so ` +
+							`call ${outcome.gatewayTool} with { "tool": <name>, "arguments": { ... } }.`;
+					} else if (outcome.timedOut) {
+						loaded = `${best} is still connecting and attached nothing yet; search again to retry.`;
+					} else {
+						loaded = `${best} is configured but registered no tools.`;
+					}
 				}
 			}
 
@@ -114,7 +136,11 @@ export function createToolSearchToolDefinition(
 				.join("\n");
 			return {
 				content: [{ type: "text" as const, text }],
-				details: { matches: matches.map((match) => match.item.name), ...(loaded ? { loaded: best } : {}) },
+				details: {
+					matches: matches.map((match) => match.item.name),
+					...(loaded ? { loaded: best } : {}),
+					...(outcome ? { outcome } : {}),
+				},
 			};
 		},
 	};
