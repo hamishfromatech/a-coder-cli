@@ -63,6 +63,7 @@ import { ThemePicker } from "./panels/widgets/ThemePicker";
 import { ChatTextSizeSection } from "./panels/widgets/ChatTextSizeSection";
 import { InterfaceModeSection } from "./panels/widgets/InterfaceModeSection";
 import { KeepAwakeSection } from "./panels/widgets/KeepAwakeSection";
+import { DependencyCheckSection } from "./panels/widgets/DependencyCheckSection";
 import { AutoContinueSection } from "./panels/widgets/AutoContinueSection";
 import { ThinkingPresetPicker } from "./panels/widgets/ThinkingPresetPicker";
 import { ModelsPicker } from "./panels/widgets/ModelsPicker";
@@ -627,6 +628,8 @@ function renderCustom(
 			return <CompletionSoundPicker />;
 		case "onboardingTour":
 			return <Button variant="secondary" size="md" onClick={() => replayOnboarding()}>Start guided tour</Button>;
+		case "dependencyCheck":
+			return <DependencyCheckSection />;
 		case "computerUse":
 			return <ComputerUseWidget value={value} onChange={onChange} />;
 		case "browserSettings":

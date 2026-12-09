@@ -5,6 +5,7 @@ mod bench;
 mod bootstrap;
 mod browser;
 mod cli;
+mod deps;
 mod fs;
 mod git;
 mod ide;
@@ -115,6 +116,11 @@ fn main() {
 			browser::agentserver::browser_set_permission_mode,
 			cli::get_initial_workspace,
 			bootstrap::bootstrap_cli,
+			deps::ensure_dependencies,
+			deps::dependencies_status,
+			deps::install_xcode_command_line_tools,
+			deps::dependencies_notices,
+			deps::dependency_license,
 			bench::bench_list_tasks,
 			bench::bench_scaffold,
 			bench::bench_start,

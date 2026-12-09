@@ -26,6 +26,7 @@ import type {
 	WorkingIndicatorOptions,
 } from "../../core/extensions/index.ts";
 import { getMcpAppCatalog } from "../../core/mcp/builtin-app-servers.ts";
+import { getBusinessMcpCatalog } from "../../core/mcp/builtin-business-servers.ts";
 import { reconnectMcpServer } from "../../core/mcp/inline-extension.ts";
 import { clearMcpOAuth, startMcpOAuthFlow } from "../../core/mcp/oauth.ts";
 import { getMcpServerStates } from "../../core/mcp/status-store.ts";
@@ -1190,7 +1191,11 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 			}
 
 			case "mcp_catalog": {
-				return success(id, "mcp_catalog", { servers: getMcpAppCatalog() });
+				// App integrations and the vendored business servers share the
+				// desktop catalogue surface; the latter are catalogue-only.
+				return success(id, "mcp_catalog", {
+					servers: [...getMcpAppCatalog(), ...getBusinessMcpCatalog()],
+				});
 			}
 
 			case "reload": {

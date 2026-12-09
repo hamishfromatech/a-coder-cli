@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::process::Command;
 
 use serde::Serialize;
 
@@ -45,7 +44,8 @@ pub fn git_status(cwd: String) -> Result<GitStatus, String> {
 		return Err(format!("Directory does not exist: {cwd}"));
 	}
 
-	let output = Command::new("git")
+	let output = crate::deps::command_for(crate::deps::TOOL_GIT)
+		.map_err(|e| e.to_string())?
 		.args([
 			"status",
 			"--porcelain=v1",
@@ -54,13 +54,13 @@ pub fn git_status(cwd: String) -> Result<GitStatus, String> {
 		])
 		.current_dir(cwd_path)
 		.output()
-		.map_err(|e| format!("Failed to invoke git: {e}. Is git installed and on PATH?"))?;
+		.map_err(|e| format!("Git could not be started: {e}"))?;
 
 	if !output.status.success() {
 		let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
 		// An empty stderr with non-zero status usually means not a git repo.
 		if stderr.is_empty() {
-			return Err("Not a git repository (or no git binary on PATH)".to_string());
+			return Err("This folder is not a git repository.".to_string());
 		}
 		return Err(stderr);
 	}
@@ -83,11 +83,12 @@ pub fn git_file_content(cwd: String, path: String, rev: String) -> Result<Option
 	} else {
 		format!("HEAD:{path}")
 	};
-	let output = Command::new("git")
+	let output = crate::deps::command_for(crate::deps::TOOL_GIT)
+		.map_err(|e| e.to_string())?
 		.args(["show", &spec])
 		.current_dir(cwd_path)
 		.output()
-		.map_err(|e| format!("Failed to invoke git: {e}. Is git installed and on PATH?"))?;
+		.map_err(|e| format!("Git could not be started: {e}"))?;
 	if !output.status.success() {
 		// New file (index) or deleted file (HEAD): no blob, not an error.
 		return Ok(None);
@@ -112,11 +113,12 @@ pub fn git_diff(cwd: String, path: String, staged: bool) -> Result<String, Strin
 	args.push("--");
 	args.push(&path);
 
-	let output = Command::new("git")
+	let output = crate::deps::command_for(crate::deps::TOOL_GIT)
+		.map_err(|e| e.to_string())?
 		.args(&args)
 		.current_dir(cwd_path)
 		.output()
-		.map_err(|e| format!("Failed to invoke git: {e}"))?;
+		.map_err(|e| format!("Git could not be started: {e}"))?;
 
 	if !output.status.success() {
 		let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -252,11 +254,12 @@ fn map_status(code: char) -> Option<FileStatus> {
 }
 
 fn run_git(cwd: &Path, args: &[&str]) -> Result<String, String> {
-	let output = Command::new("git")
+	let output = crate::deps::command_for(crate::deps::TOOL_GIT)
+		.map_err(|e| e.to_string())?
 		.args(args)
 		.current_dir(cwd)
 		.output()
-		.map_err(|e| format!("Failed to invoke git: {e}. Is git installed and on PATH?"))?;
+		.map_err(|e| format!("Git could not be started: {e}"))?;
 	if !output.status.success() {
 		let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
 		if stderr.is_empty() {

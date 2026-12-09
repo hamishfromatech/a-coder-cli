@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Bell, ChevronDown, ChevronRight, ChevronsUpDown, GitBranch, Plus, Settings, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { initDesktopAnalytics } from "./lib/analytics";
 import { toggleHud } from "./lib/hud";
@@ -81,6 +82,9 @@ import { UpdateModal } from "./components/UpdateModal";
 import { ApprovalModal } from "./components/panels/ApprovalModal";
 import { ApprovalCardStack } from "./components/ApprovalCardStack";
 import { ConnectingOverlay } from "./components/ConnectingOverlay";
+import { DependencySetup } from "./components/DependencySetup";
+import { missingRequired, useDepsStore } from "./stores/deps-store";
+import { notice } from "./stores/notice-store";
 import { useShallow } from "zustand/react/shallow";
 import { HISTORY_PAGE_SIZE } from "./lib/history";
 import { setCachedSessionMessages } from "./lib/session-cache";
@@ -143,6 +147,10 @@ export default function App() {
 	// Gate first connect on the initial-workspace lookup so a `pi --desktop`
 	// launch preselects the terminal's folder before the engine boots.
 	const [bootReady, setBootReady] = useState(false);
+	// First-launch dependency staging (bundled git/shell/gh). Kept separate from
+	// bootReady because it also runs on warm launches as a fast marker check.
+	const [depsReady, setDepsReady] = useState(false);
+	const markDepsReady = useCallback(() => setDepsReady(true), []);
 	const unlistenRef = useRef<(() => void) | null>(null);
 	const switchProjectRef = useRef<(path: string) => void>(() => {});
 	const loadingHistoryRef = useRef(false);
@@ -749,6 +757,7 @@ export default function App() {
 		async function bootstrap() {
 			if (cancelled) return;
 			if (!bootReady) return; // Wait for the initial-workspace lookup
+			if (!depsReady) return; // Wait for bundled-tool verification
 			if (showOnboarding) return; // Wait for onboarding to complete
 			const current = useWorkspaceStore.getState().current;
 			const startCwd = reopenLastProject ? (current || FALLBACK_CWD) : FALLBACK_CWD;
@@ -767,7 +776,7 @@ export default function App() {
 			unlistenRef.current?.();
 			rpc.disconnect().catch(() => {});
 		};
-	}, [connectEngine, showOnboarding, reopenLastProject, bootReady]);
+	}, [connectEngine, showOnboarding, reopenLastProject, bootReady, depsReady]);
 
 	// Listen for native menu actions.
 	useEffect(() => {
@@ -1398,13 +1407,52 @@ export default function App() {
 		};
 	}, [sessionList, statsState]);
 
-	if (!bootReady) {
+	// Missing tools degrade features, they never block a chat. Surface what is
+	// unavailable once per launch with a path to the recovery action.
+	useEffect(() => {
+		if (!depsReady) return;
+		const report = useDepsStore.getState().report;
+		const missing = missingRequired(report);
+		if (missing.length === 0) return;
+		const gitMissing = missing.find((tool) => tool.id === "git");
+		const canInstallTools = gitMissing?.fix === "xcodeCommandLineTools";
+		notice({
+			id: "dependencies-missing",
+			title:
+				missing.length === 1
+					? `${missing[0].label} isn't available`
+					: "Some built-in tools aren't available",
+			message: `Chatting still works. These won't: ${missing
+				.map((tool) => tool.blocks.toLowerCase().replace(/\.$/, ""))
+				.join("; ")}.`,
+			tone: "warning",
+			action: canInstallTools
+				? {
+						label: "Install Command Line Tools",
+						onSelect: () => {
+							void invoke("install_xcode_command_line_tools").catch((error) => {
+								console.error("Command Line Tools install failed", error);
+							});
+						},
+					}
+				: {
+						label: "Open settings",
+						onSelect: () => {
+							window.location.hash = "general";
+							setShowSettings(true);
+						},
+					},
+		});
+	}, [depsReady]);
+
+	if (!bootReady || !depsReady) {
 		return (
 			<div className="flex h-full w-full items-center justify-center bg-pi-bg text-pi-text">
 				<div className="flex flex-col items-center gap-3">
 					<Loader className="size-8" />
 					<p className="text-sm text-pi-muted">Starting A-Coder Desktop…</p>
 				</div>
+				{!depsReady ? <DependencySetup onDone={markDepsReady} /> : null}
 			</div>
 		);
 	}

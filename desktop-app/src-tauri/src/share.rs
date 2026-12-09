@@ -1,5 +1,3 @@
-use std::process::Command;
-
 use serde::{Deserialize, Serialize};
 
 /// Arguments for sharing a session file as a secret GitHub gist.
@@ -16,25 +14,18 @@ pub struct ShareGistResult {
 	pub url: String,
 }
 
-/// Share a file as a GitHub gist using the `gh` CLI. Requires `gh` on PATH and
-/// an authenticated GitHub account (`gh auth login`).
+/// Share a file as a GitHub gist using the `gh` CLI. Resolves the bundled copy
+/// first, then a system install; either way the account must be authenticated
+/// (`gh auth login`).
 #[tauri::command]
 pub async fn share_session_gist(args: ShareGistArgs) -> Result<ShareGistResult, String> {
-	// Validate gh is available before attempting the upload so we can return a
-	// helpful error message instead of a raw spawn failure.
-	let which = Command::new("which").arg("gh").output();
-	let gh_missing = match which {
-		Ok(out) => !out.status.success() || out.stdout.is_empty(),
-		Err(_) => true,
-	};
-	if gh_missing {
-		return Err(
-			"GitHub CLI (`gh`) not found on PATH. Install it and run `gh auth login` to share sessions."
-				.to_string(),
-		);
-	}
-
-	let mut cmd = Command::new("gh");
+	// Resolve through the bundled-first helper so a vendored gh works without
+	// the user installing it. A missing gh is an actionable, friendly error.
+	let mut cmd = crate::deps::command_for(crate::deps::TOOL_GH).map_err(|e| {
+		format!(
+			"{e} Sharing sessions also needs a signed-in GitHub account — run `gh auth login` after installing it."
+		)
+	})?;
 	cmd.arg("gist").arg("create").arg(&args.path);
 	if args.public.unwrap_or(false) {
 		cmd.arg("--public");

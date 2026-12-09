@@ -1,2 +1,5 @@
 engine.tar.gz
 engine.version
+deps/
+business-mcp-servers/
+business-mcp-servers.version

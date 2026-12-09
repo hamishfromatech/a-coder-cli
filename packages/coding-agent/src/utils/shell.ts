@@ -73,8 +73,17 @@ export function getShellConfig(customShellPath?: string): ShellConfig {
 		throw new Error(`Custom shell path not found: ${customShellPath}`);
 	}
 
+	// 2. Desktop-bundled shell. The desktop app stages its own bash and points
+	// the engine at it; prefer that over a system Git for Windows so a broken
+	// or outdated install cannot break the app. An explicit shellPath above
+	// still wins because it is a deliberate user choice.
+	const bundledShell = process.env.A_CODER_BUNDLED_BASH;
+	if (bundledShell && existsSync(bundledShell)) {
+		return getBashShellConfig(bundledShell);
+	}
+
 	if (process.platform === "win32") {
-		// 2. Try Git Bash in known locations
+		// 3. Try Git Bash in known locations
 		const paths: string[] = [];
 		const programFiles = process.env.ProgramFiles;
 		if (programFiles) {
@@ -91,7 +100,7 @@ export function getShellConfig(customShellPath?: string): ShellConfig {
 			}
 		}
 
-		// 3. Fallback: search bash.exe on PATH (Cygwin, MSYS2, WSL, etc.)
+		// 4. Fallback: search bash.exe on PATH (Cygwin, MSYS2, WSL, etc.)
 		const bashOnPath = findBashOnPath();
 		if (bashOnPath) {
 			return getBashShellConfig(bashOnPath);

@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
 import { useEffect, useRef, useState } from "react";
 import { useSessionStore } from "../stores/session-store";
+import { missingRequired, useDepsStore, type DependencyReport, type ToolStatus } from "../stores/deps-store";
 import { triggerHaptic } from "../lib/haptics";
 import { Button } from "./ui/Button";
 import { ErrorState } from "./ui/ErrorState";
@@ -130,10 +131,33 @@ export function ConnectingOverlay({ pickerOpen = false }: { pickerOpen?: boolean
 }
 
 function BootFailureCard({ message }: { message: string }) {
+	const storedReport = useDepsStore((s) => s.report);
+	const [report, setReport] = useState<DependencyReport | null>(storedReport);
 	const [bootstrapping, setBootstrapping] = useState(false);
+	const [repairing, setRepairing] = useState(false);
+	const [waitingForXcode, setWaitingForXcode] = useState(false);
 	const [bootstrapError, setBootstrapError] = useState<string | null>(null);
 	const needsEngine = message.toLowerCase().includes("not found in path");
 	const autoStartedRef = useRef(false);
+
+	// Ask the Rust side what is actually missing. This is the authoritative
+	// answer; the error string above may be a downstream symptom.
+	useEffect(() => {
+		if (storedReport) {
+			setReport(storedReport);
+			return;
+		}
+		void invoke<DependencyReport>("dependencies_status")
+			.then(setReport)
+			.catch(() => {
+				/* the card still has Retry */
+			});
+	}, [storedReport]);
+
+	const missing = missingRequired(report);
+	const hasMissing = missing.length > 0;
+	const needsXcode = missing.some((tool) => tool.fix === "xcodeCommandLineTools");
+	const needsRestage = missing.some((tool) => tool.fix === "restage");
 
 	const pickWorkspace = async () => {
 		try {
@@ -163,15 +187,132 @@ function BootFailureCard({ message }: { message: string }) {
 		}
 	};
 
-	// Fully automatic first-install bootstrap: when the engine is missing, start
-	// the install without waiting for a click. The buttons below remain as the
-	// fallback if the automatic install fails.
+	const repairTools = async () => {
+		setRepairing(true);
+		setBootstrapError(null);
+		try {
+			const next = await invoke<DependencyReport>("ensure_dependencies", { force: true });
+			setReport(next);
+			useDepsStore.getState().setReport(next);
+			triggerHaptic("crisp");
+			if (missingRequired(next).length === 0) window.location.reload();
+			else setBootstrapError("The bundled tools still could not be repaired.");
+		} catch (e) {
+			setBootstrapError(typeof e === "string" ? e : "Could not repair the bundled tools.");
+		} finally {
+			setRepairing(false);
+		}
+	};
+
+	// macOS: start the Command Line Tools installer, then poll until git
+	// resolves. Bounded, with an explicit escape below.
+	const installXcode = async () => {
+		setBootstrapError(null);
+		try {
+			await invoke("install_xcode_command_line_tools");
+			setWaitingForXcode(true);
+		} catch (e) {
+			setBootstrapError(typeof e === "string" ? e : "Could not open the installer.");
+		}
+	};
+
 	useEffect(() => {
-		if (!needsEngine || autoStartedRef.current) return;
+		if (!waitingForXcode) return;
+		const started = Date.now();
+		const timer = window.setInterval(() => {
+			void invoke<DependencyReport>("dependencies_status").then((next) => {
+				setReport(next);
+				useDepsStore.getState().setReport(next);
+				const git = next.tools.find((tool) => tool.id === "git");
+				if (git?.available) {
+					setWaitingForXcode(false);
+					window.location.reload();
+				} else if (Date.now() - started > 180_000) {
+					setWaitingForXcode(false);
+					setBootstrapError(
+						"The Command Line Tools install did not finish in time. You can keep the installer running and try again later.",
+					);
+				}
+			});
+		}, 2500);
+		return () => window.clearInterval(timer);
+	}, [waitingForXcode]);
+
+	// Fully automatic first-install bootstrap: when the engine is missing and
+	// no bundled tool is the cause, start the install without waiting for a
+	// click. The buttons below remain as the fallback.
+	useEffect(() => {
+		if (!needsEngine || hasMissing || autoStartedRef.current) return;
 		autoStartedRef.current = true;
 		void installEngine();
 		// eslint-disable-next-line react-hooks/exhaustive-deps
-	}, [needsEngine]);
+	}, [needsEngine, hasMissing]);
+
+	if (hasMissing) {
+		const primary = missing[0];
+		return (
+			<div className="fixed inset-0 z-boot grid place-items-center bg-pi-bg p-6">
+				<div className="pi-card-overlay w-full max-w-xl overflow-hidden p-6">
+					<ErrorState
+						title={needsXcode ? "Git needs to be installed" : `${primary.label} isn't available`}
+						description={
+							waitingForXcode
+								? "Finish the Command Line Tools installer, then come back. This screen updates by itself."
+								: "You can keep using A-Coder for chatting. Only the features below need it."
+						}
+					>
+						<ul className="w-full space-y-2 text-left">
+							{missing.map((tool) => (
+								<MissingToolRow key={tool.id} tool={tool} />
+							))}
+						</ul>
+						<div className="flex flex-wrap gap-2">
+							{needsXcode ? (
+								<Button
+									variant="primary"
+									size="sm"
+									loading={waitingForXcode}
+									onClick={() => void installXcode()}
+								>
+									{waitingForXcode ? "Waiting for Git…" : "Install Command Line Tools"}
+								</Button>
+							) : null}
+							{needsRestage ? (
+								<Button
+									variant="primary"
+									size="sm"
+									loading={repairing}
+									onClick={() => void repairTools()}
+								>
+									{repairing ? "Repairing…" : "Repair bundled tools"}
+								</Button>
+							) : null}
+							<Button variant="outline" size="sm" onClick={() => window.location.reload()}>
+								Retry
+							</Button>
+							{waitingForXcode ? (
+								<Button variant="ghost" size="sm" onClick={() => setWaitingForXcode(false)}>
+									I'll do it later
+								</Button>
+							) : null}
+							<Button variant="outline" size="sm" onClick={pickWorkspace}>
+								Select another workspace
+							</Button>
+						</div>
+						{bootstrapError ? (
+							<div className="w-full rounded-xl border border-pi-error/30 bg-pi-error-soft px-4 py-3 text-xs text-pi-error">
+								{bootstrapError}
+							</div>
+						) : null}
+						<details className="w-full text-left text-[11px] text-pi-muted">
+							<summary className="cursor-pointer select-none">Technical details</summary>
+							<pre className="mt-2 whitespace-pre-wrap break-all font-mono">{message}</pre>
+						</details>
+					</ErrorState>
+				</div>
+			</div>
+		);
+	}
 
 	return (
 		<div className="fixed inset-0 z-boot grid place-items-center bg-pi-bg p-6">
@@ -184,7 +325,7 @@ function BootFailureCard({ message }: { message: string }) {
 							: "The coding agent backend could not be reached."
 					}
 				>
-					<div className="rounded-xl border border-pi-error/30 bg-pi-error-soft px-4 py-3 text-xs text-pi-error font-mono break-all">
+					<div className="max-h-40 w-full overflow-auto rounded-xl border border-pi-error/30 bg-pi-error-soft px-4 py-3 text-xs text-pi-error font-mono break-all">
 						{message}
 					</div>
 					<div className="flex flex-wrap gap-2">
@@ -214,5 +355,21 @@ function BootFailureCard({ message }: { message: string }) {
 				</ErrorState>
 			</div>
 		</div>
+	);
+}
+
+function MissingToolRow({ tool }: { tool: ToolStatus }) {
+	return (
+		<li className="rounded-xl border border-pi-border bg-pi-surface-raised px-4 py-3">
+			<p className="text-[13px] font-medium text-pi-text">{tool.label} is missing</p>
+			<p className="mt-0.5 text-xs text-pi-text-secondary">
+				Without it, you can't {tool.blocks.toLowerCase().replace(/\.$/, "")}.
+			</p>
+			{tool.fix === "manual" ? (
+				<p className="mt-1 text-[11px] text-pi-muted">
+					Install it from your system package manager if you need this feature.
+				</p>
+			) : null}
+		</li>
 	);
 }

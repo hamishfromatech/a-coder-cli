@@ -31,6 +31,10 @@ image = { version = "0.25", default-features = false, features = ["jpeg"] }
 xcap = "0.9.8"
 reqwest = { version = "0.13", features = ["json", "multipart"] }
 flate2 = "1"
+# Archive handling is in-process: the app must not depend on a system tar or
+# unzip existing (the whole point of the dependency bundle).
+tar = "0.4"
+zip = { version = "4", default-features = false, features = ["deflate"] }
 url = "2"
 dirs = "6"
 # Windows canonicalize() returns verbatim \\?\ paths. Those do not compare

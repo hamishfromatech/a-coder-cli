@@ -1,0 +1,165 @@
+{
+	"$comment": "Pinned third-party tools shipped with the desktop app. Bump versions deliberately: change version + url + sha256 together, refresh the licence file, and re-run scripts/vendor-desktop-deps.mjs. Never float these.",
+	"schemaVersion": 1,
+	"tools": {
+		"git": {
+			"version": "2.56.1.windows.2",
+			"license": {
+				"spdx": "GPL-2.0-only",
+				"file": "desktop-app/src-tauri/resources/deps-licenses/git/LICENSE.txt"
+			},
+			"platforms": {
+				"windows-x64": {
+					"url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-64-bit.zip",
+					"sha256": "e9a9cad9be796c049d2bf709aadb728d85615011675b8e0c67548bda66f30d28",
+					"format": "zip",
+					"stage": "MinGit-2.56.1.2-64-bit.zip"
+				},
+				"windows-arm64": {
+					"url": "https://github.com/git-for-windows/git/releases/download/v2.56.1.windows.2/MinGit-2.56.1.2-arm64.zip",
+					"sha256": "84ae1d8b39131a6ad363004a3681cc9fa7490ce8eb82bc4f956fa047a2701caf",
+					"format": "zip",
+					"stage": "MinGit-2.56.1.2-arm64.zip"
+				}
+			}
+		},
+		"gh": {
+			"version": "2.106.1",
+			"license": {
+				"spdx": "MIT",
+				"file": "desktop-app/src-tauri/resources/deps-licenses/gh/LICENSE"
+			},
+			"platforms": {
+				"darwin-arm64": {
+					"url": "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_macOS_arm64.zip",
+					"sha256": "629e8b6ea3d0e915091e65ef6477515c839885eba7c188383dc8773702c746d1",
+					"format": "zip",
+					"stage": "gh_2.106.1_macOS_arm64.zip"
+				},
+				"darwin-x64": {
+					"url": "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_macOS_amd64.zip",
+					"sha256": "58e9120d5a62718d5e9f467478e58177fe27a5764c421181742bcd10d961a5ba",
+					"format": "zip",
+					"stage": "gh_2.106.1_macOS_amd64.zip"
+				},
+				"linux-x64": {
+					"url": "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_linux_amd64.tar.gz",
+					"sha256": "1bbab1a7006c882dcfb729ea48dd592958b0a681b38da26692018f941955266d",
+					"format": "tar.gz",
+					"stage": "gh_2.106.1_linux_amd64.tar.gz"
+				},
+				"linux-arm64": {
+					"url": "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_linux_arm64.tar.gz",
+					"sha256": "b661012cb007e5bb27ddc95946c1a4280d266f93af0c99cae7623b7480b72024",
+					"format": "tar.gz",
+					"stage": "gh_2.106.1_linux_arm64.tar.gz"
+				},
+				"windows-x64": {
+					"url": "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_windows_amd64.zip",
+					"sha256": "13a7ffb0aee8d0a172a6749916dd6d7b6b5013d4c3b08ef0533c6be769f61425",
+					"format": "zip",
+					"stage": "gh_2.106.1_windows_amd64.zip"
+				},
+				"windows-arm64": {
+					"url": "https://github.com/cli/cli/releases/download/v2.106.1/gh_2.106.1_windows_arm64.zip",
+					"sha256": "b52787c41fe94a0b38b33c703e24214fc74b05181f9f64d3c628e720e6867396",
+					"format": "zip",
+					"stage": "gh_2.106.1_windows_arm64.zip"
+				}
+			}
+		},
+		"python": {
+			"version": "3.12.16+20261208",
+			"license": {
+				"spdx": "PSF-2.0",
+				"file": "desktop-app/src-tauri/resources/deps-licenses/python/LICENSE.txt"
+			},
+			"platforms": {
+				"darwin-arm64": {
+					"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.12.16+20261208-aarch64-apple-darwin-install_only.tar.gz",
+					"sha256": "2489be68bae32f9537f3eea1942f975db9dde5d7b75da35e94adca97657e3c90",
+					"format": "tar.gz",
+					"stage": "cpython-3.12.16+20261208-aarch64-apple-darwin-install_only.tar.gz"
+				},
+				"darwin-x64": {
+					"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.12.16+20261208-x86_64-apple-darwin-install_only.tar.gz",
+					"sha256": "dcac14758f65167cd67741ac7e1ee0b4b280970fed327a4ee79f66e372ff90c0",
+					"format": "tar.gz",
+					"stage": "cpython-3.12.16+20261208-x86_64-apple-darwin-install_only.tar.gz"
+				},
+				"linux-x64": {
+					"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.12.16+20261208-x86_64-unknown-linux-gnu-install_only.tar.gz",
+					"sha256": "806a07aa04d11dc3d630be26c1b17b282a87b306044dd5c21adaea0a43f05998",
+					"format": "tar.gz",
+					"stage": "cpython-3.12.16+20261208-x86_64-unknown-linux-gnu-install_only.tar.gz"
+				},
+				"linux-arm64": {
+					"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.12.16+20261208-aarch64-unknown-linux-gnu-install_only.tar.gz",
+					"sha256": "6726c9862595a65f3747d0fee00c94a4be6c2279a594cd164805bca3b8d25dea",
+					"format": "tar.gz",
+					"stage": "cpython-3.12.16+20261208-aarch64-unknown-linux-gnu-install_only.tar.gz"
+				},
+				"windows-x64": {
+					"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.12.16+20261208-x86_64-pc-windows-msvc-install_only.tar.gz",
+					"sha256": "a5cba4b190026e24b39c7c86393158f3efb13650ae082620470fdc8cdab7bd74",
+					"format": "tar.gz",
+					"stage": "cpython-3.12.16+20261208-x86_64-pc-windows-msvc-install_only.tar.gz"
+				},
+				"windows-arm64": {
+					"url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261208/cpython-3.12.16+20261208-aarch64-pc-windows-msvc-install_only.tar.gz",
+					"sha256": "01cd4c6b5a05f78f5ada5b2fde7cf486bbbae1a1d356421e27e12c47f672ea16",
+					"format": "tar.gz",
+					"stage": "cpython-3.12.16+20261208-aarch64-pc-windows-msvc-install_only.tar.gz"
+				}
+			}
+		},
+		"uv": {
+			"version": "0.13.13",
+			"license": {
+				"spdx": "MIT OR Apache-2.0",
+				"file": "desktop-app/src-tauri/resources/deps-licenses/uv/LICENSE-MIT",
+				"additionalFiles": [
+					"desktop-app/src-tauri/resources/deps-licenses/uv/LICENSE-APACHE"
+				]
+			},
+			"platforms": {
+				"darwin-arm64": {
+					"url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-apple-darwin.tar.gz",
+					"sha256": "9e859ab62a9ad9a37ad8f33bb6982fd1529f1d6cd166355b77eb30fec703a5e5",
+					"format": "tar.gz",
+					"stage": "uv-aarch64-apple-darwin.tar.gz"
+				},
+				"darwin-x64": {
+					"url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-apple-darwin.tar.gz",
+					"sha256": "3d03adbdd9f943190a6cc21042396d084f5389a2f2fdeea947616ed8f39d90f5",
+					"format": "tar.gz",
+					"stage": "uv-x86_64-apple-darwin.tar.gz"
+				},
+				"linux-x64": {
+					"url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-unknown-linux-gnu.tar.gz",
+					"sha256": "f5721ccf97321af0b405ca7d615a830a332848e3dfb293bcd93e95c829ab37a9",
+					"format": "tar.gz",
+					"stage": "uv-x86_64-unknown-linux-gnu.tar.gz"
+				},
+				"linux-arm64": {
+					"url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-unknown-linux-gnu.tar.gz",
+					"sha256": "0fde2c32458c8679c6abfd391a99a3c313527d777859ac2331aa9882bff0aa9e",
+					"format": "tar.gz",
+					"stage": "uv-aarch64-unknown-linux-gnu.tar.gz"
+				},
+				"windows-x64": {
+					"url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-x86_64-pc-windows-msvc.zip",
+					"sha256": "b656d0fee47bfac6d2656743c74131b248aaadcfa7359fa0b0c05b07d8ed576a",
+					"format": "zip",
+					"stage": "uv-x86_64-pc-windows-msvc.zip"
+				},
+				"windows-arm64": {
+					"url": "https://github.com/astral-sh/uv/releases/download/0.13.13/uv-aarch64-pc-windows-msvc.zip",
+					"sha256": "c01879cbb34ff21add63abe9a3ff44ce164eebf630b559b9a0fc3776604a86b9",
+					"format": "zip",
+					"stage": "uv-aarch64-pc-windows-msvc.zip"
+				}
+			}
+		}
+	}
+}

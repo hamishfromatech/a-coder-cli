@@ -129,6 +129,8 @@ Attribution:
 
 **What triggers a release**: pushing a `v*` tag (e.g. `v0.80.30`) triggers `.github/workflows/build-binaries.yml`, which builds CLI binaries + desktop installers (via `desktop-build.yml` workflow_call), stages a draft GitHub Release, runs `build`/`check`/`test`, publishes npm packages via OIDC trusted publishing **only when the `ENABLE_NPM_PUBLISH` repo variable is `true`** (default: off; no local `npm publish`/OTP needed), then publishes the GitHub Release. A bare branch push to `feat/desktop-unified-release` only builds test binaries as artifacts — it does not release.
 
+**Bundled runtime tools are part of the release**: the desktop installer must carry the pinned tools from `desktop-app/src-tauri/deps-manifest.json` (MinGit for Windows — git plus the POSIX shell — `gh`, Python 3.12 from python-build-standalone, and `uv` everywhere; macOS and Linux use the OS/distro git). `npm run bundle:deps` stages them under `resources/bundle/deps/<platform>-<arch>/` before a desktop build. A release whose installer has no vendored bundle is incomplete. Bump the vendored versions and their SHA-256 digests deliberately in that manifest (and refresh the matching licence under `desktop-app/src-tauri/resources/deps-licenses/`); never point at `latest` or float the versions. The same script vendors the business MCP servers at the commit pinned in `BUSINESS_MCP_SHA`; bump that SHA deliberately and regenerate the catalogue with the drift test.
+
 There are two release flows: a quick manual flow for fast iteration, and the full release script for proper changelog-managed releases.
 
 ### Quick release (on `feat/desktop-unified-release`)
