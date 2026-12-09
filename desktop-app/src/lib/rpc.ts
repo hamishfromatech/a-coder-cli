@@ -1288,6 +1288,7 @@ export interface McpCatalogConfig {
 	transport: "stdio" | "http" | "sse";
 	commandOrUrl: string;
 	args?: string[];
+	cwd?: string;
 	env?: Record<string, string>;
 	headers?: Record<string, string>;
 	timeoutMs?: number;
@@ -1303,6 +1304,8 @@ export interface McpCatalogEntry {
 	description: string;
 	requirements: string;
 	docsUrl: string;
+	/** Catalog grouping: app integrations (default) or vendored business servers. */
+	category?: "app" | "business";
 	config: McpCatalogConfig;
 }
 

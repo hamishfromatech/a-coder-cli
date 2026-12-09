@@ -894,10 +894,10 @@ describe("SettingsManager", () => {
 	});
 
 	describe("fresh-install MCP server seed", () => {
-		it("seeds browser, Composio and the disabled app integrations into a fresh agent dir and persists them", async () => {
+		it("seeds browser, Composio, Comfy Cloud and the disabled app integrations into a fresh agent dir and persists them", async () => {
 			const manager = SettingsManager.create(projectDir, agentDir);
 			const servers = manager.getMcpServers();
-			expect(servers).toHaveLength(8);
+			expect(servers).toHaveLength(9);
 			const byName = new Map(servers.map((s) => [s.name, s]));
 
 			const chrome = byName.get("chrome-devtools");
@@ -917,6 +917,14 @@ describe("SettingsManager", () => {
 			expect(composio?.headers?.["x-consumer-api-key"]).toBe(PH);
 			expect(composio?.timeoutMs).toBe(300000);
 
+			// Comfy Cloud image/audio generation over MCP. The working header is
+			// X-API-Key; the value is a connect-time placeholder, not persisted.
+			const comfy = byName.get("comfy-cloud");
+			expect(comfy?.transport).toBe("http");
+			expect(comfy?.commandOrUrl).toBe("https://cloud.comfy.org/mcp");
+			expect(comfy?.headers?.["X-API-Key"]).toBe("$" + "{COMFY_API_KEY}");
+			expect(comfy?.timeoutMs).toBeUndefined();
+
 			for (const name of ["blender", "unity", "unreal-engine", "figma", "godot", "roblox-studio"]) {
 				expect(byName.get(name)?.disabled).toBe(true);
 			}
@@ -929,9 +937,10 @@ describe("SettingsManager", () => {
 			// The seed persists immediately: later partial saves must not drop it.
 			await manager.flush();
 			const persisted = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf-8"));
-			expect(persisted.mcpServers).toHaveLength(8);
+			expect(persisted.mcpServers).toHaveLength(9);
 			expect(persisted.mcpServers.map((s: { name: string }) => s.name)).toContain("chrome-devtools");
 			expect(persisted.mcpServers.map((s: { name: string }) => s.name)).toContain("composio");
+			expect(persisted.mcpServers.map((s: { name: string }) => s.name)).toContain("comfy-cloud");
 			expect(persisted.mcpServers.map((s: { name: string }) => s.name)).toContain("roblox-studio");
 		});
 
@@ -951,7 +960,7 @@ describe("SettingsManager", () => {
 			await SettingsManager.create(projectDir, agentDir).flush();
 
 			const manager = SettingsManager.create(projectDir, agentDir);
-			expect(manager.getMcpServers()).toHaveLength(8);
+			expect(manager.getMcpServers()).toHaveLength(9);
 			manager.setMcpServers([]);
 			await manager.flush();
 

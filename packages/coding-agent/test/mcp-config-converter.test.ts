@@ -176,7 +176,14 @@ describe("MCP config converter", () => {
 
 		it("keeps the CLI array shape untouched", () => {
 			const cli: McpServerConfig[] = [
-				{ name: "a", transport: "stdio", commandOrUrl: "node", args: ["a.js"], disabled: true },
+				{
+					name: "business-crm",
+					transport: "stdio",
+					commandOrUrl: "uv",
+					args: ["run", "server.py"],
+					cwd: "/tmp/business-mcp-servers/crm",
+					disabled: true,
+				},
 			];
 			expect(normalizeMcpServers(cli)).toEqual(cli);
 		});

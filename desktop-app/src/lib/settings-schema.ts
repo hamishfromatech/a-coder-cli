@@ -63,7 +63,7 @@ export interface CliSettingsFieldSpec {
 	/** Number-only: step */
 	step?: number;
 	/** Custom-widget name when kind === "custom" */
-	widget?: "theme" | "thinking" | "models" | "defaultModel" | "subagents" | "cronModel" | "mcpServers" | "permissionPolicies" | "packages" | "resources" | "completionSound" | "benchRunner" | "onboardingTour" | "computerUse" | "browserSettings" | "chatTextSize" | "interfaceMode" | "keepAwake" | "autoContinue" | "llamaCpp";
+	widget?: "theme" | "thinking" | "models" | "defaultModel" | "subagents" | "cronModel" | "mcpServers" | "permissionPolicies" | "packages" | "resources" | "completionSound" | "benchRunner" | "onboardingTour" | "computerUse" | "browserSettings" | "chatTextSize" | "interfaceMode" | "keepAwake" | "autoContinue" | "llamaCpp" | "dependencyCheck";
 	/** If true, change is also pushed to the engine at runtime (not just persisted) */
 	runtimeSync?:
 		| "thinkingLevel"
@@ -211,6 +211,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 				hint: "Replay the guided walkthrough of the app.",
 				kind: "custom",
 				widget: "onboardingTour",
+			},
+			{
+				path: "dependencies",
+				label: "Bundled tools",
+				hint: "Re-check the tools A-Coder carries: git, the command shell, the GitHub CLI, Python, and uv.",
+				kind: "custom",
+				widget: "dependencyCheck",
 			},
 		],
 	},

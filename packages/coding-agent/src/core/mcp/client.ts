@@ -332,6 +332,7 @@ function createTransport(config: McpServerConfig): TransportBundle {
 			const transport = new StdioClientTransport({
 				command: config.commandOrUrl,
 				args: config.args,
+				...(config.cwd ? { cwd: config.cwd } : {}),
 				// Merge the parent environment (PATH and friends) under per-server
 				// overrides: the SDK default env allowlist breaks npx-based servers
 				// when any per-server env is set, since values passed here REPLACE

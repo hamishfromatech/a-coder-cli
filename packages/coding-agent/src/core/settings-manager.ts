@@ -162,6 +162,23 @@ export function defaultComposioMcpServer(): McpServerConfig {
 		timeoutMs: 300000,
 	};
 }
+
+/**
+ * Default MCP server seeded into every fresh installation alongside
+ * chrome-devtools and Composio: Comfy Cloud (https://cloud.comfy.org/mcp), the
+ * hosted image/audio generation service for Comfy workflows. The API key is
+ * interpolated from `COMFY_API_KEY` at connect time rather than persisted —
+ * create one in Comfy Cloud's API-key settings.
+ */
+export function defaultComfyCloudMcpServer(): McpServerConfig {
+	return {
+		name: "comfy-cloud",
+		transport: "http",
+		commandOrUrl: "https://cloud.comfy.org/mcp",
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: deliberate placeholder the MCP client resolves from the environment at connect time
+		headers: { "X-API-Key": "${COMFY_API_KEY}" },
+	};
+}
 /**
  * How the codemode tool presents tools while it is active.
  * - `on`: declared tools that scripts can call get a note on calling them from scripts appended to
@@ -774,7 +791,12 @@ export class SettingsManager {
 			// are not affected.
 			if (scope === "global") {
 				const seeded: Settings = {
-					mcpServers: [defaultChromeDevtoolsMcpServer(), defaultComposioMcpServer(), ...defaultAppMcpServers()],
+					mcpServers: [
+						defaultChromeDevtoolsMcpServer(),
+						defaultComposioMcpServer(),
+						defaultComfyCloudMcpServer(),
+						...defaultAppMcpServers(),
+					],
 				};
 				storage.withLock(scope, (current) => (current ? undefined : JSON.stringify(seeded, null, 2)));
 				return seeded;

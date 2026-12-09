@@ -25,6 +25,9 @@ export interface McpAppCatalogEntry {
 	/** Seed into fresh-install settings. Defaults to true; false entries are
 	 *  catalog-only alternatives. */
 	seed?: boolean;
+	/** Catalog grouping: built-in app integrations (default) or the vendored
+	 *  business servers. */
+	category?: "app" | "business";
 	config: McpServerConfig;
 }
 
