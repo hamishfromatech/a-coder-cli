@@ -1,0 +1,58 @@
+name: src-tauri Test
+
+# Runs the Rust unit tests in desktop-app/src-tauri. Kept as a separate
+# path-gated workflow (like desktop-build.yml) so docs-only changes don't
+# pay for a Rust toolchain install and full compile.
+on:
+  push:
+    branches: [main, feat/desktop-unified-release]
+    paths:
+      - "desktop-app/src-tauri/**"
+      - ".github/workflows/src-tauri-test.yml"
+  pull_request:
+    branches: [main, feat/desktop-unified-release]
+    paths:
+      - "desktop-app/src-tauri/**"
+      - ".github/workflows/src-tauri-test.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: src-tauri-test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  ACTIONS_ALLOW_USE_UNSECURE_NODE_VERSION: true
+
+jobs:
+  cargo-test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: desktop-app/src-tauri
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo registry and target dir
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop-app/src-tauri
+
+      - name: Install Linux dependencies
+        # Same system deps as the ubuntu leg of desktop-build.yml; tauri links
+        # webkit2gtk and friends at build time.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf pkg-config libclang-dev libxcb1-dev libxcb-randr0-dev libxrandr-dev libdbus-1-dev libpipewire-0.3-dev libwayland-dev libegl-dev libgbm-dev
+
+      - name: Fetch dependencies (locked)
+        run: cargo fetch --locked
+
+      - name: Test
+        run: cargo test --locked
