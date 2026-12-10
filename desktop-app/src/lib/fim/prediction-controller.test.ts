@@ -40,6 +40,31 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe("debounce", () => {
+	it("reads a debounce getter each time a request is scheduled", async () => {
+		const immediate = immediateTransport("ok");
+		let debounce = 100;
+		const controller = createPredictionController({
+			transport: immediate.transport,
+			debounceMs: () => debounce,
+		});
+
+		const first = controller.request("a", 1);
+		await vi.advanceTimersByTimeAsync(99);
+		expect(immediate.calls).toHaveLength(0);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(await first).toBe("ok");
+		expect(immediate.calls).toHaveLength(1);
+
+		// The settings page raises the pause while the provider is already alive.
+		debounce = 300;
+		const second = controller.request("b", 1);
+		await vi.advanceTimersByTimeAsync(100);
+		expect(immediate.calls).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(200);
+		expect(await second).toBe("ok");
+		expect(immediate.calls).toHaveLength(2);
+	});
+
 	it("sends nothing until the debounce window passes", async () => {
 		const immediate = immediateTransport("hello");
 		const controller = createPredictionController({ transport: immediate.transport, debounceMs });

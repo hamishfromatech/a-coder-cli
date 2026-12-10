@@ -5,6 +5,7 @@ import {
 	Check,
 	ChevronDown,
 	ChevronRight,
+	Code2,
 	FileText,
 	FlaskConical,
 	Globe,
@@ -82,6 +83,8 @@ import { PathListInput } from "./panels/widgets/PathListInput";
 import { PermissionPoliciesEditor } from "./panels/widgets/PermissionPoliciesEditor";
 import { BenchRunnerSection } from "./panels/widgets/BenchRunnerSection";
 import { VoiceSection } from "./panels/widgets/VoiceSection";
+import { FimModelPicker } from "./panels/widgets/FimModelPicker";
+import { IdeEditorSection } from "./panels/widgets/IdeEditorSection";
 import { MobileAccessSection } from "./panels/widgets/MobileAccessSection";
 import { UpdatesSection } from "./panels/widgets/UpdatesSection";
 import { CompletionSoundPicker } from "./panels/widgets/CompletionSoundPicker";
@@ -103,6 +106,7 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 	"ai-model": Sparkles,
 	"look-and-feel": Palette,
 	"chat-behaviour": MessagesSquare,
+	ide: Code2,
 	office: Building2,
 	browser: Globe,
 	voice: Mic,
@@ -634,6 +638,15 @@ function renderCustom(
 			return <ComputerUseWidget value={value} onChange={onChange} />;
 		case "browserSettings":
 			return <BrowserSettingsWidget value={value} onChange={onChange} />;
+		case "fimModel":
+			return (
+				<FimModelPicker
+					value={value as string | undefined}
+					onChange={(next) => onChange(next)}
+				/>
+			);
+		case "ideEditor":
+			return <IdeEditorSection />;
 		default:
 			return null;
 	}
@@ -1399,7 +1412,7 @@ export function SettingsPanel({
 
 			// Push runtime fields straight to the engine.
 			const spec = sectionFieldSpecs.find((field) => field.path === path);
-			if (spec?.runtimeSync) applyRuntimeSync(path, value);
+			if (spec?.runtimeSync) applyRuntimeSync(path, value, scope);
 
 			// A scope switch must not cancel the previous scope's pending write.
 			const pending = pendingSave.current;

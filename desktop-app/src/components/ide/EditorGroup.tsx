@@ -32,6 +32,7 @@ import * as rpc from "../../lib/rpc.ts";
 import { ensureMonacoTheme } from "../../lib/monaco-theme.ts";
 import { toast } from "../../stores/toast-store";
 import { useIdeStore } from "../../stores/ide-store";
+import { useSettingsStore } from "../../stores/settings-store";
 import { ModalBackdrop, ModalPanel } from "../ui/Modal";
 import { Tip } from "../ui/Tip";
 import { cn } from "../../lib/cn.ts";
@@ -259,7 +260,16 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 			cache: completionCache,
 			cacheScope: () => completionScope,
 			isEnabled: () => useIdeStore.getState().editorInlineCompletions,
-			debounceMs: INLINE_COMPLETION_DEBOUNCE_MS,
+			// Read at each schedule rather than captured at mount: the settings page can change
+			// the debounce while an editor is open, and a slow local server needs a longer pause
+			// than the 250 ms that feels right against a hosted model.
+			debounceMs: () => {
+				const settings = useSettingsStore.getState();
+				const configured =
+					settings.cliProjectSettings.prediction?.debounceMs ??
+					settings.cliGlobalSettings.prediction?.debounceMs;
+				return typeof configured === "number" ? configured : INLINE_COMPLETION_DEBOUNCE_MS;
+			},
 			// The model has no selection API — selection lives on the editor, which is what
 			// this closure holds — so the provider gets its answer from here.
 			selectionIsEmpty: () => {
@@ -1051,9 +1061,22 @@ function EditorSettingsPopover({
 			{check(inlineCompletions, "Inline completions", onInlineCompletions)}
 			{inlineCompletions && engineBlocksCompletions && (
 				<p className="px-2 pt-0.5 pb-1 text-xs text-pi-text-faint">
-					The engine has fill-in-the-middle off: set &quot;prediction&quot;.&quot;enabled&quot; to true in settings.
+					Inline completions are off in Settings → Code editor. Turn them on there and pick a
+					completion model.
 				</p>
 			)}
+			<button
+				type="button"
+				onClick={() => {
+					// SettingsPanel reads the hash on mount, so route to the page before opening it.
+					window.location.hash = "ide";
+					window.dispatchEvent(new CustomEvent("a-coder:open-settings"));
+					onClose();
+				}}
+				className="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
+			>
+				Completion settings…
+			</button>
 			<div className="flex items-center justify-between px-2 py-1">
 				<span className="text-xs text-pi-text-secondary">Tab size</span>
 				<div className="flex items-center gap-1">

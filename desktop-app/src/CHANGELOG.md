@@ -4,6 +4,8 @@
 
 ### Added
 
+- **An IDE settings page.** Settings → Code editor collects the IDE workspace's configuration in one place. **Inline completions** covers the engine switch, the completion model (a picker filtered to providers with a real fill-in-the-middle endpoint, with a refresh action), the wait before asking, the token budget, the timeout and the suffix cap; changes apply to the running engine immediately and are saved to the page's global or project scope. **Editor** covers the per-computer preferences from the editor popover: font size, tab size, minimap, word wrap, rendered whitespace and auto-save, plus a reset. The popover now links straight to this page when the engine gate is off.
+
 - **Repeated completions are free.** An identical inline-completion request — same model, budget, language and document on both sides of the caret — is now answered from memory instead of another round trip, which matters at the roughly 800 ms a local FIM model takes. The key covers the whole prefix rather than the line number, so an edit anywhere above the caret misses instead of inserting a completion written for different code, and the cache is emptied when the engine reports a different model or budget. The cached text is the sanitised completion, so a hit inserts exactly what the original answer would have.
 
 

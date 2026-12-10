@@ -62,8 +62,8 @@ export interface CliSettingsFieldSpec {
 	max?: number;
 	/** Number-only: step */
 	step?: number;
-	/** Custom-widget name when kind === "custom" */
-	widget?: "theme" | "thinking" | "models" | "defaultModel" | "subagents" | "cronModel" | "mcpServers" | "permissionPolicies" | "packages" | "resources" | "completionSound" | "benchRunner" | "onboardingTour" | "computerUse" | "browserSettings" | "chatTextSize" | "interfaceMode" | "keepAwake" | "autoContinue" | "llamaCpp" | "dependencyCheck";
+	/** Custom-widget name; the desktop keeps this union in sync with renderCustom(). */
+	widget?: "theme" | "thinking" | "models" | "defaultModel" | "subagents" | "cronModel" | "mcpServers" | "permissionPolicies" | "packages" | "resources" | "completionSound" | "benchRunner" | "onboardingTour" | "computerUse" | "browserSettings" | "chatTextSize" | "interfaceMode" | "keepAwake" | "autoContinue" | "llamaCpp" | "dependencyCheck" | "fimModel" | "ideEditor";
 	/** If true, change is also pushed to the engine at runtime (not just persisted) */
 	runtimeSync?:
 		| "thinkingLevel"
@@ -73,7 +73,8 @@ export interface CliSettingsFieldSpec {
 		| "autoRetry"
 		| "cronModel"
 		| "cronDurable"
-		| "diffusionVisuals";
+		| "diffusionVisuals"
+		| "prediction";
 	/** If true, this field is tucked behind a per-card "Show advanced" disclosure */
 	advanced?: boolean;
 }
@@ -86,6 +87,7 @@ export type SettingsSectionId =
 	| "local-providers"
 	| "look-and-feel"
 	| "chat-behaviour"
+	| "ide"
 	| "office"
 	| "browser"
 	| "privacy"
@@ -638,6 +640,98 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 		],
 	},
 
+	// ---- IDE / code editor ------------------------------------------------
+	// The engine owns inline-completion behaviour (`prediction.*`); the editor
+	// preferences beside it are desktop-local and do not follow the scope switch.
+	{
+		id: "ide",
+		navId: "ide",
+		label: "Code editor",
+		description:
+			"The IDE workspace: where completions come from, and how the editor behaves while you write.",
+		cards: [
+			{
+				title: "Inline completions",
+				description:
+				"Ghost text in the editor, produced by a fill-in-the-middle model. Only models with a FIM endpoint can answer; a chat model would be refused.",
+				fields: [
+					{
+						path: "prediction.enabled",
+						label: "Show inline completions",
+						hint: "Ask for a completion after you pause typing. This also unmutes the editor's own toggle.",
+						kind: "toggle",
+						runtimeSync: "prediction",
+					},
+					{
+						path: "prediction.model",
+						label: "Completion model",
+						hint: "Providers without a FIM endpoint are not listed; local servers appear when their address in Models → Local models is reachable.",
+						kind: "custom",
+						widget: "fimModel",
+						runtimeSync: "prediction",
+					},
+					{
+						path: "prediction.debounceMs",
+						label: "Wait before asking (ms)",
+						hint: "Idle time that turns a typing burst into one request. 250 feels responsive; raise it on a slow local server.",
+						kind: "number",
+						min: 0,
+						max: 5000,
+						step: 50,
+						advanced: true,
+						runtimeSync: "prediction",
+					},
+					{
+						path: "prediction.maxTokens",
+						label: "Completion budget (tokens)",
+						hint: "Inline blocks are small; a long reply belongs in the chat, not in the file.",
+						kind: "number",
+						min: 16,
+						max: 4096,
+						step: 16,
+						advanced: true,
+						runtimeSync: "prediction",
+					},
+					{
+						path: "prediction.timeoutMs",
+						label: "Give up after (ms)",
+						hint: "Abandon a request rather than hang on a half-awake local server.",
+						kind: "number",
+						min: 250,
+						max: 60000,
+						step: 250,
+						advanced: true,
+						runtimeSync: "prediction",
+					},
+					{
+						path: "prediction.suffixLimit",
+						label: "Code after the caret sent (characters)",
+						hint: "Cap the suffix so a large file does not fill the completion model's context window.",
+						kind: "number",
+						min: 0,
+						max: 100000,
+						step: 500,
+						advanced: true,
+						runtimeSync: "prediction",
+					},
+				],
+			},
+			{
+				title: "Editor",
+				description: "Per-computer editor preferences; changes apply immediately.",
+				fields: [
+					{
+						path: "ideEditor",
+						label: "Typography and behaviour",
+						hint: "Font size, indentation, minimap, wrapping, whitespace and auto-save.",
+						kind: "custom",
+						widget: "ideEditor",
+					},
+				],
+			},
+		],
+	},
+
 	// ---- Office ----------------------------------------------------------
 	// Desktop-only preferences for the virtual office: huddle limits and
 	// coworker defaults. They live in the desktop UI store, not settings.json.
@@ -943,7 +1037,7 @@ const NAV_GROUPS: { label: string; ids: string[] }[] = [
 	},
 	{
 		label: "Workspace",
-		ids: ["look-and-feel", "chat-behaviour", "office", "browser", "voice", "mobile"],
+		ids: ["look-and-feel", "chat-behaviour", "ide", "office", "browser", "voice", "mobile"],
 	},
 	{
 		label: "System",
@@ -1072,10 +1166,15 @@ function walkPath(obj: Record<string, unknown>, parts: string[]): Record<string,
 // Runtime-sync map: which setting keys also need an engine RPC call.
 // ============================================================================
 import * as rpc from "./rpc";
+import { useIdeStore } from "../stores/ide-store";
 
 export type RuntimeSyncHandler = (path: string, value: unknown) => void;
 
-export function applyRuntimeSync(path: string, value: unknown): void {
+export function applyRuntimeSync(
+	path: string,
+	value: unknown,
+	scope: "global" | "project" = "global",
+): void {
 	switch (path) {
 		case "defaultThinkingLevel":
 			void rpc.setThinkingLevel(value as ThinkingLevel).catch(() => {});
@@ -1101,6 +1200,32 @@ export function applyRuntimeSync(path: string, value: unknown): void {
 		case "diffusionVisuals":
 			void rpc.setDiffusionVisuals(Boolean(value)).catch(() => {});
 			return;
+		case "prediction.enabled": {
+			// One switch for both gates: the engine refuses to complete while this is off, and
+			// the editor's local mute would otherwise leave the UI claiming completions are on
+			// while nothing ever appears. Turning the engine setting off mutes the editor too.
+			const enabled = Boolean(value);
+			useIdeStore.getState().setEditorInlineCompletions(enabled);
+			void rpc.setPredictionSettings({ enabled }, scope).catch(() => {});
+			return;
+		}
+		case "prediction.model":
+			void rpc
+				.setPredictionSettings(
+					{ model: typeof value === "string" && value.trim() ? value.trim() : null },
+					scope,
+				)
+				.catch(() => {});
+			return;
+		case "prediction.debounceMs":
+		case "prediction.maxTokens":
+		case "prediction.timeoutMs":
+		case "prediction.suffixLimit": {
+			const key = path.slice("prediction.".length) as "debounceMs" | "maxTokens" | "timeoutMs" | "suffixLimit";
+			const number = typeof value === "number" && Number.isFinite(value) ? value : null;
+			void rpc.setPredictionSettings({ [key]: number }, scope).catch(() => {});
+			return;
+		}
 	}
 }
 

@@ -6,6 +6,8 @@ import type { PermissionMode } from "../stores/session-store";
 import type {
 	AutoContinueSettings,
 	DecisionModelInfo,
+	PredictionSettings,
+	PredictionSettingsPatch,
 	ResolvedAutoContinueSettings,
 } from "./settings.types";
 
@@ -1798,6 +1800,33 @@ export function requestPrediction(request: PredictionRequest): Promise<Predictio
 /** Abort an in-flight completion. Idempotent, and false when nothing was pending. */
 export function cancelPrediction(requestToken: string): Promise<{ cancelled: boolean }> {
 	return sendCommand({ type: "cancel_prediction", requestToken }) as Promise<{ cancelled: boolean }>;
+}
+
+/** A model the engine knows can serve fill-in-the-middle completions. */
+export interface FimModel {
+	provider: string;
+	id: string;
+	name: string;
+}
+
+/** Models offered to the settings page, limited to providers with a FIM endpoint. */
+export function getFimModels(): Promise<{ models: FimModel[]; sessionModel?: string }> {
+	return sendCommand({ type: "get_fim_models" }) as Promise<{ models: FimModel[]; sessionModel?: string }>;
+}
+
+/**
+ * Change inline-completion settings on the running engine.
+ *
+ * Partial: omitted fields are unchanged and `null` clears one. The engine persists the
+ * result to `scope`, so this both takes effect now and survives a restart.
+ */
+export function setPredictionSettings(
+	settings: PredictionSettingsPatch,
+	scope: "global" | "project" = "global",
+): Promise<{ settings: PredictionSettings }> {
+	return sendCommand({ type: "set_prediction_settings", settings, scope }) as Promise<{
+		settings: PredictionSettings;
+	}>;
 }
 
 /** One matched line from a workspace text search. */

@@ -4,15 +4,38 @@ The editor shows a grey continuation of the code you are typing. Accept it with 
 
 ## How to turn it on
 
-Two switches, and both need to be in the right state:
+Settings → **Code editor** has both of the switches under **Inline completions**:
 
-1. **Engine** — `prediction.enabled` in `settings.json`. This is the real gate; without
-   it every request is refused with `prediction disabled`. Set `prediction.model` if you
-   want completions from a specific model rather than the session one.
+1. **Engine** — `prediction.enabled`. This is the real gate; without it every request is
+   refused with `prediction disabled`. The page also sets `prediction.model`, and the model
+   picker lists only providers with a fill-in-the-middle endpoint, because a chat model
+   would be accepted and then refused on every keystroke.
 2. **Editor** — the "Inline completions" row in the editor settings popover (the slider
-   icon in the workspace bar). This is the visible switch on and off for this app only.
+   icon in the workspace bar). This is a per-computer mute on top of the engine gate; the
+   settings page flips it along with the engine switch so the two do not disagree.
 
 Then open a file in a supported language, type, and wait about a quarter of a second.
+
+## What the settings page configures
+
+Under **Inline completions**, in the scope selector (global or project):
+
+| Setting | Default | Effect |
+|---|---|---|
+| `prediction.enabled` | off | Master switch for the engine gate |
+| `prediction.model` | chat model | `provider/modelId` used for completions; only FIM-capable models are listed |
+| `prediction.debounceMs` | 250 ms | Quiet time before a request leaves |
+| `prediction.maxTokens` | 300 | Completion budget; the engine clamps it to 16–4096 |
+| `prediction.timeoutMs` | 3000 ms | Give up rather than hang on a local server |
+| `prediction.suffixLimit` | 2000 | Characters after the caret sent to the server |
+
+Under **Editor**, the per-computer preferences from the popover: font size, tab size,
+minimap, word wrap, rendered whitespace and auto-save. Those are stored in the desktop's
+UI store and apply immediately; they do not follow the global/project scope.
+
+A `prediction.model` that is saved but not currently listed stays selectable and is
+labelled unavailable: signing out or a catalog that is still loading must not silently
+change which model answers your completions.
 
 ## Which languages
 
@@ -55,8 +78,9 @@ being joined into `/v1/v1/completions`. Both are now pinned by tests.
 
 ## Latency and cancellation
 
-A request goes out after 250 ms of quiet (`INLINE_COMPLETION_DEBOUNCE_MS` in
-`EditorGroup.tsx`). Typing a whole identifier collapses into one request, not several.
+A request goes out after the configured pause (`prediction.debounceMs`, 250 ms by default,
+read at each schedule so the settings page can change it while an editor is open). Typing a
+whole identifier collapses into one request, not several.
 
 When a newer request starts, the engine is told to abort the old one rather than letting
 it finish and be thrown away — otherwise every keystroke landing during a round trip costs

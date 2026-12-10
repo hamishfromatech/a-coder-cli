@@ -39,3 +39,32 @@ describe("scheduled task durability", () => {
 		});
 	});
 });
+
+describe("IDE settings", () => {
+	const fields = SETTINGS_SECTIONS.find((section) => section.navId === "ide")?.cards?.flatMap((card) => card.fields) ?? [];
+
+	it("offers a FIM-only completion model picker", () => {
+		expect(fields.find((field) => field.path === "prediction.model")).toMatchObject({
+			kind: "custom",
+			widget: "fimModel",
+		});
+	});
+
+	it("syncs every engine prediction setting at runtime", () => {
+		for (const path of [
+			"prediction.enabled",
+			"prediction.debounceMs",
+			"prediction.maxTokens",
+			"prediction.timeoutMs",
+			"prediction.suffixLimit",
+		]) {
+			expect(fields.find((field) => field.path === path), path).toMatchObject({ runtimeSync: "prediction" });
+		}
+	});
+
+	it("has a desktop-local editor card and lives in the workspace group", () => {
+		expect(fields.find((field) => field.path === "ideEditor")?.widget).toBe("ideEditor");
+		const workspace = listNavGroups().find((group) => group.label === "Workspace");
+		expect(workspace?.items.map((item) => item.id)).toContain("ide");
+	});
+});

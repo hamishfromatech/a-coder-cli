@@ -22,8 +22,10 @@ export type PredictionTransport = (request: PredictionTransportRequest) => Promi
 
 export interface PredictionControllerOptions {
 	transport: PredictionTransport;
-	/** Idle time before a request is sent. Typing bursts collapse into one call. */
-	debounceMs: number;
+	/** Idle time before a request is sent. Typing bursts collapse into one call.
+	 *  A getter is read when each timer is scheduled, so a settings change takes effect
+	 *  without rebuilding the provider. */
+	debounceMs: number | (() => number);
 	/** Tell the engine to abort an in-flight token instead of letting it finish. Without
 	 *  this, a superseded request still costs a full round trip and its result races us. */
 	cancel?: (requestToken: string) => Promise<unknown> | void;
@@ -112,6 +114,8 @@ export function createPredictionController(options: PredictionControllerOptions)
 			if (inFlight) cancelInFlight();
 
 			return new Promise<string | undefined>((resolve) => {
+				const debounceMs =
+					typeof options.debounceMs === "function" ? options.debounceMs() : options.debounceMs;
 				timer = setTimeout(() => {
 					timer = undefined;
 					// A repeat of a request already answered costs nothing: no token, no round trip,
@@ -163,7 +167,7 @@ export function createPredictionController(options: PredictionControllerOptions)
 							// worse than one that says nothing.
 							resolve(undefined);
 						});
-				}, options.debounceMs);
+				}, Math.max(0, Number.isFinite(debounceMs) ? debounceMs : 0));
 			});
 		},
 

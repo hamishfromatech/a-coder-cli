@@ -28,7 +28,9 @@ export interface InlineCompletionProviderOptions {
 	isEnabled: () => boolean;
 	transport: (request: { text: string; cursorOffset: number; requestToken?: string }) => Promise<{ text?: string } | null>;
 	cancel?: (requestToken: string) => Promise<unknown> | void;
-	debounceMs: number;
+	/** Idle time before a request; a getter is read on every schedule so the settings
+	 *  page's debounce value applies to an editor that is already open. */
+	debounceMs: number | (() => number);
 	/** Optional completion cache, consulted after the debounce and before any round trip. */
 	cache?: CompletionCache;
 	/** Model and budget for the cache key; undefined until the engine has reported them. */
