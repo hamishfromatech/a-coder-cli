@@ -56,6 +56,15 @@ import {
 	createTaskUpdateToolDefinition,
 } from "./tasks.ts";
 import {
+	createDisplayLessonToolDefinition,
+	createExerciseToolDefinition,
+	createExplainCodeToolDefinition,
+	createLessonPlanToolDefinition,
+	createQuizToolDefinition,
+	createTeachConceptToolDefinition,
+	createTeachingToolDefinitions,
+} from "./teach.ts";
+import {
 	createSendMessageTool,
 	createSendMessageToolDefinition,
 	createTeamCreateTool,
@@ -64,6 +73,7 @@ import {
 	createTeamDeleteToolDefinition,
 } from "./teams.ts";
 import { createTodoTool, createTodoToolDefinition } from "./todo.ts";
+import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
 export {
 	createMemoryTool,
@@ -153,7 +163,13 @@ export type ToolName =
 	| "computer"
 	| "team_create"
 	| "team_delete"
-	| "send_message";
+	| "send_message"
+	| "explain_code"
+	| "teach_concept"
+	| "create_lesson_plan"
+	| "create_exercise"
+	| "create_quiz"
+	| "display_lesson";
 export const allToolNames: Set<ToolName> = new Set([
 	"skill",
 	"skill_search",
@@ -179,6 +195,12 @@ export const allToolNames: Set<ToolName> = new Set([
 	"team_create",
 	"team_delete",
 	"send_message",
+	"explain_code",
+	"teach_concept",
+	"create_lesson_plan",
+	"create_exercise",
+	"create_quiz",
+	"display_lesson",
 ]);
 
 export interface ToolsOptions {
@@ -254,6 +276,18 @@ export function createToolDefinition(toolName: ToolName, cwd: string, options?: 
 			return createTeamDeleteToolDefinition();
 		case "send_message":
 			return createSendMessageToolDefinition();
+		case "explain_code":
+			return createExplainCodeToolDefinition();
+		case "teach_concept":
+			return createTeachConceptToolDefinition();
+		case "create_lesson_plan":
+			return createLessonPlanToolDefinition();
+		case "create_exercise":
+			return createExerciseToolDefinition();
+		case "create_quiz":
+			return createQuizToolDefinition();
+		case "display_lesson":
+			return createDisplayLessonToolDefinition();
 		default:
 			throw new Error(`Unknown tool name: ${toolName}`);
 	}
@@ -309,6 +343,18 @@ export function createTool(toolName: ToolName, cwd: string, options?: ToolsOptio
 			return createTeamDeleteTool();
 		case "send_message":
 			return createSendMessageTool();
+		case "explain_code":
+			return wrapToolDefinition(createExplainCodeToolDefinition());
+		case "teach_concept":
+			return wrapToolDefinition(createTeachConceptToolDefinition());
+		case "create_lesson_plan":
+			return wrapToolDefinition(createLessonPlanToolDefinition());
+		case "create_exercise":
+			return wrapToolDefinition(createExerciseToolDefinition());
+		case "create_quiz":
+			return wrapToolDefinition(createQuizToolDefinition());
+		case "display_lesson":
+			return wrapToolDefinition(createDisplayLessonToolDefinition());
 		default:
 			throw new Error(`Unknown tool name: ${toolName}`);
 	}
@@ -353,6 +399,7 @@ export function createAllToolDefinitions(cwd: string, options?: ToolsOptions): R
 		team_create: createTeamCreateToolDefinition(),
 		team_delete: createTeamDeleteToolDefinition(),
 		send_message: createSendMessageToolDefinition(),
+		...createTeachingToolDefinitions(),
 	};
 }
 
@@ -419,6 +466,12 @@ export function createAllTools(cwd: string, options?: ToolsOptions): Record<Tool
 		team_create: createTeamCreateTool(),
 		team_delete: createTeamDeleteTool(),
 		send_message: createSendMessageTool(),
+		explain_code: wrapToolDefinition(createExplainCodeToolDefinition()),
+		teach_concept: wrapToolDefinition(createTeachConceptToolDefinition()),
+		create_lesson_plan: wrapToolDefinition(createLessonPlanToolDefinition()),
+		create_exercise: wrapToolDefinition(createExerciseToolDefinition()),
+		create_quiz: wrapToolDefinition(createQuizToolDefinition()),
+		display_lesson: wrapToolDefinition(createDisplayLessonToolDefinition()),
 	};
 }
 

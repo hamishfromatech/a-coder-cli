@@ -60,6 +60,16 @@ import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { resolvePath } from "../utils/paths.ts";
 import { sleep } from "../utils/sleep.ts";
 import { normalizeToolResultImages } from "../utils/tool-result-images.ts";
+import {
+	type AgentModeVariables,
+	DEFAULT_MODE_NAME,
+	getActiveAgentMode,
+	getAgentModePrompt,
+	loadAgentModes,
+	normalizeAgentModeVariables,
+	resolveModeToolRestrictions,
+	setActiveAgentModeName,
+} from "./agent-modes.ts";
 import { type AgentPermissionMode, findAgent, resolveAgentTools } from "./agents/index.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
@@ -251,6 +261,7 @@ export type AgentSessionEvent =
 			version: number;
 	  }
 	| { type: "session_info_changed"; name: string | undefined }
+	| { type: "agent_mode_changed"; name: string; variables: Record<string, string> }
 	| { type: "thinking_level_changed"; level: ThinkingLevel }
 	| { type: "plan_mode_changed"; enabled: boolean }
 	| {
@@ -1081,6 +1092,21 @@ export class AgentSession {
 	private _initialActiveToolNames?: string[];
 	private _allowedToolNames?: Set<string>;
 	private _excludedToolNames?: Set<string>;
+	/** Active agent mode and its tool restrictions (see agent-modes.ts). */
+	private _modeName: string = DEFAULT_MODE_NAME;
+	private _modeVariables: AgentModeVariables = {};
+	private _modeAllowedToolNames?: Set<string>;
+	private _modeExcludedToolNames?: Set<string>;
+	/**
+	 * The tool set as it stood before a mode took over, so leaving the mode restores exactly
+	 * that rather than everything in the registry.
+	 *
+	 * Entering a mode replaces the active set with its allowlist. On the way out, "newly
+	 * discovered" tools are treated as newly added and switched on — which, because the previous
+	 * registry was only the mode's subset, re-enabled every tool in the app: `computer` even when
+	 * computer use is disabled, plus MCP tools and all six teaching tools.
+	 */
+	private _toolsBeforeMode?: string[];
 	private _baseToolsOverride?: Record<string, AgentTool>;
 	private _sessionStartEvent: SessionStartEvent;
 	private _extensionUIContext?: ExtensionUIContext;
@@ -1177,6 +1203,17 @@ export class AgentSession {
 		// preference so the first prompt reflects the user's chosen style.
 		loadOutputStyles({ cwd: this._cwd });
 		applyPersistedOutputStyle(this.settingsManager.getOutputStyleSetting());
+
+		// Load agent modes and apply this session's mode before the first tool
+		// registry build, so the tool allowlist is correct from turn one. The
+		// session file wins over the settings default: resuming a Learn-mode
+		// session must not silently drop back to the default toolset.
+		loadAgentModes({ cwd: this._cwd, projectTrusted: this.settingsManager.isProjectTrusted() });
+		const recordedMode = this.sessionManager.getSessionMode();
+		this._applyAgentModeState(
+			recordedMode?.mode ?? this.settingsManager.getModeSetting() ?? DEFAULT_MODE_NAME,
+			recordedMode?.variables ?? this.settingsManager.getModeVariables(),
+		) || this._applyAgentModeState(DEFAULT_MODE_NAME, {});
 
 		// Always subscribe to agent events for internal handling
 		// (session persistence, extensions, auto-compaction, retry logic)
@@ -2237,6 +2274,77 @@ export class AgentSession {
 		this.agent.state.systemPrompt = this._baseSystemPrompt;
 	}
 
+	/** Active agent mode name. */
+	get agentModeName(): string {
+		return this._modeName;
+	}
+
+	/** Active agent mode variables (e.g. the learn level). */
+	get agentModeVariables(): Record<string, string> {
+		const result: Record<string, string> = {};
+		for (const [key, value] of Object.entries(this._modeVariables)) {
+			if (typeof value === "string") result[key] = value;
+		}
+		return result;
+	}
+
+	/**
+	 * Switch the active mode: rebuilds the tool registry against the mode's
+	 * allowlist and refreshes the system prompt.
+	 *
+	 * @param persist write the choice to settings so new sessions inherit it
+	 * @param recordInSession write a session_info entry so resuming this session
+	 *        restores the mode (independent of the settings default)
+	 */
+	setAgentMode(
+		name: string,
+		variables?: Record<string, string>,
+		options: { persist?: boolean; recordInSession?: boolean } = {},
+	): boolean {
+		if (!this._applyAgentModeState(name, variables ?? {})) return false;
+		if (options.recordInSession) {
+			this.sessionManager.appendSessionInfo(this.sessionManager.getSessionName() ?? "", {
+				mode: this._modeName,
+				variables: this.agentModeVariables,
+			});
+		}
+		if (options.persist) this.settingsManager.setMode(this._modeName, this.agentModeVariables);
+		this._refreshToolRegistry({});
+		this.rebuildSystemPrompt();
+		const event = { type: "agent_mode_changed", name: this._modeName, variables: this.agentModeVariables } as const;
+		this._emit(event);
+		void this._extensionRunner.emit(event);
+		return true;
+	}
+
+	/** Resolve the mode into module state + cached tool restrictions. */
+	private _applyAgentModeState(name: string, rawVariables: Record<string, string>): boolean {
+		// Unknown names must not silently fall back: setAgentMode reports the
+		// rejection to the caller and leaves the current tool set untouched.
+		//
+		// Normalize first. `variables` arrives from settings, a stored session entry or an RPC
+		// body, so a missing or invented level reaches interpolation verbatim — which put the
+		// literal `{{level}}` into the Learn prompt whenever no level was named.
+		const variables = normalizeAgentModeVariables(rawVariables) as AgentModeVariables & Record<string, string>;
+		if (!setActiveAgentModeName(name, variables)) return false;
+		const mode = getActiveAgentMode();
+		const { allow, deny } = resolveModeToolRestrictions(mode);
+
+		// Remember what was active before a mode narrowed the set, and only on that way in —
+		// otherwise leaving a mode would restore the mode itself. The saved set is consumed by
+		// the registry rebuild that follows, not cleared here: clearing it at this point wiped it
+		// before anything could read it, so switching back fell through to "newly discovered".
+		if (allow !== undefined && this._modeAllowedToolNames === undefined) {
+			this._toolsBeforeMode = this.getActiveToolNames();
+		}
+
+		this._modeName = mode.name;
+		this._modeVariables = { ...variables };
+		this._modeAllowedToolNames = allow;
+		this._modeExcludedToolNames = deny;
+		return true;
+	}
+
 	/** Current retry attempt (0 if not retrying) */
 	get retryAttempt(): number {
 		return this._retryAttempt;
@@ -2725,7 +2833,14 @@ export class AgentSession {
 		// Fold the active output style's prompt into the append block so a
 		// `/output-style` switch takes effect on the next prompt rebuild.
 		const stylePrompt = getOutputStylePrompt();
-		const appendParts = stylePrompt ? [...loaderAppendSystemPrompt, stylePrompt] : loaderAppendSystemPrompt;
+		// The active mode's overlay goes last so its rules win over the base prompt
+		// and the (user-chosen) output style when the two disagree.
+		const modePrompt = getAgentModePrompt(this._modeVariables);
+		const appendParts = [
+			...loaderAppendSystemPrompt,
+			...(stylePrompt ? [stylePrompt] : []),
+			...(modePrompt ? [modePrompt] : []),
+		];
 		const appendSystemPrompt = appendParts.length > 0 ? appendParts.join("\n\n") : undefined;
 		const loadedSkills = this._resourceLoader.getSkills().skills;
 		const loadedAgents = this._resourceLoader.getSubAgents();
@@ -4644,9 +4759,14 @@ export class AgentSession {
 		const previousActiveToolNames = this.getActiveToolNames();
 		const allowedToolNames = this._allowedToolNames;
 		const excludedToolNames = this._excludedToolNames;
+		const modeAllowedToolNames = this._modeAllowedToolNames;
+		const modeExcludedToolNames = this._modeExcludedToolNames;
 		const defaultBuiltIns = new Set(["read", "bash", "edit", "write", "plan_mode"]);
 		const isAllowedTool = (name: string): boolean =>
-			(!allowedToolNames || allowedToolNames.has(name)) && !excludedToolNames?.has(name);
+			(!allowedToolNames || allowedToolNames.has(name)) &&
+			!excludedToolNames?.has(name) &&
+			(!modeAllowedToolNames || modeAllowedToolNames.has(name)) &&
+			!modeExcludedToolNames?.has(name);
 		const isAutoEnabledBuiltIn = (name: string): boolean =>
 			this._noTools === "builtin" ? false : defaultBuiltIns.has(name);
 
@@ -4714,7 +4834,14 @@ export class AgentSession {
 			options?.activeToolNames ? [...options.activeToolNames] : [...previousActiveToolNames]
 		).filter((name) => isAllowedTool(name));
 
-		if (allowedToolNames) {
+		if (modeAllowedToolNames) {
+			// A mode owns the tool set: every allowlisted, permitted tool becomes
+			// active regardless of what was active before, so switching in and out
+			// of a mode is symmetric (no tools left behind from the previous set).
+			for (const toolName of this._toolRegistry.keys()) {
+				if (modeAllowedToolNames.has(toolName) && isAllowedTool(toolName)) nextActiveToolNames.push(toolName);
+			}
+		} else if (allowedToolNames) {
 			for (const toolName of this._toolRegistry.keys()) {
 				if (allowedToolNames.has(toolName)) {
 					nextActiveToolNames.push(toolName);
@@ -4724,6 +4851,30 @@ export class AgentSession {
 			for (const tool of wrappedExtensionTools) {
 				nextActiveToolNames.push(tool.name);
 			}
+		} else if (this._toolsBeforeMode !== undefined && !options?.activeToolNames) {
+			// Leaving a mode: restore the set that was active before it took over rather than
+			// treating everything outside the mode's allowlist as newly discovered. Without this,
+			// switching back re-enabled tools the user never had — including `computer` when
+			// computer use is off, since its gate is applied at startup only.
+			const before = new Set(this._toolsBeforeMode);
+			nextActiveToolNames.length = 0;
+			for (const toolName of this._toolRegistry.keys()) {
+				if (before.has(toolName) && isAllowedTool(toolName)) nextActiveToolNames.push(toolName);
+			}
+			// Extension tools registered while the mode was active should still be available. Only
+			// those: iterating the whole registry here re-enabled every built-in the mode had just
+			// filtered out, because a mode-sized registry makes them all look undiscovered.
+			for (const tool of wrappedExtensionTools) {
+				if (
+					!before.has(tool.name) &&
+					!previousRegistryNames.has(tool.name) &&
+					options?.autoEnableExtensionTools !== false
+				) {
+					nextActiveToolNames.push(tool.name);
+				}
+			}
+			// Consumed. A later rebuild with no mode must not resurrect this one.
+			this._toolsBeforeMode = undefined;
 		} else if (!options?.activeToolNames) {
 			// When no explicit active tool names are provided, keep previously active tools.
 			// Newly discovered extension tools are auto-enabled by default (e.g. a tool
@@ -4739,6 +4890,9 @@ export class AgentSession {
 				}
 			}
 		}
+
+		// Leaving a mode consumes the saved set; anything after this point rebuilds from scratch.
+		if (modeAllowedToolNames === undefined) this._toolsBeforeMode = undefined;
 
 		this.setActiveToolsByName([...new Set(nextActiveToolNames)]);
 	}
@@ -4869,6 +5023,10 @@ export class AgentSession {
 		resetApiProviders();
 		await emitSessionShutdownEvent(this._extensionRunner, { type: "session_shutdown", reason: "reload" });
 		await this._resourceLoader.reload();
+		// Mode files are read once at construction, which made the documented "/reload picks up
+		// new mode files" false. A user adding `.a-coder-cli/modes/foo.md` mid-session should not
+		// need to restart the engine for it.
+		loadAgentModes({ cwd: this._cwd, projectTrusted: this.settingsManager.isProjectTrusted() });
 		// Model catalogs are provider-owned and cache live additions (Inception,
 		// OpenRouter, local servers). A reload should refresh them in the
 		// background so reopening the picker does not require a second action.

@@ -72,6 +72,7 @@ import {
 	getWorkspaceMemoryPath,
 	VERSION,
 } from "../../config.ts";
+import { listAgentModes, loadAgentModes } from "../../core/agent-modes.ts";
 import {
 	type AgentSession,
 	type AgentSessionEvent,
@@ -680,6 +681,10 @@ export class InteractiveMode {
 		outputStyle: ({ arg }) => {
 			this.handleOutputStyleCommand(arg?.trim() || undefined);
 			this.editor.setText("");
+		},
+		mode: async ({ arg }) => {
+			this.editor.setText("");
+			await this.handleModeCommand(arg?.trim() || undefined);
 		},
 		theme: () => {
 			this.showThemeSelector();
@@ -6211,6 +6216,51 @@ export class InteractiveMode {
 				? `Output style: ${styleName} — ${style.description}`
 				: `Output style: default`,
 		);
+	}
+
+	private async handleModeCommand(arg: string | undefined): Promise<void> {
+		// Re-scan disk so newly added custom modes show up without a full /reload.
+		loadAgentModes({ cwd: this.session.cwd, projectTrusted: this.session.settingsManager.isProjectTrusted() });
+		const modes = listAgentModes();
+
+		if (arg) {
+			const [name, level] = arg.split(/\s+/);
+			if (!name) return;
+			if (level && !this.isModeLevel(level)) {
+				this.showStatus(`Unknown level "${level}". Use beginner, intermediate or advanced.`);
+				return;
+			}
+			this.applyAgentMode(name, level);
+			return;
+		}
+
+		const labels = modes.map((mode) => `${mode.name} — ${mode.description}`);
+		const choice = await this.showExtensionSelector(`Agent mode (active: ${this.session.agentModeName})`, labels);
+		if (!choice) {
+			this.ui.requestRender();
+			return;
+		}
+		const selected = modes.find((mode) => choice.startsWith(`${mode.name} —`));
+		if (selected) this.applyAgentMode(selected.name);
+		this.ui.requestRender();
+	}
+
+	private isModeLevel(value: string): value is "beginner" | "intermediate" | "advanced" {
+		return value === "beginner" || value === "intermediate" || value === "advanced";
+	}
+
+	private applyAgentMode(name: string, level?: string): void {
+		const variables = level && this.isModeLevel(level) ? { level } : undefined;
+		if (!this.session.setAgentMode(name, variables, { persist: true, recordInSession: true })) {
+			const available = listAgentModes()
+				.map((mode) => mode.name)
+				.join(", ");
+			this.showStatus(`Unknown mode "${name}". Available: ${available}`);
+			return;
+		}
+		const active = this.session.agentModeName;
+		const levelLabel = level ? ` (${level})` : "";
+		this.showStatus(`Mode: ${active}${levelLabel}`);
 	}
 
 	private showPermissionRulesSelector(): void {

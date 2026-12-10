@@ -35,6 +35,29 @@ export interface LocalProviderSettings {
 	sglangBaseUrl?: string;
 }
 
+/**
+ * Inline FIM autocomplete configuration.
+ *
+ * Off by default. Autocomplete is the one feature whose failure mode is a wrong
+ * answer rather than an error, so it has to be opted in explicitly and must name
+ * a model that actually supports fill-in-the-middle: most chat models do not,
+ * and completing with them silently produces worse text than typing.
+ */
+export interface PredictionSettings {
+	/** Master switch. Default false. */
+	enabled?: boolean;
+	/** "provider/modelId" used for inline completions. Defaults to the session model. */
+	model?: string;
+	/** Milliseconds of idle before a request is sent. */
+	debounceMs?: number;
+	/** Cap on the completion. Default 300 tokens. */
+	maxTokens?: number;
+	/** Abandon a request after this many ms rather than hanging. Default 3000. */
+	timeoutMs?: number;
+	/** Maximum suffix sent to the server. */
+	suffixLimit?: number;
+}
+
 export interface CompactionModelOverride {
 	reserveTokens?: number;
 	keepRecentTokens?: number;
@@ -391,6 +414,8 @@ export interface Settings {
 	followUpMode?: "all" | "one-at-a-time";
 	theme?: string;
 	outputStyle?: string; // Active output style name (built-in: default/Explanatory/Learning, or a custom style)
+	mode?: string; // Active agent mode name (built-in: default/learn, or a custom mode file)
+	modeVariables?: Record<string, string>; // Mode prompt variables, e.g. { level: "beginner" }
 	compaction?: CompactionSettings;
 	branchSummary?: BranchSummarySettings;
 	retry?: RetrySettings;
@@ -452,6 +477,8 @@ export interface Settings {
 	cacheWarming?: CacheWarmingMode; // default: "streaming"; global only because each refresh costs money
 	websocketConnectTimeoutMs?: number; // WebSocket connect/open handshake timeout in milliseconds; 0 disables it
 	localProviders?: LocalProviderSettings;
+	/** Inline fill-in-the-middle autocomplete. Default false; see {@link PredictionSettings}. */
+	prediction?: PredictionSettings;
 	computerUse?: boolean; // Enable the experimental `computer` tool (desktop control via cua-driver). Default: false; env A_CODER_CLI_COMPUTER_USE=1 also enables.
 	taskRetentionDays?: number; // Task-graph dirs untouched this many days are removed at startup (0 keeps them forever). Default: 30.
 	tuiMode?: TuiMode; // default: "fullscreen"
@@ -1266,6 +1293,32 @@ export class SettingsManager {
 	setOutputStyle(name: string): void {
 		this.globalSettings.outputStyle = name;
 		this.markModified("outputStyle");
+		this.save();
+	}
+
+	getModeSetting(): string | undefined {
+		const value = this.settings.mode;
+		return typeof value === "string" ? value : undefined;
+	}
+
+	/** Mode variables (level, etc.) as persisted, ignoring non-string values. */
+	getModeVariables(): Record<string, string> {
+		const value = this.settings.modeVariables;
+		if (!value || typeof value !== "object") return {};
+		const result: Record<string, string> = {};
+		for (const [key, entry] of Object.entries(value)) {
+			if (typeof entry === "string") result[key] = entry;
+		}
+		return result;
+	}
+
+	setMode(name: string, variables?: Record<string, string>): void {
+		this.globalSettings.mode = name;
+		this.markModified("mode");
+		if (variables) {
+			this.globalSettings.modeVariables = { ...variables };
+			this.markModified("modeVariables");
+		}
 		this.save();
 	}
 

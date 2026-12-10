@@ -35,6 +35,7 @@ export const SLASH_COMMAND_HANDLER_NAMES = [
 	"plan",
 	"permissions",
 	"outputStyle",
+	"mode",
 	"theme",
 	"thinking",
 	"scopedModels",
@@ -122,6 +123,12 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDefinition> = [
 		args: "optional",
 		handler: "outputStyle",
 		description: "Switch output style (reshapes how the agent answers)",
+	},
+	{
+		name: "mode",
+		args: "optional",
+		handler: "mode",
+		description: "Switch agent mode, e.g. /mode learn [beginner|intermediate|advanced]",
 	},
 	{ name: "theme", args: "none", handler: "theme", description: "Preview and choose a theme (opens selector UI)" },
 	{

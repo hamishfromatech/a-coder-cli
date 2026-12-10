@@ -41,6 +41,15 @@ export const AUTO_MODE_SAFE_TOOL_NAMES = new Set<string>([
 	"task_list",
 	"mcp_list_resources",
 	"decide",
+	// Learn Mode: read-only scaffolds plus artifacts rendered in the UI. None of
+	// them touch the filesystem outside the lesson directory, so asking for
+	// approval would only interrupt a lesson.
+	"explain_code",
+	"teach_concept",
+	"create_lesson_plan",
+	"create_exercise",
+	"create_quiz",
+	"display_lesson",
 ]);
 
 /** Sentinel rule that expands to the default mutating tool names. */
