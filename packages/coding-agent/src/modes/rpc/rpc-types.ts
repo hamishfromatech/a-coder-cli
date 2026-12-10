@@ -46,6 +46,8 @@ import type { SessionEntry, SessionTreeNode } from "../../core/session-manager.t
 import type {
 	AutoContinueSettings,
 	PermissionMode,
+	PredictionSettings,
+	PredictionSettingsPatch,
 	ResolvedAutoContinueSettings,
 } from "../../core/settings-manager.ts";
 import type { SourceInfo } from "../../core/source-info.ts";
@@ -129,6 +131,22 @@ export type RpcCommand =
 			type: "cancel_prediction";
 			/** Token from a `prediction` request that is no longer wanted. */
 			requestToken: string;
+	  }
+
+	/** Models that can actually serve fill-in-the-middle completions. */
+	| { id?: string; type: "get_fim_models" }
+	/**
+	 * Change inline-completion settings on the running engine and persist them.
+	 *
+	 * Partial: fields left out stay as they are, `null` removes them. This is how the
+	 * desktop settings page applies a change without making the user restart the engine.
+	 */
+	| {
+			id?: string;
+			type: "set_prediction_settings";
+			settings: PredictionSettingsPatch;
+			/** Where to persist; defaults to global. */
+			scope?: "global" | "project";
 	  }
 
 	/**
@@ -935,7 +953,25 @@ export type RpcResponse =
 			/** The completion, or the reason one cannot be produced at this position. */
 			command: "prediction";
 			success: true;
-			data: { text: string; rejected?: boolean; reason?: string };
+			data: { text: string; rejected?: boolean; reason?: string; model?: string; maxTokens?: number };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "get_fim_models";
+			success: true;
+			data: {
+				models: Array<{ provider: string; id: string; name: string }>;
+				/** "provider/id" of the session model, when one is selected. */
+				sessionModel?: string;
+			};
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "set_prediction_settings";
+			success: true;
+			data: { settings: PredictionSettings };
 	  }
 	| {
 			id?: string;

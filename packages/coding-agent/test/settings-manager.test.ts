@@ -82,6 +82,54 @@ describe("SettingsManager", () => {
 		});
 	});
 
+	describe("prediction settings", () => {
+		it("merges a partial patch and clamps values that would hang or overspend", () => {
+			const manager = SettingsManager.inMemory({
+				prediction: { enabled: true, model: "ollama/qwen2.5-coder:7b", maxTokens: 300 },
+			});
+
+			const settings = manager.setPredictionSettings({
+				debounceMs: 99_999,
+				maxTokens: 1,
+				timeoutMs: 10,
+				suffixLimit: 999_999,
+			});
+
+			expect(settings).toEqual({
+				enabled: true,
+				model: "ollama/qwen2.5-coder:7b",
+				debounceMs: 5_000,
+				maxTokens: 16,
+				timeoutMs: 250,
+				suffixLimit: 100_000,
+			});
+		});
+
+		it("clears the model and numeric overrides with null", () => {
+			const manager = SettingsManager.inMemory({
+				prediction: { enabled: true, model: "ollama/qwen2.5-coder:7b", maxTokens: 512, debounceMs: 400 },
+			});
+
+			manager.setPredictionSettings({ model: null, maxTokens: null });
+			const settings = manager.getSettings().prediction;
+
+			expect(settings?.model).toBeUndefined();
+			expect(settings?.maxTokens).toBeUndefined();
+			// Untouched fields survive.
+			expect(settings?.enabled).toBe(true);
+			expect(settings?.debounceMs).toBe(400);
+		});
+
+		it("persists to the requested scope and refuses an untrusted project", () => {
+			const manager = SettingsManager.inMemory({ prediction: { debounceMs: 250 } });
+			manager.setPredictionSettings({ debounceMs: 400 }, "project");
+			expect(manager.getSettings().prediction?.debounceMs).toBe(400);
+
+			const untrusted = SettingsManager.inMemory({}, { projectTrusted: false });
+			expect(() => untrusted.setPredictionSettings({ enabled: true }, "project")).toThrow(/not trusted/i);
+		});
+	});
+
 	describe("computerUse", () => {
 		const SAVED_ENV = process.env.A_CODER_CLI_COMPUTER_USE;
 

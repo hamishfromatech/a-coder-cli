@@ -58,6 +58,23 @@ export interface PredictionSettings {
 	suffixLimit?: number;
 }
 
+/**
+ * Runtime update for {@link PredictionSettings}.
+ *
+ * A field left out is unchanged; `null` removes it (the model falls back to the
+ * session model, the numbers to their defaults). The desktop settings page sends
+ * whichever field the user touched, so one slider does not have to repeat the
+ * rest of the object and risk overwriting a concurrent change.
+ */
+export interface PredictionSettingsPatch {
+	enabled?: boolean;
+	model?: string | null;
+	debounceMs?: number | null;
+	maxTokens?: number | null;
+	timeoutMs?: number | null;
+	suffixLimit?: number | null;
+}
+
 export interface CompactionModelOverride {
 	reserveTokens?: number;
 	keepRecentTokens?: number;
@@ -1737,6 +1754,53 @@ export class SettingsManager {
 		this.globalSettings.cron.model = model?.trim() || undefined;
 		this.markModified("cron", "model");
 		this.save();
+	}
+
+	/**
+	 * Apply a partial inline-completion settings update and persist it to `scope`.
+	 *
+	 * Numbers are clamped rather than rejected: a slider or a hand-edited settings file
+	 * should not be able to turn a typo into a completion that hangs for an hour or a
+	 * budget that drains a paid provider. Returns the effective settings after the merge.
+	 */
+	setPredictionSettings(patch: PredictionSettingsPatch, scope: "global" | "project" = "global"): PredictionSettings {
+		const apply = (settings: Settings): void => {
+			const next: PredictionSettings = { ...settings.prediction };
+			if (patch.enabled !== undefined) next.enabled = patch.enabled;
+			if (patch.model !== undefined) {
+				const model = patch.model?.trim();
+				if (model) next.model = model;
+				else delete next.model;
+			}
+			const ranges = [
+				["debounceMs", 0, 5000],
+				["maxTokens", 16, 4096],
+				["timeoutMs", 250, 60_000],
+				["suffixLimit", 0, 100_000],
+			] as const;
+			for (const [key, min, max] of ranges) {
+				const value = patch[key];
+				if (value === undefined) continue;
+				if (value === null) {
+					delete next[key];
+					continue;
+				}
+				if (typeof value === "number" && Number.isFinite(value)) {
+					next[key] = Math.min(max, Math.max(min, Math.round(value)));
+				}
+			}
+			settings.prediction = next;
+		};
+
+		if (scope === "project") {
+			this.updateProjectSettings("prediction", apply);
+		} else {
+			apply(this.globalSettings);
+			this.markModified("prediction");
+			this.save();
+		}
+
+		return this.settings.prediction ?? {};
 	}
 
 	getAutoContinueSettings(): ResolvedAutoContinueSettings {

@@ -140,6 +140,11 @@ Fill-in-the-middle completion: prefix/suffix sent to a model that natively suppo
 | `prediction.timeoutMs` | number | `3000` | Abandon a request rather than hanging on a half-awake local server |
 | `prediction.suffixLimit` | number | `2000` | Maximum suffix sent to the server, so a large file does not blow the context window |
 
+The desktop app exposes these under **Settings → Code editor → Inline completions**, with
+a model picker filtered to FIM-capable providers. Changes are applied to the running
+engine immediately (`set_prediction_settings`) and persisted to the chosen scope; the RPC
+also returns the model that answered each completion so a client's cache key can follow it.
+
 ```json
 {
   "prediction": {

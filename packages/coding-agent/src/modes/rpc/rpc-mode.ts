@@ -1296,6 +1296,20 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				return success(id, "get_available_models", { models });
 			}
 
+			case "get_fim_models": {
+				// Autocomplete can only use a model with a real FIM endpoint; offering the
+				// whole catalog here is how a user ends up with a setting that is refused on
+				// every keystroke. The capability table lives engine-side, so the desktop does
+				// not have to keep a second copy of it in sync.
+				void session.modelRegistry.refreshDynamicModels().catch(() => {});
+				const models = session.modelRegistry
+					.getAvailable()
+					.filter((entry) => supportsFim(entry.provider, entry.id))
+					.map((entry) => ({ provider: entry.provider, id: entry.id, name: entry.name }));
+				const sessionModel = session.model ? `${session.model.provider}/${session.model.id}` : undefined;
+				return success(id, "get_fim_models", { models, ...(sessionModel ? { sessionModel } : {}) });
+			}
+
 			case "refresh_models": {
 				session.modelRegistry.refresh();
 				const refreshError = await session.modelRegistry.refreshDynamicModels(true);
@@ -1588,6 +1602,36 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				return success(id, "cancel_prediction", {
 					cancelled: getPredictionRegistry().cancel(command.requestToken),
 				});
+			}
+
+			case "set_prediction_settings": {
+				const patch = command.settings;
+				if (!patch || typeof patch !== "object") {
+					return error(id, "set_prediction_settings", "settings must be an object");
+				}
+				if (patch.enabled !== undefined && typeof patch.enabled !== "boolean") {
+					return error(id, "set_prediction_settings", "enabled must be a boolean");
+				}
+				if (patch.model !== undefined && patch.model !== null && typeof patch.model !== "string") {
+					return error(id, "set_prediction_settings", "model must be provider/model or null");
+				}
+				for (const key of ["debounceMs", "maxTokens", "timeoutMs", "suffixLimit"] as const) {
+					const value = patch[key];
+					if (value === undefined || value === null) continue;
+					if (typeof value !== "number" || !Number.isFinite(value)) {
+						return error(id, "set_prediction_settings", `${key} must be a number`);
+					}
+				}
+				const scope = command.scope ?? "global";
+				if (scope !== "global" && scope !== "project") {
+					return error(id, "set_prediction_settings", `Unknown scope: ${String(scope)}`);
+				}
+				try {
+					const settings = session.settingsManager.setPredictionSettings(patch, scope);
+					return success(id, "set_prediction_settings", { settings });
+				} catch (e) {
+					return error(id, "set_prediction_settings", e instanceof Error ? e.message : String(e));
+				}
 			}
 
 			case "get_plan_mode": {
