@@ -22,6 +22,12 @@ import {
 } from "lucide-react";
 
 import { languageForPath, readTextFile, writeTextFile } from "../../lib/ide.ts";
+import {
+	createInlineCompletionProvider,
+	type InlineCompletionProvider,
+} from "../../lib/fim/inline-completion-provider.ts";
+import { COMPLETION_LANGUAGES } from "../../lib/fim/language-gating.ts";
+import * as rpc from "../../lib/rpc.ts";
 import { ensureMonacoTheme } from "../../lib/monaco-theme.ts";
 import { toast } from "../../stores/toast-store";
 import { useIdeStore } from "../../stores/ide-store";
@@ -40,6 +46,10 @@ self.MonacoEnvironment = {
 
 /** Selection context sent to the composer is capped; the file may be huge. */
 const AI_CONTEXT_LIMIT = 12_000;
+
+/** Idle time before a completion request leaves. Long enough that typing a whole
+ * identifier does not queue three requests, short enough to feel responsive. */
+const INLINE_COMPLETION_DEBOUNCE_MS = 250;
 
 interface EditorGroupProps {
 	workspaceRoot: string;
@@ -69,6 +79,9 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 	const setRenderWhitespace = useIdeStore((s) => s.setEditorRenderWhitespace);
 	const setAutoSave = useIdeStore((s) => s.setEditorAutoSave);
 	const setTabSize = useIdeStore((s) => s.setEditorTabSize);
+	const setInlineCompletions = useIdeStore((s) => s.setEditorInlineCompletions);
+	/** Only the popover needs this reactively; the provider reads it at request time. */
+	const inlineCompletionsOn = useIdeStore((s) => s.editorInlineCompletions);
 
 	const containerRef = useRef<HTMLDivElement>(null);
 	const editorRef = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -81,6 +94,9 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 	/** Editor commands outlive renders; AI prompts must use the current root. */
 	const workspaceRootRef = useRef(workspaceRoot);
 	workspaceRootRef.current = workspaceRoot;
+	/** The inline completions provider, disposed with the editor so no request
+	 *  outlives this surface. */
+	const inlineCompletionsRef = useRef<InlineCompletionProvider | undefined>(undefined);
 
 	const [dirtyPaths, setDirtyPaths] = useState<Set<string>>(new Set());
 	const dirtyRef = useRef(dirtyPaths);
@@ -89,6 +105,9 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 	const [cursor, setCursor] = useState<CursorStatus>({ line: 1, column: 1, selected: 0 });
 	const [pendingClose, setPendingClose] = useState<string[] | null>(null);
 	const [goToLineOpen, setGoToLineOpen] = useState(false);
+	const [quickEditOpen, setQuickEditOpen] = useState(false);
+	/** The editor instance the quick-edit dialog acts on (commands outlive renders). */
+	const quickEditEditorRef = useRef<monaco.editor.ICodeEditor | null>(null);
 	const [settingsOpen, setSettingsOpen] = useState(false);
 	const [dragPath, setDragPath] = useState<string | null>(null);
 
@@ -229,6 +248,35 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 			if (frame === null) frame = requestAnimationFrame(flush);
 		});
 
+		// Inline completions. Registered once for every language that benefits from
+		// ghost text; whether a given caret qualifies is decided inside the provider.
+		const inlineCompletions = createInlineCompletionProvider({
+			isEnabled: () => useIdeStore.getState().editorInlineCompletions,
+			debounceMs: INLINE_COMPLETION_DEBOUNCE_MS,
+			// The model has no selection API — selection lives on the editor, which is what
+			// this closure holds — so the provider gets its answer from here.
+			selectionIsEmpty: () => {
+				const selection = editor.getSelection();
+				return !selection || selection.isEmpty();
+			},
+			transport: async ({ text, cursorOffset, requestToken }) => {
+				const result = await rpc.requestPrediction({ text, cursorOffset, requestToken });
+				// Telling the user *why* nothing appeared is the difference between a setting
+				// they cannot use and a broken feature. The engine refuses FIM unless it is
+				// enabled in settings; that is a normal answer, so say it plainly.
+				useIdeStore.getState().setInlineCompletionsBlockedByEngine(
+					(result.reason ?? "").toLowerCase().includes("prediction disabled"),
+				);
+				return { text: result.text };
+			},
+			cancel: (requestToken) => void rpc.cancelPrediction(requestToken).catch(() => undefined),
+		});
+		inlineCompletionsRef.current = inlineCompletions;
+		const registrations = monaco.languages.registerInlineCompletionsProvider(
+			[...COMPLETION_LANGUAGES],
+			inlineCompletions,
+		);
+
 		editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => void saveActive());
 		editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyMod.Alt | monaco.KeyCode.KeyS, () => void saveAll());
 		editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyG, () => setGoToLineOpen(true));
@@ -241,6 +289,16 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 		editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyI, () =>
 			askAICoder(editor, "Explain this file.", workspaceRootRef.current),
 		);
+		// Cmd/Ctrl+L sends the selection (or the whole file) to the composer, the
+		// VS Code convention. Cmd/Ctrl+K opens quick edit, which sends straight to
+		// the agent: the edit then arrives as an approval card with its diff.
+		editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyL, () =>
+			askAICoder(editor, "", workspaceRootRef.current),
+		);
+		editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyK, () => {
+			quickEditEditorRef.current = editor;
+			setQuickEditOpen(true);
+		});
 		editor.addAction({
 			id: "a-coder.explain",
 			label: "A-Coder: Explain selection",
@@ -278,6 +336,9 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 				window.clearTimeout(autoSaveTimerRef.current);
 				autoSaveTimerRef.current = null;
 			}
+			inlineCompletionsRef.current?.dispose();
+			inlineCompletionsRef.current = undefined;
+			registrations.dispose();
 			contentListener.dispose();
 			cursorListener.dispose();
 			editor.dispose();
@@ -343,21 +404,32 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 		}
 	}, [openTabs]);
 
+	// Paths with a createModel call already in flight. Two effects can enter this for the same new
+	// tab before the first read resolves, and the second `monaco.editor.createModel` throws "model
+	// already exists" into a fire-and-forget promise — an unhandled rejection, not a visible error.
+	const modelsInFlight = useRef(new Set<string>());
+
 	async function ensureModel(path: string): Promise<void> {
-		if (modelsRef.current.has(path)) return;
+		if (modelsRef.current.has(path) || modelsInFlight.current.has(path)) return;
+		modelsInFlight.current.add(path);
 		let content: string;
 		try {
 			content = await readTextFile(path);
 		} catch (e) {
+			modelsInFlight.current.delete(path);
 			toast.error("Could not open file", e instanceof Error ? e.message : String(e));
 			useIdeStore.getState().closeTab(path);
 			return;
 		}
 		// A disposed tab may have closed while the read was in flight.
-		if (!useIdeStore.getState().openTabs.some((tab) => tab.path === path)) return;
+		if (!useIdeStore.getState().openTabs.some((tab) => tab.path === path)) {
+			modelsInFlight.current.delete(path);
+			return;
+		}
 		const language = languageForPath(path) ?? "plaintext";
 		const model = monaco.editor.createModel(content, language, monaco.Uri.file(path));
 		model.updateOptions({ tabSize: useIdeStore.getState().editorTabSize });
+		modelsInFlight.current.delete(path);
 		modelsRef.current.set(path, model);
 		useIdeStore.getState().setSaved(path, content);
 		if (useIdeStore.getState().activePath === path) editorRef.current?.setModel(model);
@@ -555,6 +627,21 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 						}}
 					/>
 				)}
+				{quickEditOpen && (
+					<QuickEdit
+						hasSelection={Boolean(editorRef.current?.getSelection() && !editorRef.current.getSelection()?.isEmpty())}
+						onClose={() => {
+							setQuickEditOpen(false);
+							quickEditEditorRef.current?.focus();
+						}}
+						onSubmit={(instruction) => {
+							setQuickEditOpen(false);
+							const editor = quickEditEditorRef.current ?? editorRef.current;
+							if (!editor || !instruction.trim()) return;
+							void runQuickEdit(editor, instruction, workspaceRootRef.current);
+						}}
+					/>
+				)}
 				{openTabs.length === 0 && (
 					<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-4 bg-pi-bg/60 text-center">
 						<div className="pointer-events-auto flex flex-col items-center gap-1">
@@ -627,6 +714,8 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 						onRenderWhitespace={setRenderWhitespace}
 						autoSave={autoSave}
 						onAutoSave={setAutoSave}
+						inlineCompletions={inlineCompletionsOn}
+						onInlineCompletions={setInlineCompletions}
 						tabSize={tabSize}
 						onTabSize={setTabSize}
 						onSaveAll={() => void saveAll()}
@@ -691,8 +780,40 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 
 /** Ask about the selection (or file): prefill the composer with capped context. */
 function askAICoder(editor: monaco.editor.ICodeEditor, instruction: string, workspaceRoot: string): void {
+	const context = buildEditorContext(editor, workspaceRoot);
+	if (!context) return;
+	const prompt = instruction.trim()
+		? `${context.preamble}\n\n${instruction}`
+		: `${context.preamble}\n\nWhat does this do, and is there anything wrong with it?`;
+	window.dispatchEvent(new CustomEvent("a-coder:set-editor-text", { detail: { text: prompt, append: true } }));
+	toast.info("Context sent to the composer", "Review the message, then send it.");
+}
+
+/**
+ * Quick edit: send the selection and the instruction straight to the agent.
+ * The change comes back as an approval card carrying the diff, so the write
+ * happens only after it is reviewed.
+ */
+async function runQuickEdit(editor: monaco.editor.ICodeEditor, instruction: string, workspaceRoot: string): Promise<void> {
+	const context = buildEditorContext(editor, workspaceRoot);
+	if (!context) return;
+	try {
+		await rpc.prompt(`${context.preamble}\n\n${instruction.trim()}`);
+		toast.info("Quick edit sent", `${context.path} · ${context.range}`);
+	} catch (error) {
+		toast.error("Quick edit failed", error instanceof Error ? error.message : String(error));
+	}
+}
+
+interface EditorContext {
+	preamble: string;
+	path: string;
+	range: string;
+}
+
+function buildEditorContext(editor: monaco.editor.ICodeEditor, workspaceRoot: string): EditorContext | null {
 	const model = editor.getModel();
-	if (!model) return;
+	if (!model) return null;
 	const selection = editor.getSelection();
 	const hasSelection = Boolean(selection && !selection.isEmpty());
 	const code = hasSelection && selection ? model.getValueInRange(selection) : model.getValue();
@@ -706,9 +827,66 @@ function askAICoder(editor: monaco.editor.ICodeEditor, instruction: string, work
 		: absolute;
 	const language = model.getLanguageId();
 	const range = hasSelection && selection ? `lines ${selection.startLineNumber}–${selection.endLineNumber}` : "whole file";
-	const prompt = `In \`${path}\` (${range}):\n\n\`\`\`${language}\n${clipped}\n\`\`\`\n\n${instruction}`;
-	window.dispatchEvent(new CustomEvent("a-coder:set-editor-text", { detail: { text: prompt, append: true } }));
-	toast.info("Context sent to the composer", "Review the message, then send it.");
+	return {
+		preamble: `In \`${path}\` (${range}):\n\n\`\`\`${language}\n${clipped}\n\`\`\``,
+		path,
+		range,
+	};
+}
+
+/**
+ * Quick edit prompt: a single-line instruction anchored to the editor. Sending
+ * goes straight to the agent; the resulting change returns as an approval card
+ * with its diff, so nothing is written unreviewed.
+ */
+function QuickEdit({
+	hasSelection,
+	onSubmit,
+	onClose,
+}: {
+	hasSelection: boolean;
+	onSubmit: (instruction: string) => void;
+	onClose: () => void;
+}): ReactNode {
+	const [value, setValue] = useState("");
+	const inputRef = useRef<HTMLInputElement>(null);
+
+	useEffect(() => {
+		inputRef.current?.focus();
+	}, []);
+
+	return (
+		<ModalBackdrop onClick={onClose}>
+			<ModalPanel className="max-w-lg">
+				<div className="px-3 pb-1 pt-2.5 text-2xs font-medium text-pi-text-muted">
+					Quick edit · {hasSelection ? "selection" : "whole file"}
+				</div>
+				<input
+					ref={inputRef}
+					value={value}
+					onChange={(event) => setValue(event.target.value)}
+					onKeyDown={(event) => {
+						if (event.key === "Escape") {
+							event.preventDefault();
+							onClose();
+							return;
+						}
+						if (event.key === "Enter" && !event.shiftKey) {
+							event.preventDefault();
+							onSubmit(value);
+						}
+					}}
+					placeholder="Describe the change…"
+					aria-label="Quick edit instruction"
+					className="w-full rounded-pi-sm border border-pi-border bg-pi-bg/60 px-2.5 py-2 text-sm text-pi-text placeholder:text-pi-text-faint focus:border-pi-accent focus:outline-none"
+				/>
+				<div className="flex items-center justify-between px-3 pb-2.5 pt-2 text-3xs text-pi-text-faint">
+					<span>Sends to the agent. The change arrives as a diff to approve.</span>
+					<span>Enter · Esc</span>
+				</div>
+			</ModalPanel>
+		</ModalBackdrop>
+	);
 }
 
 function GoToLine({
@@ -755,6 +933,8 @@ function EditorSettingsPopover({
 	onFontSize,
 	minimap,
 	onMinimap,
+	inlineCompletions,
+	onInlineCompletions,
 	wordWrap,
 	onWordWrap,
 	renderWhitespace,
@@ -777,12 +957,17 @@ function EditorSettingsPopover({
 	onRenderWhitespace: (value: boolean) => void;
 	autoSave: boolean;
 	onAutoSave: (value: boolean) => void;
+	inlineCompletions: boolean;
+	onInlineCompletions: (value: boolean) => void;
 	tabSize: number;
 	onTabSize: (size: number) => void;
 	onSaveAll: () => void;
 	onCloseAll: () => void;
 }): ReactNode {
 	const ref = useRef<HTMLDivElement | null>(null);
+	// Read here rather than passed in: this panel is the only consumer, and a prop for it
+	// would have to be threaded from the store through two components.
+	const engineBlocksCompletions = useIdeStore((state) => state.inlineCompletionsBlockedByEngine);
 	useEffect(() => {
 		const onDown = (event: MouseEvent): void => {
 			if (ref.current && !ref.current.contains(event.target as Node)) onClose();
@@ -848,6 +1033,12 @@ function EditorSettingsPopover({
 			{check(wordWrap, "Word wrap", onWordWrap)}
 			{check(renderWhitespace, "Render whitespace", onRenderWhitespace)}
 			{check(autoSave, "Auto-save after pause", onAutoSave)}
+			{check(inlineCompletions, "Inline completions", onInlineCompletions)}
+			{inlineCompletions && engineBlocksCompletions && (
+				<p className="px-2 pt-0.5 pb-1 text-xs text-pi-text-faint">
+					The engine has fill-in-the-middle off: set &quot;prediction&quot;.&quot;enabled&quot; to true in settings.
+				</p>
+			)}
 			<div className="flex items-center justify-between px-2 py-1">
 				<span className="text-xs text-pi-text-secondary">Tab size</span>
 				<div className="flex items-center gap-1">
@@ -870,6 +1061,8 @@ function EditorSettingsPopover({
 					))}
 				</div>
 			</div>
+			{/* Ghost text is only offered by providers whose model supports FIM, and the
+			    engine has its own setting; this switches the editor side of it. */}
 			<div className="my-1 h-px bg-pi-border" />
 			<button
 				type="button"
