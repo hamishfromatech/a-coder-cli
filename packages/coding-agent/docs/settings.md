@@ -100,6 +100,8 @@ MCP server lists merge across scopes: the union of the global agent settings and
 |---------|------|---------|-------------|
 | `statusLine` | string | - | Shell command rendered as an extra footer row; receives JSON session context on stdin, uses the first stdout line |
 | `outputStyle` | string | `"default"` | Active output style: built-in `default`, `Explanatory`, `Learning`, or a custom style; editable via `/output-style` |
+| `mode` | string | `"default"` | Active agent mode: built-in `default` or `learn`, or a custom mode in `<agentDir>/modes/`; editable via `/mode` |
+| `modeVariables` | object | - | Mode prompt variables, e.g. `{ "level": "beginner" }` for `learn` |
 
 ### Workflows
 
@@ -124,6 +126,52 @@ MCP server lists merge across scopes: the union of the global agent settings and
 Each keyless local provider ignores API keys: if a base URL is set in settings, it is exported for the session as the provider's `*_BASE_URL` environment variable before custom-provider resolution. See [providers.md](providers.md#keyless-local-model-servers).
 
 For llama.cpp, the engine reads `/props` and enables the thinking controls only when the loaded chat template advertises reasoning support. Thinking levels then use llama-server's `reasoning_effort` (`none` disables) and `thinking_budget_tokens`. Sampling defaults and per-model overrides are stored in `models.json` under the `llama-cpp` provider rather than `settings.json`; the Desktop Local models panel edits them, and `/llama` shows the live state.
+
+### Inline Autocomplete (FIM)
+
+Fill-in-the-middle completion: prefix/suffix sent to a model that natively supports it, text back. **Off by default** — autocomplete's failure mode is a wrong answer rather than an error, so it has to be opted in and pointed at a model that actually speaks FIM.
+
+| Setting | Type | Default | Description |
+|---------|------|---------|-------------|
+| `prediction.enabled` | boolean | `false` | Turn inline completions on |
+| `prediction.model` | string | session model | `"provider/modelId"` used for completions. Must be a provider that supports FIM; the request is refused otherwise |
+| `prediction.debounceMs` | number | client-dependent | Idle time before a request is sent, so typing bursts do not queue many requests |
+| `prediction.maxTokens` | number | `300` | Completion budget. Inline blocks are small; a long reply is never wanted here |
+| `prediction.timeoutMs` | number | `3000` | Abandon a request rather than hanging on a half-awake local server |
+| `prediction.suffixLimit` | number | `2000` | Maximum suffix sent to the server, so a large file does not blow the context window |
+
+```json
+{
+  "prediction": {
+    "enabled": true,
+    "model": "ollama/qwen2.5-coder:7b",
+    "debounceMs": 250,
+    "maxTokens": 128,
+    "timeoutMs": 2000
+  }
+}
+```
+
+Which providers support FIM, and how they want the request:
+
+| Provider | Protocol |
+|----------|----------|
+| Mistral | `POST /v1/fim/completions` (dedicated endpoint; `codestral` is paid per token since late 2026) |
+| DeepSeek | Beta only: `https://api.deepseek.com/beta`, legacy `/completions` + `suffix`, 4K max output |
+| Ollama | `/api/generate` with `suffix` and `num_predict` |
+| llama.cpp | `/infill` with `input_prefix` / `input_suffix`; also accepts repo-level `input_extra` |
+| LM Studio, vLLM, LiteLLM, Unsloth, SGLang | OpenAI-compatible `/v1/completions` + `suffix` |
+
+OpenAI, Anthropic and Google are deliberately absent: `/v1/completions` is deprecated on OpenAI and the other two have no FIM endpoint. Rather than completing with a chat model and degrading the text, autocomplete is refused for those providers.
+
+Two caveats that cost time to discover:
+
+- **Ollama support is per-model, not per-provider.** `/api/generate` accepts `suffix`, but only for models trained for it; anything else answers `400 … does not support insert`. That error is surfaced verbatim rather than swallowed. A model that refuses is a configuration problem, not a bug in autocomplete.
+- **Base URLs ending in `/v1` are handled.** This repo stores OpenAI-compatible bases as `https://host/v1`, and native endpoints (`/api/generate`, `/infill`) live off the origin instead. Both spellings of every base work; naively joining them produced `/v1/v1/completions`.
+
+To check whether a local server actually speaks FIM, run `packages/coding-agent/scripts/fim-live-smoke.ts` against it — unit tests cannot know that.
+
+No completion is ever produced at a position where it would corrupt the file — inside a string literal or comment, opened on this line or an earlier one. The engine returns `rejected` with a reason instead of text.
 
 ### Updates
 

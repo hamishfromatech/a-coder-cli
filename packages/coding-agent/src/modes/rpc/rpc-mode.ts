@@ -12,10 +12,11 @@
  */
 
 import * as crypto from "node:crypto";
-import { createWriteStream, existsSync } from "node:fs";
+import { createWriteStream, existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { getOAuthProvider } from "@earendil-works/pi-ai/oauth";
 import { VERSION } from "../../config.ts";
+import { listAgentModes, loadAgentModes } from "../../core/agent-modes.ts";
 import type { AgentSessionRuntime } from "../../core/agent-session-runtime.ts";
 import { captureCliSessionEnd } from "../../core/analytics.ts";
 import { CronService } from "../../core/cron/service.ts";
@@ -25,6 +26,8 @@ import type {
 	ExtensionWidgetOptions,
 	WorkingIndicatorOptions,
 } from "../../core/extensions/index.ts";
+import { generateCommitMessage } from "../../core/git/commit-message.ts";
+import { LearnProgressStore } from "../../core/learn/progress.ts";
 import { getMcpAppCatalog } from "../../core/mcp/builtin-app-servers.ts";
 import { getBusinessMcpCatalog } from "../../core/mcp/builtin-business-servers.ts";
 import { reconnectMcpServer } from "../../core/mcp/inline-extension.ts";
@@ -39,6 +42,10 @@ import {
 	waitForRawStdoutBackpressure,
 	writeRawStdout,
 } from "../../core/output-guard.ts";
+import { buildFimContext } from "../../core/prediction/context.ts";
+import { FIM_BASE_URL_OVERRIDE, FIM_FORMAT_BY_PROVIDER, supportsFim } from "../../core/prediction/fim-capabilities.ts";
+import { sendFimRequest } from "../../core/prediction/fim-client.ts";
+import { PredictionRequestRegistry } from "../../core/prediction/request-registry.ts";
 import { archiveSessionFile } from "../../core/session-maintenance.ts";
 import { type SessionInfo, SessionManager } from "../../core/session-manager.ts";
 import {
@@ -50,6 +57,8 @@ import {
 	requestBackground,
 	subscribeBackgroundProcesses,
 } from "../../core/stores/index.ts";
+import { computeEditsDiff, type Edit, generateDiffString } from "../../core/tools/edit-diff.ts";
+import { diffStats } from "../../core/tools/result-headline.ts";
 import { findWorkflow } from "../../core/workflows/loader.ts";
 import { getWorkflowRunSummaries, stopWorkflowRun, subscribeWorkflowRuns } from "../../core/workflows/registry.ts";
 import { killProcessTree, killTrackedDetachedChildren } from "../../utils/shell.ts";
@@ -92,6 +101,108 @@ export type {
  */
 /** Default page for unbounded get_messages callers (recent window). */
 const DEFAULT_MESSAGE_PAGE = 200;
+
+interface PermissionPreview {
+	path: string;
+	diff: string;
+	added: number;
+	removed: number;
+	firstChangedLine?: number;
+	/** True when the diff was too large to send whole. The counts stay accurate; only the
+	 *  rendered text is cut, so a card still shows the shape of a huge change without shipping it. */
+	truncated?: boolean;
+}
+
+/** Same budget as the staged-diff cap in the git bridge: enough for a real review, small enough
+ *  that a generated file or lockfile does not turn the approval card into a multi-megabyte frame
+ *  and a several-second repaint of a component that gates the agent. */
+const MAX_PREVIEW_DIFF_CHARS = 24_000;
+
+/** Cut at a line boundary, so no half-row is rendered and diff headers stay intact. */
+function capPreviewDiff(diff: string): { diff: string; truncated: boolean } {
+	if (diff.length <= MAX_PREVIEW_DIFF_CHARS) return { diff, truncated: false };
+
+	let cut = MAX_PREVIEW_DIFF_CHARS;
+	const breakAt = diff.indexOf("\n", cut);
+	// If the next newline is far away there is no boundary to honour; a fixed cut still beats a
+	// whole file.
+	if (breakAt !== -1 && breakAt - cut <= 200) cut = breakAt + 1;
+
+	return { diff: diff.slice(0, cut), truncated: true };
+}
+
+/** Pull `{oldText,newText}` pairs out of an edit call, tolerating the legacy single-edit shape. */
+function editsFromArgs(args: Record<string, unknown>): Edit[] {
+	const edits: Edit[] = [];
+	if (Array.isArray(args.edits)) {
+		for (const entry of args.edits) {
+			if (!entry || typeof entry !== "object") continue;
+			const record = entry as Record<string, unknown>;
+			if (typeof record.oldText !== "string" || typeof record.newText !== "string") continue;
+			edits.push({
+				oldText: record.oldText,
+				newText: record.newText,
+				...(record.replaceAll === true ? { replaceAll: true } : {}),
+			});
+		}
+	}
+	if (edits.length === 0 && typeof args.oldText === "string" && typeof args.newText === "string") {
+		edits.push({ oldText: args.oldText, newText: args.newText });
+	}
+	return edits;
+}
+
+/**
+ * Compute the un-applied diff for a pending mutating call so the approval card
+ * can show what would change. Best-effort: a preview that cannot be computed
+ * must never block the approval itself.
+ */
+export async function buildPermissionPreview(
+	toolName: string,
+	args: Record<string, unknown> | undefined,
+	cwd: string,
+): Promise<PermissionPreview | undefined> {
+	if (!args) return undefined;
+	try {
+		if (toolName === "edit" && typeof args.path === "string") {
+			const edits = editsFromArgs(args);
+			if (edits.length === 0) return undefined;
+			const result = await computeEditsDiff(args.path, edits, cwd);
+			if ("error" in result || !result.diff.trim()) return undefined;
+			const { added, removed } = diffStats(result.diff);
+			const capped = capPreviewDiff(result.diff);
+			return {
+				path: args.path,
+				diff: capped.diff,
+				added,
+				removed,
+				...(result.firstChangedLine !== undefined ? { firstChangedLine: result.firstChangedLine } : {}),
+				...(capped.truncated ? { truncated: true } : {}),
+			};
+		}
+
+		if (toolName === "write" && typeof args.path === "string" && typeof args.content === "string") {
+			const absolute = resolve(cwd, args.path);
+			const previous = existsSync(absolute) ? readFileSync(absolute, "utf-8") : "";
+			if (previous === args.content) return undefined;
+			const result = generateDiffString(previous, args.content);
+			if (!result.diff.trim()) return undefined;
+			const { added, removed } = diffStats(result.diff);
+			const capped = capPreviewDiff(result.diff);
+			return {
+				path: args.path,
+				diff: capped.diff,
+				added,
+				removed,
+				...(result.firstChangedLine !== undefined ? { firstChangedLine: result.firstChangedLine } : {}),
+				...(capped.truncated ? { truncated: true } : {}),
+			};
+		}
+	} catch {
+		// Preview failures are silent by design; the approval still proceeds.
+	}
+	return undefined;
+}
 
 export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { logPath?: string }): Promise<never> {
 	takeOverStdout();
@@ -666,6 +777,10 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 			permissionPromptHandler: async (toolName, reason, args) => {
 				const id = crypto.randomUUID();
 				runtimeHost.markSessionNeedsInput?.(boundSessionFile, true);
+				// Show what the call would change, not just its name. The tool has not
+				// run yet, so this is the only point where the decision can be made
+				// against the actual diff.
+				const preview = await buildPermissionPreview(toolName, args, session.sessionManager.getCwd());
 				// Workflow detail for the desktop's run_workflow approval card: the
 				// workflow name and its meta-declared phases.
 				let workflow: { name: string; phases: string[] } | undefined;
@@ -705,6 +820,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 						kind: "permission",
 						toolName,
 						...(workflow !== undefined ? { workflow } : {}),
+						...(preview !== undefined ? { preview } : {}),
 						sessionFile: boundSessionFile,
 					} as RpcExtensionUIRequest);
 				});
@@ -807,6 +923,20 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 	void session.modelRegistry.refreshDynamicModels().catch(() => {});
 
 	// Handle a single command
+	let learnStore: LearnProgressStore | undefined;
+	const getLearnStore = (): LearnProgressStore => {
+		if (!learnStore) learnStore = new LearnProgressStore({ agentDir: runtimeHost.services.agentDir });
+		return learnStore;
+	};
+
+	// Per-session, not module-level: one engine instance owns its in-flight completions,
+	// and a cancel must not be able to reach into another session's requests.
+	let predictionRegistry: PredictionRequestRegistry | undefined;
+	const getPredictionRegistry = (): PredictionRequestRegistry => {
+		predictionRegistry ??= new PredictionRequestRegistry();
+		return predictionRegistry;
+	};
+
 	const currentSessionState = (): RpcSessionState => ({
 		model: session.model,
 		thinkingLevel: session.thinkingLevel,
@@ -821,6 +951,8 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 		sessionId: session.sessionId,
 		sessionName: session.sessionName,
 		activationId,
+		agentMode: session.agentModeName,
+		agentModeVariables: session.agentModeVariables,
 		autoCompactionEnabled: session.autoCompactionEnabled,
 		compactionAutoContinue: session.compactionAutoContinue,
 		messageCount: session.messages.length,
@@ -1162,6 +1294,184 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 			case "set_plan_mode": {
 				session.setPlanMode(command.enabled);
 				return success(id, "set_plan_mode");
+			}
+
+			case "set_mode": {
+				const ok = session.setAgentMode(command.mode, command.variables, {
+					persist: command.persist,
+					recordInSession: command.recordInSession ?? true,
+				});
+				if (!ok) return error(id, "set_mode", `Unknown mode: ${command.mode}`);
+				return success(id, "set_mode", {
+					mode: session.agentModeName,
+					variables: session.agentModeVariables,
+				});
+			}
+
+			case "list_modes": {
+				// Rescan first. The desktop opens the picker on demand, and a user adding a mode
+				// file mid-session should see it without restarting the engine — which is what
+				// docs/modes.md promises `/reload` does for them too.
+				loadAgentModes({ cwd: session.cwd, projectTrusted: session.settingsManager.isProjectTrusted() });
+				return success(id, "list_modes", {
+					active: session.agentModeName,
+					modes: listAgentModes().map((mode) => ({
+						name: mode.name,
+						description: mode.description,
+						source: mode.source,
+						tools: mode.tools,
+					})),
+				});
+			}
+
+			case "learn_get_progress": {
+				const store = getLearnStore();
+				return success(id, "learn_get_progress", {
+					progress: store.get(),
+					badges: store.listBadges(),
+				});
+			}
+
+			case "learn_record": {
+				const store = getLearnStore();
+				const progress = store.record({
+					kind: command.kind,
+					threadId: command.threadId,
+					exerciseId: command.exerciseId,
+					quizId: command.quizId,
+					lessonId: command.lessonId,
+					solved: command.solved,
+					hintsUsed: command.hintsUsed,
+					score: command.score,
+					total: command.total,
+					completed: command.completed,
+					sectionId: command.sectionId,
+				});
+				return success(id, "learn_record", { progress, badges: store.listBadges() });
+			}
+
+			case "learn_reset": {
+				const store = getLearnStore();
+				const progress = store.reset(command.scope ?? "progress");
+				return success(id, "learn_reset", { progress, badges: store.listBadges() });
+			}
+
+			case "learn_list_lessons": {
+				return success(id, "learn_list_lessons", { lessons: getLearnStore().listLessons() });
+			}
+
+			case "commit_message": {
+				const model = command.model
+					? (() => {
+							const slash = command.model.indexOf("/");
+							if (slash <= 0) return undefined;
+							const provider = command.model.slice(0, slash);
+							const modelId = command.model.slice(slash + 1);
+							return session.modelRegistry
+								.getAvailable()
+								.find((entry) => entry.provider === provider && entry.id === modelId);
+						})()
+					: session.model;
+				if (!model) return error(id, "commit_message", "No model available for commit messages");
+				const auth = await session.modelRegistry.getApiKeyAndHeaders(model);
+				if (!auth.ok) return error(id, "commit_message", auth.error);
+				try {
+					const { message } = await generateCommitMessage({
+						model,
+						apiKey: auth.apiKey,
+						headers: auth.headers,
+						env: auth.env,
+						stat: command.stat,
+						diff: command.diff,
+					});
+					return success(id, "commit_message", { message });
+				} catch (e) {
+					return error(id, "commit_message", e instanceof Error ? e.message : String(e));
+				}
+			}
+
+			case "prediction": {
+				const predictionSettings = session.settingsManager.getSettings().prediction ?? {};
+				if (predictionSettings.enabled !== true) {
+					// Autocomplete is off by default. Answer with an explicit rejection
+					// rather than failing, so a client cannot mistake silence for support.
+					return success(id, "prediction", { text: "", rejected: true, reason: "prediction disabled" });
+				}
+
+				const context = buildFimContext(command.text, command.cursorOffset, {
+					suffixLimit: predictionSettings.suffixLimit ?? command.suffixLimit,
+				});
+				if (!context.ok) {
+					return success(id, "prediction", { text: "", rejected: true, reason: context.reason });
+				}
+
+				const requested = command.model ?? predictionSettings.model;
+				const model = requested
+					? session.modelRegistry.getAvailable().find((entry) => `${entry.provider}/${entry.id}` === requested)
+					: session.model;
+				// Two different situations, and they deserve different words: the name does not
+				// resolve at all (typo, model removed, not signed in) is a configuration problem,
+				// while a resolved model without an FIM endpoint is one.
+				if (!model) {
+					return success(id, "prediction", {
+						text: "",
+						rejected: true,
+						reason: `unknown model ${requested ?? "(session default)"}`,
+					});
+				}
+				if (!supportsFim(model.provider, model.id)) {
+					return success(id, "prediction", { text: "", rejected: true, reason: "model has no FIM support" });
+				}
+
+				// Register before any await. Commands are dispatched concurrently and clients
+				// abort as soon as they start a replacement request, so a registration that
+				// happens after the model lookup leaves a window where cancel finds nothing — and
+				// then the abandoned request runs to its full timeout behind the new one.
+				let controller: AbortController | undefined;
+				if (command.requestToken) {
+					controller = getPredictionRegistry().register(command.requestToken);
+				}
+
+				const auth = await session.modelRegistry.getApiKeyAndHeaders(model);
+				if (!auth.ok) return error(id, "prediction", auth.error);
+
+				const result = await sendFimRequest({
+					prefix: context.prefix,
+					suffix: context.suffix,
+					format: FIM_FORMAT_BY_PROVIDER[model.provider] ?? "openai-compatible",
+					model: model.id,
+					baseUrl: FIM_BASE_URL_OVERRIDE[model.provider] ?? model.baseUrl,
+					maxTokens: predictionSettings.maxTokens ?? command.maxTokens,
+					timeout: predictionSettings.timeoutMs ?? command.timeoutMs,
+					signal: controller?.signal,
+					auth: { apiKey: auth.apiKey, headers: auth.headers },
+					provider: model.provider,
+				}).finally(() => {
+					// Unbind only our own controller. `cancel(token)` aborts whoever currently
+					// holds the token, and tokens are reused (the client's counter restarts on
+					// remount), so releasing by identity is what stops a finishing request from
+					// killing its replacement mid-flight.
+					if (command.requestToken && controller) {
+						getPredictionRegistry().release(command.requestToken, controller);
+					}
+				});
+
+				// A cancel is an ordinary outcome, not a failure: reporting it as an error makes
+				// every keystroke that supersedes a request look like a broken feature, and any
+				// client that logs failures would record one per burst of typing.
+				if (!result.ok && result.reason === "aborted") {
+					return success(id, "prediction", { text: "", rejected: true, reason: "cancelled" });
+				}
+				if (!result.ok) return error(id, "prediction", result.error);
+				return success(id, "prediction", { text: result.text });
+			}
+
+			case "cancel_prediction": {
+				// Cancel is idempotent and never an error: a client that sends it for a
+				// request already finished should not see a failed command.
+				return success(id, "cancel_prediction", {
+					cancelled: getPredictionRegistry().cancel(command.requestToken),
+				});
 			}
 
 			case "get_plan_mode": {
@@ -2057,6 +2367,8 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 			process.exit(exitCode);
 		}
 		shuttingDown = true;
+		// No completion should outlive the process, so drop every in-flight one.
+		predictionRegistry?.cancelAll();
 		for (const cleanup of signalCleanupHandlers) {
 			cleanup();
 		}
