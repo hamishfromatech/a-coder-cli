@@ -78,14 +78,14 @@ describe("package commands", () => {
 		checksumLine: string,
 		assetName: string,
 	): void {
-		const releaseBase = `https://github.com/hamishfromatech/pi-mono/releases/download/v${targetVersion}`;
+		const releaseBase = `https://github.com/hamishfromatech/a-coder-cli/releases/download/v${targetVersion}`;
 		const assetUrl = `${releaseBase}/${assetName}`;
 		const checksumsUrl = `${releaseBase}/SHA256SUMS`;
 		vi.stubGlobal(
 			"fetch",
 			vi.fn(async (input: string | URL | Request) => {
 				const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-				if (url === "https://api.github.com/repos/hamishfromatech/pi-mono/releases/latest") {
+				if (url === "https://api.github.com/repos/hamishfromatech/a-coder-cli/releases/latest") {
 					return Response.json({ tag_name: `v${targetVersion}` });
 				}
 				if (url === assetUrl) {

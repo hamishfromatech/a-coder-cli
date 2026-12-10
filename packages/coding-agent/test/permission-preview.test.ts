@@ -88,8 +88,7 @@ describe("preview size", () => {
 
 			// A `write` replaces the whole file, so every line below is an addition: the diff is
 			// large even though only one edit was requested.
-			const content =
-				Array.from({ length: 3000 }, (_, index) => `export const value${index} = ${index};`).join("\n") + "\n";
+			const content = `${Array.from({ length: 3000 }, (_, index) => `export const value${index} = ${index};`).join("\n")}\n`;
 			const preview = await buildPermissionPreview("write", { path: "generated.ts", content }, dir);
 
 			expect(preview).toBeDefined();
@@ -108,7 +107,7 @@ describe("preview size", () => {
 		try {
 			writeFileSync(
 				join(dir, "small.ts"),
-				Array.from({ length: 40 }, (_, i) => `const a${i} = ${i};`).join("\n") + "\n",
+				`${Array.from({ length: 40 }, (_, i) => `const a${i} = ${i};`).join("\n")}\n`,
 				"utf-8",
 			);
 			const preview = await buildPermissionPreview(
