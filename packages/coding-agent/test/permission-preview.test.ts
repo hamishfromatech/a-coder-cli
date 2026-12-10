@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { OpenTerminalClient } from "../src/core/open-terminal/client.ts";
 import { applyAcceptedHunks, buildPermissionPreview, resolveHunkApproval } from "../src/modes/rpc/rpc-mode.ts";
 
 describe("permission preview", () => {
@@ -230,5 +231,73 @@ describe("resolveHunkApproval", () => {
 		const args = call();
 		expect(resolveHunkApproval(args, true, ["e1"])).toBe(true);
 		expect(args.edits).toEqual([{ oldText: "b", newText: "2" }]);
+	});
+});
+
+describe("sandbox permission preview", () => {
+	function remoteClient(text: string | Error): OpenTerminalClient {
+		return {
+			readFile: async () => {
+				if (text instanceof Error) throw text;
+				return { kind: "text" as const, text };
+			},
+		} as unknown as OpenTerminalClient;
+	}
+
+	it("diffs a sandbox edit against the remote file", async () => {
+		const preview = await buildPermissionPreview(
+			"sandbox_edit",
+			{ path: "src/a.ts", edits: [{ oldText: "const a = 1;", newText: "const a = 2;" }] },
+			"/tmp",
+			remoteClient("const a = 1;\n"),
+		);
+		expect(preview?.added).toBe(1);
+		expect(preview?.removed).toBe(1);
+		expect(preview?.diff).toContain("-1 const a = 1;");
+		expect(preview?.diff).toContain("+1 const a = 2;");
+	});
+
+	it("diffs a sandbox write and offers per-edit hunks for a multi-edit call", async () => {
+		const write = await buildPermissionPreview(
+			"sandbox_write",
+			{ path: "a.ts", content: "one\ntwo\n" },
+			"/tmp",
+			remoteClient("one\n"),
+		);
+		expect(write?.diff).toContain("+2 two");
+
+		const multi = await buildPermissionPreview(
+			"sandbox_edit",
+			{
+				path: "a.ts",
+				edits: [
+					{ oldText: "one", newText: "ONE" },
+					{ oldText: "two", newText: "TWO" },
+				],
+			},
+			"/tmp",
+			remoteClient("one\ntwo\n"),
+		);
+		expect(multi?.hunks?.map((hunk) => hunk.id)).toEqual(["e0", "e1"]);
+		// A subset selection filters the same edits the sandbox tool receives.
+		const args = {
+			path: "a.ts",
+			edits: [
+				{ oldText: "one", newText: "ONE" },
+				{ oldText: "two", newText: "TWO" },
+			],
+		};
+		expect(resolveHunkApproval(args, true, ["e1"])).toBe(true);
+		expect(args.edits).toEqual([{ oldText: "two", newText: "TWO" }]);
+	});
+
+	it("shows no preview rather than a wrong one when the remote read fails", async () => {
+		const preview = await buildPermissionPreview(
+			"sandbox_edit",
+			{ path: "a.ts", edits: [{ oldText: "x", newText: "y" }] },
+			"/tmp",
+			remoteClient(new Error("unreachable")),
+		);
+		expect(preview).toBeUndefined();
 	});
 });

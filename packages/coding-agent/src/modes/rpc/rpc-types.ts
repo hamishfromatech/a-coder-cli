@@ -52,6 +52,31 @@ import type {
 } from "../../core/settings-manager.ts";
 import type { SourceInfo } from "../../core/source-info.ts";
 
+/** Connection state of the Open Terminal sandbox, shared by the three commands below. */
+export interface OpenTerminalStatus {
+	/** A URL is configured (settings or OPEN_TERMINAL_URL). */
+	configured: boolean;
+	/** Usable: configured and enabled. */
+	enabled: boolean;
+	url?: string;
+	workspace?: string;
+	/** A key is available from the environment or the 0600 file. */
+	hasApiKey: boolean;
+	/** The probe reached /health. */
+	connected: boolean;
+	error?: string;
+	features?: {
+		terminal: boolean;
+		notebooks: boolean;
+		system: boolean;
+		git: boolean;
+		events: boolean;
+		agents: boolean;
+		browser: boolean;
+		desktop: boolean;
+	};
+}
+
 // ============================================================================
 // RPC Commands (stdin)
 // ============================================================================
@@ -131,6 +156,19 @@ export type RpcCommand =
 			type: "cancel_prediction";
 			/** Token from a `prediction` request that is no longer wanted. */
 			requestToken: string;
+	  }
+
+	// Open Terminal sandbox
+	| { id?: string; type: "get_open_terminal" }
+	| { id?: string; type: "open_terminal_test"; url: string; apiKey?: string }
+	| {
+			id?: string;
+			type: "set_open_terminal";
+			enabled?: boolean;
+			url?: string;
+			workspace?: string;
+			/** A string saves it to the 0600 key file; null removes it. */
+			apiKey?: string | null;
 	  }
 
 	/** Models that can actually serve fill-in-the-middle completions. */
@@ -947,6 +985,9 @@ export type RpcResponse =
 			success: true;
 			data: { message: string };
 	  }
+	| { id?: string; type: "response"; command: "get_open_terminal"; success: true; data: OpenTerminalStatus }
+	| { id?: string; type: "response"; command: "open_terminal_test"; success: true; data: OpenTerminalStatus }
+	| { id?: string; type: "response"; command: "set_open_terminal"; success: true; data: OpenTerminalStatus }
 	| {
 			id?: string;
 			type: "response";

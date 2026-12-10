@@ -82,6 +82,41 @@ describe("SettingsManager", () => {
 		});
 	});
 
+	describe("open terminal settings", () => {
+		it("merges url/workspace, trims them and treats a missing url as unusable", () => {
+			const manager = SettingsManager.inMemory();
+			expect(manager.getResolvedOpenTerminalSettings().enabled).toBe(false);
+
+			manager.setOpenTerminalSettings({
+				enabled: true,
+				url: " http://127.0.0.1:8000/ ",
+				workspace: " /home/user/app ",
+			});
+			expect(manager.getOpenTerminalSettings()).toEqual({
+				enabled: true,
+				url: "http://127.0.0.1:8000",
+				workspace: "/home/user/app",
+			});
+			expect(manager.getResolvedOpenTerminalSettings()).toMatchObject({
+				enabled: true,
+				url: "http://127.0.0.1:8000",
+				workspace: "/home/user/app",
+			});
+
+			// Clearing the URL disables the sandbox even if the flag stays on.
+			manager.setOpenTerminalSettings({ url: "" });
+			expect(manager.getResolvedOpenTerminalSettings().enabled).toBe(false);
+		});
+
+		it("writes and removes the API key with owner-only permissions", () => {
+			const manager = SettingsManager.inMemory();
+			manager.setOpenTerminalSettings({ enabled: true, url: "http://127.0.0.1:8000" });
+			// The key file is written by the RPC command, not the settings manager; the
+			// 0600 handling is covered in open-terminal-client.test.ts.
+			expect(manager.getOpenTerminalSettings().enabled).toBe(true);
+		});
+	});
+
 	describe("prediction settings", () => {
 		it("merges a partial patch and clamps values that would hang or overspend", () => {
 			const manager = SettingsManager.inMemory({

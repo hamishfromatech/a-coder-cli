@@ -15,7 +15,7 @@ import * as crypto from "node:crypto";
 import { createWriteStream, existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { getOAuthProvider } from "@earendil-works/pi-ai/oauth";
-import { VERSION } from "../../config.ts";
+import { getAgentDir, VERSION } from "../../config.ts";
 import { listAgentModes, loadAgentModes } from "../../core/agent-modes.ts";
 import type { AgentSessionRuntime } from "../../core/agent-session-runtime.ts";
 import { captureCliSessionEnd } from "../../core/analytics.ts";
@@ -36,6 +36,11 @@ import { getMcpServerStates } from "../../core/mcp/status-store.ts";
 import { summarizeCoworkerSession } from "../../core/office/coworker-stats.ts";
 import { OfficeService } from "../../core/office/service.ts";
 import type { Errand } from "../../core/office/types.ts";
+import {
+	OpenTerminalClient,
+	readOpenTerminalApiKey,
+	writeOpenTerminalApiKey,
+} from "../../core/open-terminal/client.ts";
 import {
 	flushRawStdout,
 	takeOverStdout,
@@ -75,6 +80,7 @@ import { externalizeAttachments, type RpcAttachmentData } from "./rpc-attachment
 import { flattenSessionTree, pageMessages, pageTranscriptEntries, toTranscriptEntries } from "./rpc-history.ts";
 import { RpcSessionEventStream } from "./rpc-stream.ts";
 import type {
+	OpenTerminalStatus,
 	RpcCapability,
 	RpcCommand,
 	RpcCronRunEvent,
@@ -254,9 +260,64 @@ export async function buildPermissionPreview(
 	toolName: string,
 	args: Record<string, unknown> | undefined,
 	cwd: string,
+	openTerminal?: OpenTerminalClient,
 ): Promise<PermissionPreview | undefined> {
 	if (!args) return undefined;
 	try {
+		// Sandbox writes happen on a different filesystem, so the local reader below
+		// would diff against a file that has nothing to do with the call. Fetch the
+		// real previous content over the API; if that fails, show no preview rather
+		// than a confidently wrong one.
+		if (
+			openTerminal &&
+			(toolName === "sandbox_write" || toolName === "sandbox_edit") &&
+			typeof args.path === "string"
+		) {
+			const path = args.path;
+			let previous = "";
+			try {
+				const read = await openTerminal.readFile(path);
+				if (read.kind !== "text") return undefined;
+				previous = normalizeToLF(stripBom(read.text).text);
+			} catch {
+				return undefined;
+			}
+			if (toolName === "sandbox_write") {
+				if (typeof args.content !== "string" || previous === args.content) return undefined;
+				const result = generateDiffString(previous, args.content);
+				if (!result.diff.trim()) return undefined;
+				const { added, removed } = diffStats(result.diff);
+				const capped = capPreviewDiff(result.diff);
+				return {
+					path,
+					diff: capped.diff,
+					added,
+					removed,
+					...(result.firstChangedLine !== undefined ? { firstChangedLine: result.firstChangedLine } : {}),
+					...(capped.truncated ? { truncated: true } : {}),
+				};
+			}
+			const edits = editsFromArgs(args);
+			if (edits.length === 0) return undefined;
+			let running = previous;
+			for (const edit of edits) {
+				running = applyEditsToNormalizedContent(running, [edit], path).newContent;
+			}
+			if (running === previous) return undefined;
+			const result = generateDiffString(previous, running);
+			if (!result.diff.trim()) return undefined;
+			const { added, removed } = diffStats(result.diff);
+			const capped = capPreviewDiff(result.diff);
+			return {
+				path,
+				diff: capped.diff,
+				added,
+				removed,
+				...(result.firstChangedLine !== undefined ? { firstChangedLine: result.firstChangedLine } : {}),
+				...(capped.truncated ? { truncated: true } : {}),
+				...(perEditHunks(path, edits, previous) ? { hunks: perEditHunks(path, edits, previous) } : {}),
+			};
+		}
 		if (toolName === "edit" && typeof args.path === "string") {
 			const edits = editsFromArgs(args);
 			if (edits.length === 0) return undefined;
@@ -308,6 +369,48 @@ export async function buildPermissionPreview(
 		// Preview failures are silent by design; the approval still proceeds.
 	}
 	return undefined;
+}
+
+/**
+ * Probe an Open Terminal server with the same client the tools use, and turn the
+ * result into the status shape the Capabilities card renders. Never throws: an
+ * unreachable server is a state, not a failed RPC.
+ */
+async function openTerminalStatus(options: {
+	url?: string;
+	apiKey?: string;
+	workspace?: string;
+	enabled?: boolean;
+	hasApiKey: boolean;
+}): Promise<OpenTerminalStatus> {
+	const configured = Boolean(options.url);
+	const base = {
+		configured,
+		enabled: configured && options.enabled === true,
+		...(options.url ? { url: options.url } : {}),
+		...(options.workspace ? { workspace: options.workspace } : {}),
+		hasApiKey: options.hasApiKey,
+	};
+	if (!configured || !options.url) {
+		return { ...base, connected: false, error: "No Open Terminal URL configured." };
+	}
+	const client = new OpenTerminalClient({
+		baseUrl: options.url,
+		apiKey: options.apiKey,
+		sessionId: "status",
+		timeoutMs: 5_000,
+	});
+	try {
+		await client.health();
+		const config = await client.config();
+		return { ...base, connected: true, features: config.features };
+	} catch (error) {
+		return {
+			...base,
+			connected: false,
+			error: error instanceof Error ? error.message : String(error),
+		};
+	}
 }
 
 export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { logPath?: string }): Promise<never> {
@@ -886,7 +989,12 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				// Show what the call would change, not just its name. The tool has not
 				// run yet, so this is the only point where the decision can be made
 				// against the actual diff.
-				const preview = await buildPermissionPreview(toolName, args, session.sessionManager.getCwd());
+				const preview = await buildPermissionPreview(
+					toolName,
+					args,
+					session.sessionManager.getCwd(),
+					toolName.startsWith("sandbox_") ? session.getOpenTerminalClient() : undefined,
+				);
 				// Workflow detail for the desktop's run_workflow approval card: the
 				// workflow name and its meta-declared phases.
 				let workflow: { name: string; phases: string[] } | undefined;
@@ -1333,6 +1441,96 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 
 			case "get_auto_continue_settings": {
 				return success(id, "get_auto_continue_settings", session.getAutoContinueSettings());
+			}
+
+			// =================================================================
+			// Open Terminal sandbox
+			// =================================================================
+
+			case "get_open_terminal": {
+				const resolved = session.settingsManager.getResolvedOpenTerminalSettings();
+				const key = readOpenTerminalApiKey(getAgentDir());
+				return success(
+					id,
+					"get_open_terminal",
+					await openTerminalStatus({
+						url: resolved.url,
+						workspace: resolved.workspace,
+						enabled: resolved.enabled,
+						apiKey: key.apiKey,
+						hasApiKey: Boolean(key.apiKey),
+					}),
+				);
+			}
+
+			case "open_terminal_test": {
+				const rawUrl = typeof command.url === "string" ? command.url.trim().replace(/\/+$/, "") : "";
+				if (!rawUrl) return error(id, "open_terminal_test", "url is required");
+				let parsed: URL;
+				try {
+					parsed = new URL(rawUrl);
+				} catch {
+					return error(id, "open_terminal_test", "url must be a full http(s) URL, e.g. http://127.0.0.1:8000");
+				}
+				if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+					return error(id, "open_terminal_test", "url must start with http:// or https://");
+				}
+				const supplied =
+					typeof command.apiKey === "string" && command.apiKey.trim() ? command.apiKey.trim() : undefined;
+				const key = supplied ?? readOpenTerminalApiKey(getAgentDir()).apiKey;
+				const settings = session.settingsManager.getOpenTerminalSettings();
+				return success(
+					id,
+					"open_terminal_test",
+					await openTerminalStatus({
+						url: rawUrl,
+						workspace: settings.workspace,
+						enabled: true,
+						apiKey: key,
+						hasApiKey: Boolean(key),
+					}),
+				);
+			}
+
+			case "set_open_terminal": {
+				const rawUrl = command.url === undefined ? undefined : command.url.trim().replace(/\/+$/, "");
+				if (rawUrl) {
+					let parsed: URL;
+					try {
+						parsed = new URL(rawUrl);
+					} catch {
+						return error(id, "set_open_terminal", "url must be a full http(s) URL, e.g. http://127.0.0.1:8000");
+					}
+					if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+						return error(id, "set_open_terminal", "url must start with http:// or https://");
+					}
+				}
+				try {
+					// Write the key before the setting, so a permissions failure leaves the
+					// previous connection intact instead of enabling a sandbox it cannot reach.
+					if (command.apiKey !== undefined) writeOpenTerminalApiKey(getAgentDir(), command.apiKey);
+					session.settingsManager.setOpenTerminalSettings({
+						...(command.enabled !== undefined ? { enabled: command.enabled } : {}),
+						...(command.url !== undefined ? { url: rawUrl ?? "" } : {}),
+						...(command.workspace !== undefined ? { workspace: command.workspace } : {}),
+					});
+					session.syncOpenTerminalTools();
+				} catch (e) {
+					return error(id, "set_open_terminal", e instanceof Error ? e.message : String(e));
+				}
+				const resolved = session.settingsManager.getResolvedOpenTerminalSettings();
+				const key = readOpenTerminalApiKey(getAgentDir());
+				return success(
+					id,
+					"set_open_terminal",
+					await openTerminalStatus({
+						url: resolved.url,
+						workspace: resolved.workspace,
+						enabled: resolved.enabled,
+						apiKey: key.apiKey,
+						hasApiKey: Boolean(key.apiKey),
+					}),
+				);
 			}
 
 			case "set_auto_continue_settings": {

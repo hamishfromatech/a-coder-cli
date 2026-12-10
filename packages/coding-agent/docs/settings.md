@@ -157,6 +157,16 @@ also returns the model that answered each completion so a client's cache key can
 }
 ```
 
+### Open Terminal
+
+| Setting | Type | Default | Meaning |
+|---------|------|---------|---------|
+| `openTerminal.enabled` | boolean | `false` | Expose the `sandbox_*` tools to the agent |
+| `openTerminal.url` | string | — | Base URL of the Open Terminal server; `OPEN_TERMINAL_URL` overrides it |
+| `openTerminal.workspace` | string | server default | Working directory inside the sandbox |
+
+The API key is read from `OPEN_TERMINAL_API_KEY`, else from `<agentDir>/open-terminal.json` (mode 0600). It is deliberately not a settings value. See [Open Terminal](open-terminal.md).
+
 Which providers support FIM, and how they want the request:
 
 | Provider | Protocol |

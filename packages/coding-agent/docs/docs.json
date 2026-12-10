@@ -102,6 +102,10 @@
 					"path": "computer-use.md"
 				},
 				{
+					"title": "Open Terminal",
+					"path": "open-terminal.md"
+				},
+				{
 					"title": "Session Format",
 					"path": "session-format.md"
 				},

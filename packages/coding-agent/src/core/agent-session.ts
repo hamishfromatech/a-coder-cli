@@ -139,6 +139,11 @@ import type { ClaudeHookEventName } from "./hooks/hook-events.ts";
 import { buildHookInput, type HookRunOutcome, runConfiguredHooks } from "./hooks/run-hooks.ts";
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
 import type { ModelRegistry } from "./model-registry.ts";
+import {
+	createOpenTerminalClient,
+	type OpenTerminalClient,
+	resolveOpenTerminalSettings,
+} from "./open-terminal/client.ts";
 import { applyPersistedOutputStyle, getOutputStylePrompt, loadOutputStyles } from "./output-styles.ts";
 import { classifyToolCall, classifyToolCallWithDecisionModel } from "./permission-classifier.ts";
 import { gcStaleTaskLists, getTaskListId } from "./tasks/task-store.ts";
@@ -202,7 +207,13 @@ import { type AgentSurface, type BuildSystemPromptOptions, buildSystemPrompt } f
 import { drainUnreadMessages, formatMailboxAttachment } from "./teams/mailbox.ts";
 import { addTeamMember, formatAgentId, setMemberActive } from "./teams/team-file.ts";
 import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
-import { allToolNames, createAllToolDefinitions, createTool, type ToolName } from "./tools/index.ts";
+import {
+	allToolNames,
+	createAllToolDefinitions,
+	createTool,
+	SANDBOX_TOOL_NAMES,
+	type ToolName,
+} from "./tools/index.ts";
 import type { PlanExitDecision } from "./tools/plan-mode.ts";
 import { createSendMessageTool } from "./tools/teams.ts";
 import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
@@ -1146,6 +1157,8 @@ export class AgentSession {
 
 	// Tool registry for extension getTools/setTools
 	private _toolRegistry: Map<string, AgentTool> = new Map();
+	/** Cached Open Terminal client; rebuilt when the URL, workspace or session changes. */
+	private _openTerminalClient: { key: string; client: OpenTerminalClient } | undefined;
 	private _toolDefinitions: Map<string, ToolDefinitionEntry> = new Map();
 	private _toolPromptSnippets: Map<string, string> = new Map();
 	private _toolPromptGuidelines: Map<string, string[]> = new Map();
@@ -4740,6 +4753,51 @@ export class AgentSession {
 		);
 	}
 
+	/**
+	 * Resolve the Open Terminal client for this session, or undefined when it is
+	 * not configured. Cached so the workspace cwd is applied once, but rebuilt when
+	 * the URL, workspace or session changes (and explicitly on connect/disconnect).
+	 */
+	getOpenTerminalClient(): OpenTerminalClient | undefined {
+		const settings = this.settingsManager.getOpenTerminalSettings();
+		const resolved = resolveOpenTerminalSettings(settings);
+		if (!resolved.enabled || !resolved.url) return undefined;
+		const key = `${resolved.url}\u0000${resolved.workspace ?? ""}\u0000${this.sessionId}`;
+		if (this._openTerminalClient?.key !== key) {
+			const client = createOpenTerminalClient({
+				settings,
+				agentDir: getAgentDir(),
+				sessionId: this.sessionId,
+			});
+			if (!client) return undefined;
+			this._openTerminalClient = { key, client };
+		}
+		return this._openTerminalClient.client;
+	}
+
+	/**
+	 * Add or remove the sandbox tools after a connection change.
+	 *
+	 * The definitions are always registered (so enabling does not require a rebuild),
+	 * but the prompt must not advertise a sandbox that is not connected: the tool
+	 * list is what the model plans from.
+	 */
+	syncOpenTerminalTools(): void {
+		this._openTerminalClient = undefined;
+		const enabled = this.settingsManager.getResolvedOpenTerminalSettings().enabled;
+		const sandboxNames = new Set<string>(SANDBOX_TOOL_NAMES);
+		const current = this.getActiveToolNames();
+		const next = current.filter((name) => !sandboxNames.has(name));
+		if (enabled) {
+			for (const name of SANDBOX_TOOL_NAMES) {
+				if (this._toolRegistry.has(name) && !next.includes(name)) next.push(name);
+			}
+		}
+		if (next.length !== current.length || next.some((name, index) => name !== current[index])) {
+			this.setActiveToolsByName(next);
+		}
+	}
+
 	private _refreshToolRegistry(options?: {
 		activeToolNames?: string[];
 		includeAllExtensionTools?: boolean;
@@ -4895,6 +4953,9 @@ export class AgentSession {
 		if (modeAllowedToolNames === undefined) this._toolsBeforeMode = undefined;
 
 		this.setActiveToolsByName([...new Set(nextActiveToolNames)]);
+		// A mode switch rebuilds the registry, so a sandbox enabled while another mode
+		// was active has to be re-added (or dropped when the new mode forbids it).
+		this.syncOpenTerminalTools();
 	}
 
 	private _buildRuntime(options: {
@@ -4916,6 +4977,7 @@ export class AgentSession {
 			: createAllToolDefinitions(this._cwd, {
 					read: { autoResizeImages },
 					bash: { commandPrefix: shellCommandPrefix, shellPath, sessionId: this.sessionId },
+					openTerminal: { getClient: () => this.getOpenTerminalClient() },
 					planMode: {
 						callbacks: {
 							getPlanMode: () => this._planMode,
@@ -5001,9 +5063,14 @@ export class AgentSession {
 		this._bindExtensionCore(this._extensionRunner);
 		this._applyExtensionBindings(this._extensionRunner);
 
+		const openTerminalEnabled = this.settingsManager.getResolvedOpenTerminalSettings().enabled;
 		const defaultActiveToolNames = this._baseToolsOverride
 			? Object.keys(this._baseToolsOverride)
-			: [...DEFAULT_TOOL_NAMES, ...(this.settingsManager.getComputerUseEnabled() ? ["computer"] : [])];
+			: [
+					...DEFAULT_TOOL_NAMES,
+					...(this.settingsManager.getComputerUseEnabled() ? ["computer"] : []),
+					...(openTerminalEnabled ? [...SANDBOX_TOOL_NAMES] : []),
+				];
 		const baseActiveToolNames = options.activeToolNames ?? defaultActiveToolNames;
 		this._refreshToolRegistry({
 			activeToolNames: baseActiveToolNames,
@@ -5037,6 +5104,7 @@ export class AgentSession {
 			autoEnableExtensionTools: false,
 			includeAllExtensionTools: !this._noTools,
 		});
+		this.syncOpenTerminalTools();
 
 		if (this._extensionsBound) {
 			await options?.beforeSessionStart?.();
@@ -5850,6 +5918,7 @@ export class AgentSession {
 						try {
 							return createTool(name as ToolName, cwd, {
 								schedule: { getService: () => this._scheduleService },
+								openTerminal: { getClient: () => this.getOpenTerminalClient() },
 							});
 						} catch {
 							// Fall back to the registry tool below.

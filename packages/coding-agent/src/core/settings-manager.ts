@@ -20,6 +20,11 @@ import { normalizeMcpServers } from "./mcp/config-converter.ts";
 import type { McpServerConfig } from "./mcp/types.ts";
 import { defaultStderrSuppressPatterns } from "./mcp/types.ts";
 import {
+	type OpenTerminalSettings,
+	type ResolvedOpenTerminalSettings,
+	resolveOpenTerminalSettings,
+} from "./open-terminal/client.ts";
+import {
 	WORKFLOW_DEFAULT_MAX_CONCURRENT,
 	WORKFLOW_DEFAULT_STAGGER_MS,
 	WORKFLOW_MAX_CONCURRENT_LIMIT,
@@ -496,6 +501,12 @@ export interface Settings {
 	localProviders?: LocalProviderSettings;
 	/** Inline fill-in-the-middle autocomplete. Default false; see {@link PredictionSettings}. */
 	prediction?: PredictionSettings;
+	/**
+	 * Open Terminal sandbox: a self-hosted REST API for a sandboxed computer.
+	 * The API key is not stored here — it lives in `<agentDir>/open-terminal.json`
+	 * (mode 0600) or OPEN_TERMINAL_API_KEY.
+	 */
+	openTerminal?: OpenTerminalSettings;
 	computerUse?: boolean; // Enable the experimental `computer` tool (desktop control via cua-driver). Default: false; env A_CODER_CLI_COMPUTER_USE=1 also enables.
 	taskRetentionDays?: number; // Task-graph dirs untouched this many days are removed at startup (0 keeps them forever). Default: 30.
 	tuiMode?: TuiMode; // default: "fullscreen"
@@ -2081,6 +2092,48 @@ export class SettingsManager {
 		this.globalSettings.computerUse = enabled;
 		this.markModified("computerUse");
 		this.save();
+	}
+
+	getOpenTerminalSettings(): OpenTerminalSettings {
+		return this.settings.openTerminal ?? {};
+	}
+
+	/** Settings plus the OPEN_TERMINAL_URL override, with `enabled` meaning "usable". */
+	getResolvedOpenTerminalSettings(): ResolvedOpenTerminalSettings {
+		return resolveOpenTerminalSettings(this.getOpenTerminalSettings());
+	}
+
+	/**
+	 * Merge a partial Open Terminal configuration and persist it.
+	 *
+	 * `url` and `workspace` are trimmed; an empty URL clears it (which also
+	 * disables the tools, since a sandbox with no address is not usable).
+	 */
+	setOpenTerminalSettings(patch: OpenTerminalSettings, scope: "global" | "project" = "global"): OpenTerminalSettings {
+		const apply = (settings: Settings): void => {
+			const next: OpenTerminalSettings = { ...settings.openTerminal };
+			if (patch.enabled !== undefined) next.enabled = patch.enabled;
+			if (patch.url !== undefined) {
+				const url = patch.url.trim().replace(/\/+$/, "");
+				if (url) next.url = url;
+				else delete next.url;
+			}
+			if (patch.workspace !== undefined) {
+				const workspace = patch.workspace.trim();
+				if (workspace) next.workspace = workspace;
+				else delete next.workspace;
+			}
+			settings.openTerminal = next;
+		};
+
+		if (scope === "project") {
+			this.updateProjectSettings("openTerminal", apply);
+		} else {
+			apply(this.globalSettings);
+			this.markModified("openTerminal");
+			this.save();
+		}
+		return this.getOpenTerminalSettings();
 	}
 
 	/**

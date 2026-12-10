@@ -16,10 +16,27 @@ export type PermissionDecisionResult =
 	| { decision: "deny"; reason: string };
 
 /** Built-in tools that can mutate the filesystem or execute arbitrary code. */
-export const DEFAULT_MUTATING_TOOL_NAMES = new Set<string>(["bash", "edit", "write"]);
+export const DEFAULT_MUTATING_TOOL_NAMES = new Set<string>([
+	"bash",
+	"edit",
+	"write",
+	// Open Terminal tools act on the sandbox, not the local tree, but they still run
+	// arbitrary code or write files the user keeps; read-only mode must refuse them.
+	"sandbox_command",
+	"sandbox_write",
+	"sandbox_edit",
+]);
 
 /** Tools denied in read-only mode even though auto mode may run them without a prompt. */
-export const READ_ONLY_DENIED_TOOL_NAMES = new Set<string>([...DEFAULT_MUTATING_TOOL_NAMES, "schedule_task"]);
+export const READ_ONLY_DENIED_TOOL_NAMES = new Set<string>([
+	...DEFAULT_MUTATING_TOOL_NAMES,
+	"schedule_task",
+	// Acting on a remote desktop or browser is not a read, even though it does not
+	// touch the local filesystem.
+	"sandbox_process",
+	"sandbox_browser",
+	"sandbox_desktop",
+]);
 
 /**
  * Tools the auto-mode classifier never needs to be invoked for: pure reads,
@@ -50,6 +67,9 @@ export const AUTO_MODE_SAFE_TOOL_NAMES = new Set<string>([
 	"create_exercise",
 	"create_quiz",
 	"display_lesson",
+	// Sandbox reads and searches never leave the sandbox and never mutate it.
+	"sandbox_read",
+	"sandbox_files",
 ]);
 
 /** Sentinel rule that expands to the default mutating tool names. */
