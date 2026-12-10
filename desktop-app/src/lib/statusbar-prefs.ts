@@ -1,6 +1,7 @@
 export type StatusBarItemId =
 	| "thinking"
 	| "permission"
+	| "mode"
 	| "plan"
 	| "processes"
 	| "agents"
@@ -10,6 +11,7 @@ export type StatusBarItemId =
 export const STATUS_BAR_ITEMS: { id: StatusBarItemId; label: string }[] = [
 	{ id: "thinking", label: "Thinking level" },
 	{ id: "permission", label: "Permission mode" },
+	{ id: "mode", label: "Agent mode (Learn, etc.)" },
 	{ id: "plan", label: "Plan mode indicator" },
 	{ id: "processes", label: "Background processes" },
 	{ id: "agents", label: "Background agents" },

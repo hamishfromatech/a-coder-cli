@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type RightSidebarTab = "files" | "git" | "office" | "cron" | "activity" | "browser" | "voice";
+export type RightSidebarTab = "files" | "git" | "office" | "cron" | "activity" | "browser" | "voice" | "learn";
 export type ArtifactViewMode = "raw" | "preview";
 export type InterfaceMode = "simple" | "advanced" | "ide";
 
@@ -21,6 +21,8 @@ export interface UiState {
 	selectedGitStaged: boolean;
 
 	selectedArtifactPath: string | null;
+	/** Lesson opened from a Learn card; the Learn panel renders it. */
+	selectedLessonPath: string | null;
 	selectedArtifactViewMode: ArtifactViewMode;
 
 	setLeftSidebarOpen: (open: boolean) => void;
@@ -32,6 +34,7 @@ export interface UiState {
 	setInterfaceMode: (mode: InterfaceMode) => void;
 	setSelectedGitFile: (path: string | null, staged?: boolean) => void;
 	setSelectedArtifactPath: (path: string | null) => void;
+	setSelectedLessonPath: (path: string | null) => void;
 	setSelectedArtifactViewMode: (mode: ArtifactViewMode) => void;
 	toggleLeftSidebar: () => void;
 	toggleRightSidebar: () => void;
@@ -52,6 +55,7 @@ export const useUiStore = create<UiState>()(
 			selectedGitFile: null,
 			selectedGitStaged: false,
 			selectedArtifactPath: null,
+			selectedLessonPath: null,
 			selectedArtifactViewMode: "preview",
 
 			setLeftSidebarOpen: (open) => set({ leftSidebarOpen: open }),
@@ -64,6 +68,12 @@ export const useUiStore = create<UiState>()(
 			setSelectedGitFile: (path, staged) =>
 				set({ selectedGitFile: path, selectedGitStaged: staged ?? false }),
 			setSelectedArtifactPath: (path) => set({ selectedArtifactPath: path }),
+			setSelectedLessonPath: (path) =>
+				set(
+					path
+						? { selectedLessonPath: path, rightSidebarTab: "learn", rightSidebarOpen: true }
+						: { selectedLessonPath: null },
+				),
 			setSelectedArtifactViewMode: (mode) => set({ selectedArtifactViewMode: mode }),
 			toggleLeftSidebar: () => set({ leftSidebarOpen: !get().leftSidebarOpen }),
 			toggleRightSidebar: () => set({ rightSidebarOpen: !get().rightSidebarOpen }),
@@ -76,11 +86,20 @@ export const useUiStore = create<UiState>()(
 			migrate: (persisted) => {
 				const state = (persisted ?? {}) as Partial<UiState>;
 				// Older persisted states used tabs like "html" / "markdown" that no longer exist.
-				if (
-					state.rightSidebarTab !== "files" &&
-					state.rightSidebarTab !== "git" &&
-					state.rightSidebarTab !== "activity"
-				) {
+				// Check against the real union rather than a hand-maintained subset: this whitelist
+				// knew only files/git/activity, so the next version bump would have reset every user
+				// with the office, browser, voice or learn tab open back to Files on first run.
+				const validTabs = new Set<RightSidebarTab>([
+					"files",
+					"git",
+					"office",
+					"cron",
+					"activity",
+					"browser",
+					"voice",
+					"learn",
+				]);
+				if (state.rightSidebarTab && !validTabs.has(state.rightSidebarTab)) {
 					state.rightSidebarTab = "files";
 				}
 				return state as UiState;

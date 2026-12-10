@@ -23,6 +23,17 @@ export interface UiRequest {
 	toolName?: string;
 	/** Present on run_workflow permission prompts: workflow name + declared phases. */
 	workflow?: { name: string; phases: string[] };
+	/** Un-applied diff of what the pending edit/write call would change. */
+	/** Un-applied diff of what the pending edit/write call would change. */
+	preview?: {
+		path: string;
+		diff: string;
+		added: number;
+		removed: number;
+		firstChangedLine?: number;
+		/** The diff was cut for size; the +/− counts describe the whole change. */
+		truncated?: boolean;
+	};
 	/** The session this request belongs to (Phase 2 session-scoped routing).
 	 * Requests for other sessions stay queued until that session is active. */
 	sessionFile?: string;
@@ -61,6 +72,10 @@ export interface SessionState {
 	permissionMode: PermissionMode;
 	/** Engine plan mode: mutating tools require approval until the agent exits. */
 	planMode: boolean;
+	/** Active agent mode ("default", "learn", or a custom mode). */
+	agentMode: string;
+	/** Mode prompt variables in effect, e.g. { level: "beginner" }. */
+	agentModeVariables: Record<string, string>;
 	isStreaming: boolean;
 	/** True once the user requests an abort, until the next agent_start. Lets the
 	 *  agent_end handler tell a user-cancelled turn end apart from a natural one
@@ -120,6 +135,7 @@ export interface SessionState {
 	setThinkingLevel: (level: string | null) => void;
 	setPermissionMode: (mode: PermissionMode) => void;
 	setPlanMode: (planMode: boolean) => void;
+	setAgentMode: (agentMode: string, variables: Record<string, string>) => void;
 	setIsStreaming: (isStreaming: boolean) => void;
 	setAbortRequested: (abortRequested: boolean) => void;
 	setIsCompacting: (isCompacting: boolean) => void;
@@ -172,6 +188,8 @@ export const useSessionStore = create<SessionState>((set) => ({
 	permissionMode: "allow",
 	/** Engine plan mode: mutating tools require approval until the agent exits. */
 	planMode: false,
+	agentMode: "default",
+	agentModeVariables: {},
 	isStreaming: false,
 	abortRequested: false,
 	isCompacting: false,
@@ -211,6 +229,7 @@ export const useSessionStore = create<SessionState>((set) => ({
 	setThinkingLevel: (thinkingLevel) => set({ thinkingLevel }),
 	setPermissionMode: (permissionMode) => set({ permissionMode }),
 	setPlanMode: (planMode) => set({ planMode }),
+	setAgentMode: (agentMode, agentModeVariables) => set({ agentMode, agentModeVariables }),
 	setIsStreaming: (isStreaming) => set({ isStreaming }),
 	setAbortRequested: (abortRequested) => set({ abortRequested }),
 	setIsCompacting: (isCompacting) => set({ isCompacting }),
@@ -259,6 +278,8 @@ export const useSessionStore = create<SessionState>((set) => ({
 			subAgents: [],
 			backgroundProcesses: [],
 			planMode: false,
+			agentMode: "default",
+			agentModeVariables: {},
 			workflowRuns: [],
 			streamingVerb: pickLoadingVerb(),
 			sessionLoading: false,

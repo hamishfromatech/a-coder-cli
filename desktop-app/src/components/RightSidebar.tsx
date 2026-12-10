@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { AlarmClock, CalendarClock, FileText, GitBranch, Globe, Inbox, PhoneCall } from "lucide-react";
+import { AlarmClock, CalendarClock, FileText, GitBranch, Globe, GraduationCap, Inbox, PhoneCall } from "lucide-react";
 import { useUiStore, type RightSidebarTab } from "../stores/ui-store";
 import { useActivityAttentionCount } from "../stores/activity-store";
 import { useVoiceCallStore } from "../lib/voice-call";
@@ -13,6 +13,7 @@ import { VoicePanel } from "./voice/VoicePanel";
 import { CronPanel } from "./cron/CronPanel";
 import { ActivityPanel } from "./activity/ActivityPanel";
 import { BrowserPanel } from "./browser/BrowserPanel";
+import { LearnPanel } from "./learn/LearnPanel";
 
 interface Props {
 	projectPath: string | null;
@@ -25,6 +26,7 @@ const PANELS_WITH_OWN_HEADER = new Set<RightSidebarTab>([
 	"office",
 	"cron",
 	"activity",
+	"learn",
 ]);
 
 const TABS: {
@@ -40,6 +42,7 @@ const TABS: {
 	{ id: "voice", label: "Voice call", short: "Voice", icon: PhoneCall },
 	{ id: "cron", label: "Scheduled", short: "Schedule", icon: AlarmClock },
 	{ id: "activity", label: "Decisions", short: "Log", icon: Inbox },
+	{ id: "learn", label: "Learning", short: "Learn", icon: GraduationCap },
 ];
 
 export function RightSidebar({ projectPath }: Props) {
@@ -139,6 +142,7 @@ export function RightSidebar({ projectPath }: Props) {
 					{rightSidebarTab === "voice" && <VoicePanel />}
 					{rightSidebarTab === "cron" && <CronPanel />}
 					{rightSidebarTab === "activity" && <ActivityPanel />}
+					{rightSidebarTab === "learn" && <LearnPanel />}
 				{rightSidebarTab === "browser" && (
 					<BrowserPanel onClose={() => setRightSidebarTab("files")} />
 				)}

@@ -27,6 +27,13 @@ export interface SessionInfoChangedEvent {
 	name: string | undefined;
 }
 
+/** Active agent mode changed (via the mode picker or an engine-side switch). */
+export interface AgentModeChangedEvent {
+	type: "agent_mode_changed";
+	name: string;
+	variables: Record<string, string>;
+}
+
 /** Per-session runtime status from the engine's runtime registry (Phase 1 of
  *  the session architecture roadmap: detaching background turns). */
 export interface RuntimeSessionStatus {
@@ -405,6 +412,7 @@ export type RpcEvent =
 	| CompactionEndEvent
 	| SessionsUpdateEvent
 	| ThinkingLevelChangedEvent
+	| AgentModeChangedEvent
 	| OfficeUpdateEvent
 	| OfficeHuddleEvent
 	| OfficeHuddleDeltaEvent
@@ -766,6 +774,16 @@ export type ExtensionUiRequestEvent =
 			toolName?: string;
 			/** Present on run_workflow permission prompts: workflow name + declared phases. */
 			workflow?: { name: string; phases: string[] };
+			/** Un-applied diff of what the pending edit/write would change. */
+			preview?: {
+				path: string;
+				diff: string;
+				added: number;
+				removed: number;
+				firstChangedLine?: number;
+				/** The diff was cut for size; the +/− counts describe the whole change. */
+				truncated?: boolean;
+			};
 			sessionFile?: string;
 	  }
 	| {
@@ -1012,6 +1030,10 @@ export interface EngineSessionState {
 	thinkingLevel?: string;
 	permissionMode?: PermissionMode;
 	planMode?: boolean;
+	/** Active agent mode ("default", "learn", or a custom mode name). */
+	agentMode?: string;
+	/** Mode prompt variables in effect, e.g. { level: "beginner" }. */
+	agentModeVariables?: Record<string, string>;
 	sessionName?: string;
 	sessionId?: string;
 	sessionFile?: string;
@@ -1256,6 +1278,61 @@ export const getPlanMode = () =>
 	sendCommand({ type: "get_plan_mode" }) as Promise<{ enabled: boolean }>;
 export const setPlanMode = (enabled: boolean) =>
 	sendCommand({ type: "set_plan_mode", enabled }) as Promise<{ success: boolean }>;
+
+// ---- agent mode (prompt overlay + tool allowlist) ----
+export interface AgentModeInfo {
+	name: string;
+	description: string;
+	source: string;
+	tools: string[];
+}
+/** Switch mode; records it in the session by default so a resume restores it. */
+export const setMode = (
+	mode: string,
+	variables?: Record<string, string>,
+	options?: { persist?: boolean; recordInSession?: boolean },
+) =>
+	sendCommand({
+		type: "set_mode",
+		mode,
+		variables,
+		persist: options?.persist,
+		recordInSession: options?.recordInSession,
+	}) as Promise<{ mode: string; variables: Record<string, string> }>;
+
+export const listModes = () =>
+	sendCommand({ type: "list_modes" }) as Promise<{ active: string; modes: AgentModeInfo[] }>;
+
+// ---- Learn Mode progress ----
+export interface LearnProgressPayload {
+	progress: unknown;
+	badges: Array<{ id: string; label: string; unlocked: boolean }>;
+}
+export const learnGetProgress = () =>
+	sendCommand({ type: "learn_get_progress" }) as Promise<LearnProgressPayload>;
+export const learnRecord = (input: {
+	kind: "exercise" | "quiz" | "lesson";
+	threadId: string;
+	exerciseId?: string;
+	quizId?: string;
+	lessonId?: string;
+	solved?: boolean;
+	hintsUsed?: number;
+	score?: number;
+	total?: number;
+	completed?: boolean;
+	sectionId?: string;
+}) => sendCommand({ type: "learn_record", ...input }) as Promise<LearnProgressPayload>;
+export const learnReset = (scope: "progress" | "all" = "progress") =>
+	sendCommand({ type: "learn_reset", scope }) as Promise<LearnProgressPayload>;
+export interface LearnLessonSummary {
+	id: string;
+	title: string;
+	path: string;
+	updatedAt: number;
+}
+export const learnListLessons = () =>
+	sendCommand({ type: "learn_list_lessons" }) as Promise<{ lessons: LearnLessonSummary[] }>;
 
 /** Grant session-scoped allow rules (the approval card's "Always allow"). */
 export const addSessionAllowRules = (rules: string[]) =>
@@ -1650,6 +1727,67 @@ export async function gitUnstage(cwd: string, paths: string[]): Promise<void> {
 
 export async function gitDiscard(cwd: string, path: string): Promise<void> {
 	return await invoke<void>("git_discard", { cwd, path });
+}
+
+/** Staged diff plus its stat, capped engine-side for the message prompt. */
+export interface StagedDiff {
+	stat: string;
+	diff: string;
+	truncated: boolean;
+}
+
+export async function gitStagedDiff(cwd: string, limit?: number): Promise<StagedDiff> {
+	return await invoke<StagedDiff>("git_staged_diff", { cwd, limit });
+}
+
+/** Commit the index; resolves with the short hash of the new commit. */
+export async function gitCommit(cwd: string, message: string, amend = false): Promise<string> {
+	return await invoke<string>("git_commit", { cwd, message, amend });
+}
+
+/** One-shot commit message for a staged diff (engine call, no agent turn). */
+export function generateCommitMessage(stat: string, diff: string, model?: string): Promise<{ message: string }> {
+	return sendCommand({ type: "commit_message", stat, diff, model }) as Promise<{ message: string }>;
+}
+
+/** Outcome of an inline completion request. */
+export interface PredictionResult {
+	/** Completion text, empty when the position was rejected. */
+	text: string;
+	/** True when the engine refused rather than completing. */
+	rejected?: boolean;
+	/** Why: `inside-string`, `inside-comment`, `too-small`, `prediction disabled`, … */
+	reason?: string;
+}
+
+export interface PredictionRequest {
+	text: string;
+	/** Caret offset in UTF-16 code units, matching JavaScript string indexing. */
+	cursorOffset: number;
+	/** "provider/modelId"; defaults to the session model and must support FIM. */
+	model?: string;
+	maxTokens?: number;
+	timeoutMs?: number;
+	suffixLimit?: number;
+	/** Token for `cancelPrediction`; without one a request can only time out. */
+	requestToken?: string;
+}
+
+/**
+ * One inline FIM completion at a caret position.
+ *
+ * The engine owns the safety analysis (inside a string or comment?) and the protocol
+ * choice, so this is transport only: treat `rejected` as a normal result, not an error.
+ * Autocomplete is off by default and answers with `rejected` until `prediction.enabled`
+ * is set.
+ */
+export function requestPrediction(request: PredictionRequest): Promise<PredictionResult> {
+	return sendCommand({ type: "prediction", ...request }) as Promise<PredictionResult>;
+}
+
+/** Abort an in-flight completion. Idempotent, and false when nothing was pending. */
+export function cancelPrediction(requestToken: string): Promise<{ cancelled: boolean }> {
+	return sendCommand({ type: "cancel_prediction", requestToken }) as Promise<{ cancelled: boolean }>;
 }
 
 /** One matched line from a workspace text search. */

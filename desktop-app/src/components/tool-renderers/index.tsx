@@ -15,10 +15,20 @@ import {
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { backgroundRunningBash } from "../../lib/bash-background";
 import { useSessionStore, type UiRequest } from "../../stores/session-store";
+import { useUiStore } from "../../stores/ui-store";
+import { ArtifactInline } from "../artifacts/ArtifactInline";
+import {
+	absoluteArtifactPath,
+	artifactKindOfPath,
+	artifactPathFromToolCall,
+	workspaceRelativePath,
+} from "../../lib/artifacts.ts";
 import { Badge } from "../ui/Badge";
 import { Tip } from "../ui/Tip";
 import { ToolApprovalBar } from "../ToolApprovalBar";
 import { diffStats, EditDiff } from "./EditDiff";
+import { LearnToolCard, LEARN_TOOL_NAMES } from "./LearnToolCard";
+import { readLearnDetails } from "./learn-card-helpers";
 import { ToolResultImage } from "./ToolResultImage";
 import { GeneratingImage } from "../GeneratingImage";
 import { imageAspectHint, isImageGenerationTool } from "../../lib/generated-image";
@@ -108,7 +118,29 @@ export const RichToolCall = memo(function RichToolCall({
 	const diff = useMemo(() => editResultDiff(result), [result]);
 	const stats = useMemo(() => (diff ? diffStats(diff) : undefined), [diff]);
 	const images = useMemo(() => resultImages(result), [result]);
+	// A file the agent wrote that is worth looking at, rather than reading as a diff.
+	const cwd = useSessionStore((s) => s.cwd);
+	const artifactPath = useMemo(
+		() => artifactPathFromToolCall(toolCall.name, toolCall.arguments),
+		[toolCall.name, toolCall.arguments],
+	);
+	const artifactKind = useMemo(() => artifactKindOfPath(artifactPath), [artifactPath]);
+	const artifactAbsolute = artifactPath ? absoluteArtifactPath(cwd, artifactPath) : null;
+	const artifactRelative = artifactAbsolute ? workspaceRelativePath(cwd, artifactAbsolute) : null;
+	const openArtifact = () => {
+		if (!artifactRelative) return;
+		const ui = useUiStore.getState();
+		ui.setSelectedArtifactPath(artifactRelative);
+		ui.setRightSidebarTab("files");
+	};
 	const parsed = useMemo(() => parseJsonPayload(output), [output]);
+	const learnDetails = useMemo(
+		() =>
+			result && !result.isError && LEARN_TOOL_NAMES.has(toolCall.name)
+				? readLearnDetails(result.details)
+				: null,
+		[toolCall.name, result],
+	);
 	const verdict = useMemo(
 		() => (toolCall.name === "computer" ? readToolVerdict(result, parsed?.value) : null),
 		[toolCall.name, result, parsed],
@@ -301,9 +333,24 @@ export const RichToolCall = memo(function RichToolCall({
 					)}
 				</div>
 			)}
-			{open && (
-				<div className={compact ? "border-l border-transparent" : "ml-[26px] border-l border-transparent"}>
-					{diff ? (
+			{/* Media stays visible even when the row is collapsed: a written page or clip is the
+			 * result, and hiding it behind a click makes the transcript report work it cannot show.
+			 * The rest of the detail area keeps the old rule — mounted, hidden — so a half-written
+			 * exercise or revealed hint survives collapsing. */}
+			{artifactAbsolute && artifactKind && result && !result.isError && (
+				<ArtifactInline
+					path={artifactAbsolute}
+					kind={artifactKind}
+					onOpen={artifactRelative ? openArtifact : undefined}
+				/>
+			)}
+			{/* A collapsed row used to unmount its card, discarding a half-written exercise,
+			 * revealed hints and every quiz answer. Collapsing is a viewing action, so the
+			 * card stays mounted and only becomes hidden — same state, no work lost. */}
+				<div className={compact ? "border-l border-transparent" : "ml-[26px] border-l border-transparent"} hidden={!open}>
+					{learnDetails ? (
+						<LearnToolCard details={learnDetails} />
+					) : diff ? (
 						<>
 							<div className="flex items-center justify-between px-2.5 pt-1.5">
 								<span className="text-4xs font-medium uppercase tracking-[0.08em] text-pi-text-faint">
@@ -318,7 +365,7 @@ export const RichToolCall = memo(function RichToolCall({
 										{stats.removed > 0 && <span className="text-pi-error">−{stats.removed}</span>}
 									</span>
 								)}
-							</div>
+										</div>
 							<EditDiff diff={diff} />
 						</>
 					) : (
@@ -393,7 +440,6 @@ export const RichToolCall = memo(function RichToolCall({
 						</>
 					)}
 				</div>
-			)}
 			{approvalRequest && <ToolApprovalBar request={approvalRequest} surface="inline" />}
 		</div>
 	);

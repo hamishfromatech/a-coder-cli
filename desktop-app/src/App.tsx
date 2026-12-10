@@ -169,6 +169,7 @@ export default function App() {
 		setThinkingLevel,
 		setPermissionMode,
 		setPlanMode,
+		setAgentMode,
 		setSessionName,
 		setSessionId,
 		setSessionFile,
@@ -225,6 +226,7 @@ export default function App() {
 			setThinkingLevel: s.setThinkingLevel,
 			setPermissionMode: s.setPermissionMode,
 			setPlanMode: s.setPlanMode,
+			setAgentMode: s.setAgentMode,
 			setSessionName: s.setSessionName,
 			setSessionId: s.setSessionId,
 			setSessionFile: s.setSessionFile,
@@ -539,6 +541,9 @@ export default function App() {
 			if (s?.permissionMode) setPermissionMode(s.permissionMode);
 			// Plan mode is boolean-authoritative from the engine; apply both ways.
 			setPlanMode(s?.planMode ?? false);
+			// Agent mode is string-authoritative: switching to a default-mode session
+			// must clear the previous session's learn mode.
+			setAgentMode(s?.agentMode ?? "default", s?.agentModeVariables ?? {});
 			// Always apply the name, including clearing it: switching to an unnamed
 			// session must not inherit the previous session's name (the tab strip
 			// derives its labels from this field). The authority marker records

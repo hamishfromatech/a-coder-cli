@@ -2,6 +2,7 @@ import { type FC, useCallback, useEffect, useState } from "react";
 import { AlertCircle, ChevronDown, Loader2, Workflow } from "lucide-react";
 import { useSessionStore, type UiRequest } from "../stores/session-store";
 import { addSessionAllowRules } from "../lib/rpc";
+import { EditDiff } from "./tool-renderers/EditDiff";
 import { triggerHaptic } from "../lib/haptics";
 import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../lib/escape-layers";
 
@@ -144,6 +145,29 @@ export const ToolApprovalBar: FC<ToolApprovalBarProps> = ({ request, surface }) 
 					</p>
 				</div>
 			)}
+		{request.preview && (
+			<div className="mb-2 overflow-hidden rounded-lg border border-pi-border/70 bg-pi-surface/60">
+				<div className="flex items-center justify-between gap-2 border-b border-pi-border/60 px-2.5 py-1.5">
+					<span className="truncate font-mono text-[0.625rem] text-pi-text-muted" title={request.preview.path}>
+						{request.preview.path}
+					</span>
+					<span className="shrink-0 font-mono text-[0.625rem]">
+						{request.preview.added > 0 && <span className="text-pi-success">+{request.preview.added}</span>}
+						{request.preview.added > 0 && request.preview.removed > 0 && " "}
+						{request.preview.removed > 0 && <span className="text-pi-error">−{request.preview.removed}</span>}
+					</span>
+				</div>
+				<div className="max-h-64 overflow-auto" data-slot="approval-diff">
+					<EditDiff diff={request.preview.diff} />
+				</div>
+				{/* A cut diff still has to look cut, or the counts above read as if nothing was withheld. */}
+				{request.preview.truncated && (
+					<p className="border-t border-pi-border/60 px-2.5 py-1 text-3xs text-pi-text-faint">
+						Showing the first part of a large diff; +/− counts cover the whole change.
+					</p>
+				)}
+			</div>
+		)}
 			<div className="flex items-center gap-2.5">
 				<div className="inline-flex h-6 items-stretch overflow-hidden rounded-md border border-pi-accent/25 bg-pi-accent-soft text-pi-accent">
 					<button

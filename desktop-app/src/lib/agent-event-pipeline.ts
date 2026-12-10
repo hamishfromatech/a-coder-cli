@@ -28,6 +28,12 @@ import { applyHistoryPage, HISTORY_PAGE_SIZE } from "./history";
 import { applyBackgroundSessionEvent } from "./background-session-events";
 import { dropBackgroundSubscription, syncBackgroundSubscriptions } from "./background-sessions";
 import { samePath } from "./path-compare";
+import { readLearnDetails } from "../components/tool-renderers/learn-card-helpers.ts";
+import {
+	absoluteArtifactPath,
+	artifactPathFromToolCall,
+	workspaceRelativePath,
+} from "./artifacts.ts";
 import { toast } from "../stores/toast-store";
 import { notice } from "../stores/notice-store";
 import { voiceCall, useVoiceCallStore } from "./voice-call";
@@ -315,6 +321,80 @@ async function refreshSessionStats(): Promise<void> {
 // per-message-update scans so a single call reveals once.
 let lastBrowserToolId = "";
 
+/** Last lesson already revealed, so a repeated tool result cannot reopen the pane. */
+let lastRevealedLessonId = "";
+
+/** Last artifact already revealed. Rewriting the same file must not yank the pane back. */
+let lastRevealedArtifact = "";
+
+/**
+ * Artifact paths keyed by tool call id.
+ *
+ * The path lives on the tool *call* (as an argument) but the moment to act is the tool *result* —
+ * a failed write should open nothing. Stashed here between the two events, and dropped on use so
+ * the map cannot grow without bound.
+ */
+const artifactPathByCall = new Map<string, string>();
+
+function rememberArtifactCalls(message: { role: string; content?: unknown }): void {
+	if (message.role !== "assistant" || !Array.isArray(message.content)) return;
+	for (const block of message.content as Array<Record<string, unknown>>) {
+		if (block?.type !== "toolCall") continue;
+		const id = typeof block.id === "string" ? block.id : "";
+		const name = typeof block.name === "string" ? block.name : "";
+		const args = (block.arguments ?? {}) as Record<string, unknown>;
+		const path = id ? artifactPathFromToolCall(name, args) : null;
+		if (id && path) artifactPathByCall.set(id, path);
+	}
+}
+
+/**
+ * Show a finished artifact: inline in the transcript (the card reads the result itself) and in the
+ * preview pane, which is where a page or a clip is actually usable.
+ *
+ * Only the pane is opened here. A file outside the workspace cannot be shown by a viewer that joins
+ * its own project path, so it is left to the inline card rather than pointed at a miss.
+ */
+function maybeRevealArtifact(message: { role: string; toolCallId?: unknown; isError?: unknown }): void {
+	if (message.role !== "toolResult") return;
+	const id = typeof message.toolCallId === "string" ? message.toolCallId : "";
+	if (!id) return;
+	const path = artifactPathByCall.get(id);
+	if (!path) return;
+	artifactPathByCall.delete(id);
+	// A rejected write leaves no file behind; pointing the viewer at it would show an error.
+	if (message.isError === true) return;
+
+	const cwd = useSessionStore.getState().cwd;
+	const relative = workspaceRelativePath(cwd, absoluteArtifactPath(cwd, path));
+	if (!relative || relative === lastRevealedArtifact) return;
+	lastRevealedArtifact = relative;
+	const ui = useUiStore.getState();
+	ui.setSelectedArtifactPath(relative);
+	ui.setRightSidebarTab("files");
+}
+
+/**
+ * Open the lesson a `display_lesson` call just produced.
+ *
+ * The tool tells the model the lesson "is open in the preview pane", and then it was not: the
+ * result only rendered a card with a Read lesson button, so a lesson arrived as a chat message
+ * and the pane the tool promised never appeared. This is driven from the tool *result* rather
+ * than the call because only the result carries the file path.
+ *
+ * History is loaded with `get_messages`, not replayed as events, so this cannot reopen an old
+ * lesson on restart.
+ */
+function maybeRevealLesson(message: { role: string; details?: unknown }): void {
+	if (message.role !== "toolResult") return;
+	const lesson = readLearnDetails(message.details);
+	if (lesson?.kind !== "lesson" || !lesson.filePath) return;
+	if (lesson.lessonId === lastRevealedLessonId) return;
+	lastRevealedLessonId = lesson.lessonId;
+	// `setSelectedLessonPath` also opens the sidebar and switches to the Learn tab.
+	useUiStore.getState().setSelectedLessonPath(lesson.filePath);
+}
+
 /** When the agent reaches for a desktop-browser tool and the right rail
  *  isn't showing the browser panel, bring the panel forward — the hand-off
  *  should feel automatic, like the agent just pulled the browser out. MCP
@@ -324,6 +404,9 @@ let lastBrowserToolId = "";
  *  `browser_` names are covered too for non-MCP callers. A new tool call
  *  re-reveals; the same call's streamed updates don't. */
 function maybeRevealBrowserPanel(message: { role: string; content?: unknown }): void {
+	// Same event, different concern: remember which artifact files are in flight so the result can
+	// open them. Kept here because this is the assistant-message hook the pipeline already calls.
+	if (message.role === "assistant") rememberArtifactCalls(message);
 	if (message.role !== "assistant" || !Array.isArray(message.content)) return;
 	for (const block of message.content as Array<Record<string, unknown>>) {
 		if (block?.type !== "toolCall") continue;
@@ -853,6 +936,9 @@ export function processAgentEvent(event: rpc.RpcEvent, deps: AgentEventDeps): vo
 		case "session_info_changed":
 			session.setSessionName(event.name ?? null);
 			break;
+		case "agent_mode_changed":
+			session.setAgentMode(event.name, (event.variables as Record<string, string>) ?? {});
+			break;
 		case "tree_delta":
 			useSessionTreeStore.getState().applyTreeDelta(event);
 			break;
@@ -930,6 +1016,10 @@ export function processAgentEvent(event: rpc.RpcEvent, deps: AgentEventDeps): vo
 				}
 				maybeRevealBrowserPanel(event.message);
 			} else if (event.message.role === "toolResult") {
+				// `display_lesson` promised a preview pane; open it here, where the file path exists.
+				maybeRevealLesson(event.message as { role: string; details?: unknown });
+				// An artifact the agent just produced is worth the same treatment.
+				maybeRevealArtifact(event.message as { role: string; toolCallId?: unknown; isError?: unknown });
 				// File-mutating tools may change the workspace on disk; the IDE
 				// workspace listens and refreshes its open models + explorer.
 				const ideTool = (event.message as { toolName?: string }).toolName;
@@ -1067,6 +1157,7 @@ export function processAgentEvent(event: rpc.RpcEvent, deps: AgentEventDeps): vo
 					"workflow" in req && req.workflow
 						? { name: req.workflow.name, phases: req.workflow.phases }
 						: undefined,
+				preview: "preview" in req ? req.preview : undefined,
 				sessionFile: "sessionFile" in req ? req.sessionFile : undefined,
 			}).then((response) => {
 				const cancelled = response.cancelled === true;
