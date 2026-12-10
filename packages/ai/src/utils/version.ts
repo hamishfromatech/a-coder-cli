@@ -3,4 +3,4 @@
  * the monorepo; `utils/version.test.ts` asserts it matches package.json so a
  * version bump cannot silently drift the identity User-Agent.
  */
-export const PI_AI_VERSION = "0.80.228";
+export const PI_AI_VERSION = "0.80.229";
