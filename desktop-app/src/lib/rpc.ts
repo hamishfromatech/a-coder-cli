@@ -1802,6 +1802,95 @@ export function cancelPrediction(requestToken: string): Promise<{ cancelled: boo
 	return sendCommand({ type: "cancel_prediction", requestToken }) as Promise<{ cancelled: boolean }>;
 }
 
+/** Open Terminal sandbox connection state (engine `get_open_terminal`). */
+export interface OpenTerminalFeatures {
+	terminal: boolean;
+	notebooks: boolean;
+	system: boolean;
+	git: boolean;
+	events: boolean;
+	agents: boolean;
+	browser: boolean;
+	desktop: boolean;
+}
+
+export interface OpenTerminalStatus {
+	configured: boolean;
+	enabled: boolean;
+	url?: string;
+	workspace?: string;
+	hasApiKey: boolean;
+	connected: boolean;
+	error?: string;
+	features?: OpenTerminalFeatures;
+}
+
+export function getOpenTerminal(): Promise<OpenTerminalStatus> {
+	return sendCommand({ type: "get_open_terminal" }) as Promise<OpenTerminalStatus>;
+}
+
+/** Probe a URL and key without saving them. */
+export function testOpenTerminal(url: string, apiKey?: string): Promise<OpenTerminalStatus> {
+	return sendCommand({ type: "open_terminal_test", url, apiKey }) as Promise<OpenTerminalStatus>;
+}
+
+/** Save the connection (key goes to the engine's 0600 file) and update the toolset. */
+export function setOpenTerminal(patch: {
+	enabled?: boolean;
+	url?: string;
+	workspace?: string;
+	apiKey?: string | null;
+}): Promise<OpenTerminalStatus> {
+	return sendCommand({ type: "set_open_terminal", ...patch }) as Promise<OpenTerminalStatus>;
+}
+
+// ---------------------------------------------------------------------------
+// Open Terminal local Docker container (Rust commands)
+// ---------------------------------------------------------------------------
+
+export interface OpenTerminalContainerInfo {
+	name: string;
+	image: string;
+	running: boolean;
+	status: string;
+	port?: number;
+}
+
+export interface OpenTerminalDockerStatus {
+	dockerInstalled: boolean;
+	daemonRunning: boolean;
+	version?: string;
+	container?: OpenTerminalContainerInfo;
+}
+
+export function openTerminalDockerStatus(name?: string): Promise<OpenTerminalDockerStatus> {
+	return invoke<OpenTerminalDockerStatus>("open_terminal_docker_status", { name });
+}
+
+export function openTerminalDockerSetup(args: {
+	name?: string;
+	image?: string;
+	apiKey: string;
+	port?: number;
+}): Promise<{ name: string; image: string; port: number }> {
+	return invoke("open_terminal_docker_setup", args);
+}
+
+export function openTerminalDockerAction(
+	action: "start" | "stop" | "remove",
+	name?: string,
+): Promise<void> {
+	return invoke("open_terminal_docker_action", { action, name });
+}
+
+export function openTerminalDockerLogs(name?: string, tail?: number): Promise<string> {
+	return invoke("open_terminal_docker_logs", { name, tail });
+}
+
+export function openTerminalInstallDocker(): Promise<string> {
+	return invoke("open_terminal_install_docker");
+}
+
 /** A model the engine knows can serve fill-in-the-middle completions. */
 export interface FimModel {
 	provider: string;

@@ -12,6 +12,7 @@ mod ide;
 mod launch;
 mod menu;
 mod macos_permissions;
+mod open_terminal;
 mod power;
 mod resources;
 mod rpc;
@@ -178,6 +179,11 @@ fn main() {
 			ide::ide_pty_write,
 			ide::ide_pty_resize,
 			ide::ide_pty_kill,
+			open_terminal::open_terminal_docker_status,
+			open_terminal::open_terminal_docker_setup,
+			open_terminal::open_terminal_docker_action,
+			open_terminal::open_terminal_docker_logs,
+			open_terminal::open_terminal_install_docker,
 			settings::get_settings_paths,
 			settings::read_settings_file,
 			settings::write_settings_file,

@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Search, X } from "lucide-react";
 import * as rpc from "../lib/rpc";
 import { McpServersEditor } from "./panels/widgets/McpServersEditor";
+import { OpenTerminalPanel } from "./OpenTerminalPanel";
 import { toast } from "../stores/toast-store";
 
-type Tab = "skills" | "integrations";
+type Tab = "skills" | "integrations" | "sandbox";
 type ScopeFilter = "all" | "builtin" | "project" | "off";
 
 interface CapabilitiesProps {
@@ -186,7 +187,7 @@ export function Capabilities({ cwd, onClose }: CapabilitiesProps) {
 		);
 	}, [servers, query]);
 
-	const activeCount = tab === "skills" ? counts.all : (servers?.length ?? 0);
+	const activeCount = tab === "skills" ? counts.all : tab === "sandbox" ? 0 : (servers?.length ?? 0);
 
 	return (
 		<div className="relative flex h-full min-h-0 flex-col overflow-hidden bg-pi-bg text-pi-text">
@@ -233,11 +234,15 @@ export function Capabilities({ cwd, onClose }: CapabilitiesProps) {
 					>
 						Integrations
 					</LedgerTab>
+					<LedgerTab active={tab === "sandbox"} onClick={() => setTab("sandbox")}>
+						Sandbox
+					</LedgerTab>
 				</nav>
 			</header>
 
 			<div className="relative flex min-h-0 flex-1">
 				{/* Index: filters live here, with counts, as a column not a chip row. */}
+				{tab !== "sandbox" && (
 				<aside className="hidden w-[228px] shrink-0 flex-col border-r border-pi-border px-5 py-5 md:flex">
 					<label className="mb-5 flex h-8 items-center gap-2 border-b border-pi-border focus-within:border-pi-text-muted">
 						<Search className="h-3.5 w-3.5 shrink-0 text-pi-text-faint" />
@@ -308,10 +313,13 @@ export function Capabilities({ cwd, onClose }: CapabilitiesProps) {
 						</p>
 					</div>
 				</aside>
+				)}
 
 				{/* Field */}
 				<div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-					{tab === "skills" ? (
+					{tab === "sandbox" ? (
+						<OpenTerminalPanel />
+					) : tab === "skills" ? (
 						skills === null ? (
 							<Busy label="Reading skills" />
 						) : visibleSkills.length === 0 ? (
@@ -410,7 +418,7 @@ function LedgerTab({
 }: {
 	active: boolean;
 	onClick: () => void;
-	count: number;
+	count?: number;
 	children: React.ReactNode;
 }) {
 	return (
@@ -462,7 +470,9 @@ function IndexItem({
 				/>
 				{label}
 			</span>
-			<span className="font-mono text-3xs tabular-nums text-pi-text-faint">{count}</span>
+			{count !== undefined && (
+				<span className="font-mono text-3xs tabular-nums text-pi-text-faint">{count}</span>
+			)}
 		</button>
 	);
 }
