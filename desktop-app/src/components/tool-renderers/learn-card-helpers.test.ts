@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { gradeAnswer, gradeQuestion, readLearnDetails, type QuizQuestion } from "./learn-card-helpers";
+import {
+	gradeAnswer,
+	gradeQuestion,
+	monacoLanguageOf,
+	readLearnDetails,
+	type QuizQuestion,
+} from "./learn-card-helpers";
 
 describe("readLearnDetails", () => {
 	it("accepts the four known kinds", () => {
@@ -64,5 +70,27 @@ describe("gradeQuestion", () => {
 	it("does not accept a multi answer for a single-answer question", () => {
 		expect(gradeQuestion(q({}), ["b"])).toBe(true);
 		expect(gradeQuestion(q({}), ["b", "c"])).toBe(false);
+	});
+});
+
+describe("monacoLanguageOf", () => {
+	it("maps the aliases a model actually emits", () => {
+		expect(monacoLanguageOf("py")).toBe("python");
+		expect(monacoLanguageOf("Python")).toBe("python");
+		expect(monacoLanguageOf("ts")).toBe("typescript");
+		expect(monacoLanguageOf("c++")).toBe("cpp");
+		expect(monacoLanguageOf("bash")).toBe("shell");
+	});
+
+	it("passes through names Monaco already knows", () => {
+		expect(monacoLanguageOf("rust")).toBe("rust");
+		expect(monacoLanguageOf("sql")).toBe("sql");
+	});
+
+	it("falls back to plaintext rather than guessing a grammar", () => {
+		// A wrong grammar colours the code misleadingly, which is worse than no colour.
+		expect(monacoLanguageOf("brainfuck")).toBe("brainfuck");
+		expect(monacoLanguageOf(undefined)).toBe("plaintext");
+		expect(monacoLanguageOf("")).toBe("plaintext");
 	});
 });

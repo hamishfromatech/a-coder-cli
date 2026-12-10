@@ -111,3 +111,34 @@ export function gradeQuestion(question: QuizQuestion, answer: string | string[] 
 	if (question.type === "text") return normalizeAnswer(answer) === normalizeAnswer(expected);
 	return answer.trim().toLowerCase() === expected.trim().toLowerCase();
 }
+
+/**
+ * Monaco language id for an exercise's `language` field.
+ *
+ * The engine names languages the way a person would ("python", "typescript", "c++",
+ * "shell"), Monaco names them the way its tokenizer does. Anything unrecognised falls back to
+ * plain text: a wrong grammar colours the code misleadingly, which is worse than no colour at all.
+ */
+const MONACO_LANGUAGE: Record<string, string> = {
+	js: "javascript",
+	ts: "typescript",
+	py: "python",
+	rb: "ruby",
+	rs: "rust",
+	csharp: "csharp",
+	"c#": "csharp",
+	cplusplus: "cpp",
+	"c++": "cpp",
+	sh: "shell",
+	bash: "shell",
+	zsh: "shell",
+	sql: "sql",
+	html: "html",
+	css: "css",
+};
+
+export function monacoLanguageOf(language: string | undefined): string {
+	if (!language) return "plaintext";
+	const key = language.trim().toLowerCase();
+	return MONACO_LANGUAGE[key] ?? key;
+}

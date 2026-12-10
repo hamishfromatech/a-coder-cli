@@ -21,6 +21,7 @@ import { MarkdownTextContent } from "../markdown/MarkdownText";
 import { Button } from "../ui/Button";
 import { cn } from "../../lib/cn.ts";
 import { gradeAnswer, gradeQuestion, type LearnToolDetails } from "./learn-card-helpers";
+import { LearnExerciseEditor } from "../learn/LearnExerciseEditor";
 
 // ---------------------------------------------------------------------------
 
@@ -86,13 +87,11 @@ function ExerciseCard({ details }: { details: Extract<LearnToolDetails, { kind: 
 				<MarkdownTextContent text={exercise.instructions} isRunning={false} />
 			</div>
 
-			<textarea
+			<LearnExerciseEditor
 				value={code}
-				onChange={(event) => setCode(event.target.value)}
-				spellCheck={false}
-				rows={Math.min(16, Math.max(4, code.split("\n").length))}
-				className="w-full resize-y rounded-pi-md border border-pi-border bg-pi-bg/60 px-2.5 py-2 font-mono text-xs leading-relaxed text-pi-text focus:border-pi-accent focus:outline-none"
-				aria-label={`${exercise.language} solution`}
+				onChange={setCode}
+				language={exercise.language}
+				label={`${exercise.language} solution`}
 			/>
 
 			<div className="mt-2 flex flex-wrap items-center gap-2">
