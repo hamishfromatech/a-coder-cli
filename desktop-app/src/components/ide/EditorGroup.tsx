@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 
 import { languageForPath, readTextFile, writeTextFile } from "../../lib/ide.ts";
+import { createCompletionCache } from "../../lib/fim/completion-cache.ts";
 import {
 	createInlineCompletionProvider,
 	type InlineCompletionProvider,
@@ -250,7 +251,13 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 
 		// Inline completions. Registered once for every language that benefits from
 		// ghost text; whether a given caret qualifies is decided inside the provider.
+		// One cache per editor group, emptied whenever the engine reports a different model or
+		// budget: entries from another model's prompt are not just stale, they are wrong.
+		const completionCache = createCompletionCache();
+		let completionScope: { model: string; maxTokens: number } | undefined;
 		const inlineCompletions = createInlineCompletionProvider({
+			cache: completionCache,
+			cacheScope: () => completionScope,
 			isEnabled: () => useIdeStore.getState().editorInlineCompletions,
 			debounceMs: INLINE_COMPLETION_DEBOUNCE_MS,
 			// The model has no selection API — selection lives on the editor, which is what
@@ -261,6 +268,14 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 			},
 			transport: async ({ text, cursorOffset, requestToken }) => {
 				const result = await rpc.requestPrediction({ text, cursorOffset, requestToken });
+				// The engine is the only side that knows which model it resolved, so the cache
+				// scope is learned from answers rather than read from settings.
+				if (result.model !== undefined && result.maxTokens !== undefined) {
+					if (completionScope?.model !== result.model || completionScope.maxTokens !== result.maxTokens) {
+						completionCache.clear();
+						completionScope = { model: result.model, maxTokens: result.maxTokens };
+					}
+				}
 				// Telling the user *why* nothing appeared is the difference between a setting
 				// they cannot use and a broken feature. The engine refuses FIM unless it is
 				// enabled in settings; that is a normal answer, so say it plainly.

@@ -8,6 +8,8 @@
  * constantly and makes sure only one request ever leaves anyway.
  */
 
+import type { CompletionCache } from "./completion-cache.ts";
+
 /** What goes out on the wire. `requestToken` lets us abort a request we have superseded. */
 export interface PredictionTransportRequest {
 	text: string;
@@ -25,6 +27,12 @@ export interface PredictionControllerOptions {
 	/** Tell the engine to abort an in-flight token instead of letting it finish. Without
 	 *  this, a superseded request still costs a full round trip and its result races us. */
 	cancel?: (requestToken: string) => Promise<unknown> | void;
+	/** Optional completion cache. A hit still goes through debounce and the staleness check, so a
+	 *  cached answer cannot outlive a caret move. */
+	cache?: CompletionCache;
+	/** The parts of the key the controller cannot know: which model answers, and its budget.
+	 *  Returning undefined disables the cache for that call rather than guessing. */
+	cacheScope?: () => { model: string; maxTokens: number } | undefined;
 }
 
 /** Completions longer than this are treated as a misfire, not code to insert. */
@@ -33,7 +41,7 @@ export const MAX_COMPLETION_CHARS = 8_192;
 export interface PredictionController {
 	/** Request a completion for the current state. Resolves to text, or undefined when
 	 *  this request was superseded before its result arrived. */
-	request(text: string, cursorOffset: number): Promise<string | undefined>;
+	request(text: string, cursorOffset: number, language?: string): Promise<string | undefined>;
 	/** Abort everything in flight and drop any pending timer. */
 	cancel(): void;
 	/** Number of RPCs sent so far; a test hook, and useful for "why is it quiet". */
@@ -95,7 +103,7 @@ export function createPredictionController(options: PredictionControllerOptions)
 	};
 
 	return {
-		request(text: string, cursorOffset: number): Promise<string | undefined> {
+		request(text: string, cursorOffset: number, language?: string): Promise<string | undefined> {
 			const mine = ++generation;
 			if (timer !== undefined) clearTimeout(timer);
 			// A newer request makes the old one stale. Abort it now instead of waiting for
@@ -106,6 +114,28 @@ export function createPredictionController(options: PredictionControllerOptions)
 			return new Promise<string | undefined>((resolve) => {
 				timer = setTimeout(() => {
 					timer = undefined;
+					// A repeat of a request already answered costs nothing: no token, no round trip,
+					// and `sent` stays a count of actual RPCs rather than of intents.
+					const scope = options.cacheScope?.();
+					const cacheKey =
+						options.cache && scope
+							? {
+									model: scope.model,
+									maxTokens: scope.maxTokens,
+									language: language ?? "unknown",
+									prefix: text.slice(0, cursorOffset),
+									suffix: text.slice(cursorOffset),
+								}
+							: undefined;
+					if (cacheKey) {
+						const cached = options.cache?.get(cacheKey);
+						if (cached !== undefined) {
+							resolve(cached);
+							return;
+						}
+					}
+
+					const startedAt = Date.now();
 					activeToken = `fim-${mine}`;
 					sent += 1;
 					inFlight = true;
@@ -119,7 +149,12 @@ export function createPredictionController(options: PredictionControllerOptions)
 								resolve(undefined);
 								return;
 							}
-							resolve(sanitizeCompletion(result?.text));
+							const completion = sanitizeCompletion(result?.text);
+							if (cacheKey && completion !== undefined) {
+								// The round trip is the cost being avoided, so record it per entry.
+								options.cache?.set(cacheKey, completion, Date.now() - startedAt);
+							}
+							resolve(completion);
 						})
 						.catch(() => {
 							inFlight = false;

@@ -19,6 +19,7 @@
  */
 
 import { canRequestCompletions } from "./language-gating.ts";
+import type { CompletionCache } from "./completion-cache.ts";
 import { createPredictionController, type PredictionController } from "./prediction-controller.ts";
 import type { InlineCompletions } from "./monaco-inline-types.ts";
 
@@ -28,6 +29,10 @@ export interface InlineCompletionProviderOptions {
 	transport: (request: { text: string; cursorOffset: number; requestToken?: string }) => Promise<{ text?: string } | null>;
 	cancel?: (requestToken: string) => Promise<unknown> | void;
 	debounceMs: number;
+	/** Optional completion cache, consulted after the debounce and before any round trip. */
+	cache?: CompletionCache;
+	/** Model and budget for the cache key; undefined until the engine has reported them. */
+	cacheScope?: () => { model: string; maxTokens: number } | undefined;
 	/**
 	 * Whether the current selection is empty. Monaco hands a provider only a model and a
 	 * position, and neither exposes a selection — that lives on the editor — so this has to
@@ -105,6 +110,8 @@ export function createInlineCompletionProvider(options: InlineCompletionProvider
 		transport: options.transport,
 		debounceMs: options.debounceMs,
 		cancel: options.cancel,
+		...(options.cache ? { cache: options.cache } : {}),
+		...(options.cacheScope ? { cacheScope: options.cacheScope } : {}),
 	});
 
 	let shown = 0;
@@ -129,7 +136,11 @@ export function createInlineCompletionProvider(options: InlineCompletionProvider
 			}
 
 			try {
-				const text = await controller.request(model.getValue(), model.getOffsetAt(position));
+				const text = await controller.request(
+					model.getValue(),
+					model.getOffsetAt(position),
+					model.getLanguageId(),
+				);
 				// A cancelled request produces no ghost text, and a late result must not be
 				// shown either: the caret has moved on by definition.
 				if (token?.isCancellationRequested === true) return undefined;

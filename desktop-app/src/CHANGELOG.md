@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Repeated completions are free.** An identical inline-completion request — same model, budget, language and document on both sides of the caret — is now answered from memory instead of another round trip, which matters at the roughly 800 ms a local FIM model takes. The key covers the whole prefix rather than the line number, so an edit anywhere above the caret misses instead of inserting a completion written for different code, and the cache is emptied when the engine reports a different model or budget. The cached text is the sanitised completion, so a hit inserts exactly what the original answer would have.
+
 
 - **The app now carries the tools it shells out to.** A fresh install no longer depends on the machine already having git, a POSIX shell, or the GitHub CLI. The installer ships pinned MinGit for Windows (git plus the shell and coreutils the bash tool needs) and `gh` on every platform; macOS and Linux use the git their OS/distro provides. Tools stage into `~/.a-coder/cli/lib/deps/` on first launch behind one quiet “Setting up” line, and every lookup prefers the bundled copy over the user's PATH. If something still cannot be resolved, the boot-failure card names the tool, says what it blocks in plain language, and carries the fix (including the macOS Command Line Tools installer); Settings → General → Bundled tools has a re-check action and the bundled GPLv2/MIT licence texts. The same bundle carries Python 3.12 (python-build-standalone) and uv for app integrations and Python tooling, with PSF and MIT/Apache-2.0 notices alongside the GPLv2/MIT texts. Archive extraction is now in-process, so the app no longer needs system `tar` or `unzip` either.
 
