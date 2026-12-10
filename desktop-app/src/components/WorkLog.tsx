@@ -8,6 +8,7 @@ import { useSessionViewStore } from "../stores/session-view-store";
 import type { UiRequest } from "../stores/session-store";
 import { ReasoningRow } from "./ReasoningRow";
 import { RichToolCall } from "./tool-renderers";
+import { artifactPathFromToolCall } from "../lib/artifacts.ts";
 
 /**
  * One disclosure for a turn's work.
@@ -55,7 +56,15 @@ export function WorkLog({
 	const hasApproval = items.some(
 		(item) => item.kind === "tool" && item.toolCall.id === approvalToolCallId,
 	);
-	const open = override ?? (live || hasApproval);
+	// Nor should a finished artifact. The whole point of writing a page or a clip is to look at it,
+	// and a folded row leaves the transcript reporting work it cannot show. Only counts once the
+	// result exists: a call still running has nothing to look at yet.
+	const hasArtifact = items.some((item) => {
+		if (item.kind !== "tool" || !item.toolCall.id) return false;
+		if (!toolResults.has(item.toolCall.id)) return false;
+		return artifactPathFromToolCall(item.toolCall.name, item.toolCall.arguments) !== null;
+	});
+	const open = override ?? (live || hasApproval || hasArtifact);
 
 	const now = useNow(live);
 
