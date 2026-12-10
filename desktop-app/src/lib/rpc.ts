@@ -840,7 +840,13 @@ export type ExtensionUiRequestEvent =
 
 export type ExtensionUiResponse =
 	| { type: "extension_ui_response"; id: string; value: string }
-	| { type: "extension_ui_response"; id: string; confirmed: boolean }
+	| {
+			type: "extension_ui_response";
+			id: string;
+			confirmed: boolean;
+			/** Ids from the approval's `preview.hunks`; omitted means every hunk. */
+			acceptedHunks?: string[];
+	  }
 	| { type: "extension_ui_response"; id: string; answers: Record<string, string> }
 	| { type: "extension_ui_response"; id: string; cancelled: true };
 
@@ -1758,6 +1764,10 @@ export interface PredictionResult {
 	rejected?: boolean;
 	/** Why: `inside-string`, `inside-comment`, `too-small`, `prediction disabled`, … */
 	reason?: string;
+	/** "provider/modelId" that answered, so a cache key can change when the model does. */
+	model?: string;
+	/** Token budget the engine actually used. */
+	maxTokens?: number;
 }
 
 export interface PredictionRequest {

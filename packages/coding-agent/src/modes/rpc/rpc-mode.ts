@@ -57,7 +57,14 @@ import {
 	requestBackground,
 	subscribeBackgroundProcesses,
 } from "../../core/stores/index.ts";
-import { computeEditsDiff, type Edit, generateDiffString } from "../../core/tools/edit-diff.ts";
+import {
+	applyEditsToNormalizedContent,
+	computeEditsDiff,
+	type Edit,
+	generateDiffString,
+	normalizeToLF,
+	stripBom,
+} from "../../core/tools/edit-diff.ts";
 import { diffStats } from "../../core/tools/result-headline.ts";
 import { findWorkflow } from "../../core/workflows/loader.ts";
 import { getWorkflowRunSummaries, stopWorkflowRun, subscribeWorkflowRuns } from "../../core/workflows/registry.ts";
@@ -102,12 +109,27 @@ export type {
 /** Default page for unbounded get_messages callers (recent window). */
 const DEFAULT_MESSAGE_PAGE = 200;
 
+/** One reviewer-selectable piece of an edit call. Ids are `e<index>`, matching the call's
+ *  `edits[]` order, because that is what the tool consumes: a "hunk" the reviewer can drop has to
+ *  correspond to something that can actually be left out. */
+interface PermissionPreviewHunk {
+	id: string;
+	/** Position in the call's `edits[]`, for the client to sort or label by. */
+	index: number;
+	added: number;
+	removed: number;
+	diff: string;
+}
+
 interface PermissionPreview {
 	path: string;
 	diff: string;
 	added: number;
 	removed: number;
 	firstChangedLine?: number;
+	/** Per-edit slices, present only when the call carries more than one edit. A single edit has
+	 *  nothing to choose between, and a `write` is atomic: you want the file or you do not. */
+	hunks?: PermissionPreviewHunk[];
 	/** True when the diff was too large to send whole. The counts stay accurate; only the
 	 *  rendered text is cut, so a card still shows the shape of a huge change without shipping it. */
 	truncated?: boolean;
@@ -157,6 +179,77 @@ function editsFromArgs(args: Record<string, unknown>): Edit[] {
  * can show what would change. Best-effort: a preview that cannot be computed
  * must never block the approval itself.
  */
+/** Per-edit diffs, produced by replaying the edits one at a time.
+ *
+ *  Diffing the whole call cannot be mapped back to individual edits: adjacent edits merge into one
+ *  hunk and a replacement can split into several. Replaying is the only way to give a reviewer a
+ *  choice that corresponds to what the tool will actually be asked to skip. A single edit is not
+ *  listed: there is nothing to choose between.
+ */
+function perEditHunks(path: string, edits: Edit[], content: string): PermissionPreviewHunk[] | undefined {
+	if (edits.length < 2) return undefined;
+	const hunks: PermissionPreviewHunk[] = [];
+	let running = content;
+	for (let index = 0; index < edits.length; index++) {
+		const edit = edits[index];
+		if (!edit) continue;
+		try {
+			const applied = applyEditsToNormalizedContent(running, [edit], path);
+			const result = generateDiffString(applied.baseContent, applied.newContent);
+			if (result.diff.trim()) {
+				const { added, removed } = diffStats(result.diff);
+				hunks.push({
+					id: `e${index}`,
+					index,
+					added,
+					removed,
+					// One slice cannot exceed the budget that guards the whole card, but a generated
+					// 5k-line insertion would still dominate it; cut each slice separately.
+					diff: capPreviewDiff(result.diff).diff,
+				});
+			}
+			running = applied.newContent;
+		} catch {
+			// An edit that would not apply on its own makes the subset meaningless; fall back to
+			// all-or-nothing rather than showing a checklist whose boxes cannot be honoured.
+			return undefined;
+		}
+	}
+	return hunks.length > 1 ? hunks : undefined;
+}
+
+/** Drop the edits a reviewer unchecked, in place.
+ *
+ *  The permission handler hands the tool the same `args` object it showed, so filtering here is
+ *  what makes "keep this hunk" mean "the tool never sees the other one". Returns false when the
+ *  selection leaves nothing to do, which the caller treats as a denial: executing an `edit` with
+ *  no edits would fail with a validation error instead of the reviewer's intent.
+ */
+export function applyAcceptedHunks(args: Record<string, unknown>, acceptedHunks: readonly string[]): boolean {
+	if (!Array.isArray(args.edits)) return true;
+	const keep = new Set(acceptedHunks);
+	const kept = args.edits.filter((_entry, index) => keep.has(`e${index}`));
+	if (kept.length === 0) return false;
+	args.edits = kept;
+	return true;
+}
+
+/** Apply a client's hunk selection and report the resulting decision.
+ *
+ *  Extracted from the response handler because this is the glue that decides what actually runs:
+ *  a wrong answer here either drops edits the reviewer kept or runs the ones they refused.
+ */
+export function resolveHunkApproval(
+	args: Record<string, unknown> | undefined,
+	confirmed: boolean,
+	acceptedHunks: readonly string[] | undefined,
+): boolean {
+	if (!confirmed) return false;
+	if (!Array.isArray(acceptedHunks) || !args || args.edits === undefined) return true;
+	// Nothing kept is a refusal, not an empty edit.
+	return applyAcceptedHunks(args, acceptedHunks);
+}
+
 export async function buildPermissionPreview(
 	toolName: string,
 	args: Record<string, unknown> | undefined,
@@ -171,6 +264,18 @@ export async function buildPermissionPreview(
 			if ("error" in result || !result.diff.trim()) return undefined;
 			const { added, removed } = diffStats(result.diff);
 			const capped = capPreviewDiff(result.diff);
+			// Hunk boundaries need the file as it is now; a preview whose read fails simply has no
+			// per-edit breakdown, which is the same all-or-nothing card as before.
+			let hunks: PermissionPreviewHunk[] | undefined;
+			try {
+				const absolute = resolve(cwd, args.path);
+				if (existsSync(absolute)) {
+					const { text } = stripBom(readFileSync(absolute, "utf-8"));
+					hunks = perEditHunks(args.path, edits, normalizeToLF(text));
+				}
+			} catch {
+				hunks = undefined;
+			}
 			return {
 				path: args.path,
 				diff: capped.diff,
@@ -178,6 +283,7 @@ export async function buildPermissionPreview(
 				removed,
 				...(result.firstChangedLine !== undefined ? { firstChangedLine: result.firstChangedLine } : {}),
 				...(capped.truncated ? { truncated: true } : {}),
+				...(hunks ? { hunks } : {}),
 			};
 		}
 
@@ -801,7 +907,10 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 							if ("cancelled" in response && response.cancelled) {
 								resolve(false);
 							} else if ("confirmed" in response) {
-								resolve(response.confirmed);
+								// A subset selection is applied by removing the other edits from the call the
+								// tool is about to run. Nothing else can express it: the permission channel is
+								// a boolean, and re-issuing the call would lose the reviewer's place in the turn.
+								resolve(resolveHunkApproval(args, response.confirmed, response.acceptedHunks));
 							} else {
 								resolve(false);
 							}
@@ -1463,7 +1572,14 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 					return success(id, "prediction", { text: "", rejected: true, reason: "cancelled" });
 				}
 				if (!result.ok) return error(id, "prediction", result.error);
-				return success(id, "prediction", { text: result.text });
+				// Report which model actually answered and with what budget. The client caches
+				// completions and needs a key that changes when either does; guessing it from
+				// settings would go stale the moment the engine resolves a different default.
+				return success(id, "prediction", {
+					text: result.text,
+					model: `${model.provider}/${model.id}`,
+					maxTokens: predictionSettings.maxTokens ?? command.maxTokens,
+				});
 			}
 
 			case "cancel_prediction": {

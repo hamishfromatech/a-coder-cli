@@ -39,6 +39,23 @@ export const ToolApprovalBar: FC<ToolApprovalBarProps> = ({ request, surface }) 
 	const hasDetails = (request.message ?? "").trim().length > 0;
 	const isWorkflow = request.toolName === "run_workflow" && request.workflow !== undefined;
 
+	// Hunk selection. Default is everything, so the card behaves exactly as before unless the
+	// reviewer touches a box; dropping every hunk is not a subset selection but a denial, so the
+	// Allow button disables instead of sending an empty edit the engine would have to interpret.
+	const hunks = request.preview?.hunks;
+	const [droppedHunks, setDroppedHunks] = useState<ReadonlySet<string>>(new Set());
+	const acceptedHunks = hunks ? hunks.filter((hunk) => !droppedHunks.has(hunk.id)).map((hunk) => hunk.id) : undefined;
+	const nothingAccepted = hunks !== undefined && acceptedHunks !== undefined && acceptedHunks.length === 0;
+
+	const toggleHunk = useCallback((id: string) => {
+		setDroppedHunks((previous) => {
+			const next = new Set(previous);
+			if (next.has(id)) next.delete(id);
+			else next.add(id);
+			return next;
+		});
+	}, []);
+
 	const respond = useCallback(
 		(choice: Exclude<ApprovalChoice, "always">) => {
 			// Another bar (or the keyboard path) may have already resolved this
@@ -52,9 +69,16 @@ export const ToolApprovalBar: FC<ToolApprovalBarProps> = ({ request, surface }) 
 
 			setSubmitting(choice);
 			triggerHaptic(choice === "deny" ? "cancel" : "submit");
-			resolveUiRequest(request.id, { confirmed: choice === "allow" });
+			resolveUiRequest(request.id, {
+				confirmed: choice === "allow",
+				// Only when the reviewer actually changed something: sending the full list on every
+				// approval would make the engine filter edits it was already going to apply.
+				...(choice === "allow" && acceptedHunks && acceptedHunks.length !== hunks?.length
+					? { acceptedHunks }
+					: {}),
+			});
 		},
-		[busy, request.id, resolveUiRequest],
+		[busy, request.id, resolveUiRequest, acceptedHunks, hunks],
 	);
 
 	// "Always allow" grants a session-scoped rule (`run_workflow(<name>)`) and
@@ -157,9 +181,44 @@ export const ToolApprovalBar: FC<ToolApprovalBarProps> = ({ request, surface }) 
 						{request.preview.removed > 0 && <span className="text-pi-error">−{request.preview.removed}</span>}
 					</span>
 				</div>
-				<div className="max-h-64 overflow-auto" data-slot="approval-diff">
-					<EditDiff diff={request.preview.diff} />
-				</div>
+				{hunks && hunks.length > 0 ? (
+					<div className="max-h-72 overflow-auto divide-y divide-pi-border/40" data-slot="approval-hunks">
+						{hunks.map((hunk) => {
+							const dropped = droppedHunks.has(hunk.id);
+							return (
+								<div key={hunk.id} className={dropped ? "opacity-50" : undefined}>
+									<label className="flex cursor-pointer items-center gap-2 px-2.5 py-1.5 text-[0.625rem]">
+										<input
+											type="checkbox"
+											checked={!dropped}
+											onChange={() => toggleHunk(hunk.id)}
+											className="h-3 w-3 accent-pi-accent"
+										/>
+										<span className="text-pi-text-muted">Edit {hunk.index + 1}</span>
+										<span className="font-mono">
+											{hunk.added > 0 && <span className="text-pi-success">+{hunk.added}</span>}
+											{hunk.added > 0 && hunk.removed > 0 && " "}
+											{hunk.removed > 0 && <span className="text-pi-error">−{hunk.removed}</span>}
+										</span>
+										{dropped && <span className="ml-auto text-3xs text-pi-text-faint">skipped</span>}
+									</label>
+									<div className={dropped ? "hidden" : "max-h-40 overflow-auto border-t border-pi-border/30"}>
+										<EditDiff diff={hunk.diff} />
+									</div>
+								</div>
+							);
+						})}
+					</div>
+				) : (
+					<div className="max-h-64 overflow-auto" data-slot="approval-diff">
+						<EditDiff diff={request.preview.diff} />
+					</div>
+				)}
+				{hunks && hunks.length > 0 && (
+					<p className="border-t border-pi-border/60 px-2.5 py-1 text-3xs text-pi-text-faint">
+						Uncheck an edit to leave it out; the rest apply together.
+					</p>
+				)}
 				{/* A cut diff still has to look cut, or the counts above read as if nothing was withheld. */}
 				{request.preview.truncated && (
 					<p className="border-t border-pi-border/60 px-2.5 py-1 text-3xs text-pi-text-faint">
@@ -173,13 +232,18 @@ export const ToolApprovalBar: FC<ToolApprovalBarProps> = ({ request, surface }) 
 					<button
 						type="button"
 						className="flex h-full items-center gap-1 px-2 text-xs font-medium text-pi-accent transition-smooth hover:bg-pi-accent/15 focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-60"
-						disabled={busy}
+						disabled={busy || nothingAccepted}
+						title={nothingAccepted ? "Select at least one edit, or deny the call" : undefined}
 						onClick={() => respond("allow")}
 					>
 						{submitting === "allow" ? (
 							<Loader2 className="h-3 w-3 animate-spin" />
+						) : nothingAccepted ? (
+							"Nothing selected"
+						) : isWorkflow ? (
+							"Allow once"
 						) : (
-							isWorkflow ? "Allow once" : "Allow"
+							"Allow"
 						)}
 						{submitting !== "allow" && (
 							<span className="text-[0.625rem] text-pi-accent/60">

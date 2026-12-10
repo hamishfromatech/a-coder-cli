@@ -1048,7 +1048,14 @@ export type RpcExtensionUIRequest =
 /** Response to an extension UI request */
 export type RpcExtensionUIResponse =
 	| { type: "extension_ui_response"; id: string; value: string }
-	| { type: "extension_ui_response"; id: string; confirmed: boolean }
+	| {
+			type: "extension_ui_response";
+			id: string;
+			confirmed: boolean;
+			/** Ids from the approval's `preview.hunks`. Omitted means "all of them", so clients that
+			 *  do not render a choice keep working unchanged. */
+			acceptedHunks?: string[];
+	  }
 	| { type: "extension_ui_response"; id: string; answers: Record<string, string> }
 	| { type: "extension_ui_response"; id: string; cancelled: true };
 

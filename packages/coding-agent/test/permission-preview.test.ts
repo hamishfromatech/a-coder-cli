@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildPermissionPreview } from "../src/modes/rpc/rpc-mode.ts";
+import { applyAcceptedHunks, buildPermissionPreview, resolveHunkApproval } from "../src/modes/rpc/rpc-mode.ts";
 
 describe("permission preview", () => {
 	let dir: string;
@@ -121,5 +121,115 @@ describe("preview size", () => {
 		} finally {
 			rmSync(dir, { recursive: true, force: true });
 		}
+	});
+});
+
+describe("per-hunk approval", () => {
+	let dir: string;
+
+	beforeEach(() => {
+		dir = mkdtempSync(join(tmpdir(), "pi-hunks-"));
+	});
+
+	afterEach(() => {
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	function seed(name: string, content: string): void {
+		writeFileSync(join(dir, name), content, "utf-8");
+	}
+
+	it("exposes one hunk per edit, so a reviewer can drop an individual change", async () => {
+		seed("app.ts", "const a = 1;\nconst b = 2;\nconst c = 3;\n");
+		const preview = await buildPermissionPreview(
+			"edit",
+			{
+				path: "app.ts",
+				edits: [
+					{ oldText: "const a = 1;", newText: "const a = 10;" },
+					{ oldText: "const c = 3;", newText: "const c = 30;" },
+				],
+			},
+			dir,
+		);
+
+		expect(preview?.hunks?.map((hunk) => hunk.id)).toEqual(["e0", "e1"]);
+		expect(preview?.hunks?.map((hunk) => hunk.index)).toEqual([0, 1]);
+		// Each slice is its own diff, not the union of both: that is what makes the choice mean
+		// something once the caller filters `edits`.
+		expect(preview?.hunks?.[0]?.diff).toContain("const a = 10;");
+		expect(preview?.hunks?.[0]?.diff).not.toContain("const c = 30;");
+	});
+
+	it("does not offer a choice when there is only one edit", async () => {
+		seed("one.ts", "const a = 1;\n");
+		const preview = await buildPermissionPreview(
+			"edit",
+			{ path: "one.ts", edits: [{ oldText: "const a = 1;", newText: "const a = 2;" }] },
+			dir,
+		);
+		expect(preview?.diff).toContain("const a = 2;");
+		expect(preview?.hunks).toBeUndefined();
+	});
+
+	it("does not offer a choice for a write, which is atomic", async () => {
+		seed("whole.ts", "old\n");
+		const preview = await buildPermissionPreview("write", { path: "whole.ts", content: "new\n" }, dir);
+		expect(preview?.hunks).toBeUndefined();
+	});
+
+	it("keeps only the accepted edits", () => {
+		const args: Record<string, unknown> = {
+			path: "app.ts",
+			edits: [
+				{ oldText: "a", newText: "1" },
+				{ oldText: "b", newText: "2" },
+				{ oldText: "c", newText: "3" },
+			],
+		};
+		expect(applyAcceptedHunks(args, ["e0", "e2"])).toBe(true);
+		expect(args.edits).toEqual([
+			{ oldText: "a", newText: "1" },
+			{ oldText: "c", newText: "3" },
+		]);
+	});
+
+	it("treats an empty selection as a refusal instead of running an empty edit", () => {
+		const args: Record<string, unknown> = { path: "app.ts", edits: [{ oldText: "a", newText: "1" }] };
+		expect(applyAcceptedHunks(args, [])).toBe(false);
+	});
+
+	it("leaves a call without an edits array alone", () => {
+		const args: Record<string, unknown> = { path: "app.ts" };
+		expect(applyAcceptedHunks(args, ["e0"])).toBe(true);
+	});
+});
+
+describe("resolveHunkApproval", () => {
+	const call = (): Record<string, unknown> => ({
+		path: "app.ts",
+		edits: [
+			{ oldText: "a", newText: "1" },
+			{ oldText: "b", newText: "2" },
+		],
+	});
+
+	it("treats a missing selection as approval of everything", () => {
+		const args = call();
+		expect(resolveHunkApproval(args, true, undefined)).toBe(true);
+		expect(args.edits).toHaveLength(2);
+	});
+
+	it("does not touch the call when the reviewer denied it", () => {
+		const args = call();
+		expect(resolveHunkApproval(args, false, ["e0"])).toBe(false);
+		// A denial must not leave the call half-filtered for anything that runs later.
+		expect(args.edits).toHaveLength(2);
+	});
+
+	it("keeps only the accepted edits", () => {
+		const args = call();
+		expect(resolveHunkApproval(args, true, ["e1"])).toBe(true);
+		expect(args.edits).toEqual([{ oldText: "b", newText: "2" }]);
 	});
 });

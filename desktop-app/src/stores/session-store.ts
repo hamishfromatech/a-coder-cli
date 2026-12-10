@@ -33,11 +33,14 @@ export interface UiRequest {
 		firstChangedLine?: number;
 		/** The diff was cut for size; the +/− counts describe the whole change. */
 		truncated?: boolean;
+		/** Per-edit slices when the call carries more than one edit. Present means the reviewer
+		 *  can drop individual edits; absent means all-or-nothing. */
+		hunks?: { id: string; index: number; added: number; removed: number; diff: string }[];
 	};
 	/** The session this request belongs to (Phase 2 session-scoped routing).
 	 * Requests for other sessions stay queued until that session is active. */
 	sessionFile?: string;
-	resolve: (response: { confirmed?: boolean; value?: string; cancelled?: true }) => void;
+	resolve: (response: { confirmed?: boolean; value?: string; cancelled?: true; acceptedHunks?: string[] }) => void;
 }
 
 export type AnyModel = Model<Api>;
@@ -158,8 +161,8 @@ export interface SessionState {
 
 	// Pending extension UI requests (permission prompts, selects, inputs, editor)
 	uiRequests: UiRequest[];
-	addUiRequest: (request: Omit<UiRequest, "resolve">) => Promise<{ confirmed?: boolean; value?: string; cancelled?: true }>;
-	resolveUiRequest: (id: string, response: { confirmed?: boolean; value?: string; cancelled?: true }) => void;
+	addUiRequest: (request: Omit<UiRequest, "resolve">) => Promise<{ confirmed?: boolean; value?: string; cancelled?: true; acceptedHunks?: string[] }>;
+	resolveUiRequest: (id: string, response: { confirmed?: boolean; value?: string; cancelled?: true; acceptedHunks?: string[] }) => void;
 
 	/** Active ask_user_question request for the currently-shown session. The
 	 *  inline AskUserQuestionCard on the pending tool row reads and resolves it. */
