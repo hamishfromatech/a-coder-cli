@@ -155,6 +155,8 @@ fn main() {
 			git::git_stage,
 			git::git_unstage,
 			git::git_discard,
+			git::git_staged_diff,
+			git::git_commit,
 			fs::debug_log,
 			fs::canonicalize_path,
 			fs::read_text_file,
