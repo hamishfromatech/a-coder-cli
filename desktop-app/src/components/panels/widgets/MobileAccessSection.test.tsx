@@ -209,6 +209,14 @@ describe("MobileAccessSection", () => {
 
 		await click(buttonByLabel("Remove iPhone"));
 
+		// Remove is the revoke path (durable tombstone), not a registry tidy-up.
+		const ask = useConfirmStore.getState().ask as Mock;
+		expect(ask).toHaveBeenCalledTimes(1);
+		const prompt = ask.mock.calls[0][0] as { message: string };
+		expect(prompt.message).toContain("revokes the device");
+		expect(prompt.message).toContain("401");
+		expect(container.textContent).toContain("Rotating the token revokes every device");
+
 		expect(mocked.serveRemoveDevice).toHaveBeenCalledWith("d1");
 		expect(container.textContent).not.toContain("iPhone");
 	});
