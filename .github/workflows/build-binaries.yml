@@ -215,10 +215,10 @@ jobs:
   sign-darwin-artifacts:
     needs: build
     if: ${{ inputs.npm_publish_only != true }}
-    # macos-14 is not an available configuration for this repository
-    # ("macos-14-arm64-us-default is not supported"); macos-latest is the
-    # supported arm64 pool and is what the desktop build already uses.
-    runs-on: macos-latest
+    # Signing both architectures only needs any macOS host; use the Intel pool
+    # because GitHub-hosted macOS arm64 capacity is constrained and jobs that
+    # cannot acquire an arm64 runner are cancelled after ~15 minutes.
+    runs-on: macos-15-intel
     permissions:
       actions: read
     env:
