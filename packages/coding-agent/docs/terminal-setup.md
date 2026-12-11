@@ -21,6 +21,8 @@ Work out of the box.
 
 ## Apple Terminal
 
+Terminal.app has no inline graphics protocol, so tool-result images use an ANSI half-block pixel preview (up to 12 rows) instead of Kitty or iTerm2 graphics. No configuration is needed.
+
 Pi enables enhanced key reporting when available. If Terminal.app still sends plain Return for `Shift+Enter`, a-coder-cli uses a local macOS modifier fallback to treat that Return as `Shift+Enter`.
 
 This fallback only works when a-coder-cli runs on the same Mac as Terminal.app. It cannot detect the local keyboard over remote SSH.

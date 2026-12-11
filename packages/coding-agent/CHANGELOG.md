@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Images have a pixel preview on terminals without a graphics protocol.** A terminal that cannot do Kitty or iTerm2 graphics now renders tool-result images as coloured upper-half blocks instead of only `[image: …]`. The preview is decoded with Photon, downsampled to at most 160 pixels and capped at 12 terminal rows, so it stays a thumbnail; screenshots, charts, `read` images and MCP image results all use the same path. Truecolor is used where available, the xterm 256-colour cube on Apple Terminal, and transparent pixels take the tool card's background. Show images still gates the whole path, and the setting now appears on every terminal.
+
 - **Compaction shows real phases, not a static label.** `/compact` and automatic compaction now report state extraction, history summarization, turn summarization, and checkpointing over the session event stream. The TUI status line renders the phase, a 10-cell bar, a percentage paced across those phases, and elapsed time; the percentage is an estimate because providers do not stream a compaction progress figure. Clients that subscribe to `compaction_progress` can render the same progress.
 
 - **MCP images are preserved, not described.** A tool result or resource read that carries an `image` block now keeps it as an image block for the model and the client, instead of collapsing to `[image: image/png]`. Embedded image resources are decoded too; text-only results keep the exact single text block they had. The image base64 is stripped from `details` so it is not duplicated in the session file and every history frame.

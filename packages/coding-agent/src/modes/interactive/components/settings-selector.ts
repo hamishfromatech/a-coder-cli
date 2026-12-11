@@ -3,7 +3,6 @@ import { getSupportedThinkingLevels, type Model, type Transport } from "@earendi
 import {
 	type Component,
 	Container,
-	getCapabilities,
 	type ScrollViewScrollbar,
 	type SelectItem,
 	SelectList,
@@ -550,7 +549,6 @@ export class SettingsSelectorComponent extends Container {
 	constructor(config: SettingsConfig, callbacks: SettingsCallbacks) {
 		super();
 
-		const supportsImages = getCapabilities().images;
 		const followUpKey = keyDisplayText("app.message.followUp");
 		const cycleThinkingKey = keyDisplayText("app.thinking.cycle");
 		let currentWarnings = { ...config.warnings };
@@ -853,27 +851,26 @@ export class SettingsSelectorComponent extends Container {
 			},
 		];
 
-		// Only show image toggle if terminal supports it
-		if (supportsImages) {
-			// Insert after autocompact
-			items.splice(1, 0, {
-				id: "show-images",
-				label: "Show images",
-				description: "Render images inline in terminal",
-				currentValue: config.showImages ? "true" : "false",
-				values: ["true", "false"],
-			});
-			items.splice(2, 0, {
-				id: "image-width-cells",
-				label: "Image width",
-				description: "Preferred inline image width in terminal cells",
-				currentValue: String(config.imageWidthCells),
-				values: ["60", "80", "120"],
-			});
-		}
+		// Graphics-protocol terminals render the image directly; others get the
+		// ANSI block preview, so the toggle applies everywhere.
+		items.splice(1, 0, {
+			id: "show-images",
+			label: "Show images",
+			description: "Render images inline, with a pixel preview without graphics support",
+			currentValue: config.showImages ? "true" : "false",
+			values: ["true", "false"],
+		});
+		items.splice(2, 0, {
+			id: "image-width-cells",
+			label: "Image width",
+			description: "Preferred inline image width in terminal cells",
+			currentValue: String(config.imageWidthCells),
+			values: ["60", "80", "120"],
+		});
 
 		// Image auto-resize toggle (always available, affects both attached and read images)
-		items.splice(supportsImages ? 3 : 1, 0, {
+		const imageWidthIndex = items.findIndex((item) => item.id === "image-width-cells");
+		items.splice(imageWidthIndex + 1, 0, {
 			id: "auto-resize-images",
 			label: "Auto-resize images",
 			description: "Resize large images to 2000x2000 max for better model compatibility",

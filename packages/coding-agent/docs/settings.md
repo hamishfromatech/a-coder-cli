@@ -361,7 +361,7 @@ Keep `retry.provider.maxRetries` at `0` unless provider-level retries are explic
 
 | Setting | Type | Default | Description |
 |---------|------|---------|-------------|
-| `terminal.showImages` | boolean | `true` | Show images in terminal (if supported) |
+| `terminal.showImages` | boolean | `true` | Show images in the terminal, using the graphics protocol when available and an ANSI block preview otherwise |
 | `terminal.imageWidthCells` | number | `60` | Preferred inline image width in terminal cells |
 | `terminal.clearOnShrink` | boolean | `false` | Clear empty rows when content shrinks (can cause flicker) |
 | `terminal.hyperlinks` | boolean | `"auto"` | Override OSC 8 hyperlink support (advanced, JSON-only) |
