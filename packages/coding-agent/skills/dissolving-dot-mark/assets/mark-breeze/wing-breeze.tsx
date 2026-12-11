@@ -1,8 +1,8 @@
 /**
  * wing-breeze.tsx — React wrapper around the wing-breeze engine (ported from Hermes Agent, MIT).
  *
- *   import preset from './a-mark-bursts.json'
- *   import markUrl from '../assets/a-mark.png'
+ *   import preset from './mark-preset.json'
+ *   import markUrl from './mark-source.png'
  *   import { WingBreeze } from './wing-breeze'
  *
  *   <WingBreeze src={wingUrl} settings={preset} className="h-full w-full" />

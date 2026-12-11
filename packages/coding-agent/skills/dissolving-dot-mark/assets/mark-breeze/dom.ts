@@ -1,7 +1,7 @@
 /**
  * dom.ts — browser glue for the wing-breeze engine (framework-free).
  *
- *   const wb = await mountWingBreeze(canvas, { src: '/assets/a-mark.png', settings })
+ *   const wb = await mountWingBreeze(canvas, { src: '/assets/mark-source.png', settings })
  *   wb.update({ dissolve: { strengthPct: 60 } })   // live changes
  *   wb.destroy()
  *
