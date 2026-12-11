@@ -434,7 +434,7 @@ export function SessionList() {
 							</button>
 						)}
 					</div>
-					<Tip content="Session list view" placement="toolbar">
+					<Tip content="Session list view" placement="toolbar-end">
 						<button
 							ref={viewButtonRef}
 							type="button"
@@ -458,7 +458,7 @@ export function SessionList() {
 							<SlidersHorizontal className="h-3.5 w-3.5" />
 						</button>
 					</Tip>
-					<Tip content="New session" placement="toolbar">
+					<Tip content="New session" placement="toolbar-end">
 						<button
 							type="button"
 							onClick={() => void startNew()}
