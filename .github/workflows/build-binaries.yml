@@ -705,7 +705,7 @@ jobs:
   publish-github-release:
     runs-on: ubuntu-latest
     needs: stage-github-release
-    if: ${{ (github.event_name != 'workflow_dispatch' || github.event.inputs.npm_publish_only != 'true') }}
+    if: ${{ always() && !cancelled() && needs.stage-github-release.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.npm_publish_only != 'true') }}
     permissions:
       contents: write
     env:
