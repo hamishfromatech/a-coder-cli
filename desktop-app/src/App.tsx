@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, ChevronDown, ChevronRight, ChevronsUpDown, GitBranch, Plus, Settings, X } from "lucide-react";
+import { Bell, ChevronRight, ChevronsUpDown, GitBranch, Plus, Settings, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
@@ -42,6 +42,7 @@ import { useClosedTabsStore } from "./stores/closed-tabs-store";
 import { useUpdateCheck } from "./hooks/useUpdateCheck";
 import { assetPath } from "./lib/asset-path";
 import { Loader } from "./components/ui/Loader";
+import { Tip } from "./components/ui/Tip";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { ChatBackdrop } from "./components/ChatBackdrop";
 import { CommandCenter } from "./components/CommandCenter";
@@ -1778,35 +1779,42 @@ function SidebarContent({
 			</div>
 
 			{section === "sessions" ? (
-				<div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 py-3">
-					<SessionList />
-					{!simple && showTree && (
-						<div className="mt-1.5 border-t border-pi-border pt-1.5">
-							<SessionTree />
-						</div>
-					)}
+				<>
+					<div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 py-3">
+						<SessionList />
+						{!simple && showTree && (
+							<div className="mt-2 border-t border-pi-border/60 pt-2">
+								<SessionTree />
+							</div>
+						)}
+					</div>
 					{!simple && (
-						<div className="mt-1.5 border-t border-pi-border pt-1.5 pb-1"
-							// Current-session actions live with the list; the tree
-							// toggle keeps the rail at two items instead of three.
-						>
-							<SessionActions />
-							<button
-								onClick={() => setShowTree((value) => !value)}
-								aria-expanded={showTree}
-								className="mt-0.5 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
-							>
-								<GitBranch className="h-3.5 w-3.5 transition-smooth" />
-								{showTree ? "Hide session tree" : "Show session tree"}
-								{showTree ? (
-									<ChevronDown className="ml-auto h-3 w-3 text-pi-text-faint opacity-60" />
-								) : (
-									<ChevronRight className="ml-auto h-3 w-3 text-pi-text-faint opacity-60" />
-								)}
-							</button>
+						<div className="border-t border-pi-border/60 px-2 py-1.5">
+							<div className="flex items-center gap-1">
+								<span className="pl-1 font-mono text-3xs uppercase tracking-[0.16em] text-pi-text-faint">
+									Session
+								</span>
+								<div className="ml-auto flex items-center gap-0.5">
+									<SessionActions />
+									<Tip content={showTree ? "Hide session tree" : "Show session tree"} placement="control">
+										<button
+											onClick={() => setShowTree((value) => !value)}
+											aria-expanded={showTree}
+											aria-label={showTree ? "Hide session tree" : "Show session tree"}
+											className={`flex h-6 w-6 items-center justify-center rounded-pi-sm transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+												showTree
+													? "bg-pi-surface-raised text-pi-text"
+													: "text-pi-text-faint hover:bg-pi-text/[0.07] hover:text-pi-text"
+											}`}
+										>
+											<GitBranch className="h-3.5 w-3.5" />
+										</button>
+									</Tip>
+								</div>
+							</div>
 						</div>
 					)}
-				</div>
+				</>
 			) : (
 				<div className="flex min-h-0 flex-1 flex-col overflow-auto px-2 py-3">
 					<div className="mb-1 flex items-center justify-between px-2.5">

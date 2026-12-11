@@ -1,6 +1,7 @@
 import {
 	Brain,
 	Copy,
+	CopyPlus,
 	FileDown,
 	GitBranch,
 	Globe,
@@ -290,9 +291,9 @@ export function SessionActions() {
 	};
 
 	return (
-		<div className="flex flex-col gap-0.5">
+		<div className="flex items-center gap-0.5">
 			<ActionButton onClick={handleCopyLastReply} icon={Copy} label="Copy last reply" />
-			<ActionButton onClick={handleClone} icon={Copy} label="Clone session" />
+			<ActionButton onClick={handleClone} icon={CopyPlus} label="Clone session" />
 			<ActionButton onClick={handleFork} icon={GitBranch} label="Fork session" />
 			<ActionButton onClick={handleExport} icon={FileDown} label="Export HTML" />
 		</div>
@@ -309,13 +310,14 @@ function ActionButton({
 	label: string;
 }) {
 	return (
-		<button
-			onClick={() => void onClick()}
-			className="group flex h-7 items-center gap-2 rounded-pi-md px-2.5 text-left text-xs text-pi-text-secondary transition-hover active-press hover:bg-pi-text/[0.07] hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
-
-		>
-			<Icon className="h-3.5 w-3.5 text-pi-text-muted transition-smooth group-hover:text-pi-text-secondary" />
-			<span className="truncate">{label}</span>
-		</button>
+		<Tip content={label} placement="control">
+			<button
+				onClick={() => void onClick()}
+				className="group flex h-6 w-6 items-center justify-center rounded-pi-sm text-pi-text-faint transition-hover active-press hover:bg-pi-text/[0.07] hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+				aria-label={label}
+			>
+				<Icon className="h-3.5 w-3.5 transition-smooth" />
+			</button>
+		</Tip>
 	);
 }

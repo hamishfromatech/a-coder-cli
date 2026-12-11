@@ -1,5 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
-import { Check, Copy, MoreHorizontal, Pencil, Pin, PinOff, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Check, Copy, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import * as rpc from "../lib/rpc";
 import { useRuntimeStatusStore } from "../stores/runtime-status-store";
@@ -14,7 +14,6 @@ import { readPinnedSessions, togglePin } from "../lib/session-pins";
 import { applySessionOrder, readSessionOrder, writeSessionOrder } from "../lib/session-order";
 import { sessionJsonlToMarkdown } from "../lib/session-export";
 import { confirm } from "../stores/confirm-store";
-import { SearchField } from "./ui/SearchField";
 import {
 	DEFAULT_SESSION_LIST_PREFS,
 	readSessionListPrefs,
@@ -60,15 +59,44 @@ function modelLabel(model: string | undefined): string | null {
 	return leaf || null;
 }
 
+const MACHINE_LABEL = /^(?:pi|a-coder)-(?:rewind|runtime-events)-|^[0-9a-f]{8}-[0-9a-f-]{16,}$/i;
+
+/** Rewind snapshots, runtime-event logs and test-server sessions are engine
+ *  bookkeeping, not conversations. They used to flood the rail with
+ *  30-character ids. */
+function isInternalSession(s: rpc.RpcSessionInfo): boolean {
+	const first = s.firstMessage.trim();
+	const name = s.name?.trim() ?? "";
+	const location = `${s.path} ${s.cwd}`.toLowerCase();
+	return (
+		MACHINE_LABEL.test(first) ||
+		MACHINE_LABEL.test(name) ||
+		["pi-rewind-", "pi-runtime-", "pi-rpc-", "pi-test-"].some((marker) => location.includes(marker)) ||
+		/(?:^|[-/\\])pi-\d{2,}-/.test(location)
+	);
+}
+
 function sessionTitle(s: rpc.RpcSessionInfo): string {
 	const name = s.name?.trim();
-	if (name) return name;
+	if (name && !MACHINE_LABEL.test(name)) return name;
 	const preview = s.firstMessage.trim().replace(/\s+/g, " ");
-	return preview ? (preview.length > 60 ? `${preview.slice(0, 60)}…` : preview) : "Untitled session";
+	if (!preview || MACHINE_LABEL.test(preview) || (preview.length > 32 && !preview.includes(" "))) {
+		return "Untitled session";
+	}
+	return preview.length > 60 ? `${preview.slice(0, 60)}…` : preview;
 }
 
 function cwdLeaf(cwd: string): string {
 	return cwd.split(/[/\\]/).filter(Boolean).at(-1) ?? cwd;
+}
+
+/** A preview is only useful when it says something the title does not. Long
+ *  machine identifiers (rewind ids, raw paths) are noise in a one-line row. */
+function readablePreview(session: rpc.RpcSessionInfo, title: string): string | null {
+	const preview = session.firstMessage.trim().replace(/\s+/g, " ");
+	if (!preview || preview === title) return null;
+	if (preview.length > 32 && !preview.includes(" ")) return null;
+	return preview.length > 90 ? `${preview.slice(0, 90)}…` : preview;
 }
 
 /** Calendar-day buckets for the list, Hermes-rail style: the newest group is
@@ -240,10 +268,12 @@ export function SessionList() {
 		};
 	}, [menu]);
 
+	const visible = useMemo(() => sessions.filter((s) => !isInternalSession(s)), [sessions]);
+
 	const filtered = useMemo(() => {
 		const q = query.trim().toLowerCase();
 		const sorted = applySessionOrder(
-			[...sessions].sort((a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime()),
+			[...visible].sort((a, b) => new Date(b.modified).getTime() - new Date(a.modified).getTime()),
 			order,
 		);
 		if (!q) return sorted.slice(0, MAX_ROWS);
@@ -253,10 +283,10 @@ export function SessionList() {
 				return hay.includes(q);
 			})
 			.slice(0, MAX_ROWS);
-	}, [sessions, query, order]);
+	}, [visible, query, order]);
 
 	const groups = useMemo(() => {
-		if (query.trim()) return [{ label: "Results", sessions: filtered }];
+		if (query.trim()) return filtered.length > 0 ? [{ label: "Results", sessions: filtered }] : [];
 		const pinned = filtered.filter((s) => pins.includes(s.path));
 		const rest = filtered.filter((s) => !pins.includes(s.path));
 		const restGroups = prefs.grouping === "project" ? groupByProject(rest) : groupByDate(rest);
@@ -324,11 +354,11 @@ export function SessionList() {
 
 	const reorderSessions = (dragPath: string, targetPath: string) => {
 		if (dragPath === targetPath) return;
-		const visible = filtered.map((session) => session.path).filter((path) => path !== dragPath);
-		const index = visible.indexOf(targetPath);
-		visible.splice(index < 0 ? visible.length : index, 0, dragPath);
-		const tail = order.filter((path) => !visible.includes(path));
-		const next = [...visible, ...tail];
+		const ordered = filtered.map((session) => session.path).filter((path) => path !== dragPath);
+		const index = ordered.indexOf(targetPath);
+		ordered.splice(index < 0 ? ordered.length : index, 0, dragPath);
+		const tail = order.filter((path) => !ordered.includes(path));
+		const next = [...ordered, ...tail];
 		setOrder(next);
 		writeSessionOrder(next);
 	};
@@ -366,72 +396,128 @@ export function SessionList() {
 	return (
 		<div>
 			{/* Search + view options + new session */}
-			<div className="sticky top-0 z-10 -mx-1 flex items-center gap-1 border-b border-pi-border/40 bg-pi-surface/95 px-1 pb-1.5 pt-1 backdrop-blur">
-				<SearchField
-					value={query}
-					onChange={setQuery}
-					placeholder="Filter sessions…"
-					ariaLabel="Filter sessions"
-					onSubmit={() => moveFocus(1)}
-					className="min-w-0 flex-1"
-				/>
-				<Tip content="Session list view" placement="toolbar">
-					<button
-						ref={viewButtonRef}
-						type="button"
-						onClick={() => {
-							const rect = viewButtonRef.current?.getBoundingClientRect();
-							if (!rect) return;
-							setViewMenu(
-								viewMenu
-									? null
-									: {
-											top: rect.bottom + 4,
-											left: Math.max(8, rect.right - 216),
-										},
-							);
-						}}
-						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-pi-md transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none ${viewMenu ? "bg-pi-surface-raised text-pi-text" : "text-pi-text-muted"}`}
-						aria-label="Session list view"
-						aria-haspopup="menu"
-						aria-expanded={Boolean(viewMenu)}
-					>
-						<SlidersHorizontal className="h-3.5 w-3.5" />
-					</button>
-				</Tip>
-				<Tip content="New session" placement="toolbar">
-					<button
-						type="button"
-						onClick={() => void startNew()}
-						className="flex h-6 w-6 shrink-0 items-center justify-center rounded-pi-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
-						aria-label="New session"
-					>
-						<Plus className="h-3.5 w-3.5" />
-					</button>
-				</Tip>
+			<div className="sticky top-0 z-10 -mx-1 border-b border-pi-border/50 bg-pi-surface/95 px-1 pb-2 pt-1 backdrop-blur">
+				<div className="mb-2 flex items-end justify-between px-1">
+					<span className="font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
+						Sessions
+					</span>
+					<span className="font-mono text-3xs tabular-nums text-pi-text-faint">
+						{visible.length}
+					</span>
+				</div>
+				<div className="flex items-center gap-1.5">
+					<div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-pi-md border border-pi-border/70 bg-pi-bg/35 px-2 transition-colors focus-within:border-pi-border-strong">
+						<Search className="h-3.5 w-3.5 shrink-0 text-pi-text-faint" aria-hidden />
+						<input
+							value={query}
+							onChange={(e) => setQuery(e.target.value)}
+							onKeyDown={(e) => {
+								if (e.key === "ArrowDown" || e.key === "Enter") {
+									e.preventDefault();
+									moveFocus(1);
+								}
+							}}
+							placeholder="Search…"
+							className="min-w-0 flex-1 bg-transparent text-xs text-pi-text placeholder:text-pi-text-faint focus:outline-none"
+							aria-label="Filter sessions"
+							spellCheck={false}
+							autoComplete="off"
+						/>
+						{query && (
+							<button
+								type="button"
+								onClick={() => setQuery("")}
+								className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-pi-text-faint transition-hover hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+								aria-label="Clear search"
+							>
+								<X className="h-3 w-3" />
+							</button>
+						)}
+					</div>
+					<Tip content="Session list view" placement="toolbar">
+						<button
+							ref={viewButtonRef}
+							type="button"
+							onClick={() => {
+								const rect = viewButtonRef.current?.getBoundingClientRect();
+								if (!rect) return;
+								setViewMenu(
+									viewMenu
+										? null
+										: {
+												top: rect.bottom + 4,
+												left: Math.max(8, rect.right - 216),
+											},
+								);
+							}}
+							className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-pi-md border border-pi-border/70 transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none ${viewMenu ? "bg-pi-surface-raised text-pi-text" : "text-pi-text-muted"}`}
+							aria-label="Session list view"
+							aria-haspopup="menu"
+							aria-expanded={Boolean(viewMenu)}
+						>
+							<SlidersHorizontal className="h-3.5 w-3.5" />
+						</button>
+					</Tip>
+					<Tip content="New session" placement="toolbar">
+						<button
+							type="button"
+							onClick={() => void startNew()}
+							className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pi-md bg-pi-accent text-pi-bg transition-hover hover:brightness-105 focus-visible:shadow-focus focus-visible:outline-none"
+							aria-label="New session"
+						>
+							<Plus className="h-4 w-4" />
+						</button>
+					</Tip>
+				</div>
 			</div>
 
 			{loading ? (
-				<p className="px-2.5 py-2 text-2xs text-pi-text-faint">Loading sessions…</p>
+				<div className="space-y-1.5 px-1 py-3">
+					{[0, 1, 2].map((index) => (
+						<div key={index} className="h-10 animate-pulse rounded-pi-md bg-pi-surface-raised/50" />
+					))}
+				</div>
 			) : groups.length === 0 ? (
-				<p className="px-2.5 py-2 text-2xs text-pi-text-faint">
-					{sessions.length === 0 ? "No sessions yet." : "No matches."}
-				</p>
+				<div className="flex flex-col items-center px-5 py-12 text-center">
+					<div className="flex h-10 w-10 items-center justify-center rounded-full border border-pi-border/70 bg-pi-surface-raised/50 text-pi-text-faint">
+						{visible.length === 0 ? <Plus className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+					</div>
+					<p className="mt-3 text-xs font-medium text-pi-text-secondary">
+						{visible.length === 0 ? "No sessions yet" : "No matches"}
+					</p>
+					<p className="mt-1 max-w-[13rem] text-2xs leading-relaxed text-pi-text-faint">
+						{visible.length === 0
+							? "Start a conversation and it will appear here."
+							: `Nothing matches “${query.trim()}”.`}
+					</p>
+					<button
+						type="button"
+						onClick={() => (visible.length === 0 ? void startNew() : setQuery(""))}
+						className="mt-3 rounded-pi-md border border-pi-border/70 px-2.5 py-1 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					>
+						{visible.length === 0 ? "New session" : "Clear search"}
+					</button>
+				</div>
 			) : (
 				<div ref={listRef} role="listbox" aria-label="Sessions" onKeyDown={onListKeyDown}>
 					{groups.map((group) => (
-						<div key={group.label} className="mb-1.5" role="group" aria-label={group.label}>
-							<div className="flex items-baseline justify-between pb-1 pl-2 pr-1 pt-2 font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
-								<span>{group.label}</span>
-								<span className="tabular-nums">{group.sessions.length}</span>
+						<div key={group.label} className="mb-3" role="group" aria-label={group.label}>
+							<div className="flex items-center gap-2 px-2 pb-1.5 pt-3">
+								<span className="font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
+									{group.label}
+								</span>
+								<span className="h-px flex-1 bg-pi-border/50" />
+								<span className="font-mono text-3xs tabular-nums text-pi-text-faint">
+									{group.sessions.length}
+								</span>
 							</div>
-							<div className="space-y-0.5">
+							<div className="space-y-1">
 								{group.sessions.map((s) => (
 									<SessionRow
 										key={s.path}
 										session={s}
 										current={s.path === sessionFile}
-																		workspaceLeaf={workspaceCurrent ? cwdLeaf(workspaceCurrent) : ""}
+										workspaceLeaf={workspaceCurrent ? cwdLeaf(workspaceCurrent) : ""}
 										pending={pendingPath === s.path}
 										streaming={s.path === activePath && isStreaming}
 										pinned={pins.includes(s.path)}
@@ -467,9 +553,9 @@ export function SessionList() {
 					))}
 				</div>
 			)}
-			{!query && sessions.length > MAX_ROWS && (
+			{!query && visible.length > MAX_ROWS && (
 				<p className="px-2.5 pt-1 text-3xs text-pi-text-faint">
-					+{sessions.length - MAX_ROWS} older — search all with ⌘P
+					+{visible.length - MAX_ROWS} older — search all with ⌘P
 				</p>
 			)}
 
@@ -565,9 +651,8 @@ function SessionRow({
 }: SessionRowProps) {
 	const title = sessionTitle(session);
 	const projectLeaf = workspaceLeaf && cwdLeaf(session.cwd) !== workspaceLeaf ? cwdLeaf(session.cwd) : null;
-	const preview = session.firstMessage.trim().replace(/\s+/g, " ");
-	const showPreview =
-		!editing && density !== "compact" && Boolean(session.name?.trim()) && preview.length > 0 && preview !== title;
+	const preview = readablePreview(session, title);
+	const showPreview = !editing && density !== "compact" && Boolean(preview);
 	const model = meta.includes("model") ? modelLabel(session.model) : null;
 	const figures = [
 		meta.includes("messages") && session.messageCount > 0
@@ -650,13 +735,15 @@ function SessionRow({
 					openMenu();
 				}
 			}}
-			className={`group relative flex w-full cursor-pointer items-start gap-2 border-b border-pi-border/40 pl-2 pr-1 text-left transition-colors focus-visible:outline-none hover:bg-pi-surface/40 ${
-				density === "compact" ? "py-1.5" : "py-2"
-			} ${pending ? "opacity-60" : ""} ${dragging ? "opacity-40" : ""}`}
+			className={`group relative flex w-full cursor-pointer items-start gap-2.5 rounded-pi-md border pl-2.5 pr-2 text-left transition-colors focus-visible:shadow-focus focus-visible:outline-none ${
+				current
+					? "border-pi-border/70 bg-pi-surface-raised/65"
+					: "border-transparent hover:border-pi-border/40 hover:bg-pi-surface-raised/35"
+			} ${density === "compact" ? "py-1.5" : density === "comfortable" ? "py-2" : "py-2.5"} ${
+				pending ? "opacity-60" : ""
+			} ${dragging ? "opacity-40" : ""}`}
 		>
-			{current && (
-				<span aria-hidden className="absolute inset-y-1 left-0 w-px bg-pi-accent" />
-			)}
+			{current && <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-pi-accent" />}
 			<span className={density === "compact" ? "self-center" : "self-start pt-1"}>
 				<SessionDot path={session.path} />
 			</span>
@@ -683,54 +770,55 @@ function SessionRow({
 						/>
 					) : (
 						<span
-							className={`min-w-0 flex-1 truncate text-xs ${current ? "font-medium text-pi-text" : "text-pi-text-muted"} ${
-								title === "Untitled session" ? "italic text-pi-text-faint" : ""
-							}`}
+							className={`min-w-0 flex-1 truncate text-xs leading-4 ${
+								current ? "font-medium text-pi-text" : "font-medium text-pi-text-secondary"
+							} ${title === "Untitled session" ? "italic font-normal text-pi-text-faint" : ""}`}
 						>
 							{title}
 						</span>
 					)}
-					{density === "compact" && projectLeaf && (
-						<span className="shrink-0 truncate font-mono text-3xs text-pi-text-faint">{projectLeaf}</span>
-					)}
-					{pinned && <Pin className="h-2.5 w-2.5 shrink-0 text-pi-text-faint" aria-label="pinned" />}
+					{pinned && <Pin className="h-2.5 w-2.5 shrink-0 text-pi-accent/80" aria-label="pinned" />}
 					{streaming && (
 						<span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-pi-accent" aria-label="streaming" />
 					)}
-					{density !== "detailed" && figures.length > 0 && (
-						<span className="shrink-0 font-mono pi-tabular text-3xs text-pi-text-faint">{figures.join(" · ")}</span>
-					)}
-					<span className="ml-auto shrink-0 font-mono pi-tabular text-3xs text-pi-text-faint">
-						{relativeTime(session.modified)}
-					</span>
+					<div className="ml-auto flex shrink-0 items-center gap-0.5">
+						<span className="font-mono pi-tabular text-3xs text-pi-text-faint transition-opacity group-hover:opacity-0">
+							{relativeTime(session.modified)}
+						</span>
+						<Tip content="Session actions" placement="row">
+							<button
+								ref={menuButtonRef}
+								type="button"
+								onClick={(e) => {
+									e.stopPropagation();
+									openMenu();
+								}}
+								className="flex h-5 w-5 shrink-0 items-center justify-center rounded-pi-sm text-pi-text-faint opacity-0 transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:opacity-100 focus-visible:shadow-focus focus-visible:outline-none group-hover:opacity-100"
+								aria-label="Session actions"
+							>
+								<MoreHorizontal className="h-3.5 w-3.5" />
+							</button>
+						</Tip>
+					</div>
 				</div>
-				{showPreview && (
-					<div className="truncate pt-0.5 text-3xs leading-snug text-pi-text-faint">{preview}</div>
-				)}
-				{density === "detailed" && (model || figures.length > 0 || projectLeaf) && (
-					<div className="mt-0.5 flex min-w-0 items-center gap-1.5 font-mono text-3xs text-pi-text-faint">
-						{projectLeaf && <span className="shrink-0">{projectLeaf}</span>}
-						{model && <span className="max-w-32 truncate">{model}</span>}
-						{figures.length > 0 && <span className="shrink-0">{figures.join(" · ")}</span>}
+				{density !== "compact" && (projectLeaf || showPreview || figures.length > 0 || model) && (
+					<div className="mt-1 flex min-w-0 items-center gap-1.5 text-[10.5px] leading-snug text-pi-text-faint">
+						{projectLeaf && (
+							<span className="max-w-24 shrink-0 truncate font-mono text-[9px] uppercase tracking-[0.1em]">
+								{projectLeaf}
+							</span>
+						)}
+						{showPreview ? (
+							<span className="min-w-0 truncate">{preview}</span>
+						) : (
+							<span className="min-w-0 truncate">{figures.join(" · ")}</span>
+						)}
+						{model && (
+							<span className="ml-auto max-w-24 shrink-0 truncate font-mono text-[9px]">{model}</span>
+						)}
 					</div>
 				)}
 			</div>
-			<Tip content="Session actions" placement="row">
-				<button
-					ref={menuButtonRef}
-					type="button"
-					onClick={(e) => {
-						e.stopPropagation();
-						openMenu();
-					}}
-					className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-pi-sm text-pi-text-faint opacity-0 transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:opacity-100 focus-visible:shadow-focus focus-visible:outline-none group-hover:opacity-100 ${
-						density === "compact" ? "self-center" : "mt-0.5 self-start"
-					}`}
-					aria-label="Session actions"
-				>
-					<MoreHorizontal className="h-3.5 w-3.5" />
-				</button>
-			</Tip>
 		</div>
 	);
 }

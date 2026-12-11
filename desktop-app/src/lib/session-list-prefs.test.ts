@@ -13,7 +13,7 @@ function memoryStorage(initial: string | null = null) {
 }
 
 describe("session list preferences", () => {
-	it("defaults to compact rows with message counts", () => {
+	it("defaults to comfortable rows with message counts", () => {
 		expect(readSessionListPrefs(memoryStorage())).toEqual(DEFAULT_SESSION_LIST_PREFS);
 	});
 
@@ -29,7 +29,7 @@ describe("session list preferences", () => {
 
 	it("drops unknown values", () => {
 		const storage = memoryStorage(JSON.stringify({ density: "huge", grouping: "year", meta: ["tokens", "nope"] }));
-		expect(readSessionListPrefs(storage)).toEqual({ density: "compact", grouping: "date", meta: ["tokens"] });
+		expect(readSessionListPrefs(storage)).toEqual({ density: "comfortable", grouping: "date", meta: ["tokens"] });
 	});
 
 	it("survives malformed storage", () => {
