@@ -1125,6 +1125,11 @@ export class NodeExecutionEnv implements ExecutionEnv {
 					const info = fileInfoFromStats(entryPath, await lstat(entryPath));
 					if (info.ok) infos.push(info.value);
 				} catch (error) {
+					// A concurrent writer can remove or rename an entry between
+					// readdir and lstat (for example a reclaim file that was just
+					// consumed). Listing is a snapshot, not a transaction: an entry
+					// that no longer exists is simply absent from that snapshot.
+					if (isNodeError(error) && error.code === "ENOENT") continue;
 					return err(toFileError(error, entryPath));
 				}
 			}
