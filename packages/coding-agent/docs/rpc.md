@@ -1419,6 +1419,7 @@ Events are streamed to stdout as JSON lines during agent operation. Events do NO
 | `tool_execution_end` | Tool completes |
 | `queue_update` | Pending steering/follow-up queue changed |
 | `compaction_start` | Compaction begins |
+| `compaction_progress` | Compaction moves to a new phase |
 | `compaction_end` | Compaction completes |
 | `auto_retry_start` | Auto-retry begins (after transient error) |
 | `auto_retry_end` | Auto-retry completes (success or final failure) |
@@ -1609,7 +1610,7 @@ Emitted whenever the pending steering or follow-up queue changes.
 }
 ```
 
-### compaction_start / compaction_end
+### compaction_start / compaction_progress / compaction_end
 
 Emitted when compaction runs, whether manual or automatic.
 
@@ -1618,6 +1619,12 @@ Emitted when compaction runs, whether manual or automatic.
 ```
 
 The `reason` field is `"manual"`, `"threshold"`, or `"overflow"`.
+
+`compaction_progress` reports the active phase: `"preparing"`, `"ledger"`, `"summarizing"`, `"turn"`, or `"finalizing"`. Providers do not expose a compaction percentage, so clients should pace a bar across these phases rather than treating each event as an exact fraction.
+
+```json
+{"type": "compaction_progress", "reason": "threshold", "phase": "summarizing"}
+```
 
 ```json
 {

@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Compaction shows real phases, not a static label.** `/compact` and automatic compaction now report state extraction, history summarization, turn summarization, and checkpointing over the session event stream. The TUI status line renders the phase, a 10-cell bar, a percentage paced across those phases, and elapsed time; the percentage is an estimate because providers do not stream a compaction progress figure. Clients that subscribe to `compaction_progress` can render the same progress.
+
 - **MCP images are preserved, not described.** A tool result or resource read that carries an `image` block now keeps it as an image block for the model and the client, instead of collapsing to `[image: image/png]`. Embedded image resources are decoded too; text-only results keep the exact single text block they had. The image base64 is stripped from `details` so it is not duplicated in the session file and every history frame.
 - **An interactive MCP menu.** `/mcp` opens a real manager instead of printing a status table: per-server connection state, error and tool count; reconnect, OAuth sign-in/sign-out, enable/disable, view tools, edit, and remove (two-step confirm); add a server with name, transport, command/URL, arguments, description, scope and OAuth; one-click app and business catalog entries; and a shortcut to open `settings.json` for args, env and headers. Edits are written to the server's own settings scope and reload the MCP runtime. `mcp connect|disconnect|reconnect` remain as subcommands.
 

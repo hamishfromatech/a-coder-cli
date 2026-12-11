@@ -141,6 +141,15 @@ export interface CompactionResult<T = unknown> {
 	details?: T;
 }
 
+/** The stage of compaction a progress update describes. */
+export type CompactionProgressPhase = "preparing" | "ledger" | "summarizing" | "turn" | "finalizing";
+
+export interface CompactionProgress {
+	phase: CompactionProgressPhase;
+}
+
+export type CompactionProgressCallback = (progress: CompactionProgress) => void;
+
 // ============================================================================
 // Types
 // ============================================================================
@@ -904,6 +913,7 @@ export async function compact(
 	streamFn?: StreamFn,
 	env?: Record<string, string>,
 	cwd?: string,
+	onProgress?: CompactionProgressCallback,
 ): Promise<CompactionResult> {
 	const {
 		firstKeptEntryId,
@@ -917,10 +927,13 @@ export async function compact(
 		fileOps,
 		settings,
 	} = preparation;
+	const report = (phase: CompactionProgressPhase) => onProgress?.({ phase });
+	report("preparing");
 	const epoch = (compactionCount ?? 0) + 1;
 	const ledgerCandidates = extractLedgerCandidates([...messagesToSummarize, ...turnPrefixMessages]);
 	let ledger = mergeLedgers(previousLedger, ledgerCandidates, epoch);
 	if (ledgerCandidates.needsModelExtraction) {
+		report("ledger");
 		try {
 			const extracted = await extractLedgerPatch(
 				[...messagesToSummarize, ...turnPrefixMessages],
@@ -943,6 +956,7 @@ export async function compact(
 
 	// Generate summaries and merge into one
 	let summary: string;
+	report("summarizing");
 
 	if (isSplitTurn && turnPrefixMessages.length > 0) {
 		const historyResult =
@@ -961,6 +975,7 @@ export async function compact(
 						env,
 					)
 				: "No prior history.";
+		report("turn");
 		const turnPrefixResult = await generateTurnPrefixSummary(
 			turnPrefixMessages,
 			model,
@@ -991,6 +1006,7 @@ export async function compact(
 		);
 	}
 
+	report("finalizing");
 	// Compute file lists first so the deterministic state blocks and handover
 	// remain the final thing the next turn sees.
 	const { readFiles, modifiedFiles } = computeFileLists(fileOps);

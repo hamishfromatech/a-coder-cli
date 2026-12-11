@@ -4227,6 +4227,14 @@ export class InteractiveMode {
 				break;
 			}
 
+			case "compaction_progress": {
+				if (this.activeStatusIndicator instanceof CompactionStatusIndicator) {
+					this.activeStatusIndicator.setProgress(event.phase);
+				}
+				this.ui.requestRender();
+				break;
+			}
+
 			case "compaction_end": {
 				if (this.settingsManager.getShowTerminalProgress()) {
 					this.ui.terminal.setProgress(false);

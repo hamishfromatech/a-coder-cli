@@ -74,6 +74,7 @@ import { type AgentPermissionMode, findAgent, resolveAgentTools } from "./agents
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
 import {
+	type CompactionProgressPhase,
 	type CompactionResult,
 	calculateContextTokens,
 	collectEntriesForBranchSummary,
@@ -264,6 +265,11 @@ export type AgentSessionEvent =
 	| { type: "subagents_update"; agents: InProcessSubAgentRecord[] }
 	| { type: "tool_permission_update"; toolCallId: string; waiting: boolean }
 	| { type: "compaction_start"; reason: "manual" | "threshold" | "overflow" }
+	| {
+			type: "compaction_progress";
+			reason: "manual" | "threshold" | "overflow";
+			phase: CompactionProgressPhase;
+	  }
 	| { type: "entry_appended"; entry: SessionEntry }
 	| {
 			type: "session_tree_changed";
@@ -4036,6 +4042,9 @@ export class AgentSession {
 					this.agent.streamFn,
 					env,
 					this._cwd,
+					(progress) => {
+						this._emit({ type: "compaction_progress", reason: "manual", phase: progress.phase });
+					},
 				);
 				summary = result.summary;
 				firstKeptEntryId = result.firstKeptEntryId;
@@ -4348,6 +4357,9 @@ export class AgentSession {
 					this.agent.streamFn,
 					env,
 					this._cwd,
+					(progress) => {
+						this._emit({ type: "compaction_progress", reason, phase: progress.phase });
+					},
 				);
 				summary = compactResult.summary;
 				firstKeptEntryId = compactResult.firstKeptEntryId;

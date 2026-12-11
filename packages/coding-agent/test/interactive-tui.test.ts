@@ -48,6 +48,26 @@ const idleStatus = (): Component => ({
 
 const interactiveModePrototype = InteractiveMode.prototype as unknown as InteractiveModePrototype;
 
+describe("compaction status progress", () => {
+	it("renders a labelled bar and percentage, then follows the phase", () => {
+		initTheme("dark");
+		const tui = { requestRender: vi.fn() } as unknown as TUI;
+		const indicator = new CompactionStatusIndicator(tui, "manual");
+		try {
+			const initial = indicator.render(80).join("\n");
+			expect(initial).toContain("Compacting · preparing");
+			expect(initial).toContain("%");
+			expect(initial).toContain("█");
+
+			indicator.setProgress("summarizing");
+			const summarizing = indicator.render(80).join("\n");
+			expect(summarizing).toContain("Compacting · history");
+		} finally {
+			indicator.dispose();
+		}
+	});
+});
+
 describe("clear-on-shrink status spacing", () => {
 	it.each([true, false])("routes every status through the editor opt-in (%s)", (embedWorkingStatus) => {
 		initTheme("dark");
