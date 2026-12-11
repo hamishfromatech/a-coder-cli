@@ -4,6 +4,8 @@
 
 ### Added
 
+- **A skill for dissolving mark animations.** `dissolving-dot-mark` packages the mark-breeze reference: a pure dither/flap/dissolve/particle engine, the canvas wrapper with DPR, resize, visibility and reduced-motion handling, a drop-in `MarkDissolve` component, the A-Coder A source and preset, and a tuning/verification guide. It covers web apps and Tauri/Electron shells, including the empty-chat first-message transition and the do-not-replay-on-history rule.
+
 - **Images have a pixel preview on terminals without a graphics protocol.** A terminal that cannot do Kitty or iTerm2 graphics now renders tool-result images as coloured upper-half blocks instead of only `[image: …]`. The preview is decoded with Photon, downsampled to at most 160 pixels and capped at 12 terminal rows, so it stays a thumbnail; screenshots, charts, `read` images and MCP image results all use the same path. Truecolor is used where available, the xterm 256-colour cube on Apple Terminal, and transparent pixels take the tool card's background. Show images still gates the whole path, and the setting now appears on every terminal.
 
 - **Compaction shows real phases, not a static label.** `/compact` and automatic compaction now report state extraction, history summarization, turn summarization, and checkpointing over the session event stream. The TUI status line renders the phase, a 10-cell bar, a percentage paced across those phases, and elapsed time; the percentage is an estimate because providers do not stream a compaction progress figure. Clients that subscribe to `compaction_progress` can render the same progress.
