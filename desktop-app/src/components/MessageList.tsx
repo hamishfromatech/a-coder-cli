@@ -15,6 +15,10 @@ import { formatMessageTimestamp } from "../lib/message-time";
 import { inlineDataUrl, loadAttachmentDataUrl } from "../lib/attachment-cache";
 import { toast } from "../stores/toast-store";
 import { Loader } from "./ui/Loader";
+import { AMarkBreeze } from "./AMarkBreeze";
+import { A_MARK_DISSOLVE_MS } from "../lib/wing-breeze/a-mark";
+import { prefersReducedMotion } from "../lib/wing-breeze/reduced-motion";
+import "./EmptyState.css";
 import { useSettingsStore } from "../stores/settings-store";
 import {
 	Check,
@@ -107,6 +111,13 @@ export function MessageList({ compact = false }: { compact?: boolean } = {}) {
 	const listRef = useRef<HTMLDivElement>(null);
 	const suppressAutoScrollRef = useRef(false);
 	const [autoScroll, setAutoScroll] = useState(true);
+	const hasContent = messages.length > 0 || Boolean(streamingMessage);
+	const historyLoadRef = useRef(false);
+	const wasLoadingRef = useRef(sessionLoading);
+	type HeroPhase = "visible" | "leaving" | "gone";
+	const [hero, setHero] = useState<HeroPhase>(() =>
+		sessionLoading || hasContent ? "gone" : "visible",
+	);
 
 	useEffect(() => {
 		const el = listRef.current;
@@ -148,6 +159,35 @@ export function MessageList({ compact = false }: { compact?: boolean } = {}) {
 		else setTimeout(restore, 0);
 	}, [sessionFile]);
 
+	useEffect(() => {
+		const wasLoading = wasLoadingRef.current;
+		wasLoadingRef.current = sessionLoading;
+
+		if (sessionLoading) {
+			setHero("gone");
+			return;
+		}
+		if (wasLoading) {
+			// A new or empty session returns to the hero; a loaded transcript
+			// must never replay the first-message dissolve.
+			historyLoadRef.current = hasContent;
+			setHero(hasContent ? "gone" : "visible");
+			return;
+		}
+		if (!hasContent) {
+			if (hero === "gone") setHero("visible");
+			return;
+		}
+		if (hero !== "visible") return;
+		setHero(historyLoadRef.current || prefersReducedMotion() ? "gone" : "leaving");
+	}, [sessionLoading, hasContent, hero]);
+
+	useEffect(() => {
+		if (hero !== "leaving") return;
+		const id = window.setTimeout(() => setHero("gone"), A_MARK_DISSOLVE_MS + 50);
+		return () => window.clearTimeout(id);
+	}, [hero]);
+
 	const handleLoadOlder = async () => {
 		const el = listRef.current;
 		const previousTop = el?.scrollTop ?? 0;
@@ -173,8 +213,10 @@ export function MessageList({ compact = false }: { compact?: boolean } = {}) {
 		messages.length === 0 && !streamingMessage ? (
 			sessionLoading ? (
 				<SessionLoadingState />
-			) : (
+			) : hero === "gone" ? (
 				<EmptyState compact={compact} />
+			) : (
+				<div className="flex-1" />
 			)
 		) : (
 		<div ref={listRef} className="chat-surface flex-1 overflow-y-auto">
@@ -237,9 +279,24 @@ export function MessageList({ compact = false }: { compact?: boolean } = {}) {
 		</div>
 		);
 
+	const heroVisible = hero !== "gone" && !sessionLoading;
 	return (
-		<div key={sessionFile ?? "new"} className="session-enter flex min-h-0 flex-1 flex-col">
+		<div
+			key={sessionFile ?? "new"}
+			className="session-enter relative flex min-h-0 flex-1 flex-col"
+		>
 			{body}
+			{heroVisible && (
+				<div
+					className={`absolute inset-0 z-10 ${hero === "leaving" ? "pointer-events-none" : ""}`}
+				>
+					<EmptyState
+						compact={compact}
+						dissolving={hero === "leaving"}
+						onDissolved={() => setHero("gone")}
+					/>
+				</div>
+			)}
 		</div>
 	);
 }
@@ -326,40 +383,64 @@ function SessionLoadingState() {
 	);
 }
 
-function EmptyState({ compact = false }: { compact?: boolean }) {
+function EmptyState({
+	compact = false,
+	dissolving = false,
+	onDissolved,
+}: {
+	compact?: boolean;
+	dissolving?: boolean;
+	onDissolved?: () => void;
+}) {
 	return (
-		<div className="chat-surface flex flex-1 flex-col items-center justify-center text-center">
+		<div
+			className={`chat-surface flex flex-1 flex-col items-center justify-center text-center ${
+				dissolving ? "a-empty-dissolving" : ""
+			}`}
+		>
 			<div className="chat-column flex flex-col items-center">
-				{/* The wordmark is the empty state. Drawn as text that is stretched to
-				    the container's exact width, so it always spans the composer rather
-				    than approximating it with a viewport-sized font. */}
-				<svg
-					role="img"
-					aria-label="A-Coder"
-					viewBox="0 0 700 104"
-					className={`mb-3 w-full max-w-[430px] select-none text-pi-text/90 ${compact ? "max-w-[300px]" : ""}`}
-				>
-					<text
-						x="350"
-						y="86"
-						textAnchor="middle"
-						textLength="700"
-						lengthAdjust="spacingAndGlyphs"
-						fill="currentColor"
-						fontSize="112"
-						fontWeight="800"
-						letterSpacing="-2"
+				<div className={`a-empty-mark ${compact ? "a-empty-mark--compact" : ""}`}>
+					<AMarkBreeze
+						className="h-full w-full"
+						dissolving={dissolving}
+						onDissolveEnd={onDissolved}
+					/>
+				</div>
+				<div className="a-empty-copy flex flex-col items-center">
+					{/* The wordmark is the empty state. Drawn as text that is stretched
+					    to the container's exact width, so it always spans the composer
+					    rather than approximating it with a viewport-sized font. */}
+					<svg
+						role="img"
+						aria-label="A-Coder"
+						viewBox="0 0 700 104"
+						className={`mb-3 w-full max-w-[430px] select-none text-pi-text/90 ${
+							compact ? "max-w-[300px]" : ""
+						}`}
 					>
-						A-CODER
-					</text>
-				</svg>
-				<p
-					className={`m-0 text-center leading-normal tracking-tight text-pi-text-muted ${
-						compact ? "max-w-[300px] text-[12px]" : "max-w-md text-[13px]"
-					}`}
-				>
-					Send a task, file, or rough idea. I&rsquo;ll inspect the repo and turn it into the next concrete step.
-				</p>
+						<text
+							x="350"
+							y="86"
+							textAnchor="middle"
+							textLength="700"
+							lengthAdjust="spacingAndGlyphs"
+							fill="currentColor"
+							fontSize="112"
+							fontWeight="800"
+							letterSpacing="-2"
+						>
+							A-CODER
+						</text>
+					</svg>
+					<p
+						className={`m-0 text-center leading-normal tracking-tight text-pi-text-muted ${
+							compact ? "max-w-[300px] text-[12px]" : "max-w-md text-[13px]"
+						}`}
+					>
+						Send a task, file, or rough idea. I&rsquo;ll inspect the repo and turn it into the
+						next concrete step.
+					</p>
+				</div>
 			</div>
 		</div>
 	);

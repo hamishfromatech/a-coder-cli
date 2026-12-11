@@ -1,0 +1,36 @@
+/* The empty-chat hero: the same dot-field A as the boot screen, sized to sit
+   above the wordmark. The frame is wide so the resting dissolve has particles
+   to shed on both sides. */
+.a-empty-mark {
+	width: min(460px, 74vw);
+	aspect-ratio: 16 / 10;
+	margin-bottom: -1.5rem;
+}
+
+.a-empty-mark--compact {
+	width: min(280px, 64vw);
+	margin-bottom: -0.75rem;
+}
+
+.a-empty-copy {
+	transition:
+		opacity 260ms ease-out,
+		transform 260ms ease-out;
+}
+
+.a-empty-dissolving .a-empty-copy {
+	opacity: 0;
+	transform: translateY(4px);
+}
+
+/* The mark's last dots and the hero surface clear on the same clock as the
+   boot overlay (1100ms dissolve, 315ms fade), revealing the first message. */
+.a-empty-dissolving {
+	animation: a-empty-out 315ms ease-out 835ms forwards;
+}
+
+@keyframes a-empty-out {
+	to {
+		opacity: 0;
+	}
+}

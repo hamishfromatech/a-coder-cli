@@ -2,13 +2,9 @@ import "./ConnectingOverlay.css";
 
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useMemo, useRef, useState } from "react";
-import aMarkUrl from "../assets/a-mark.png";
-import { useBrandInk } from "../lib/wing-breeze/brand-ink";
-import type { MountedWingBreeze } from "../lib/wing-breeze/dom";
-import aBursts from "../lib/wing-breeze/a-mark-bursts.json";
-import type { DeepPartial, WingBreezeSettings } from "../lib/wing-breeze/engine";
-import { WingBreeze } from "../lib/wing-breeze/wing-breeze";
+import { useEffect, useRef, useState } from "react";
+import { A_MARK_DISSOLVE_MS } from "../lib/wing-breeze/a-mark";
+import { AMarkBreeze } from "./AMarkBreeze";
 import type { DependencyReport, ToolStatus } from "../stores/deps-store";
 import { missingRequired, useDepsStore } from "../stores/deps-store";
 import { useSessionStore } from "../stores/session-store";
@@ -20,17 +16,8 @@ import { ErrorState } from "./ui/ErrorState";
 // that breathes and flaps. The engine is ported from Hermes Agent's wing-breeze
 // (MIT, Nous Research); the preset and source art are ours.
 
-const A_PRESET = aBursts as DeepPartial<WingBreezeSettings>;
-const A_REST_DISSOLVE = A_PRESET.dissolve?.strengthPct ?? 0;
-const A_SETTINGS: DeepPartial<WingBreezeSettings> = {
-	...A_PRESET,
-	background: null,
-	wing: { ...A_PRESET.wing, widthPct: 40, dotSize: 1, offsetXPct: 0, offsetYPct: -1 },
-};
-
 // Exit choreography (ms): the A dissolves while the copy fades, then the screen.
-const DISSOLVE_OUT_MS = 1100;
-const DISSOLVE_DONE_MS = DISSOLVE_OUT_MS + 50;
+const DISSOLVE_DONE_MS = A_MARK_DISSOLVE_MS + 50;
 const OVERLAY_OUT_MS = 450;
 const PREVIEW_CONNECT_MS = 2600;
 const PREVIEW_REPLAY_MS = 1100;
@@ -69,10 +56,6 @@ export function ConnectingOverlay({ pickerOpen = false }: { pickerOpen?: boolean
 	const reduce = prefersReducedMotion();
 	const [preview] = useState(forcedPreview);
 	const [phase, setPhase] = useState<Phase>("live");
-	const wingApi = useRef<MountedWingBreeze | null>(null);
-	const headlineRef = useRef<HTMLHeadingElement | null>(null);
-	const ink = useBrandInk(headlineRef);
-	const settings = useMemo(() => ({ ...A_SETTINGS, ink }), [ink]);
 	// Once cold boot has completed once, never resurrect the overlay.
 	const coldBootDoneRef = useRef(false);
 
@@ -105,23 +88,8 @@ export function ConnectingOverlay({ pickerOpen = false }: { pickerOpen?: boolean
 	// advances the phase so a blocked canvas / background tab still exits.
 	useEffect(() => {
 		if (phase !== "art-out") return;
-		const api = wingApi.current;
-		let raf = 0;
-		if (api) {
-			const startedAt = performance.now();
-			const step = (now: number) => {
-				const k = Math.min(1, (now - startedAt) / DISSOLVE_OUT_MS);
-				const eased = k * k * (3 - 2 * k);
-				api.update({ dissolve: { strengthPct: A_REST_DISSOLVE + (100 - A_REST_DISSOLVE) * eased } });
-				if (k < 1) raf = requestAnimationFrame(step);
-			};
-			raf = requestAnimationFrame(step);
-		}
 		const id = window.setTimeout(() => setPhase("overlay-out"), DISSOLVE_DONE_MS);
-		return () => {
-			cancelAnimationFrame(raf);
-			window.clearTimeout(id);
-		};
+		return () => window.clearTimeout(id);
 	}, [phase]);
 
 	useEffect(() => {
@@ -130,10 +98,7 @@ export function ConnectingOverlay({ pickerOpen = false }: { pickerOpen?: boolean
 			return () => window.clearTimeout(id);
 		}
 		if (phase === "gone" && preview === "loop") {
-			const id = window.setTimeout(() => {
-				wingApi.current?.update({ dissolve: { strengthPct: A_REST_DISSOLVE } });
-				setPhase("live");
-			}, PREVIEW_REPLAY_MS);
+			const id = window.setTimeout(() => setPhase("live"), PREVIEW_REPLAY_MS);
 			return () => window.clearTimeout(id);
 		}
 	}, [phase, preview]);
@@ -163,13 +128,9 @@ export function ConnectingOverlay({ pickerOpen = false }: { pickerOpen?: boolean
 		>
 			<div className="a-connecting-stack">
 				<div className="a-connecting-mark">
-					<WingBreeze
+					<AMarkBreeze
 						className="a-connecting-canvas"
-						onReady={(api) => {
-							wingApi.current = api;
-						}}
-						settings={settings}
-						src={aMarkUrl}
+						dissolving={phase === "art-out"}
 					/>
 				</div>
 				<div
@@ -179,7 +140,7 @@ export function ConnectingOverlay({ pickerOpen = false }: { pickerOpen?: boolean
 					)}
 					role="status"
 				>
-					<h1 className="a-connecting-headline" ref={headlineRef}>
+					<h1 className="a-connecting-headline">
 						Starting A-Coder
 					</h1>
 					<p className="a-connecting-subtitle">
