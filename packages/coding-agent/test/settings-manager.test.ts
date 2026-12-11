@@ -82,6 +82,37 @@ describe("SettingsManager", () => {
 		});
 	});
 
+	describe("mcp server scopes", () => {
+		it("keeps global and project lists separate and merges by name", () => {
+			const manager = SettingsManager.inMemory({
+				mcpServers: [{ name: "global-one", transport: "stdio", commandOrUrl: "one" }],
+			});
+			expect(manager.getGlobalMcpServers().map((server) => server.name)).toEqual(["global-one"]);
+			expect(manager.getProjectMcpServers()).toEqual([]);
+
+			manager.setProjectMcpServers([{ name: "project-one", transport: "http", commandOrUrl: "https://x.test/mcp" }]);
+			expect(manager.getProjectMcpServers().map((server) => server.name)).toEqual(["project-one"]);
+			expect(
+				manager.getMcpServers().map((server) => `${server.name}:${(server as { source?: string }).source}`),
+			).toEqual(["global-one:global", "project-one:project"]);
+
+			// A project entry with the same name replaces the global one in the union.
+			manager.setProjectMcpServers([
+				{ name: "global-one", transport: "sse", commandOrUrl: "https://project.test/mcp" },
+			]);
+			const merged = manager.getMcpServers();
+			expect(merged).toHaveLength(1);
+			expect(merged[0]).toMatchObject({ name: "global-one", transport: "sse", source: "project" });
+		});
+
+		it("refuses to write project MCP settings for an untrusted project", () => {
+			const manager = SettingsManager.inMemory({}, { projectTrusted: false });
+			expect(() => manager.setProjectMcpServers([{ name: "x", transport: "stdio", commandOrUrl: "x" }])).toThrow(
+				/not trusted/i,
+			);
+		});
+	});
+
 	describe("open terminal settings", () => {
 		it("merges url/workspace, trims them and treats a missing url as unusable", () => {
 			const manager = SettingsManager.inMemory();

@@ -2058,6 +2058,11 @@ export class SettingsManager {
 		return Array.from(byName.values());
 	}
 
+	/** The raw global-scope MCP server list (before union with project). */
+	getGlobalMcpServers(): McpServerConfig[] {
+		return structuredClone(normalizeMcpServers(this.globalSettings.mcpServers) ?? []);
+	}
+
 	/** The raw project-scope MCP server list (before union with global). */
 	getProjectMcpServers(): McpServerConfig[] {
 		return structuredClone(normalizeMcpServers(this.projectSettings.mcpServers) ?? []);
@@ -2067,6 +2072,13 @@ export class SettingsManager {
 		this.globalSettings.mcpServers = servers;
 		this.markModified("mcpServers");
 		this.save();
+	}
+
+	/** Replace the project-scope MCP list; refuses an untrusted project. */
+	setProjectMcpServers(servers: McpServerConfig[]): void {
+		this.updateProjectSettings("mcpServers", (settings) => {
+			settings.mcpServers = servers;
+		});
 	}
 
 	getEnableSkillCommands(): boolean {

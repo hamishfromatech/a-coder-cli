@@ -87,6 +87,8 @@ Use `/trust` in interactive mode to save a project trust decision for future ses
 
 MCP server lists merge across scopes: the union of the global agent settings and the project `.a-coder-cli/settings.json` loads, keyed by name — a project entry with the same name fully replaces the global one (and vice versa: project servers never shadow globals they don't define). Every server is annotated with its `source` (`global` | `project`); `/mcp` shows project-defined servers with a `(project)` label. Untrusted projects contribute no servers.
 
+`/mcp` opens an interactive manager: connection state and tool counts per server, reconnect, OAuth sign-in/sign-out, enable/disable, the discovered `mcp__<server>__*` tools, add/edit (name, transport, command/URL, arguments, description, scope, enabled, OAuth), one-click entries from the app/business catalog, and a shortcut to open `settings.json` for args, env and headers. `connect`, `disconnect` and `reconnect` still work as subcommands.
+
 ### Memory
 
 | Setting | Type | Default | Description |

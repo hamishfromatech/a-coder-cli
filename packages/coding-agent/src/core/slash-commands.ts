@@ -224,7 +224,12 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDefinition> = [
 		description: "Reload keybindings, extensions, skills, prompts, and themes",
 	},
 	{ name: "subagents", args: "optional", handler: "subagents", description: "Open subagent manager UI" },
-	{ name: "mcp", args: "optional", handler: "mcp", description: "Show MCP status; connect/disconnect OAuth servers" },
+	{
+		name: "mcp",
+		args: "optional",
+		handler: "mcp",
+		description: "Open the MCP menu: servers, tools, OAuth, add/remove",
+	},
 	{
 		name: "llama",
 		args: "none",

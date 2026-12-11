@@ -104,9 +104,11 @@ import {
 	KEYLESS_LOCAL_PROVIDER_ENV,
 	KEYLESS_LOCAL_PROVIDERS,
 } from "../../core/local-providers.ts";
-import { reconnectMcpServer } from "../../core/mcp/inline-extension.ts";
-import { clearMcpOAuth, startMcpOAuthFlow } from "../../core/mcp/oauth.ts";
+import type { McpAppCatalogEntry } from "../../core/mcp/builtin-app-servers.ts";
+import { firstClassToolPrefix, reconnectMcpServer } from "../../core/mcp/inline-extension.ts";
+import { clearMcpOAuth, getMcpOAuthCredentialState, startMcpOAuthFlow } from "../../core/mcp/oauth.ts";
 import { getMcpServerStates } from "../../core/mcp/status-store.ts";
+import type { McpServerConfig } from "../../core/mcp/types.ts";
 import { createCompactionSummaryMessage } from "../../core/messages.ts";
 import { defaultModelPerProvider, findExactModelReferenceMatch, resolveModelScope } from "../../core/model-resolver.ts";
 import {
@@ -203,6 +205,18 @@ import { HistorySearchComponent } from "./components/history-search.ts";
 import { formatKeyText, keyDisplayText, keyHint, keyText, rawKeyHint } from "./components/keybinding-hints.ts";
 import { pickLoadingVerb } from "./components/loading-verbs.ts";
 import { LoginDialogComponent } from "./components/login-dialog.ts";
+import {
+	McpCatalogComponent,
+	McpMenuComponent,
+	type McpMenuServer,
+	type McpServerAction,
+	McpServerFormComponent,
+	type McpServerFormValues,
+	McpServerMenuComponent,
+	type McpServerWithSource,
+	McpToolsComponent,
+	splitArgs,
+} from "./components/mcp-menu.ts";
 import {
 	buildMemoryItems,
 	MEMORY_NEW_FILE_TEMPLATE,
@@ -8052,48 +8066,355 @@ export class InteractiveMode {
 					? `Reconnected ${name ?? "MCP servers"}.`
 					: `Reconnect failed${name ? ` for ${name}` : ""}: ${result.error ?? "unknown error"}`,
 			);
-			// Fall through so the refreshed state is visible immediately.
+			this.showMcpMenu();
+			return;
 		}
-		const states = getMcpServerStates();
-		let body = `${theme.bold("MCP Servers")}\n\n`;
-		if (states.length === 0) {
-			body += theme.fg("dim", "No MCP servers configured.");
-		} else {
-			for (const state of states) {
-				let marker: string;
-				let line: string;
-				switch (state.status) {
-					case "ok":
-						marker = theme.fg("success", "✓");
-						line =
-							(state.source === "project" ? `${state.name} ${theme.fg("dim", "(project)")}` : `${state.name}`) +
-							(state.toolCount !== undefined ? theme.fg("dim", ` · ${state.toolCount} tools`) : "");
-						break;
-					case "connecting":
-						marker = theme.fg("dim", "…");
-						line = `${state.name} ${theme.fg("dim", "(connecting)")}`;
-						break;
-					case "disabled":
-						marker = theme.fg("dim", "⊘");
-						line = `${state.name} ${theme.fg("dim", `(disabled${state.source === "project" ? ", project" : ""})`)}`;
-						break;
-					default: {
-						marker = state.authRequired ? theme.fg("warning", "🔑") : theme.fg("warning", "⚠");
-						const scope = state.source === "project" ? theme.fg("dim", " (project)") : "";
-						line = state.authRequired
-							? `${state.name}${scope}${theme.fg("warning", " · sign-in required")}`
-							: `${state.name}${scope}${theme.fg("warning", state.error ? `: ${state.error}` : "")}`;
-						break;
-					}
-				}
-				body += `${marker} ${line}\n`;
-			}
-			body += `\n${theme.fg("dim", "Connect: /mcp connect <server>  ·  Disconnect: /mcp disconnect <server>  ·  Reconnect: /mcp reconnect [server]")}`;
-		}
+		this.showMcpMenu();
+	}
 
-		this.chatContainer.addChild(new Spacer(1));
-		this.chatContainer.addChild(new Text(body, 1, 0));
-		this.ui.requestRender();
+	/** Snapshot for the menu: configured servers joined with live connection state. */
+	private getMcpMenuServers(): McpMenuServer[] {
+		const states = new Map(getMcpServerStates().map((state) => [state.name, state]));
+		const tools = this.session.getAllTools();
+		return this.settingsManager.getMcpServers().map((config) => {
+			const prefix = firstClassToolPrefix(config.name);
+			return {
+				config: config as McpServerWithSource,
+				state: states.get(config.name),
+				toolCount: tools.filter((tool) => tool.name.startsWith(prefix)).length,
+				credentialState: getMcpOAuthCredentialState(config.name),
+			};
+		});
+	}
+
+	private showMcpMenu(): void {
+		const servers = this.getMcpMenuServers();
+		this.showSelector((done) => {
+			const component = new McpMenuComponent(servers, {
+				onOpenServer: (server) => {
+					done();
+					this.showMcpServerMenu(server);
+				},
+				onAdd: () => {
+					done();
+					this.showMcpServerForm("add");
+				},
+				onCatalog: () => {
+					done();
+					this.showMcpCatalog();
+				},
+				onSettings: () => {
+					done();
+					void this.openMcpSettings();
+				},
+				onReconnectAll: () => {
+					done();
+					void this.reconnectAllMcp();
+				},
+				onCancel: () => {
+					done();
+					this.ui.requestRender();
+				},
+			});
+			return { component, focus: component };
+		});
+	}
+
+	private showMcpServerMenu(server: McpMenuServer): void {
+		// Re-read so status, tool count and OAuth state reflect the last action.
+		const fresh = this.getMcpMenuServers().find((entry) => entry.config.name === server.config.name) ?? server;
+		this.showSelector((done) => {
+			const component = new McpServerMenuComponent(
+				fresh,
+				(action) => {
+					done();
+					void this.handleMcpServerAction(fresh, action);
+				},
+				() => {
+					done();
+					this.showMcpMenu();
+				},
+			);
+			return { component, focus: component };
+		});
+	}
+
+	private showMcpTools(server: McpMenuServer): void {
+		const tools = this.session.getAllTools();
+		this.showSelector((done) => {
+			const component = new McpToolsComponent(server, tools, () => {
+				done();
+				this.showMcpServerMenu(server);
+			});
+			return { component, focus: component };
+		});
+	}
+
+	private showMcpCatalog(): void {
+		const installed = new Set(this.settingsManager.getMcpServers().map((server) => server.name));
+		this.showSelector((done) => {
+			const component = new McpCatalogComponent(
+				installed,
+				(entry) => {
+					done();
+					void this.addMcpCatalogEntry(entry);
+				},
+				() => {
+					done();
+					this.showMcpMenu();
+				},
+			);
+			return { component, focus: component };
+		});
+	}
+
+	private showMcpServerForm(
+		mode: "add" | "edit",
+		server?: McpMenuServer,
+		initial?: Partial<McpServerFormValues>,
+		error?: string,
+	): void {
+		const values: Partial<McpServerFormValues> | undefined =
+			initial ??
+			(server
+				? {
+						name: server.config.name,
+						transport: server.config.transport,
+						commandOrUrl: server.config.commandOrUrl,
+						argsText: server.config.args?.join(" ") ?? "",
+						description: server.config.description ?? "",
+						enabled: !server.config.disabled,
+						oauth: Boolean(server.config.oauth),
+						scope: server.config.source === "project" ? "project" : "global",
+					}
+				: undefined);
+		this.showSelector((done) => {
+			const component = new McpServerFormComponent({
+				mode,
+				initial: values,
+				canUseProject: this.settingsManager.isProjectTrusted(),
+				initialError: error,
+				onSubmit: (formValues) => {
+					done();
+					void this.saveMcpServerForm(mode, server, formValues);
+				},
+				onCancel: () => {
+					done();
+					this.showMcpMenu();
+				},
+			});
+			return { component, focus: component };
+		});
+	}
+
+	/** Build a settings entry from the form, preserving advanced fields on edit. */
+	private buildMcpServerConfig(values: McpServerFormValues, base?: McpServerConfig): McpServerConfig {
+		const { source: _source, ...rest } = (base ?? {}) as McpServerWithSource;
+		const config: McpServerConfig = {
+			...rest,
+			name: values.name.trim(),
+			transport: values.transport,
+			commandOrUrl: values.commandOrUrl.trim(),
+		};
+		const description = values.description.trim();
+		if (description) config.description = description;
+		else delete config.description;
+		if (values.transport === "stdio") {
+			const args = splitArgs(values.argsText);
+			if (args.length > 0) config.args = args;
+			else delete config.args;
+			delete config.headers;
+			delete config.oauth;
+		} else {
+			// args/env/cwd belong to a stdio process; keeping them on an HTTP entry
+			// would only confuse the next edit.
+			delete config.args;
+			delete config.env;
+			delete config.cwd;
+			if (values.oauth) config.oauth = true;
+			else delete config.oauth;
+		}
+		if (values.enabled) delete config.disabled;
+		else config.disabled = true;
+		return config;
+	}
+
+	private async saveMcpServerForm(
+		mode: "add" | "edit",
+		server: McpMenuServer | undefined,
+		values: McpServerFormValues,
+	): Promise<void> {
+		if (this.session.isStreaming) {
+			this.showError("Wait for the current turn to finish before changing MCP servers.");
+			this.showMcpMenu();
+			return;
+		}
+		const name = values.name.trim();
+		if (mode === "add" && this.settingsManager.getMcpServers().some((entry) => entry.name === name)) {
+			this.showMcpServerForm("add", undefined, { ...values, name }, `An MCP server named "${name}" already exists.`);
+			return;
+		}
+		const scope = mode === "edit" ? (server?.config.source ?? "global") : values.scope;
+		const source =
+			scope === "project" ? this.settingsManager.getProjectMcpServers() : this.settingsManager.getGlobalMcpServers();
+		let next: McpServerConfig[];
+		if (mode === "add") {
+			next = [...source, this.buildMcpServerConfig(values)];
+		} else {
+			const index = source.findIndex((entry) => entry.name === server?.config.name);
+			if (index === -1) {
+				this.showError(`Could not find ${server?.config.name ?? "the server"} in ${scope} settings.`);
+				this.showMcpMenu();
+				return;
+			}
+			next = [...source];
+			next[index] = this.buildMcpServerConfig(values, source[index]);
+		}
+		try {
+			this.persistMcpServers(scope, next);
+		} catch (error) {
+			this.showError(`Could not save MCP settings: ${error instanceof Error ? error.message : String(error)}`);
+			this.showMcpMenu();
+			return;
+		}
+		await this.reloadMcpServers(`${mode === "add" ? "Added" : "Updated"} ${name}.`);
+		this.showMcpMenu();
+	}
+
+	private persistMcpServers(scope: "global" | "project", servers: McpServerConfig[]): void {
+		if (scope === "project") this.settingsManager.setProjectMcpServers(servers);
+		else this.settingsManager.setMcpServers(servers);
+	}
+
+	private async reloadMcpServers(message: string): Promise<void> {
+		this.showStatus("Reloading MCP servers…");
+		try {
+			await this.session.reload();
+			this.clearStatusIndicator();
+			this.printInfoBlock(message);
+		} catch (error) {
+			this.clearStatusIndicator();
+			this.showError(`Saved, but the reload failed: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+
+	private async handleMcpServerAction(server: McpMenuServer, action: McpServerAction): Promise<void> {
+		const name = server.config.name;
+		if (action === "back") {
+			this.showMcpMenu();
+			return;
+		}
+		if (action === "tools") {
+			this.showMcpTools(server);
+			return;
+		}
+		if (action === "signin") {
+			await this.handleMcpConnect(name);
+			this.showMcpMenu();
+			return;
+		}
+		if (action === "signout") {
+			await this.handleMcpDisconnect(name);
+			this.showMcpMenu();
+			return;
+		}
+		if (action === "reconnect") {
+			this.showStatus(`Reconnecting ${name}…`);
+			const result = await reconnectMcpServer(name);
+			this.clearStatusIndicator();
+			this.printInfoBlock(
+				result.ok ? `Reconnected ${name}.` : `Reconnect failed for ${name}: ${result.error ?? "unknown error"}`,
+			);
+			this.showMcpServerMenu(server);
+			return;
+		}
+		if (action === "edit") {
+			this.showMcpServerForm("edit", server);
+			return;
+		}
+		if (this.session.isStreaming) {
+			this.showError("Wait for the current turn to finish before changing MCP servers.");
+			this.showMcpMenu();
+			return;
+		}
+		const scope = server.config.source === "project" ? "project" : "global";
+		const source =
+			scope === "project" ? this.settingsManager.getProjectMcpServers() : this.settingsManager.getGlobalMcpServers();
+		if (action === "enable" || action === "disable") {
+			const next = source.map((entry) => {
+				if (entry.name !== name) return entry;
+				const copy = { ...entry };
+				if (action === "disable") copy.disabled = true;
+				else delete copy.disabled;
+				return copy;
+			});
+			try {
+				this.persistMcpServers(scope, next);
+			} catch (error) {
+				this.showError(`Could not save MCP settings: ${error instanceof Error ? error.message : String(error)}`);
+				this.showMcpMenu();
+				return;
+			}
+			await this.reloadMcpServers(`${action === "enable" ? "Enabled" : "Disabled"} ${name}.`);
+			this.showMcpMenu();
+			return;
+		}
+		if (action === "remove") {
+			const next = source.filter((entry) => entry.name !== name);
+			try {
+				this.persistMcpServers(scope, next);
+			} catch (error) {
+				this.showError(`Could not save MCP settings: ${error instanceof Error ? error.message : String(error)}`);
+				this.showMcpMenu();
+				return;
+			}
+			await this.reloadMcpServers(`Removed ${name}.`);
+			this.showMcpMenu();
+		}
+	}
+
+	private async addMcpCatalogEntry(entry: McpAppCatalogEntry): Promise<void> {
+		if (this.session.isStreaming) {
+			this.showError("Wait for the current turn to finish before adding MCP servers.");
+			this.showMcpMenu();
+			return;
+		}
+		if (this.settingsManager.getMcpServers().some((server) => server.name === entry.name)) {
+			this.showError(`${entry.title} is already configured.`);
+			this.showMcpCatalog();
+			return;
+		}
+		const next = [...this.settingsManager.getGlobalMcpServers(), { ...entry.config, disabled: false }];
+		try {
+			this.settingsManager.setMcpServers(next);
+		} catch (error) {
+			this.showError(`Could not save MCP settings: ${error instanceof Error ? error.message : String(error)}`);
+			this.showMcpMenu();
+			return;
+		}
+		await this.reloadMcpServers(`Added ${entry.title}.`);
+		this.showMcpMenu();
+	}
+
+	private async reconnectAllMcp(): Promise<void> {
+		this.showStatus("Reconnecting MCP servers…");
+		const result = await reconnectMcpServer();
+		this.clearStatusIndicator();
+		this.printInfoBlock(
+			result.ok ? "Reconnected MCP servers." : `Reconnect failed: ${result.error ?? "unknown error"}`,
+		);
+		this.showMcpMenu();
+	}
+
+	private async openMcpSettings(): Promise<void> {
+		const settingsPath = path.join(getAgentDir(), "settings.json");
+		const opened = await this.openPathInExternalEditor(settingsPath);
+		if (!opened) {
+			this.showMcpMenu();
+			return;
+		}
+		await this.reloadMcpServers("Settings saved; MCP servers reloaded.");
+		this.showMcpMenu();
 	}
 
 	/** `/mcp connect <server>` — browser OAuth for an HTTP/SSE MCP server. */
