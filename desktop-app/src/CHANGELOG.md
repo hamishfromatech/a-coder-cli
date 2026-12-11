@@ -4,6 +4,8 @@
 
 ### Added
 
+- **The boot screen is a dissolving A.** Cold boot now shows the A-Coder mark as a field of dither dots that breathes, flaps and sheds particles before dissolving into the workspace. It is drawn by a local port of Hermes Agent's wing-breeze engine (MIT, Nous Research), retinted from the live accent and reduced to a still frame under reduced motion. Dev builds can replay it with `?connecting=1` or hold it still with `?connecting=still`.
+
 - **Images from MCP servers appear in the chat.** When an MCP tool or resource returns an image (a browser screenshot, a chart, a rendered page), the tool card now shows it inline instead of a text placeholder. The engine keeps the image block for the model; the card uses the same inline/attachment image path as `read` and `computer`.
 
 - **Open Terminal in Capabilities.** A new **Sandbox** tab connects A-Coder to an Open Terminal server (the one Open WebUI users already run) with a URL and API key, and shows the server's features: terminal, files, git, browser and desktop. The same page can run the official image locally with one button: it detects Docker, offers a consent-gated installer when it is missing, picks a free localhost port, generates the API key, starts the container, waits for `/health`, and saves the connection. Container start/stop/remove, logs, and the exact connection details are on the page. The key is kept in a 0600 file, never in `settings.json`, and the page explains what it grants. The agent gets separate `sandbox_*` tools (command, process, read, write, edit, files, browser, desktop) so the local project and the sandbox stay distinct; approvals treat command/write/edit as mutating. See `packages/coding-agent/docs/open-terminal.md`.

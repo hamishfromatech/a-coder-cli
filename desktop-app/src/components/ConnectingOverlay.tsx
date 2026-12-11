@@ -1,27 +1,42 @@
+import "./ConnectingOverlay.css";
+
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import aMarkUrl from "../assets/a-mark.png";
+import { useBrandInk } from "../lib/wing-breeze/brand-ink";
+import type { MountedWingBreeze } from "../lib/wing-breeze/dom";
+import aBursts from "../lib/wing-breeze/a-mark-bursts.json";
+import type { DeepPartial, WingBreezeSettings } from "../lib/wing-breeze/engine";
+import { WingBreeze } from "../lib/wing-breeze/wing-breeze";
+import type { DependencyReport, ToolStatus } from "../stores/deps-store";
+import { missingRequired, useDepsStore } from "../stores/deps-store";
 import { useSessionStore } from "../stores/session-store";
-import { missingRequired, useDepsStore, type DependencyReport, type ToolStatus } from "../stores/deps-store";
 import { triggerHaptic } from "../lib/haptics";
 import { Button } from "./ui/Button";
 import { ErrorState } from "./ui/ErrorState";
-import { DecodeText } from "./DecodeText";
 
-// Startup loading screen, ported from Hermes desktop's
-// gateway-connecting-overlay.tsx. Full-screen "CONNECTING" scramble-decode
-// text shown while the engine connects on cold boot, then an exit
-// choreography (text fades down + out, hold, overlay fades) once connected.
-// After a healthy boot it never resurrects — soft reconnects keep the shell.
+// Startup loading screen: the A-Coder mark, drawn as a dissolving dot field
+// that breathes and flaps. The engine is ported from Hermes Agent's wing-breeze
+// (MIT, Nous Research); the preset and source art are ours.
 
-const TEXT = "CONNECTING";
+const A_PRESET = aBursts as DeepPartial<WingBreezeSettings>;
+const A_REST_DISSOLVE = A_PRESET.dissolve?.strengthPct ?? 0;
+const A_SETTINGS: DeepPartial<WingBreezeSettings> = {
+	...A_PRESET,
+	background: null,
+	wing: { ...A_PRESET.wing, widthPct: 40, dotSize: 1, offsetXPct: 0, offsetYPct: -1 },
+};
 
-// Exit choreography (ms): text fades down + out, hold, then the overlay fades.
-const TEXT_OUT_MS = 360;
-const POST_TEXT_HOLD_MS = 300;
-const OVERLAY_OUT_MS = 520;
+// Exit choreography (ms): the A dissolves while the copy fades, then the screen.
+const DISSOLVE_OUT_MS = 1100;
+const DISSOLVE_DONE_MS = DISSOLVE_OUT_MS + 50;
+const OVERLAY_OUT_MS = 450;
+const PREVIEW_CONNECT_MS = 2600;
+const PREVIEW_REPLAY_MS = 1100;
 
-type Phase = "live" | "text-out" | "overlay-out" | "gone";
+type Phase = "live" | "art-out" | "overlay-out" | "gone";
+type Preview = "loop" | "still";
 
 function prefersReducedMotion(): boolean {
 	return (
@@ -34,11 +49,30 @@ function cn(...parts: Array<string | false | null | undefined>): string {
 	return parts.filter(Boolean).join(" ");
 }
 
+// Dev affordance: `?connecting=1` loops the exit; `?connecting=still` holds
+// the mark for inspection.
+function forcedPreview(): Preview | null {
+	if (!import.meta.env.DEV || typeof window === "undefined") return null;
+	try {
+		const value = new URLSearchParams(window.location.search).get("connecting");
+		if (value === "1") return "loop";
+		if (value === "still") return "still";
+	} catch {
+		/* no URLSearchParams */
+	}
+	return null;
+}
+
 export function ConnectingOverlay({ pickerOpen = false }: { pickerOpen?: boolean }) {
 	const status = useSessionStore((s) => s.status);
 	const error = useSessionStore((s) => s.error);
 	const reduce = prefersReducedMotion();
+	const [preview] = useState(forcedPreview);
 	const [phase, setPhase] = useState<Phase>("live");
+	const wingApi = useRef<MountedWingBreeze | null>(null);
+	const headlineRef = useRef<HTMLHeadingElement | null>(null);
+	const ink = useBrandInk(headlineRef);
+	const settings = useMemo(() => ({ ...A_SETTINGS, ink }), [ink]);
 	// Once cold boot has completed once, never resurrect the overlay.
 	const coldBootDoneRef = useRef(false);
 
@@ -47,85 +81,112 @@ export function ConnectingOverlay({ pickerOpen = false }: { pickerOpen?: boolean
 	}
 
 	// The full-screen overlay is for initial boot only. After a healthy boot,
-	// a dropped socket / reconnect must NOT cover the chat — users should still
-	// be able to type drafts and recover instead of staring at a modal screen.
-	const connecting =
-		!coldBootDoneRef.current && status !== "connected" && !error;
+	// a reconnect must not cover the chat.
+	const connecting = !coldBootDoneRef.current && status !== "connected" && !error;
 
-	// Latch once we've actually shown the overlay, so the brief frame where
-	// status flips to "connected" (connecting -> false) before the exit phase
-	// kicks in doesn't unmount us and cause a flash.
+	// Latch once shown, so the frame where status flips to connected doesn't
+	// unmount us before the exit starts.
 	const shownRef = useRef(false);
-	if (connecting) {
-		shownRef.current = true;
-	}
+	if (preview || connecting) shownRef.current = true;
 
-	// Kick off the exit when connected. Under reduced motion, skip the
-	// multi-phase exit choreography and jump straight to gone so the overlay
-	// unmounts the instant the engine opens.
 	useEffect(() => {
-		if (phase !== "live") return;
-		if (status === "connected" && shownRef.current) {
-			setPhase(reduce ? "gone" : "text-out");
-			triggerHaptic("streamDone");
-		}
-	}, [phase, status, reduce]);
-
-	// Advance the exit choreography: text-out -> overlay-out -> gone.
-	useEffect(() => {
-		if (phase === "text-out") {
-			const id = window.setTimeout(() => setPhase("overlay-out"), TEXT_OUT_MS + POST_TEXT_HOLD_MS);
+		if (phase !== "live" || preview === "still") return;
+		if (preview) {
+			const id = window.setTimeout(() => setPhase("art-out"), PREVIEW_CONNECT_MS);
 			return () => window.clearTimeout(id);
 		}
+		if (status === "connected" && shownRef.current) {
+			triggerHaptic("streamDone");
+			setPhase(reduce ? "gone" : "art-out");
+		}
+	}, [phase, preview, status, reduce]);
+
+	// The A sheds its last dots while the copy fades; the clock, not the canvas,
+	// advances the phase so a blocked canvas / background tab still exits.
+	useEffect(() => {
+		if (phase !== "art-out") return;
+		const api = wingApi.current;
+		let raf = 0;
+		if (api) {
+			const startedAt = performance.now();
+			const step = (now: number) => {
+				const k = Math.min(1, (now - startedAt) / DISSOLVE_OUT_MS);
+				const eased = k * k * (3 - 2 * k);
+				api.update({ dissolve: { strengthPct: A_REST_DISSOLVE + (100 - A_REST_DISSOLVE) * eased } });
+				if (k < 1) raf = requestAnimationFrame(step);
+			};
+			raf = requestAnimationFrame(step);
+		}
+		const id = window.setTimeout(() => setPhase("overlay-out"), DISSOLVE_DONE_MS);
+		return () => {
+			cancelAnimationFrame(raf);
+			window.clearTimeout(id);
+		};
+	}, [phase]);
+
+	useEffect(() => {
 		if (phase === "overlay-out") {
 			const id = window.setTimeout(() => setPhase("gone"), OVERLAY_OUT_MS);
 			return () => window.clearTimeout(id);
 		}
-		return;
-	}, [phase]);
+		if (phase === "gone" && preview === "loop") {
+			const id = window.setTimeout(() => {
+				wingApi.current?.update({ dissolve: { strengthPct: A_REST_DISSOLVE } });
+				setPhase("live");
+			}, PREVIEW_REPLAY_MS);
+			return () => window.clearTimeout(id);
+		}
+	}, [phase, preview]);
 
-	// Boot failed — let the error card below own the screen, unless the user
-	// has opened the project picker (e.g. via "Select another workspace"), in
-	// which case step aside so the picker is interactive.
-	if (error && !connecting && !pickerOpen) {
+	if (error && !pickerOpen) {
 		return <BootFailureCard message={error} />;
 	}
 	if (error && pickerOpen) {
 		return null;
 	}
-
-	// Real connect: once the fade finishes, get out of the way for good.
-	if (phase === "gone") {
+	if (phase === "gone" && !preview) {
 		return null;
 	}
-
-	// Never showed (e.g. engine already up on a warm reload) — stay out.
-	if (!connecting && !shownRef.current) {
+	if (!preview && !connecting && !shownRef.current) {
 		return null;
 	}
 
 	const leaving = phase !== "live";
-	const overlayHidden = phase === "overlay-out";
+	const overlayHidden = phase === "overlay-out" || phase === "gone";
 
 	return (
 		<div
 			className={cn(
-				"fixed inset-0 z-boot grid place-items-center bg-pi-bg transition-opacity duration-500 ease-out",
+				"fixed inset-0 z-boot grid place-items-center bg-pi-bg transition-opacity duration-[450ms] ease-out",
 				overlayHidden ? "pointer-events-none opacity-0" : "opacity-100",
 			)}
 		>
-			<DecodeText
-				active={phase === "live" && connecting}
-				className={cn(
-					"pl-[0.4em] text-pi-accent transition duration-300 ease-out",
-					leaving
-						? "translate-y-2 opacity-0 saturate-0"
-						: "translate-y-0 opacity-100 saturate-100",
-				)}
-				cursor
-				prefix={4}
-				text={TEXT}
-			/>
+			<div className="a-connecting-stack">
+				<div className="a-connecting-mark">
+					<WingBreeze
+						className="a-connecting-canvas"
+						onReady={(api) => {
+							wingApi.current = api;
+						}}
+						settings={settings}
+						src={aMarkUrl}
+					/>
+				</div>
+				<div
+					className={cn(
+						"a-connecting-copy transition duration-300 ease-out",
+						leaving ? "translate-y-1 opacity-0" : "translate-y-0 opacity-100",
+					)}
+					role="status"
+				>
+					<h1 className="a-connecting-headline" ref={headlineRef}>
+						Starting A-Coder
+					</h1>
+					<p className="a-connecting-subtitle">
+						{status === "connected" ? "Opening your workspace" : "Waking your local engine"}
+					</p>
+				</div>
+			</div>
 		</div>
 	);
 }
