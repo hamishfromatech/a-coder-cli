@@ -128,6 +128,64 @@ describe("MCP resource tools", () => {
 	});
 });
 
+describe("MCP image results", () => {
+	async function setupImageServer(): Promise<Map<string, ToolDefinition>> {
+		const injected = new Client({ name: "test-client", version: "1.0.0" }, { capabilities: {} });
+		const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+		const server = new Server(
+			{ name: "test-server", version: "1.0.0" },
+			{ capabilities: { tools: {}, resources: {} } },
+		);
+		server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [makeMcpTool("shot")] }));
+		server.setRequestHandler(CallToolRequestSchema, async () => ({
+			content: [
+				{ type: "text", text: "screenshot" },
+				{ type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+			],
+		}));
+		server.setRequestHandler(ListResourcesRequestSchema, async () => ({ resources: [] }));
+		server.setRequestHandler(ReadResourceRequestSchema, async () => ({
+			contents: [{ uri: "file:///a.png", mimeType: "image/png", blob: "aGVsbG8=" }],
+		}));
+		await server.connect(serverTransport);
+		const mc = new McpClient(serverConfig, { client: injected, transport: clientTransport });
+		const registered = new Map<string, ToolDefinition>();
+		const pi = {
+			registerTool: (tool: ToolDefinition): void => {
+				registered.set(tool.name, tool);
+			},
+			on: () => {},
+		};
+		await createMcpExtensionFactory({ servers: [serverConfig], createClient: () => mc })(
+			pi as unknown as Parameters<ReturnType<typeof createMcpExtensionFactory>>[0],
+		);
+		await vi.waitFor(() => expect(registered.has("mcp__testsrv__shot")).toBe(true));
+		return registered;
+	}
+
+	it("keeps image blocks from a tool result and strips their base64 from details", async () => {
+		const registered = await setupImageServer();
+		const call = registered.get("mcp__testsrv__shot") as ToolDefinition;
+		const result = (await callToolToolDefinition(call, { q: "x" })) as {
+			content: Array<{ type: string; data?: string; mimeType?: string; text?: string }>;
+			details: unknown;
+		};
+		expect(result.content[0]).toEqual({ type: "text", text: "screenshot" });
+		expect(result.content[1]).toEqual({ type: "image", data: "aGVsbG8=", mimeType: "image/png" });
+		expect(JSON.stringify(result.details)).not.toContain("aGVsbG8=");
+	});
+
+	it("keeps an image resource as an image block", async () => {
+		const registered = await setupImageServer();
+		const read = registered.get("mcp_read_resource") as ToolDefinition;
+		const result = (await callToolToolDefinition(read, { server: "testsrv", uri: "file:///a.png" })) as {
+			content: Array<{ type: string; data?: string; mimeType?: string; text?: string }>;
+		};
+		expect(result.content[0]).toEqual({ type: "text", text: "[image: image/png] file:///a.png" });
+		expect(result.content[1]).toEqual({ type: "image", data: "aGVsbG8=", mimeType: "image/png" });
+	});
+});
+
 afterEach(() => {
 	vi.restoreAllMocks();
 });

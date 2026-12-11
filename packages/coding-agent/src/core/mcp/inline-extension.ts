@@ -241,7 +241,7 @@ export function createMcpExtensionFactory(options: McpExtensionFactoryOptions): 
 				promptSnippet: "Read a resource from an MCP server",
 				description:
 					"Read one resource from an MCP server. Pass the server name and the resource URI (from mcp_list_resources). " +
-					"Text contents are returned inline; binary contents are reported but not rendered.",
+					"Text contents are returned inline; image contents are shown; other binary contents are reported but not rendered.",
 				parameters: jsonSchemaToTypeBox({
 					type: "object",
 					properties: {
@@ -270,8 +270,7 @@ export function createMcpExtensionFactory(options: McpExtensionFactoryOptions): 
 					try {
 						await client.connect();
 						const result = await client.readResource(uri, mcpTimeoutOptions(signal, client));
-						const text = formatMcpResourceResult(result);
-						return { content: [{ type: "text", text }], details: result };
+						return { content: mcpResourceContent(result), details: mcpResourceDetails(result) };
 					} catch (err) {
 						const message = err instanceof Error ? err.message : String(err);
 						throw new Error(`MCP resource "${uri}" on server "${serverName}" failed: ${message}`);
@@ -556,8 +555,8 @@ async function runMcpTool(
 	// MCP tool failures resolve as normal results with isError: true,
 	// they do not throw. Surface them as errors so the model sees a
 	// failure instead of a JSON envelope that looks like success.
-	const text = formatMcpResult(result);
 	if (result.isError) {
+		const text = formatMcpResult(result);
 		throw new Error(
 			text
 				? `MCP tool "${toolName}" on "${client.serverName}" failed: ${text}`
@@ -565,8 +564,129 @@ async function runMcpTool(
 		);
 	}
 	return {
-		content: [{ type: "text", text }],
-		details: result,
+		// Image blocks stay image blocks: the model can see them on a vision provider,
+		// and the desktop renders them in the tool card. A text placeholder was all a
+		// screenshot-capable MCP server used to produce.
+		content: mcpResultContent(result),
+		// The raw image base64 is already in `content`; keeping it in details too
+		// doubles the session file and every history frame.
+		details: mcpResultDetails(result),
+	};
+}
+
+type McpAgentContent = Array<{ type: "text"; text: string } | { type: "image"; data: string; mimeType: string }>;
+
+function isImageMimeType(mimeType: string | undefined): mimeType is string {
+	return typeof mimeType === "string" && mimeType.startsWith("image/");
+}
+
+function base64Bytes(data: string): number {
+	return Buffer.from(data, "base64").length;
+}
+
+function hasImageContent(result: CallToolResult): boolean {
+	return (result.content ?? []).some(
+		(block) =>
+			block.type === "image" ||
+			(block.type === "resource" && "blob" in block.resource && isImageMimeType(block.resource.mimeType)),
+	);
+}
+
+/**
+ * Model- and client-facing content for an MCP tool result.
+ *
+ * Text-only results keep the exact single text block they always had. A result
+ * carrying an image (or an embedded image resource) is split into text and image
+ * blocks in their original order, so the image reaches the model and the chat
+ * card instead of becoming an `[image: …]` placeholder.
+ */
+export function mcpResultContent(result: CallToolResult): McpAgentContent {
+	const blocks = result.content ?? [];
+	if (!hasImageContent(result)) {
+		const text = formatMcpResult(result);
+		return text ? [{ type: "text", text }] : [];
+	}
+	const content: McpAgentContent = [];
+	for (const block of blocks) {
+		if (block.type === "image") {
+			content.push({ type: "image", data: block.data, mimeType: block.mimeType });
+			continue;
+		}
+		if (block.type === "resource") {
+			const resource = block.resource;
+			if ("text" in resource) {
+				if (resource.text) content.push({ type: "text", text: resource.text });
+				continue;
+			}
+			if (resource.blob && isImageMimeType(resource.mimeType)) {
+				content.push({ type: "text", text: `[image: ${resource.mimeType}] ${resource.uri}` });
+				content.push({ type: "image", data: resource.blob, mimeType: resource.mimeType });
+				continue;
+			}
+		}
+		const text = formatContentBlock(block);
+		if (text !== undefined) content.push({ type: "text", text });
+	}
+	return content;
+}
+
+/**
+ * Details for the session record: identical to the MCP result except that image
+ * payloads are replaced with their size. The image itself lives in `content`.
+ */
+export function mcpResultDetails(result: CallToolResult): unknown {
+	if (!hasImageContent(result)) return result;
+	return {
+		...result,
+		content: (result.content ?? []).map((block) => {
+			if (block.type === "image") {
+				return { type: "image", mimeType: block.mimeType, bytes: base64Bytes(block.data) };
+			}
+			if (block.type === "resource" && "blob" in block.resource && isImageMimeType(block.resource.mimeType)) {
+				const { blob, ...rest } = block.resource;
+				return { ...block, resource: { ...rest, bytes: base64Bytes(blob) } };
+			}
+			return block;
+		}),
+	};
+}
+
+function hasImageResource(result: ReadResourceResult): boolean {
+	return (result.contents ?? []).some((content) => !("text" in content) && isImageMimeType(content.mimeType));
+}
+
+/** Model-facing content for an MCP resource: text unchanged, image blobs as images. */
+export function mcpResourceContent(result: ReadResourceResult): McpAgentContent {
+	if (!hasImageResource(result)) {
+		const text = formatMcpResourceResult(result);
+		return text ? [{ type: "text", text }] : [];
+	}
+	const content: McpAgentContent = [];
+	const items = result.contents ?? [];
+	items.forEach((item, index) => {
+		if ("text" in item) {
+			content.push({ type: "text", text: renderOneResource(item) });
+			return;
+		}
+		if (isImageMimeType(item.mimeType) && item.blob) {
+			const prefix = items.length > 1 ? `[${index + 1}/${items.length}] ` : "";
+			content.push({ type: "text", text: `${prefix}[image: ${item.mimeType}] ${item.uri}` });
+			content.push({ type: "image", data: item.blob, mimeType: item.mimeType });
+			return;
+		}
+		content.push({ type: "text", text: renderOneResource(item) });
+	});
+	return content;
+}
+
+/** Details for a resource read: image blobs replaced with their size. */
+export function mcpResourceDetails(result: ReadResourceResult): unknown {
+	if (!hasImageResource(result)) return result;
+	return {
+		...result,
+		contents: (result.contents ?? []).map((item) =>
+			"text" in item ? item : { ...item, blob: undefined, bytes: base64Bytes(item.blob) },
+		),
 	};
 }
 
