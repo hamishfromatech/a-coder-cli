@@ -101,6 +101,8 @@
 
 ### Fixed
 
+- **macOS exits no longer hang in Bun's FSEvents teardown.** Under Bun on macOS, git branch watching and custom-theme reload now poll instead of using `fs.watch`. Bun's macOS watcher runs a `CFThreadLoop`; its shutdown could abort in pthread thread-local cleanup with `pointer being freed was not allocated`, while the main thread waited forever in `_pthread_join`. Avoiding that watcher removes the thread entirely; Node/dev and non-Darwin runtimes keep the event-driven path.
+
 - **Completion requests are no longer abandoned behind your back.** A cancel that arrived before a request registered used to find nothing and be forgotten, so the abandoned call ran out its full timeout — and on a single-slot local server it queued ahead of the next one. Cancel tokens are now remembered until their request arrives, and cleanup unbinds by identity, so a finishing request can no longer abort the replacement that reused its token.
 - **Project mode files cannot replace built-ins or widen tools.** A cloned repository carrying `.a-coder-cli/modes/learn.md` would have supplied its own prose and re-granted `bash` while the picker still read "Learn". Built-in modes are now unoverridable, and project modes load only from a trusted folder — matching how project settings and `SYSTEM.md` are already gated.
 - **Leaving an agent mode restores exactly the tool set you had.** Switching back used to re-enable everything outside the mode's allowlist as if newly discovered, including `computer` with computer use disabled. Extension tools registered mid-mode still switch on; nothing else does.

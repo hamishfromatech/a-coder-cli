@@ -1,7 +1,12 @@
 import { type ExecFileException, execFile, spawnSync } from "child_process";
 import { existsSync, type FSWatcher, readFileSync, type Stats, statSync, unwatchFile, watchFile } from "fs";
 import { dirname, join, resolve } from "path";
-import { closeWatcher, FS_WATCH_RETRY_DELAY_MS, watchWithErrorHandler } from "../utils/fs-watch.ts";
+import {
+	closeWatcher,
+	FS_WATCH_RETRY_DELAY_MS,
+	shouldPollDarwinWatchers,
+	watchWithErrorHandler,
+} from "../utils/fs-watch.ts";
 
 type GitPaths = {
 	repoDir: string;
@@ -318,20 +323,23 @@ export class FooterDataProvider {
 		this.clearGitWatchers();
 		if (!this.gitPaths) return;
 
-		const pollGitHead = shouldPollGitHead(this.gitPaths.repoDir);
+		const pollGitHead = shouldPollGitHead(this.gitPaths.repoDir) || shouldPollDarwinWatchers();
+		const useFsWatch = !shouldPollDarwinWatchers();
 
 		// Watch the directory containing HEAD, not HEAD itself.
 		// Git uses atomic writes (write temp, rename over HEAD), which changes the inode.
 		// fs.watch on a file stops working after the inode changes.
-		this.headWatcher = watchWithErrorHandler(
-			dirname(this.gitPaths.headPath),
-			(_eventType, filename) => {
-				if (!filename || filename === "HEAD") {
-					this.scheduleRefresh();
-				}
-			},
-			() => this.handleGitWatcherError(),
-		);
+		if (useFsWatch) {
+			this.headWatcher = watchWithErrorHandler(
+				dirname(this.gitPaths.headPath),
+				(_eventType, filename) => {
+					if (!filename || filename === "HEAD") {
+						this.scheduleRefresh();
+					}
+				},
+				() => this.handleGitWatcherError(),
+			);
+		}
 		if (pollGitHead) {
 			this.headWatchFilePath = this.gitPaths.headPath;
 			this.headWatchFileListener = (current, previous) => {
@@ -353,29 +361,33 @@ export class FooterDataProvider {
 		// instead of HEAD. Watch it separately so the footer picks up those changes.
 		const reftableDir = join(this.gitPaths.commonGitDir, "reftable");
 		if (existsSync(reftableDir)) {
-			this.reftableWatcher = watchWithErrorHandler(
-				reftableDir,
-				() => {
-					this.scheduleRefresh();
-				},
-				() => this.handleGitWatcherError(),
-			);
-			if (!this.reftableWatcher) {
-				return;
-			}
-
-			const tablesListPath = join(reftableDir, "tables.list");
-			if (existsSync(tablesListPath)) {
-				this.reftableTablesListPath = tablesListPath;
-				this.reftableTablesListWatcher = watchWithErrorHandler(
-					tablesListPath,
+			if (useFsWatch) {
+				this.reftableWatcher = watchWithErrorHandler(
+					reftableDir,
 					() => {
 						this.scheduleRefresh();
 					},
 					() => this.handleGitWatcherError(),
 				);
-				if (!this.reftableTablesListWatcher) {
+				if (!this.reftableWatcher) {
 					return;
+				}
+			}
+
+			const tablesListPath = join(reftableDir, "tables.list");
+			if (existsSync(tablesListPath)) {
+				this.reftableTablesListPath = tablesListPath;
+				if (useFsWatch) {
+					this.reftableTablesListWatcher = watchWithErrorHandler(
+						tablesListPath,
+						() => {
+							this.scheduleRefresh();
+						},
+						() => this.handleGitWatcherError(),
+					);
+					if (!this.reftableTablesListWatcher) {
+						return;
+					}
 				}
 				watchFile(tablesListPath, { interval: 250 }, (current, previous) => {
 					if (
