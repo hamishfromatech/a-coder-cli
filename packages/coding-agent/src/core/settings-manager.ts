@@ -127,6 +127,7 @@ export interface TerminalSettings {
 	imageWidthCells?: number; // default: 60 (preferred inline image width in terminal cells)
 	clearOnShrink?: boolean; // default: false (clear empty rows when content shrinks)
 	showTerminalProgress?: boolean; // default: false (OSC 9;4 terminal progress indicators)
+	turnCompleteBell?: boolean; // default: true - ring the terminal bell after long turns
 	reducedMotion?: boolean; // default: false (render static frames instead of animated spinners/shimmer)
 	hyperlinks?: boolean | "auto"; // default: "auto" (override OSC 8 hyperlink detection)
 	images?: "kitty" | "iterm2" | "auto" | false; // default: "auto" (override image protocol detection)
@@ -464,6 +465,7 @@ export interface Settings {
 	themes?: string[]; // Array of local theme file paths or directories
 	workflows?: string[]; // Array of local workflow script paths or directories
 	enableSkillCommands?: boolean; // default: true - register skills as /skill:name commands
+	disabledSkills?: string[]; // Skill file paths hidden from loading (duplicate losers)
 	terminal?: TerminalSettings;
 	images?: ImageSettings;
 	enabledModels?: string[]; // Model patterns for cycling (same format as --models CLI flag)
@@ -2103,6 +2105,28 @@ export class SettingsManager {
 		this.save();
 	}
 
+	getDisabledSkills(): string[] {
+		return this.settings.disabledSkills ?? [];
+	}
+
+	addDisabledSkill(filePath: string): void {
+		const current = this.globalSettings.disabledSkills ?? [];
+		if (current.includes(filePath)) return;
+		this.globalSettings.disabledSkills = [...current, filePath];
+		this.markModified("disabledSkills");
+		this.save();
+	}
+
+	removeDisabledSkill(filePath: string): void {
+		const current = this.globalSettings.disabledSkills ?? [];
+		if (!current.includes(filePath)) return;
+		const next = current.filter((entry) => entry !== filePath);
+		if (next.length === 0) delete this.globalSettings.disabledSkills;
+		else this.globalSettings.disabledSkills = next;
+		this.markModified("disabledSkills");
+		this.save();
+	}
+
 	/**
 	 * Whether the experimental `computer` tool (desktop control via cua-driver)
 	 * is enabled: the settings toggle, or the A_CODER_CLI_COMPUTER_USE=1 env
@@ -2224,6 +2248,19 @@ export class SettingsManager {
 
 	getShowTerminalProgress(): boolean {
 		return this.settings.terminal?.showTerminalProgress ?? false;
+	}
+
+	getTurnCompleteBell(): boolean {
+		return this.settings.terminal?.turnCompleteBell ?? true;
+	}
+
+	setTurnCompleteBell(enabled: boolean): void {
+		if (!this.globalSettings.terminal) {
+			this.globalSettings.terminal = {};
+		}
+		this.globalSettings.terminal.turnCompleteBell = enabled;
+		this.markModified("terminal", "turnCompleteBell");
+		this.save();
 	}
 
 	getTerminalCapabilityOverrides(): Partial<TerminalCapabilities> {

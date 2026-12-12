@@ -4,6 +4,14 @@
 
 ### Added
 
+- **Full tool output opens in a terminal pager.** Bare `/open` now pages the last bash/read result (search with `/`, `n`/`N`, `c` copy, `o` open externally). `/open external` and `/open <path>` keep the system-editor path.
+
+- **Skill conflicts can be resolved without deleting files.** `/skills open <name> [skipped]` opens the winner or duplicate, `/skills disable <name>` adds the losing path to `disabledSkills` so reload hides it, and `/skills disabled` / `/skills enable <path>` manage the list.
+
+- **`/image` acts on the last image.** `open` opens the original or a temporary copy, `save [path]` writes a copy, and `copy` copies its path; MCP images without a source path are saved from their base64 payload.
+
+- **Long turns ring the terminal bell.** Turns of 5 seconds or more ring once at `agent_end` when `terminal.turnCompleteBell` is enabled (default `true` in `/settings`).
+
 - **The welcome banner is the dissolving A.** The block-letter `A-CODER CLI` wordmark is gone; the banner now draws the A-Coder A with accent half blocks, revealed left-to-right on startup and settled under reduced motion.
 
 - **`/skills conflicts` shows winners and losers.** The command reports loaded skill count, collisions and warnings; `/skills conflicts [name]` lists the winning path and each skipped copy so a duplicate skill can be renamed or removed, then `/reload`. The welcome/startup line stays a count.

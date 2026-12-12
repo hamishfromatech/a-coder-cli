@@ -23,12 +23,21 @@ export interface TranscriptOverlayOptions {
 	tui: TUI;
 	/** Pre-rendered lines of the verbose transcript (one string per terminal row). */
 	lines: string[];
+	/** Header label. Defaults to "Transcript". */
+	title?: string;
+	/** Copy the visible plain text (ANSI stripped) to the clipboard. */
+	onCopy?: (text: string) => void;
+	/** Open the underlying file externally; hides the action when omitted. */
+	onOpenExternal?: () => void;
 	/** Called when the overlay should close. */
 	onClose: () => void;
 }
 
 export class TranscriptOverlayComponent extends Container {
 	private lines: string[];
+	private title: string;
+	private onCopy?: (text: string) => void;
+	private onOpenExternal?: () => void;
 	private onCloseCallback: () => void;
 	private scroll = 0;
 	private viewportHeight = 0;
@@ -43,6 +52,9 @@ export class TranscriptOverlayComponent extends Container {
 		super();
 		this.tui = opts.tui;
 		this.lines = opts.lines;
+		this.title = opts.title ?? "Transcript";
+		this.onCopy = opts.onCopy;
+		this.onOpenExternal = opts.onOpenExternal;
 		this.onCloseCallback = opts.onClose;
 
 		// Wheel scrolling: start sending SGR mouse reports while the overlay is
@@ -142,6 +154,15 @@ export class TranscriptOverlayComponent extends Container {
 			return true;
 		}
 
+		if (data === "c" && this.onCopy) {
+			this.onCopy(this.lines.map((line) => stripAnsi(line)).join("\n"));
+			return true;
+		}
+		if (data === "o" && this.onOpenExternal) {
+			this.onOpenExternal();
+			return true;
+		}
+
 		// Search entry
 		if (data === "/") {
 			this.searching = true;
@@ -226,7 +247,9 @@ export class TranscriptOverlayComponent extends Container {
 					(atTop ? "  (top)" : "") +
 					(atBottom ? "  (bottom)" : "");
 
-		result.push(`${theme.bg("userMessageBg", theme.fg("accent", " Transcript "))}  ${theme.fg("muted", position)}`);
+		result.push(
+			`${theme.bg("userMessageBg", theme.fg("accent", ` ${this.title} `))}  ${theme.fg("muted", position)}`,
+		);
 
 		// Content window
 		const window = this.lines.slice(this.scroll, this.scroll + this.viewportHeight);
@@ -249,9 +272,10 @@ export class TranscriptOverlayComponent extends Container {
 		}
 
 		// Footer
+		const actions = `${this.onCopy ? " · c copy" : ""}${this.onOpenExternal ? " · o open externally" : ""}`;
 		const footer = this.searching
 			? "type to search · Enter confirm · Esc cancel"
-			: "↑/↓ scroll · / search · n/N next/prev · g/G top/bottom · Esc / q close";
+			: `↑/↓ scroll · / search · n/N next/prev · g/G top/bottom${actions} · Esc / q close`;
 		result.push(theme.fg("muted", footer));
 
 		// Pad to full height

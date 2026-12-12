@@ -54,6 +54,7 @@ import {
 	TuiMainScreen,
 	type TuiMainScreenRenderState,
 	visibleWidth,
+	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 import { execFileSync, spawn, spawnSync } from "child_process";
@@ -131,6 +132,7 @@ import {
 } from "../../core/session-maintenance.ts";
 import { type SessionEntry, SessionManager, sessionEntryToContextMessages } from "../../core/session-manager.ts";
 import type { FullscreenExitOutput, TuiMode } from "../../core/settings-manager.ts";
+import { stripAnsi } from "../../utils/ansi.ts";
 import { createInteractiveTui, createInteractiveTuiReference } from "./tui-renderer.ts";
 
 export { createInteractiveTui, createInteractiveTuiReference } from "./tui-renderer.ts";
@@ -283,6 +285,15 @@ import { InteractiveThemeController } from "./theme/theme-controller.ts";
 /** Interface for components that can be expanded/collapsed */
 interface Expandable {
 	setExpanded(expanded: boolean): void;
+}
+
+interface LastToolOutput {
+	toolName: string;
+	args: Record<string, unknown>;
+	result: {
+		content?: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+		details?: unknown;
+	};
 }
 
 function isExpandable(obj: unknown): obj is Expandable {
@@ -631,6 +642,9 @@ export class InteractiveMode {
 	}>();
 	private transcriptOverlay: TranscriptOverlayComponent | undefined = undefined;
 	private transcriptOverlayHandle: OverlayHandle | undefined = undefined;
+	private pagerOverlay: TranscriptOverlayComponent | undefined = undefined;
+	private pagerOverlayHandle: OverlayHandle | undefined = undefined;
+	private lastToolOutput: LastToolOutput | undefined = undefined;
 
 	// Extension widgets (components rendered above/below the editor)
 	private extensionWidgetsAbove = new Map<string, Component & { dispose?(): void }>();
@@ -855,11 +869,15 @@ export class InteractiveMode {
 		},
 		skills: ({ arg }) => {
 			this.editor.setText("");
-			this.handleSkillsCommand((arg ?? "").trim());
+			void this.handleSkillsCommand((arg ?? "").trim());
 		},
 		open: ({ arg }) => {
 			this.editor.setText("");
 			void this.handleOpenCommand((arg ?? "").trim());
+		},
+		image: ({ arg }) => {
+			this.editor.setText("");
+			void this.handleImageCommand((arg ?? "").trim());
 		},
 		todos: () => {
 			this.editor.setText("");
@@ -2453,6 +2471,9 @@ export class InteractiveMode {
 		this.streamingComponent = undefined;
 		this.streamingMessage = undefined;
 		this.clearPendingTools();
+		this.lastToolOutput = undefined;
+		if (this.pagerOverlayHandle) this.hideOutputPager();
+		if (this.transcriptOverlayHandle) this.hideTranscriptOverlay();
 		this.turnStartedAt = undefined;
 		this.footer.setTurnTiming(undefined, undefined);
 		this.footer.setActiveTaskCount(0);
@@ -4028,6 +4049,11 @@ export class InteractiveMode {
 			case "tool_execution_end": {
 				this.activityFeed.finish(event.toolCallId);
 				const component = this.pendingTools.get(event.toolCallId);
+				this.lastToolOutput = {
+					toolName: event.toolName,
+					args: component?.getArgs() ?? {},
+					result: event.result,
+				};
 				if (component) {
 					component.updateResult({ ...event.result, isError: event.isError });
 					this.pendingTools.delete(event.toolCallId);
@@ -4050,7 +4076,13 @@ export class InteractiveMode {
 			}
 
 			case "agent_end":
-				if (event.willRetry !== true) this.setTerminalTitleState("idle");
+				if (event.willRetry !== true) {
+					const turnMs = this.turnStartedAt === undefined ? 0 : Date.now() - this.turnStartedAt;
+					if (this.settingsManager.getTurnCompleteBell() && turnMs >= 5000) {
+						this.ui.terminal.write("\x07");
+					}
+					this.setTerminalTitleState("idle");
+				}
 				// Branch commits tool results at turn end — refresh the inline
 				// task board now (mid-turn branch reads were stale/empty).
 				void this.syncTaskPanel();
@@ -5590,6 +5622,7 @@ export class InteractiveMode {
 					quietStartup: this.settingsManager.getQuietStartup(),
 					clearOnShrink: this.settingsManager.getClearOnShrink(),
 					showTerminalProgress: this.settingsManager.getShowTerminalProgress(),
+					turnCompleteBell: this.settingsManager.getTurnCompleteBell(),
 					reducedMotion: this.settingsManager.getReducedMotion(),
 					tuiMode: this.ui.mode,
 					fullscreenExitOutput: this.settingsManager.getFullscreenExitOutput(),
@@ -5775,6 +5808,9 @@ export class InteractiveMode {
 					},
 					onShowTerminalProgressChange: (enabled) => {
 						this.settingsManager.setShowTerminalProgress(enabled);
+					},
+					onTurnCompleteBellChange: (enabled) => {
+						this.settingsManager.setTurnCompleteBell(enabled);
 					},
 					onTuiModeChange: (mode) => {
 						if (!this.switchTuiMode(mode)) {
@@ -7813,30 +7849,273 @@ export class InteractiveMode {
 		});
 	}
 
-	private async handleOpenCommand(arg: string): Promise<void> {
-		let target = arg;
-		if (!target) {
-			for (let i = this.session.messages.length - 1; i >= 0; i--) {
-				const message = this.session.messages[i];
-				if (message.role !== "toolResult") continue;
-				const details = (message as { details?: { fullOutputPath?: unknown } }).details;
-				if (typeof details?.fullOutputPath === "string" && details.fullOutputPath) {
-					target = details.fullOutputPath;
-					break;
-				}
-			}
-		}
-		if (!target) {
-			this.showWarning("No full tool output to open. Use /open <path>.");
+	private async handleImageCommand(arg: string): Promise<void> {
+		const image = this.findLastImage();
+		if (!image) {
+			this.showWarning("No image in this session yet.");
 			return;
 		}
+		const [subcommand, ...rest] = arg.split(/\s+/).filter(Boolean);
+		const extension = extensionForImageMimeType(image.mimeType) ?? "png";
+		const defaultPath = path.join(
+			this.sessionManager.getCwd(),
+			`a-coder-image-${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`,
+		);
+
+		if (!subcommand) {
+			const lines = [
+				`${theme.bold("Last image")}  ${image.mimeType}${image.path ? ` · ${image.path}` : ""}`,
+				theme.fg("dim", "Use /image open, /image save [path], or /image copy."),
+			];
+			this.printInfoBlock(lines.join("\n"));
+			return;
+		}
+
+		if (subcommand === "open") {
+			const target = image.path && fs.existsSync(image.path) ? image.path : this.saveImage(image, defaultPath);
+			if (target) await this.openExternalTarget(target);
+			else this.showError("Could not open the image.");
+			return;
+		}
+
+		if (subcommand === "save") {
+			const requested = rest.join(" ").trim();
+			const target = requested ? path.resolve(this.sessionManager.getCwd(), requested) : defaultPath;
+			const saved = this.saveImage(image, target);
+			if (saved) this.showStatus(`Saved image to ${saved}`);
+			else this.showError(`Could not save the image to ${target}`);
+			return;
+		}
+
+		if (subcommand === "copy") {
+			let target = image.path;
+			if (!target || !fs.existsSync(target)) target = this.saveImage(image, defaultPath) ?? undefined;
+			if (!target) {
+				this.showError("Could not prepare the image path.");
+				return;
+			}
+			try {
+				await copyToClipboard(target);
+				this.showStatus(`Copied image path: ${target}`);
+			} catch (error) {
+				this.showError(`Copy failed: ${error instanceof Error ? error.message : String(error)}`);
+			}
+			return;
+		}
+
+		this.showWarning("Usage: /image [open | save [path] | copy]");
+	}
+
+	private findLastImage(): { data?: string; mimeType: string; path?: string } | undefined {
+		for (let i = this.session.messages.length - 1; i >= 0; i--) {
+			const message = this.session.messages[i];
+			if (message.role !== "toolResult") continue;
+			const image = message.content.find((block): block is ImageContent => block.type === "image");
+			if (!image) continue;
+			let imagePath: string | undefined;
+			if (message.toolName === "read") {
+				for (let j = i - 1; j >= 0; j--) {
+					const previous = this.session.messages[j];
+					if (previous.role !== "assistant") continue;
+					const call = previous.content.find(
+						(block) => block.type === "toolCall" && block.id === message.toolCallId,
+					);
+					if (call?.type === "toolCall" && typeof call.arguments.path === "string") {
+						imagePath = path.isAbsolute(call.arguments.path)
+							? call.arguments.path
+							: path.resolve(this.sessionManager.getCwd(), call.arguments.path);
+						break;
+					}
+				}
+			}
+			return { data: image.data, mimeType: image.mimeType, path: imagePath };
+		}
+		return undefined;
+	}
+
+	private saveImage(image: { data?: string; mimeType: string; path?: string }, target: string): string | undefined {
+		try {
+			fs.mkdirSync(path.dirname(target), { recursive: true });
+			if (image.path && path.resolve(image.path) === path.resolve(target) && fs.existsSync(image.path)) {
+				return target;
+			}
+			if (image.path && fs.existsSync(image.path)) {
+				fs.copyFileSync(image.path, target);
+			} else if (image.data) {
+				fs.writeFileSync(target, Buffer.from(image.data, "base64"));
+			} else {
+				return undefined;
+			}
+			return target;
+		} catch {
+			return undefined;
+		}
+	}
+
+	private async handleOpenCommand(arg: string): Promise<void> {
+		const trimmed = arg.trim();
+		if (trimmed && trimmed !== "external" && trimmed !== "-e") {
+			await this.openExternalTarget(trimmed);
+			return;
+		}
+
+		const artifact = this.getLastToolOutput();
+		if (!artifact) {
+			this.showWarning("No tool output yet. Use /open <path>.");
+			return;
+		}
+
+		if (trimmed) {
+			const target = this.resolveToolArtifactPath(artifact);
+			if (!target) {
+				this.showWarning(`The last ${artifact.toolName} result has no file path to open.`);
+				return;
+			}
+			await this.openExternalTarget(target);
+			return;
+		}
+
+		const target = this.resolveToolArtifactPath(artifact);
+		if (target && this.isImagePath(target)) {
+			await this.openExternalTarget(target);
+			return;
+		}
+
+		const text = target ? this.readPagerFile(target) : this.toolOutputText(artifact);
+		if (!text.trim()) {
+			this.showWarning("The last tool result has no text to show.");
+			return;
+		}
+		this.showOutputPager(`${artifact.toolName} output`, text, target);
+	}
+
+	private getLastToolOutput(): LastToolOutput | undefined {
+		if (this.lastToolOutput) return this.lastToolOutput;
+		for (let i = this.session.messages.length - 1; i >= 0; i--) {
+			const message = this.session.messages[i];
+			if (message.role !== "toolResult") continue;
+			const toolName = (message as { toolName?: unknown }).toolName;
+			if (typeof toolName !== "string") continue;
+			return {
+				toolName,
+				args: {},
+				result: { content: message.content as LastToolOutput["result"]["content"], details: message.details },
+			};
+		}
+		return undefined;
+	}
+
+	private resolveToolArtifactPath(artifact: LastToolOutput): string | undefined {
+		const details = artifact.result.details as { fullOutputPath?: unknown } | undefined;
+		if (typeof details?.fullOutputPath === "string" && details.fullOutputPath) {
+			return details.fullOutputPath;
+		}
+		const argPath = artifact.args.path;
+		if (typeof argPath === "string" && argPath) {
+			return path.isAbsolute(argPath) ? argPath : path.resolve(this.sessionManager.getCwd(), argPath);
+		}
+		return undefined;
+	}
+
+	private toolOutputText(artifact: LastToolOutput): string {
+		return (artifact.result.content ?? [])
+			.filter((block) => block.type === "text" && typeof block.text === "string")
+			.map((block) => block.text as string)
+			.join("\n");
+	}
+
+	private readPagerFile(filePath: string): string {
+		try {
+			const stat = fs.statSync(filePath);
+			if (!stat.isFile()) return "";
+			if (stat.size > 2_000_000) {
+				const fd = fs.openSync(filePath, "r");
+				try {
+					const buffer = Buffer.alloc(2_000_000);
+					const read = fs.readSync(fd, buffer, 0, buffer.length, 0);
+					return `${buffer.subarray(0, read).toString("utf8")}\n\n[truncated: file is ${(stat.size / 1024 / 1024).toFixed(1)} MB; showing the first 2 MB]`;
+				} finally {
+					fs.closeSync(fd);
+				}
+			}
+			return fs.readFileSync(filePath, "utf8");
+		} catch {
+			return "";
+		}
+	}
+
+	private isImagePath(filePath: string): boolean {
+		return /\.(avif|bmp|gif|jpe?g|png|tiff?|webp)$/i.test(filePath);
+	}
+
+	private async openExternalTarget(target: string): Promise<void> {
 		const opened = await this.openPathInExternalEditor(target);
 		if (opened) this.showStatus(`Opened ${target}`);
 		else this.showError(`Could not open ${target}`);
 	}
 
-	/** `/skills` — loaded skills and a conflict report with winner/loser paths. */
-	private handleSkillsCommand(arg: string): void {
+	private showOutputPager(title: string, text: string, sourcePath: string | undefined): void {
+		this.hideTranscriptOverlay();
+		this.hideOutputPager();
+		const width = Math.max(20, this.ui.terminal.columns - 1);
+		const sourceLines = stripAnsi(text).replace(/\r/g, "").split("\n");
+		const maxLines = 20_000;
+		const lines: string[] = [];
+		for (const line of sourceLines.slice(0, maxLines)) {
+			if (line.length === 0) {
+				lines.push("");
+				continue;
+			}
+			lines.push(...wrapTextWithAnsi(theme.fg("toolOutput", line), width));
+		}
+		if (sourceLines.length > maxLines) {
+			lines.push(
+				theme.fg(
+					"warning",
+					`[showing ${maxLines.toLocaleString()} of ${sourceLines.length.toLocaleString()} lines]`,
+				),
+			);
+		}
+
+		this.pagerOverlay = new TranscriptOverlayComponent({
+			tui: this.ui,
+			title,
+			lines,
+			onCopy: (plain) => {
+				void copyToClipboard(plain)
+					.then(() => this.showStatus(`Copied ${plain.length.toLocaleString()} characters`))
+					.catch((error) =>
+						this.showError(`Copy failed: ${error instanceof Error ? error.message : String(error)}`),
+					);
+			},
+			onOpenExternal: sourcePath
+				? () => {
+						this.hideOutputPager();
+						void this.openExternalTarget(sourcePath);
+					}
+				: undefined,
+			onClose: () => this.hideOutputPager(),
+		});
+		this.pagerOverlayHandle = this.ui.showOverlay(this.pagerOverlay, {
+			width: "100%",
+			row: 0,
+			col: 0,
+		});
+		this.ui.setFocus(this.pagerOverlay);
+		this.ui.requestRender();
+	}
+
+	private hideOutputPager(): void {
+		this.pagerOverlay?.dispose();
+		this.pagerOverlayHandle?.hide();
+		this.pagerOverlayHandle = undefined;
+		this.pagerOverlay = undefined;
+		if (!this.transcriptOverlayHandle) this.ui.setFocus(this.editor);
+		this.ui.requestRender();
+	}
+
+	/** `/skills` — loaded skills, conflict actions, and a winner/loser report. */
+	private async handleSkillsCommand(arg: string): Promise<void> {
 		const result = this.session.resourceLoader.getSkills();
 		const sourceInfos = new Map<string, SourceInfo>();
 		for (const skill of result.skills) {
@@ -7853,6 +8132,53 @@ export class InteractiveMode {
 			} else if (diagnostic.type !== "collision") {
 				warnings.push(diagnostic);
 			}
+		}
+
+		const [subcommand, ...rest] = arg.split(/\s+/).filter(Boolean);
+		if (subcommand === "disabled") {
+			const paths = this.settingsManager.getDisabledSkills();
+			const lines = [`${theme.bold("Disabled skills")}  ${theme.fg("dim", `${paths.length} hidden`)}`];
+			if (paths.length === 0) lines.push("", "No skills are disabled.");
+			else for (const entry of paths) lines.push(`  ${entry}`);
+			lines.push("", theme.fg("dim", "Use /skills enable <path> to restore one."));
+			this.printInfoBlock(lines.join("\n"));
+			return;
+		}
+		if (subcommand === "enable") {
+			const target = rest.join(" ").trim();
+			if (!target) {
+				this.showWarning("Usage: /skills enable <path>");
+				return;
+			}
+			this.settingsManager.removeDisabledSkill(target);
+			this.printInfoBlock(
+				`Enabled ${theme.bold(target)}\n${theme.fg("dim", "Run /reload to apply the skill index.")}`,
+			);
+			return;
+		}
+		if (subcommand === "disable" || subcommand === "open") {
+			const skipped = rest[rest.length - 1] === "skipped";
+			const name = (skipped ? rest.slice(0, -1) : rest).join(" ").trim();
+			const list = name ? collisions.get(name) : undefined;
+			const collision = list?.[0]?.collision;
+			if (!collision) {
+				this.showWarning(
+					name
+						? `No conflict named "${name}". Use /skills conflicts to list names.`
+						: `Usage: /skills ${subcommand} <name>${subcommand === "open" ? " [skipped]" : ""}`,
+				);
+				return;
+			}
+			if (subcommand === "open") {
+				const target = skipped ? collision.loserPath : collision.winnerPath;
+				await this.openExternalTarget(target);
+				return;
+			}
+			this.settingsManager.addDisabledSkill(collision.loserPath);
+			this.printInfoBlock(
+				`Disabled ${theme.bold(collision.name)} duplicate\n  ${collision.loserPath}\n${theme.fg("dim", "Run /reload to apply; /skills disabled lists hidden paths.")}`,
+			);
+			return;
 		}
 
 		const filter = arg.startsWith("conflicts")
@@ -7893,7 +8219,7 @@ export class InteractiveMode {
 				"",
 				theme.fg(
 					"dim",
-					"Resolve by renaming or removing the skipped skill directory, then /reload. The winner is the copy the loader uses.",
+					"Resolve: /skills open <name> [skipped] · /skills disable <name> · /skills disabled · then /reload.",
 				),
 			);
 		}

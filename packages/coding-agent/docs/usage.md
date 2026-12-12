@@ -45,6 +45,9 @@ Type `/` in the editor to open command completion. Extensions can register custo
 | `/resume` | Pick from previous sessions |
 | `/search <text>` | Search stored sessions by transcript text, name, or folder; selecting a hit resumes it |
 | `/sessions [archive\|compact]` | Session-store stats; `archive` moves one to `.trash`; `compact [apply]` drops redundant metadata entries |
+| `/skills [conflicts [name]]` | Loaded skills and collisions; `/skills open <name> [skipped]`, `/skills disable <name>`, `/skills disabled`, `/skills enable <path>` |
+| `/open [external\|<path>]` | Page the last full tool output; `external` or a path opens the system editor |
+| `/image [open\|save [path]\|copy]` | Act on the last image: open the original, save it, or copy its path |
 | `/new` | Start a new session |
 | `/name <name>` | Set session display name |
 | `/session` | Show session file, ID, messages, tokens, and cost |

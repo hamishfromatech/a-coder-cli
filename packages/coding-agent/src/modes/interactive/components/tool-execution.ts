@@ -521,7 +521,9 @@ export class ToolExecutionComponent extends Container {
 						);
 						preview.addChild(new BlockImage(bitmap, this.imageWidthCells, this.expanded ? 30 : 12, background));
 						const size = dimensions ? ` · ${dimensions.widthPx}×${dimensions.heightPx}` : "";
-						const hint = this.expanded ? "block preview · expanded" : "block preview · click expands";
+						const hint = this.expanded
+							? "block preview · expanded · /image saves"
+							: "block preview · click expands · /image saves";
 						preview.addChild(new Text(theme.fg("dim", `${img.mimeType}${size} · ${hint}`), 1, 0));
 						imageComponent = preview;
 					} else {
