@@ -24,6 +24,15 @@ import { theme } from "../theme/theme.ts";
 import { isBlinkVisible, subscribeBlink } from "./blink-clock.ts";
 import { BlockImage } from "./block-image.ts";
 
+type ToolBackground = "toolPendingBg" | "toolSuccessBg" | "toolErrorBg";
+
+/** The card's own background, for transparent pixels in a block preview. */
+function cardBackground(token: ToolBackground): readonly [number, number, number] {
+	const ansi = theme.getBgAnsi(token);
+	const rgb = /\x1b\[48;2;(\d+);(\d+);(\d+)m/.exec(ansi);
+	return rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : [0, 0, 0];
+}
+
 export interface ToolExecutionOptions {
 	showImages?: boolean;
 	imageWidthCells?: number;
@@ -504,10 +513,18 @@ export class ToolExecutionComponent extends Container {
 					);
 				} else {
 					const bitmap = this.blockImageBitmaps.get(i);
+					const dimensions = img.data ? getImageDimensions(img.data, img.mimeType) : undefined;
 					if (bitmap) {
-						imageComponent = new BlockImage(bitmap, this.imageWidthCells);
+						const preview = new Container();
+						const background = cardBackground(
+							this.isPartial ? "toolPendingBg" : this.isResultError() ? "toolErrorBg" : "toolSuccessBg",
+						);
+						preview.addChild(new BlockImage(bitmap, this.imageWidthCells, this.expanded ? 30 : 12, background));
+						const size = dimensions ? ` · ${dimensions.widthPx}×${dimensions.heightPx}` : "";
+						const hint = this.expanded ? "block preview · expanded" : "block preview · click expands";
+						preview.addChild(new Text(theme.fg("dim", `${img.mimeType}${size} · ${hint}`), 1, 0));
+						imageComponent = preview;
 					} else {
-						const dimensions = img.data ? getImageDimensions(img.data, img.mimeType) : undefined;
 						imageComponent = new Text(
 							theme.fg("toolOutput", imageFallback(img.mimeType, dimensions ?? undefined)),
 							0,

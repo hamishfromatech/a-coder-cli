@@ -4,6 +4,12 @@
 
 ### Added
 
+- **Startup resources collapse to counts.** Loaded skills, prompts, extensions and themes now render as one-line counts (`[Skills] 490 loaded`) with the full paths behind `ctrl+shift+o`, instead of spelling out every skill name before the composer. Conflict/error diagnostics remain one summary line.
+
+- **Compaction explains why it cannot run and is tunable.** A too-small session now reports its actual context tokens and keep-recent budget instead of “session too small”. `/settings` gains **Keep recent tokens** (5k–32k) beside the compaction controls, and the auto-continue row now applies when changed.
+
+- **Image previews say what they are and expand.** The ANSI block preview now carries `image/png · width×height · block preview · click expands`, and expanding the tool card redraws it up to 30 rows. A model that cannot receive images now reports that the image was read locally and the preview stays in the client.
+
 - **A skill for dissolving mark animations.** `dissolving-dot-mark` packages the mark-breeze reference: a pure dither/flap/dissolve/particle engine, the canvas wrapper with DPR, resize, visibility and reduced-motion handling, a drop-in `MarkDissolve` component, the A-Coder A source and preset, and a tuning/verification guide. It covers web apps and Tauri/Electron shells, including the empty-chat first-message transition and the do-not-replay-on-history rule.
 
 - **Images have a pixel preview on terminals without a graphics protocol.** A terminal that cannot do Kitty or iTerm2 graphics now renders tool-result images as coloured upper-half blocks instead of only `[image: …]`. The preview is decoded with Photon, downsampled to at most 160 pixels and capped at 12 terminal rows, so it stays a thumbnail; screenshots, charts, `read` images and MCP image results all use the same path. Truecolor is used where available, the xterm 256-colour cube on Apple Terminal, and transparent pixels take the tool card's background. Show images still gates the whole path, and the setting now appears on every terminal.

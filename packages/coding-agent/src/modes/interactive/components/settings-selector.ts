@@ -59,6 +59,7 @@ const DEFAULT_PROJECT_TRUST_BY_LABEL = new Map(
 export interface SettingsConfig {
 	autoCompact: boolean;
 	compactionAutoContinue: boolean;
+	compactionKeepRecentTokens: number;
 	defaultModel: string;
 	currentModel?: Model<any>;
 	availableDefaultModels: readonly Model<any>[];
@@ -107,6 +108,7 @@ export interface SettingsConfig {
 export interface SettingsCallbacks {
 	onAutoCompactChange: (enabled: boolean) => void;
 	onCompactionAutoContinueChange: (enabled: boolean) => void;
+	onCompactionKeepRecentTokensChange: (tokens: number) => void;
 	onShowImagesChange: (enabled: boolean) => void;
 	onImageWidthCellsChange: (width: number) => void;
 	onAutoResizeImagesChange: (enabled: boolean) => void;
@@ -575,6 +577,13 @@ export class SettingsSelectorComponent extends Container {
 				values: ["true", "false"],
 			},
 			{
+				id: "compaction-keep-recent",
+				label: "Keep recent tokens",
+				description: "Recent context kept verbatim after compaction; lower values summarize more",
+				currentValue: String(config.compactionKeepRecentTokens),
+				values: ["5000", "8000", "12000", "20000", "32000"],
+			},
+			{
 				id: "steering-mode",
 				label: "Steering mode",
 				description:
@@ -852,15 +861,18 @@ export class SettingsSelectorComponent extends Container {
 		];
 
 		// Graphics-protocol terminals render the image directly; others get the
-		// ANSI block preview, so the toggle applies everywhere.
-		items.splice(1, 0, {
+		// ANSI block preview, so the toggle applies everywhere. Keep the
+		// compaction controls above the image block.
+		const keepRecentIndex = items.findIndex((item) => item.id === "compaction-keep-recent");
+		items.splice(keepRecentIndex + 1, 0, {
 			id: "show-images",
 			label: "Show images",
 			description: "Render images inline, with a pixel preview without graphics support",
 			currentValue: config.showImages ? "true" : "false",
 			values: ["true", "false"],
 		});
-		items.splice(2, 0, {
+		const showImagesIndex = items.findIndex((item) => item.id === "show-images");
+		items.splice(showImagesIndex + 1, 0, {
 			id: "image-width-cells",
 			label: "Image width",
 			description: "Preferred inline image width in terminal cells",
@@ -978,6 +990,12 @@ export class SettingsSelectorComponent extends Container {
 				switch (id) {
 					case "autocompact":
 						callbacks.onAutoCompactChange(newValue === "true");
+						break;
+					case "compaction-auto-continue":
+						callbacks.onCompactionAutoContinueChange(newValue === "true");
+						break;
+					case "compaction-keep-recent":
+						callbacks.onCompactionKeepRecentTokensChange(parseInt(newValue, 10));
 						break;
 					case "show-images":
 						callbacks.onShowImagesChange(newValue === "true");

@@ -3989,7 +3989,10 @@ export class AgentSession {
 				if (lastEntry?.type === "compaction") {
 					throw new Error("Already compacted");
 				}
-				throw new Error("Nothing to compact (session too small)");
+				const contextTokens = estimateContextTokens(this.sessionManager.buildSessionContext().messages).tokens;
+				throw new Error(
+					`Nothing to compact: ${contextTokens.toLocaleString()} context tokens, keep-recent budget ${settings.keepRecentTokens.toLocaleString()}; no older turn is available.`,
+				);
 			}
 
 			let extensionCompaction: CompactionResult | undefined;
