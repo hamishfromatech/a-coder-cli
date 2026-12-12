@@ -5,13 +5,13 @@
 	width: min(540px, 80vw);
 	aspect-ratio: 16 / 10;
 	margin-bottom: 0.5rem;
-	transform: translateY(10px);
+	transform: translateY(52px);
 }
 
 .a-empty-mark--compact {
 	width: min(320px, 68vw);
 	margin-bottom: 0.25rem;
-	transform: translateY(4px);
+	transform: translateY(24px);
 }
 
 .a-empty-copy {
@@ -22,7 +22,7 @@
 
 .a-empty-dissolving .a-empty-copy {
 	opacity: 0;
-	transform: translateY(4px);
+	transform: translateY(24px);
 }
 
 /* The mark's last dots and the hero surface clear on the same clock as the
