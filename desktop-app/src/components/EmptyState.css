@@ -2,14 +2,16 @@
    above the wordmark. The frame is wide so the resting dissolve has particles
    to shed on both sides. */
 .a-empty-mark {
-	width: min(460px, 74vw);
+	width: min(540px, 80vw);
 	aspect-ratio: 16 / 10;
-	margin-bottom: -1.5rem;
+	margin-bottom: 0.5rem;
+	transform: translateY(10px);
 }
 
 .a-empty-mark--compact {
-	width: min(280px, 64vw);
-	margin-bottom: -0.75rem;
+	width: min(320px, 68vw);
+	margin-bottom: 0.25rem;
+	transform: translateY(4px);
 }
 
 .a-empty-copy {

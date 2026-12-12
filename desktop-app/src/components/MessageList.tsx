@@ -406,41 +406,12 @@ function EmptyState({
 						onDissolveEnd={onDissolved}
 					/>
 				</div>
-				<div className="a-empty-copy flex flex-col items-center">
-					{/* The wordmark is the empty state. Drawn as text that is stretched
-					    to the container's exact width, so it always spans the composer
-					    rather than approximating it with a viewport-sized font. */}
-					<svg
-						role="img"
-						aria-label="A-Coder"
-						viewBox="0 0 700 104"
-						className={`mb-3 w-full max-w-[430px] select-none text-pi-text/90 ${
-							compact ? "max-w-[300px]" : ""
-						}`}
-					>
-						<text
-							x="350"
-							y="86"
-							textAnchor="middle"
-							textLength="700"
-							lengthAdjust="spacingAndGlyphs"
-							fill="currentColor"
-							fontSize="112"
-							fontWeight="800"
-							letterSpacing="-2"
-						>
-							A-CODER
-						</text>
-					</svg>
-					<p
-						className={`m-0 text-center leading-normal tracking-tight text-pi-text-muted ${
-							compact ? "max-w-[300px] text-[12px]" : "max-w-md text-[13px]"
-						}`}
-					>
-						Send a task, file, or rough idea. I&rsquo;ll inspect the repo and turn it into the
-						next concrete step.
-					</p>
-				</div>
+				<p
+					className="a-empty-copy m-0 max-w-md text-center text-[13px] leading-normal tracking-tight text-pi-text-muted"
+				>
+					Send a task, file, or rough idea. I&rsquo;ll inspect the repo and turn it into the
+					next concrete step.
+				</p>
 			</div>
 		</div>
 	);
