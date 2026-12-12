@@ -71,6 +71,8 @@ export const SLASH_COMMAND_HANDLER_NAMES = [
 	"debug",
 	"search",
 	"sessions",
+	"skills",
+	"open",
 	"todos",
 	"tasks",
 	"rewind",
@@ -254,6 +256,18 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDefinition> = [
 		args: "optional",
 		handler: "sessions",
 		description: "Session store stats; /sessions archive or /sessions compact [apply]",
+	},
+	{
+		name: "skills",
+		args: "optional",
+		handler: "skills",
+		description: "Loaded skills; /skills conflicts [name] shows collision winners and losers",
+	},
+	{
+		name: "open",
+		args: "optional",
+		handler: "open",
+		description: "Open a path in the external editor; bare /open opens the last full tool output",
 	},
 	{ name: "todos", args: "none", handler: "todos", description: "Show the current task list (from the todo tool)" },
 	{

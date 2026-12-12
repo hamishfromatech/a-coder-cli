@@ -853,6 +853,14 @@ export class InteractiveMode {
 			this.editor.setText("");
 			void this.handleSessionsCommand((arg ?? "").trim());
 		},
+		skills: ({ arg }) => {
+			this.editor.setText("");
+			this.handleSkillsCommand((arg ?? "").trim());
+		},
+		open: ({ arg }) => {
+			this.editor.setText("");
+			void this.handleOpenCommand((arg ?? "").trim());
+		},
 		todos: () => {
 			this.editor.setText("");
 			this.showTodosPanel();
@@ -1464,6 +1472,7 @@ export class InteractiveMode {
 				modelId: this.session.model?.id,
 				permissionMode: this.session.permissionMode,
 				cwd: this.sessionManager.getCwd(),
+				ui: this.ui,
 			});
 
 			// Build startup instructions using keybinding hint helpers
@@ -7802,6 +7811,105 @@ export class InteractiveMode {
 			);
 			return { component: selector, focus: selector };
 		});
+	}
+
+	private async handleOpenCommand(arg: string): Promise<void> {
+		let target = arg;
+		if (!target) {
+			for (let i = this.session.messages.length - 1; i >= 0; i--) {
+				const message = this.session.messages[i];
+				if (message.role !== "toolResult") continue;
+				const details = (message as { details?: { fullOutputPath?: unknown } }).details;
+				if (typeof details?.fullOutputPath === "string" && details.fullOutputPath) {
+					target = details.fullOutputPath;
+					break;
+				}
+			}
+		}
+		if (!target) {
+			this.showWarning("No full tool output to open. Use /open <path>.");
+			return;
+		}
+		const opened = await this.openPathInExternalEditor(target);
+		if (opened) this.showStatus(`Opened ${target}`);
+		else this.showError(`Could not open ${target}`);
+	}
+
+	/** `/skills` — loaded skills and a conflict report with winner/loser paths. */
+	private handleSkillsCommand(arg: string): void {
+		const result = this.session.resourceLoader.getSkills();
+		const sourceInfos = new Map<string, SourceInfo>();
+		for (const skill of result.skills) {
+			if (skill.sourceInfo) sourceInfos.set(skill.filePath, skill.sourceInfo);
+		}
+
+		const collisions = new Map<string, ResourceDiagnostic[]>();
+		const warnings: ResourceDiagnostic[] = [];
+		for (const diagnostic of result.diagnostics) {
+			if (diagnostic.type === "collision" && diagnostic.collision) {
+				const list = collisions.get(diagnostic.collision.name) ?? [];
+				list.push(diagnostic);
+				collisions.set(diagnostic.collision.name, list);
+			} else if (diagnostic.type !== "collision") {
+				warnings.push(diagnostic);
+			}
+		}
+
+		const filter = arg.startsWith("conflicts")
+			? arg.slice("conflicts".length).trim().toLowerCase()
+			: arg.toLowerCase();
+		const names = [...collisions.keys()]
+			.filter((name) => !filter || name.toLowerCase().includes(filter))
+			.sort((a, b) => a.localeCompare(b));
+		const shown = names.slice(0, 25);
+		const parts = [`${result.skills.length} loaded`];
+		if (collisions.size > 0) parts.push(`${collisions.size} name collision${collisions.size === 1 ? "" : "s"}`);
+		if (warnings.length > 0) parts.push(`${warnings.length} warning${warnings.length === 1 ? "" : "s"}`);
+		const lines = [`${theme.bold("Skills")}  ${theme.fg("dim", parts.join(" · "))}`];
+
+		if (shown.length === 0) {
+			lines.push("", filter ? `No conflicts match "${filter}".` : "No skill name conflicts.");
+		} else {
+			lines.push("");
+			for (const name of shown) {
+				const list = collisions.get(name) ?? [];
+				const first = list[0]?.collision;
+				if (!first) continue;
+				lines.push(theme.fg("warning", `"${name}"`));
+				lines.push(
+					`  ${theme.fg("success", "✓")} ${this.formatPathWithSource(first.winnerPath, this.findSourceInfoForPath(first.winnerPath, sourceInfos))}`,
+				);
+				for (const diagnostic of list) {
+					if (!diagnostic.collision) continue;
+					lines.push(
+						`  ${theme.fg("warning", "✗")} ${this.formatPathWithSource(diagnostic.collision.loserPath, this.findSourceInfoForPath(diagnostic.collision.loserPath, sourceInfos))} ${theme.fg("dim", "(skipped)")}`,
+					);
+				}
+			}
+			if (names.length > shown.length) {
+				lines.push(theme.fg("dim", `+${names.length - shown.length} more; /skills conflicts <name>`));
+			}
+			lines.push(
+				"",
+				theme.fg(
+					"dim",
+					"Resolve by renaming or removing the skipped skill directory, then /reload. The winner is the copy the loader uses.",
+				),
+			);
+		}
+
+		if (warnings.length > 0) {
+			lines.push("", theme.fg("warning", "Warnings"));
+			for (const warning of warnings.slice(0, 5)) {
+				const where = warning.path
+					? `${this.formatPathWithSource(warning.path, this.findSourceInfoForPath(warning.path, sourceInfos))}: `
+					: "";
+				lines.push(`  ${where}${warning.message}`);
+			}
+			if (warnings.length > 5) lines.push(theme.fg("dim", `+${warnings.length - 5} more`));
+		}
+
+		this.printInfoBlock(lines.join("\n"));
 	}
 
 	/** `/sessions` — store stats; archive/compact maintenance. */

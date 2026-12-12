@@ -4,6 +4,12 @@
 
 ### Added
 
+- **The welcome banner is the dissolving A.** The block-letter `A-CODER CLI` wordmark is gone; the banner now draws the A-Coder A with accent half blocks, revealed left-to-right on startup and settled under reduced motion.
+
+- **`/skills conflicts` shows winners and losers.** The command reports loaded skill count, collisions and warnings; `/skills conflicts [name]` lists the winning path and each skipped copy so a duplicate skill can be renamed or removed, then `/reload`. The welcome/startup line stays a count.
+
+- **`/open` opens the last full tool output.** A bare `/open` resolves the most recent bash result's `fullOutputPath`; `/open <path>` opens any file or directory in the external editor.
+
 - **Startup resources collapse to counts.** Loaded skills, prompts, extensions and themes now render as one-line counts (`[Skills] 490 loaded`) with the full paths behind `ctrl+shift+o`, instead of spelling out every skill name before the composer. Conflict/error diagnostics remain one summary line.
 
 - **Compaction explains why it cannot run and is tunable.** A too-small session now reports its actual context tokens and keep-recent budget instead of “session too small”. `/settings` gains **Keep recent tokens** (5k–32k) beside the compaction controls, and the auto-continue row now applies when changed.

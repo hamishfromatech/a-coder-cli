@@ -2,8 +2,7 @@
  * Welcome banner — the startup hero shown once at the top of the session.
  *
  * Mirrors easy-agent's WelcomeBanner layout, adapted to pi-mono's pi-tui:
- * - ASCII art wordmark with a vertical accent gradient (truecolor only;
- *   falls back to solid accent in 256-color mode)
+ * - The A-Coder A, sampled to half blocks and revealed left-to-right on startup
  * - Subtitle line (tagline + version)
  * - Info block: model, permission mode, cwd
  * - Getting-started tips
@@ -12,17 +11,17 @@
 
 import os from "node:os";
 import path from "node:path";
-import type { Component } from "@earendil-works/pi-tui";
-import { getCapabilities } from "@earendil-works/pi-tui";
+import { type Component, isReducedMotion, type TUI } from "@earendil-works/pi-tui";
 import type { PermissionMode } from "../../../core/settings-manager.ts";
 import { theme } from "../theme/theme.ts";
-import { ASCII_LOGO_STACKED, ASCII_LOGO_WIDE } from "./ascii-logo.ts";
+import { A_LOGO_MASK } from "./ascii-logo.ts";
 
 export interface WelcomeBannerOptions {
 	version: string;
 	modelId: string | undefined;
 	permissionMode: PermissionMode;
 	cwd: string;
+	ui?: TUI;
 }
 
 /** Collapse the home prefix to `~` so the cwd line stays short. */
@@ -31,26 +30,6 @@ function prettyCwd(cwd: string): string {
 	if (cwd === home) return "~";
 	if (cwd.startsWith(home + path.sep)) return `~${cwd.slice(home.length)}`;
 	return cwd;
-}
-
-/** Parse R;G;B from a truecolor ANSI fg code, or undefined if not truecolor. */
-function parseRgbFromAnsi(ansi: string): [number, number, number] | undefined {
-	const m = ansi.match(/\x1b\[38;2;(\d+);(\d+);(\d+)m/);
-	if (!m) return undefined;
-	return [Number(m[1]), Number(m[2]), Number(m[3])];
-}
-
-/** Interpolate between two RGB colors. t=0 → from, t=1 → to. */
-function lerpRgb(from: [number, number, number], to: [number, number, number], t: number): [number, number, number] {
-	return [
-		Math.round(from[0] + (to[0] - from[0]) * t),
-		Math.round(from[1] + (to[1] - from[1]) * t),
-		Math.round(from[2] + (to[2] - from[2]) * t),
-	];
-}
-
-function rgbAnsi(rgb: [number, number, number]): string {
-	return `\x1b[38;2;${rgb[0]};${rgb[1]};${rgb[2]}m`;
 }
 
 /** Permission mode display: symbol + label + theme color. */
@@ -72,12 +51,35 @@ export class WelcomeBannerComponent implements Component {
 	private modelId: string | undefined;
 	private permissionMode: PermissionMode;
 	private cwd: string;
+	private ui: TUI | undefined;
+	private revealProgress: number;
+	private revealTimer: NodeJS.Timeout | undefined;
 
 	constructor(opts: WelcomeBannerOptions) {
 		this.version = opts.version;
 		this.modelId = opts.modelId;
 		this.permissionMode = opts.permissionMode;
 		this.cwd = opts.cwd;
+		this.ui = opts.ui;
+		this.revealProgress = isReducedMotion() || !opts.ui ? 1 : 0;
+		if (this.revealProgress < 1 && opts.ui) {
+			this.revealTimer = setInterval(() => {
+				this.revealProgress = Math.min(1, this.revealProgress + 0.032);
+				opts.ui?.requestRender();
+				if (this.revealProgress >= 1) this.stopReveal();
+			}, 38);
+		}
+	}
+
+	private stopReveal(): void {
+		if (this.revealTimer) {
+			clearInterval(this.revealTimer);
+			this.revealTimer = undefined;
+		}
+	}
+
+	dispose(): void {
+		this.stopReveal();
 	}
 
 	invalidate(): void {
@@ -89,37 +91,43 @@ export class WelcomeBannerComponent implements Component {
 		this.modelId = modelId;
 	}
 
+	/** Reveal the A from a ragged left-to-right edge at startup. */
+	private renderMark(innerWidth: number): string[] {
+		const mask = A_LOGO_MASK;
+		const cols = mask[0]?.length ?? 0;
+		if (cols === 0) return [];
+		const rows = Math.floor(mask.length / 2);
+		const pad = " ".repeat(Math.max(0, Math.floor((innerWidth - cols) / 2)));
+		const accent = theme.getFgAnsi("accent");
+		const lines: string[] = [];
+		const revealAt = (x: number, y: number): number => {
+			const noise = (((x * 374761393 + y * 668265263) >>> 0) % 1000) / 1000;
+			return (x / cols) * 0.68 + noise * 0.32;
+		};
+		for (let row = 0; row < rows; row++) {
+			let line = "";
+			for (let col = 0; col < cols; col++) {
+				const top = mask[row * 2]?.[col] === "#" && revealAt(col, row * 2) <= this.revealProgress;
+				const bottom = mask[row * 2 + 1]?.[col] === "#" && revealAt(col, row * 2 + 1) <= this.revealProgress;
+				line += top && bottom ? "█" : top ? "▀" : bottom ? "▄" : " ";
+			}
+			lines.push(`${pad}${accent}${line}\x1b[39m`);
+		}
+		return lines;
+	}
+
 	render(width: number): string[] {
 		const innerWidth = Math.max(1, width - 4); // border (2) + padding (2)
 		const lines: string[] = [];
 
-		// === Logo with vertical gradient ===
-		// Pick the single-line wordmark when it fits the bordered box, else the
-		// two-row stack. Overhead = round border (2) + padding (1*2) = 4 cols.
-		const logo = width - 4 >= 78 ? ASCII_LOGO_WIDE : ASCII_LOGO_STACKED;
-
-		const accentAnsi = theme.getFgAnsi("accent");
-		const accentRgb = parseRgbFromAnsi(accentAnsi);
-		const caps = getCapabilities();
-		const canGradient = accentRgb !== undefined && caps.trueColor;
-
-		// Gradient: accent → a lighter version of accent (lifted 25% toward white).
-		const fromRgb: [number, number, number] = accentRgb ?? [0, 0, 0];
-		const toRgb: [number, number, number] = canGradient ? lerpRgb(fromRgb, [255, 255, 255], 0.25) : fromRgb;
-
-		for (let i = 0; i < logo.length; i++) {
-			const row = logo[i] ?? "";
-			if (canGradient) {
-				const t = logo.length <= 1 ? 0 : i / (logo.length - 1);
-				const rgb = lerpRgb(fromRgb, toRgb, t);
-				lines.push(`${rgbAnsi(rgb)}${row}\x1b[39m`);
-			} else {
-				lines.push(`${accentAnsi}${row}\x1b[39m`);
-			}
-		}
+		// === The A ===
+		// The desktop mark, sampled to half blocks and revealed left-to-right on
+		// startup. The mask is two pixel rows per terminal row.
+		const mark = this.renderMark(innerWidth);
+		lines.push(...mark);
+		lines.push("");
 
 		// === Subtitle ===
-		lines.push("");
 		lines.push(`${theme.fg("muted", "Terminal-native coding agent  ")}${theme.fg("accent", `v${this.version}`)}`);
 
 		// === Info block ===
