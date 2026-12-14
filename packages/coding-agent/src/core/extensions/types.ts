@@ -727,6 +727,15 @@ export interface SessionInfoChangedEvent {
 	name: string | undefined;
 }
 
+/** Fired when the active agent mode changes (via `/mode`, RPC, or SDK). */
+export interface AgentModeChangedEvent {
+	type: "agent_mode_changed";
+	/** Mode name now active. */
+	name: string;
+	/** Mode prompt variables in effect, e.g. { level: "beginner" }. */
+	variables: Record<string, string>;
+}
+
 /** Fired before switching to another session (can be cancelled) */
 export interface SessionBeforeSwitchEvent {
 	type: "session_before_switch";
@@ -807,6 +816,7 @@ export interface SessionTreeEvent {
 export type SessionEvent =
 	| SessionStartEvent
 	| SessionInfoChangedEvent
+	| AgentModeChangedEvent
 	| SessionBeforeSwitchEvent
 	| SessionBeforeForkEvent
 	| SessionBeforeCompactEvent
@@ -1358,6 +1368,7 @@ export interface ExtensionAPI {
 	on(event: "resources_discover", handler: ExtensionHandler<ResourcesDiscoverEvent, ResourcesDiscoverResult>): void;
 	on(event: "session_start", handler: ExtensionHandler<SessionStartEvent>): void;
 	on(event: "session_info_changed", handler: ExtensionHandler<SessionInfoChangedEvent>): void;
+	on(event: "agent_mode_changed", handler: ExtensionHandler<AgentModeChangedEvent>): void;
 	on(
 		event: "session_before_switch",
 		handler: ExtensionHandler<SessionBeforeSwitchEvent, SessionBeforeSwitchResult>,

@@ -12,7 +12,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
  * - Also opens on keyboard focus, so it is not mouse-only.
  */
 
-export type TipPlacement = "control" | "toolbar" | "row";
+export type TipPlacement = "control" | "toolbar" | "toolbar-end" | "row";
 
 const OPEN_DELAY_MS = 200;
 const WARM_REOPEN_MS = 300;
@@ -22,6 +22,9 @@ let lastHideAt = 0;
 const PLACEMENT: Record<TipPlacement, string> = {
 	control: "bottom-full left-1/2 mb-1.5 -translate-x-1/2",
 	toolbar: "top-full left-1/2 mt-1.5 -translate-x-1/2",
+	// Anchored to the right edge, for toolbar buttons that sit against the
+	// sidebar's inner edge. Centred tooltips would clip on the drawer.
+	"toolbar-end": "top-full right-0 mt-1.5",
 	row: "left-full top-1/2 ml-2 -translate-y-1/2",
 };
 

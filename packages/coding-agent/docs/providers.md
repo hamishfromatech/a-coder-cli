@@ -103,6 +103,7 @@ pi
 | Inception Labs | `INCEPTION_API_KEY` | `inception` |
 | Baseten | `BASETEN_API_KEY` | `baseten` |
 | OpenAdapter | `OPENADAPTER_API_KEY` | `openadapter` |
+| Amaara Cloud | `AMAARA_API_KEY` | `amaara` |
 | Radius gateway | configured via the Radius login flow | `radius` |
 
 Reference for environment variables and `auth.json` keys: [`const envMap`](https://github.com/earendil-works/pi-mono/blob/main/packages/ai/src/env-api-keys.ts) in [`packages/ai/src/env-api-keys.ts`](https://github.com/earendil-works/pi-mono/blob/main/packages/ai/src/env-api-keys.ts).
@@ -196,6 +197,10 @@ Seven built-in entries talk to OpenAI-compatible servers on your own machine wit
 | SGLang | `http://localhost:30000/v1` | `SGLANG_BASE_URL` | `localProviders.sglangBaseUrl` |
 
 For llama.cpp, the engine also reads `/props` to detect the loaded context window, vision modality, tool support, and whether the chat template accepts `reasoning_effort`, `enable_thinking`, or a `thinking` switch. Thinking controls appear automatically when supported, and `/llama` shows the live server state.
+
+### Ollama Cloud usage
+
+`/usage [24h|7d|30d] [models]` (interactive) and `a-coder-cli usage [--range 24h|7d|30d] [--by-model] [--json]` report account-wide request, token and cost totals plus the remaining session/weekly allowance (or included credit balance) from `GET https://ollama.com/api/usage` and `GET https://ollama.com/api/balance`. The desktop Account section shows the same card for a signed-in Ollama Cloud account, and `get_cloud_usage` exposes it over RPC. These endpoints use the normal `OLLAMA_API_KEY`.
 
 Start a server (`vllm serve <model>`, `sglang.launch_server`, `lmstudio`, ...) and the models appear in `/model` within two minutes, or run `/login <provider>` to set a custom base URL (no key needed) and refresh immediately. The desktop Settings "Local models" section edits the same `localProviders.*` settings. Model IDs match the server's served names, for example `--model "vllm/meta-llama/Llama-3.1-8B-Instruct"`.
 

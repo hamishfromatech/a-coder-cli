@@ -789,6 +789,37 @@ export class AgentSessionRuntime {
 	}
 
 	/**
+	 * Rewind the active branch to just before a user message, in place.
+	 *
+	 * Retry and edit-from-here mean "say that again from this point", not "start
+	 * a new session". `fork()` writes a new session file (correct for an explicit
+	 * duplicate/branch); this moves the leaf inside the current file instead:
+	 * same session id, same path, same tree. The next entry appends as a sibling
+	 * of the rewound message, so the abandoned branch stays in the tree.
+	 *
+	 * Re-emits `session_start` so clients refetch the transcript against the
+	 * moved leaf (the same channel a fork uses to invalidate the view).
+	 */
+	async rewindToEntry(entryId: string): Promise<{ text: string }> {
+		if (this.session.isStreaming) {
+			throw new Error("Wait for the current turn to finish before rewinding.");
+		}
+		const entry = this.session.sessionManager.getEntry(entryId);
+		if (!entry || entry.type !== "message" || entry.message.role !== "user") {
+			throw new Error("Only a user message can be rewound to");
+		}
+		const originalText = extractUserMessageText(entry.message.content);
+		const result = await this.session.navigateTree(entryId, {});
+		if (result.cancelled) {
+			throw new Error("Rewind was cancelled");
+		}
+		// Same session file: tell clients the transcript changed under them so
+		// the view reloads against the moved leaf rather than the old branch.
+		this.session.emitSessionStartEvent({ type: "session_start", reason: "reload" });
+		return { text: result.editorText ?? originalText };
+	}
+
+	/**
 	 * Import a session JSONL file and switch runtime state to the imported session.
 	 *
 	 * @returns `{ cancelled: true }` when cancelled by `session_before_switch`, otherwise `{ cancelled: false }`.

@@ -402,6 +402,7 @@ function readWorkspaceVersions(root) {
 function changelogPaths(root) {
 	return [
 		...PUBLISH_PACKAGES.map((directory) => `${directory}/CHANGELOG.md`),
+		"packages/durable/CHANGELOG.md",
 		"packages/cloud/CHANGELOG.md",
 		"packages/orchestrator/CHANGELOG.md",
 		"desktop-app/src/CHANGELOG.md",

@@ -195,9 +195,6 @@ describe("computer tool conformance against a fake cua-driver MCP server", () =>
 	});
 
 	afterEach(async () => {
-		// Wait for the fake driver's teardown (end_session round-trip + transport
-		// close) before deleting its temp dir; a child still appending to callLog
-		// makes rmSync fail with ENOTEMPTY on slow CI filesystems.
 		await resetComputerToolState();
 		delete process.env.A_CODER_CUA_DRIVER_CMD;
 		if (SAVED_ENV !== undefined) {
@@ -206,8 +203,8 @@ describe("computer tool conformance against a fake cua-driver MCP server", () =>
 		fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 	});
 
-	afterAll(() => {
-		resetComputerToolState();
+	afterAll(async () => {
+		await resetComputerToolState();
 	});
 
 	function readCalls(): Array<{ name: string; args: Record<string, unknown> }> {

@@ -54,6 +54,7 @@ import {
 	TuiMainScreen,
 	type TuiMainScreenRenderState,
 	visibleWidth,
+	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 import { execFileSync, spawn, spawnSync } from "child_process";
@@ -72,6 +73,7 @@ import {
 	getWorkspaceMemoryPath,
 	VERSION,
 } from "../../config.ts";
+import { listAgentModes, loadAgentModes } from "../../core/agent-modes.ts";
 import {
 	type AgentSession,
 	type AgentSessionEvent,
@@ -80,6 +82,7 @@ import {
 } from "../../core/agent-session.ts";
 import { type AgentSessionRuntime, SessionImportFileNotFoundError } from "../../core/agent-session-runtime.ts";
 import { captureCliInstall, captureCliSessionEnd } from "../../core/analytics.ts";
+import { formatCloudUsage, parseCloudUsageArgs } from "../../core/cloud-usage.ts";
 import { DEFAULT_THINKING_LEVEL } from "../../core/defaults.ts";
 import type {
 	AutocompleteProviderFactory,
@@ -102,9 +105,11 @@ import {
 	KEYLESS_LOCAL_PROVIDER_ENV,
 	KEYLESS_LOCAL_PROVIDERS,
 } from "../../core/local-providers.ts";
-import { reconnectMcpServer } from "../../core/mcp/inline-extension.ts";
-import { clearMcpOAuth, startMcpOAuthFlow } from "../../core/mcp/oauth.ts";
+import type { McpAppCatalogEntry } from "../../core/mcp/builtin-app-servers.ts";
+import { firstClassToolPrefix, reconnectMcpServer } from "../../core/mcp/inline-extension.ts";
+import { clearMcpOAuth, getMcpOAuthCredentialState, startMcpOAuthFlow } from "../../core/mcp/oauth.ts";
 import { getMcpServerStates } from "../../core/mcp/status-store.ts";
+import type { McpServerConfig } from "../../core/mcp/types.ts";
 import { createCompactionSummaryMessage } from "../../core/messages.ts";
 import { defaultModelPerProvider, findExactModelReferenceMatch, resolveModelScope } from "../../core/model-resolver.ts";
 import {
@@ -127,6 +132,7 @@ import {
 } from "../../core/session-maintenance.ts";
 import { type SessionEntry, SessionManager, sessionEntryToContextMessages } from "../../core/session-manager.ts";
 import type { FullscreenExitOutput, TuiMode } from "../../core/settings-manager.ts";
+import { stripAnsi } from "../../utils/ansi.ts";
 import { createInteractiveTui, createInteractiveTuiReference } from "./tui-renderer.ts";
 
 export { createInteractiveTui, createInteractiveTuiReference } from "./tui-renderer.ts";
@@ -167,7 +173,6 @@ import { copyToClipboard, readClipboardFilePaths, readClipboardText } from "../.
 import { extensionForImageMimeType, readClipboardImage } from "../../utils/clipboard-image.ts";
 import { parseGitUrl } from "../../utils/git.ts";
 import { openBrowser } from "../../utils/open-browser.ts";
-import { getCwdRelativePath } from "../../utils/paths.ts";
 import { getPiUserAgent } from "../../utils/pi-user-agent.ts";
 import { killProcessTree, killTrackedDetachedChildren } from "../../utils/shell.ts";
 import { ensureTool } from "../../utils/tools-manager.ts";
@@ -201,6 +206,18 @@ import { HistorySearchComponent } from "./components/history-search.ts";
 import { formatKeyText, keyDisplayText, keyHint, keyText, rawKeyHint } from "./components/keybinding-hints.ts";
 import { pickLoadingVerb } from "./components/loading-verbs.ts";
 import { LoginDialogComponent } from "./components/login-dialog.ts";
+import {
+	McpCatalogComponent,
+	McpMenuComponent,
+	type McpMenuServer,
+	type McpServerAction,
+	McpServerFormComponent,
+	type McpServerFormValues,
+	McpServerMenuComponent,
+	type McpServerWithSource,
+	McpToolsComponent,
+	splitArgs,
+} from "./components/mcp-menu.ts";
 import {
 	buildMemoryItems,
 	MEMORY_NEW_FILE_TEMPLATE,
@@ -268,6 +285,15 @@ import { InteractiveThemeController } from "./theme/theme-controller.ts";
 /** Interface for components that can be expanded/collapsed */
 interface Expandable {
 	setExpanded(expanded: boolean): void;
+}
+
+interface LastToolOutput {
+	toolName: string;
+	args: Record<string, unknown>;
+	result: {
+		content?: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
+		details?: unknown;
+	};
 }
 
 function isExpandable(obj: unknown): obj is Expandable {
@@ -616,6 +642,9 @@ export class InteractiveMode {
 	}>();
 	private transcriptOverlay: TranscriptOverlayComponent | undefined = undefined;
 	private transcriptOverlayHandle: OverlayHandle | undefined = undefined;
+	private pagerOverlay: TranscriptOverlayComponent | undefined = undefined;
+	private pagerOverlayHandle: OverlayHandle | undefined = undefined;
+	private lastToolOutput: LastToolOutput | undefined = undefined;
 
 	// Extension widgets (components rendered above/below the editor)
 	private extensionWidgetsAbove = new Map<string, Component & { dispose?(): void }>();
@@ -680,6 +709,10 @@ export class InteractiveMode {
 			this.handleOutputStyleCommand(arg?.trim() || undefined);
 			this.editor.setText("");
 		},
+		mode: async ({ arg }) => {
+			this.editor.setText("");
+			await this.handleModeCommand(arg?.trim() || undefined);
+		},
 		theme: () => {
 			this.showThemeSelector();
 			this.editor.setText("");
@@ -723,6 +756,10 @@ export class InteractiveMode {
 		context: () => {
 			this.handleContextCommand();
 			this.editor.setText("");
+		},
+		usage: async ({ arg }) => {
+			this.editor.setText("");
+			await this.handleUsageCommand(arg?.trim());
 		},
 		diff: ({ arg, rawText }) => {
 			const raw = (arg ?? "").trim();
@@ -829,6 +866,18 @@ export class InteractiveMode {
 		sessions: ({ arg }) => {
 			this.editor.setText("");
 			void this.handleSessionsCommand((arg ?? "").trim());
+		},
+		skills: ({ arg }) => {
+			this.editor.setText("");
+			void this.handleSkillsCommand((arg ?? "").trim());
+		},
+		open: ({ arg }) => {
+			this.editor.setText("");
+			void this.handleOpenCommand((arg ?? "").trim());
+		},
+		image: ({ arg }) => {
+			this.editor.setText("");
+			void this.handleImageCommand((arg ?? "").trim());
 		},
 		todos: () => {
 			this.editor.setText("");
@@ -1441,6 +1490,7 @@ export class InteractiveMode {
 				modelId: this.session.model?.id,
 				permissionMode: this.session.permissionMode,
 				cwd: this.sessionManager.getCwd(),
+				ui: this.ui,
 			});
 
 			// Build startup instructions using keybinding hint helpers
@@ -1788,17 +1838,6 @@ export class InteractiveMode {
 		return result;
 	}
 
-	private formatContextPath(p: string): string {
-		const cwd = path.resolve(this.sessionManager.getCwd());
-		const absolutePath = path.isAbsolute(p) ? path.resolve(p) : path.resolve(cwd, p);
-		const relativePath = getCwdRelativePath(absolutePath, cwd);
-		if (relativePath !== undefined) {
-			return relativePath;
-		}
-
-		return this.formatDisplayPath(absolutePath);
-	}
-
 	private getStartupExpansionState(): boolean {
 		return this.options.verbose || this.toolOutputExpanded;
 	}
@@ -1833,115 +1872,6 @@ export class InteractiveMode {
 		}
 
 		return this.formatDisplayPath(fullPath);
-	}
-
-	private getCompactPathLabel(resourcePath: string, sourceInfo?: SourceInfo): string {
-		const shortPath = this.getShortPath(resourcePath, sourceInfo);
-		const normalizedPath = shortPath.replace(/\\/g, "/");
-		const segments = normalizedPath.split("/").filter((segment) => segment.length > 0 && segment !== "~");
-		if (segments.length > 0) {
-			return segments[segments.length - 1]!;
-		}
-		return shortPath;
-	}
-
-	private getCompactPackageSourceLabel(sourceInfo?: SourceInfo): string {
-		const source = sourceInfo?.source ?? "";
-		if (source.startsWith("npm:")) {
-			return source.slice("npm:".length) || source;
-		}
-
-		const gitSource = parseGitUrl(source);
-		if (gitSource) {
-			return gitSource.path || source;
-		}
-
-		return source;
-	}
-
-	private getCompactExtensionLabel(resourcePath: string, sourceInfo?: SourceInfo): string {
-		if (!this.isPackageSource(sourceInfo)) {
-			return this.getCompactPathLabel(resourcePath, sourceInfo);
-		}
-
-		const sourceLabel = this.getCompactPackageSourceLabel(sourceInfo);
-		if (!sourceLabel) {
-			return this.getCompactPathLabel(resourcePath, sourceInfo);
-		}
-
-		const shortPath = this.getShortPath(resourcePath, sourceInfo).replace(/\\/g, "/");
-		const packagePath = shortPath.startsWith("extensions/") ? shortPath.slice("extensions/".length) : shortPath;
-		const parsedPath = path.posix.parse(packagePath);
-
-		if (parsedPath.name === "index") {
-			return !parsedPath.dir || parsedPath.dir === "." ? sourceLabel : `${sourceLabel}:${parsedPath.dir}`;
-		}
-
-		return `${sourceLabel}:${packagePath}`;
-	}
-
-	private getCompactDisplayPathSegments(resourcePath: string): string[] {
-		return this.formatDisplayPath(resourcePath)
-			.replace(/\\/g, "/")
-			.split("/")
-			.filter((segment) => segment.length > 0 && segment !== "~");
-	}
-
-	private getCompactNonPackageExtensionLabel(
-		resourcePath: string,
-		index: number,
-		allPaths: Array<{ path: string; segments: string[] }>,
-	): string {
-		const segments = allPaths[index]?.segments;
-		if (!segments || segments.length === 0) {
-			return this.getCompactPathLabel(resourcePath);
-		}
-
-		for (let segmentCount = 1; segmentCount <= segments.length; segmentCount += 1) {
-			const candidate = segments.slice(-segmentCount).join("/");
-			const isUnique = allPaths.every((item, itemIndex) => {
-				if (itemIndex === index) {
-					return true;
-				}
-				return item.segments.slice(-segmentCount).join("/") !== candidate;
-			});
-
-			if (isUnique) {
-				return candidate;
-			}
-		}
-
-		return segments.join("/");
-	}
-
-	private getCompactExtensionLabels(extensions: Array<{ path: string; sourceInfo?: SourceInfo }>): string[] {
-		const nonPackageExtensions = extensions
-			.map((extension) => {
-				const segments = this.getCompactDisplayPathSegments(extension.path);
-				const lastSegment = segments[segments.length - 1];
-				if (segments.length > 1 && (lastSegment === "index.ts" || lastSegment === "index.js")) {
-					segments.pop();
-				}
-				return {
-					path: extension.path,
-					sourceInfo: extension.sourceInfo,
-					segments,
-				};
-			})
-			.filter((extension) => !this.isPackageSource(extension.sourceInfo));
-
-		return extensions.map((extension) => {
-			if (this.isPackageSource(extension.sourceInfo)) {
-				return this.getCompactExtensionLabel(extension.path, extension.sourceInfo);
-			}
-
-			const nonPackageIndex = nonPackageExtensions.findIndex((item) => item.path === extension.path);
-			if (nonPackageIndex === -1) {
-				return this.getCompactPathLabel(extension.path, extension.sourceInfo);
-			}
-
-			return this.getCompactNonPackageExtensionLabel(extension.path, nonPackageIndex, nonPackageExtensions);
-		});
 	}
 
 	private getDisplaySourceInfo(sourceInfo?: SourceInfo): {
@@ -2195,13 +2125,6 @@ export class InteractiveMode {
 		}
 
 		const sectionHeader = (name: string, color: ThemeColor = "mdHeading") => theme.fg(color, `[${name}]`);
-		const formatCompactList = (items: string[], options?: { sort?: boolean }): string => {
-			const labels = items.map((item) => item.trim()).filter((item) => item.length > 0);
-			if (options?.sort !== false) {
-				labels.sort((a, b) => a.localeCompare(b));
-			}
-			return theme.fg("dim", `  ${labels.join(", ")}`);
-		};
 		const addLoadedSection = (
 			name: string,
 			collapsedBody: string,
@@ -2257,11 +2180,7 @@ export class InteractiveMode {
 				const contextList = contextFiles
 					.map((f) => theme.fg("dim", `  ${this.formatDisplayPath(f.path)}`))
 					.join("\n");
-				const contextCompactList = formatCompactList(
-					contextFiles.map((contextFile) => this.formatContextPath(contextFile.path)),
-					{ sort: false },
-				);
-				addLoadedSection("Context", contextCompactList, contextList);
+				addLoadedSection("Context", theme.fg("dim", `  ${contextFiles.length} loaded`), contextList);
 			}
 
 			const skills = skillsResult.skills;
@@ -2273,8 +2192,7 @@ export class InteractiveMode {
 					formatPath: (item) => this.formatDisplayPath(item.path),
 					formatPackagePath: (item) => this.getShortPath(item.path, item.sourceInfo),
 				});
-				const skillCompactList = formatCompactList(skills.map((skill) => skill.name));
-				addLoadedSection("Skills", skillCompactList, skillList);
+				addLoadedSection("Skills", theme.fg("dim", `  ${skills.length} loaded`), skillList);
 			}
 
 			const templates = this.session.promptTemplates;
@@ -2293,8 +2211,7 @@ export class InteractiveMode {
 						return template ? `/${template.name}` : this.formatDisplayPath(item.path);
 					},
 				});
-				const promptCompactList = formatCompactList(templates.map((template) => `/${template.name}`));
-				addLoadedSection("Prompts", promptCompactList, templateList);
+				addLoadedSection("Prompts", theme.fg("dim", `  ${templates.length} loaded`), templateList);
 			}
 
 			if (extensions.length > 0) {
@@ -2304,8 +2221,7 @@ export class InteractiveMode {
 					formatPackagePath: (item) =>
 						this.formatExtensionDisplayPath(this.getShortPath(item.path, item.sourceInfo)),
 				});
-				const extensionCompactList = formatCompactList(this.getCompactExtensionLabels(extensions));
-				addLoadedSection("Extensions", extensionCompactList, extList, "mdHeading");
+				addLoadedSection("Extensions", theme.fg("dim", `  ${extensions.length} loaded`), extList, "mdHeading");
 			}
 
 			// Show loaded themes (excluding built-in)
@@ -2322,13 +2238,7 @@ export class InteractiveMode {
 					formatPath: (item) => this.formatDisplayPath(item.path),
 					formatPackagePath: (item) => this.getShortPath(item.path, item.sourceInfo),
 				});
-				const themeCompactList = formatCompactList(
-					customThemes.map(
-						(loadedTheme) =>
-							loadedTheme.name ?? this.getCompactPathLabel(loadedTheme.sourcePath!, loadedTheme.sourceInfo),
-					),
-				);
-				addLoadedSection("Themes", themeCompactList, themeList);
+				addLoadedSection("Themes", theme.fg("dim", `  ${customThemes.length} loaded`), themeList);
 			}
 		}
 
@@ -2561,6 +2471,9 @@ export class InteractiveMode {
 		this.streamingComponent = undefined;
 		this.streamingMessage = undefined;
 		this.clearPendingTools();
+		this.lastToolOutput = undefined;
+		if (this.pagerOverlayHandle) this.hideOutputPager();
+		if (this.transcriptOverlayHandle) this.hideTranscriptOverlay();
 		this.turnStartedAt = undefined;
 		this.footer.setTurnTiming(undefined, undefined);
 		this.footer.setActiveTaskCount(0);
@@ -4136,6 +4049,11 @@ export class InteractiveMode {
 			case "tool_execution_end": {
 				this.activityFeed.finish(event.toolCallId);
 				const component = this.pendingTools.get(event.toolCallId);
+				this.lastToolOutput = {
+					toolName: event.toolName,
+					args: component?.getArgs() ?? {},
+					result: event.result,
+				};
 				if (component) {
 					component.updateResult({ ...event.result, isError: event.isError });
 					this.pendingTools.delete(event.toolCallId);
@@ -4158,7 +4076,13 @@ export class InteractiveMode {
 			}
 
 			case "agent_end":
-				if (event.willRetry !== true) this.setTerminalTitleState("idle");
+				if (event.willRetry !== true) {
+					const turnMs = this.turnStartedAt === undefined ? 0 : Date.now() - this.turnStartedAt;
+					if (this.settingsManager.getTurnCompleteBell() && turnMs >= 5000) {
+						this.ui.terminal.write("\x07");
+					}
+					this.setTerminalTitleState("idle");
+				}
 				// Branch commits tool results at turn end — refresh the inline
 				// task board now (mid-turn branch reads were stale/empty).
 				void this.syncTaskPanel();
@@ -4199,6 +4123,14 @@ export class InteractiveMode {
 					this.session.abortCompaction();
 				};
 				this.showStatusIndicator(new CompactionStatusIndicator(this.ui, event.reason));
+				this.ui.requestRender();
+				break;
+			}
+
+			case "compaction_progress": {
+				if (this.activeStatusIndicator instanceof CompactionStatusIndicator) {
+					this.activeStatusIndicator.setProgress(event.phase);
+				}
 				this.ui.requestRender();
 				break;
 			}
@@ -5652,6 +5584,7 @@ export class InteractiveMode {
 				{
 					autoCompact: this.session.autoCompactionEnabled,
 					compactionAutoContinue: this.session.compactionAutoContinue,
+					compactionKeepRecentTokens: this.settingsManager.getCompactionKeepRecentTokens(this.session.model),
 					defaultModel,
 					currentModel: this.session.model,
 					availableDefaultModels: this.session.modelRegistry.getAvailable(),
@@ -5689,6 +5622,7 @@ export class InteractiveMode {
 					quietStartup: this.settingsManager.getQuietStartup(),
 					clearOnShrink: this.settingsManager.getClearOnShrink(),
 					showTerminalProgress: this.settingsManager.getShowTerminalProgress(),
+					turnCompleteBell: this.settingsManager.getTurnCompleteBell(),
 					reducedMotion: this.settingsManager.getReducedMotion(),
 					tuiMode: this.ui.mode,
 					fullscreenExitOutput: this.settingsManager.getFullscreenExitOutput(),
@@ -5704,6 +5638,9 @@ export class InteractiveMode {
 					},
 					onCompactionAutoContinueChange: (enabled) => {
 						this.session.setCompactionAutoContinue(enabled);
+					},
+					onCompactionKeepRecentTokensChange: (tokens) => {
+						this.settingsManager.setCompactionKeepRecentTokens(tokens);
 					},
 					onShowImagesChange: (enabled) => {
 						this.settingsManager.setShowImages(enabled);
@@ -5871,6 +5808,9 @@ export class InteractiveMode {
 					},
 					onShowTerminalProgressChange: (enabled) => {
 						this.settingsManager.setShowTerminalProgress(enabled);
+					},
+					onTurnCompleteBellChange: (enabled) => {
+						this.settingsManager.setTurnCompleteBell(enabled);
 					},
 					onTuiModeChange: (mode) => {
 						if (!this.switchTuiMode(mode)) {
@@ -6206,6 +6146,51 @@ export class InteractiveMode {
 				? `Output style: ${styleName} — ${style.description}`
 				: `Output style: default`,
 		);
+	}
+
+	private async handleModeCommand(arg: string | undefined): Promise<void> {
+		// Re-scan disk so newly added custom modes show up without a full /reload.
+		loadAgentModes({ cwd: this.session.cwd, projectTrusted: this.session.settingsManager.isProjectTrusted() });
+		const modes = listAgentModes();
+
+		if (arg) {
+			const [name, level] = arg.split(/\s+/);
+			if (!name) return;
+			if (level && !this.isModeLevel(level)) {
+				this.showStatus(`Unknown level "${level}". Use beginner, intermediate or advanced.`);
+				return;
+			}
+			this.applyAgentMode(name, level);
+			return;
+		}
+
+		const labels = modes.map((mode) => `${mode.name} — ${mode.description}`);
+		const choice = await this.showExtensionSelector(`Agent mode (active: ${this.session.agentModeName})`, labels);
+		if (!choice) {
+			this.ui.requestRender();
+			return;
+		}
+		const selected = modes.find((mode) => choice.startsWith(`${mode.name} —`));
+		if (selected) this.applyAgentMode(selected.name);
+		this.ui.requestRender();
+	}
+
+	private isModeLevel(value: string): value is "beginner" | "intermediate" | "advanced" {
+		return value === "beginner" || value === "intermediate" || value === "advanced";
+	}
+
+	private applyAgentMode(name: string, level?: string): void {
+		const variables = level && this.isModeLevel(level) ? { level } : undefined;
+		if (!this.session.setAgentMode(name, variables, { persist: true, recordInSession: true })) {
+			const available = listAgentModes()
+				.map((mode) => mode.name)
+				.join(", ");
+			this.showStatus(`Unknown mode "${name}". Available: ${available}`);
+			return;
+		}
+		const active = this.session.agentModeName;
+		const levelLabel = level ? ` (${level})` : "";
+		this.showStatus(`Mode: ${active}${levelLabel}`);
 	}
 
 	private showPermissionRulesSelector(): void {
@@ -7864,6 +7849,395 @@ export class InteractiveMode {
 		});
 	}
 
+	private async handleImageCommand(arg: string): Promise<void> {
+		const image = this.findLastImage();
+		if (!image) {
+			this.showWarning("No image in this session yet.");
+			return;
+		}
+		const [subcommand, ...rest] = arg.split(/\s+/).filter(Boolean);
+		const extension = extensionForImageMimeType(image.mimeType) ?? "png";
+		const defaultPath = path.join(
+			this.sessionManager.getCwd(),
+			`a-coder-image-${new Date().toISOString().replace(/[:.]/g, "-")}.${extension}`,
+		);
+
+		if (!subcommand) {
+			const lines = [
+				`${theme.bold("Last image")}  ${image.mimeType}${image.path ? ` · ${image.path}` : ""}`,
+				theme.fg("dim", "Use /image open, /image save [path], or /image copy."),
+			];
+			this.printInfoBlock(lines.join("\n"));
+			return;
+		}
+
+		if (subcommand === "open") {
+			const target = image.path && fs.existsSync(image.path) ? image.path : this.saveImage(image, defaultPath);
+			if (target) await this.openExternalTarget(target);
+			else this.showError("Could not open the image.");
+			return;
+		}
+
+		if (subcommand === "save") {
+			const requested = rest.join(" ").trim();
+			const target = requested ? path.resolve(this.sessionManager.getCwd(), requested) : defaultPath;
+			const saved = this.saveImage(image, target);
+			if (saved) this.showStatus(`Saved image to ${saved}`);
+			else this.showError(`Could not save the image to ${target}`);
+			return;
+		}
+
+		if (subcommand === "copy") {
+			let target = image.path;
+			if (!target || !fs.existsSync(target)) target = this.saveImage(image, defaultPath) ?? undefined;
+			if (!target) {
+				this.showError("Could not prepare the image path.");
+				return;
+			}
+			try {
+				await copyToClipboard(target);
+				this.showStatus(`Copied image path: ${target}`);
+			} catch (error) {
+				this.showError(`Copy failed: ${error instanceof Error ? error.message : String(error)}`);
+			}
+			return;
+		}
+
+		this.showWarning("Usage: /image [open | save [path] | copy]");
+	}
+
+	private findLastImage(): { data?: string; mimeType: string; path?: string } | undefined {
+		for (let i = this.session.messages.length - 1; i >= 0; i--) {
+			const message = this.session.messages[i];
+			if (message.role !== "toolResult") continue;
+			const image = message.content.find((block): block is ImageContent => block.type === "image");
+			if (!image) continue;
+			let imagePath: string | undefined;
+			if (message.toolName === "read") {
+				for (let j = i - 1; j >= 0; j--) {
+					const previous = this.session.messages[j];
+					if (previous.role !== "assistant") continue;
+					const call = previous.content.find(
+						(block) => block.type === "toolCall" && block.id === message.toolCallId,
+					);
+					if (call?.type === "toolCall" && typeof call.arguments.path === "string") {
+						imagePath = path.isAbsolute(call.arguments.path)
+							? call.arguments.path
+							: path.resolve(this.sessionManager.getCwd(), call.arguments.path);
+						break;
+					}
+				}
+			}
+			return { data: image.data, mimeType: image.mimeType, path: imagePath };
+		}
+		return undefined;
+	}
+
+	private saveImage(image: { data?: string; mimeType: string; path?: string }, target: string): string | undefined {
+		try {
+			fs.mkdirSync(path.dirname(target), { recursive: true });
+			if (image.path && path.resolve(image.path) === path.resolve(target) && fs.existsSync(image.path)) {
+				return target;
+			}
+			if (image.path && fs.existsSync(image.path)) {
+				fs.copyFileSync(image.path, target);
+			} else if (image.data) {
+				fs.writeFileSync(target, Buffer.from(image.data, "base64"));
+			} else {
+				return undefined;
+			}
+			return target;
+		} catch {
+			return undefined;
+		}
+	}
+
+	private async handleOpenCommand(arg: string): Promise<void> {
+		const trimmed = arg.trim();
+		if (trimmed && trimmed !== "external" && trimmed !== "-e") {
+			await this.openExternalTarget(trimmed);
+			return;
+		}
+
+		const artifact = this.getLastToolOutput();
+		if (!artifact) {
+			this.showWarning("No tool output yet. Use /open <path>.");
+			return;
+		}
+
+		if (trimmed) {
+			const target = this.resolveToolArtifactPath(artifact);
+			if (!target) {
+				this.showWarning(`The last ${artifact.toolName} result has no file path to open.`);
+				return;
+			}
+			await this.openExternalTarget(target);
+			return;
+		}
+
+		const target = this.resolveToolArtifactPath(artifact);
+		if (target && this.isImagePath(target)) {
+			await this.openExternalTarget(target);
+			return;
+		}
+
+		const text = target ? this.readPagerFile(target) : this.toolOutputText(artifact);
+		if (!text.trim()) {
+			this.showWarning("The last tool result has no text to show.");
+			return;
+		}
+		this.showOutputPager(`${artifact.toolName} output`, text, target);
+	}
+
+	private getLastToolOutput(): LastToolOutput | undefined {
+		if (this.lastToolOutput) return this.lastToolOutput;
+		for (let i = this.session.messages.length - 1; i >= 0; i--) {
+			const message = this.session.messages[i];
+			if (message.role !== "toolResult") continue;
+			const toolName = (message as { toolName?: unknown }).toolName;
+			if (typeof toolName !== "string") continue;
+			return {
+				toolName,
+				args: {},
+				result: { content: message.content as LastToolOutput["result"]["content"], details: message.details },
+			};
+		}
+		return undefined;
+	}
+
+	private resolveToolArtifactPath(artifact: LastToolOutput): string | undefined {
+		const details = artifact.result.details as { fullOutputPath?: unknown } | undefined;
+		if (typeof details?.fullOutputPath === "string" && details.fullOutputPath) {
+			return details.fullOutputPath;
+		}
+		const argPath = artifact.args.path;
+		if (typeof argPath === "string" && argPath) {
+			return path.isAbsolute(argPath) ? argPath : path.resolve(this.sessionManager.getCwd(), argPath);
+		}
+		return undefined;
+	}
+
+	private toolOutputText(artifact: LastToolOutput): string {
+		return (artifact.result.content ?? [])
+			.filter((block) => block.type === "text" && typeof block.text === "string")
+			.map((block) => block.text as string)
+			.join("\n");
+	}
+
+	private readPagerFile(filePath: string): string {
+		try {
+			const stat = fs.statSync(filePath);
+			if (!stat.isFile()) return "";
+			if (stat.size > 2_000_000) {
+				const fd = fs.openSync(filePath, "r");
+				try {
+					const buffer = Buffer.alloc(2_000_000);
+					const read = fs.readSync(fd, buffer, 0, buffer.length, 0);
+					return `${buffer.subarray(0, read).toString("utf8")}\n\n[truncated: file is ${(stat.size / 1024 / 1024).toFixed(1)} MB; showing the first 2 MB]`;
+				} finally {
+					fs.closeSync(fd);
+				}
+			}
+			return fs.readFileSync(filePath, "utf8");
+		} catch {
+			return "";
+		}
+	}
+
+	private isImagePath(filePath: string): boolean {
+		return /\.(avif|bmp|gif|jpe?g|png|tiff?|webp)$/i.test(filePath);
+	}
+
+	private async openExternalTarget(target: string): Promise<void> {
+		const opened = await this.openPathInExternalEditor(target);
+		if (opened) this.showStatus(`Opened ${target}`);
+		else this.showError(`Could not open ${target}`);
+	}
+
+	private showOutputPager(title: string, text: string, sourcePath: string | undefined): void {
+		this.hideTranscriptOverlay();
+		this.hideOutputPager();
+		const width = Math.max(20, this.ui.terminal.columns - 1);
+		const sourceLines = stripAnsi(text).replace(/\r/g, "").split("\n");
+		const maxLines = 20_000;
+		const lines: string[] = [];
+		for (const line of sourceLines.slice(0, maxLines)) {
+			if (line.length === 0) {
+				lines.push("");
+				continue;
+			}
+			lines.push(...wrapTextWithAnsi(theme.fg("toolOutput", line), width));
+		}
+		if (sourceLines.length > maxLines) {
+			lines.push(
+				theme.fg(
+					"warning",
+					`[showing ${maxLines.toLocaleString()} of ${sourceLines.length.toLocaleString()} lines]`,
+				),
+			);
+		}
+
+		this.pagerOverlay = new TranscriptOverlayComponent({
+			tui: this.ui,
+			title,
+			lines,
+			onCopy: (plain) => {
+				void copyToClipboard(plain)
+					.then(() => this.showStatus(`Copied ${plain.length.toLocaleString()} characters`))
+					.catch((error) =>
+						this.showError(`Copy failed: ${error instanceof Error ? error.message : String(error)}`),
+					);
+			},
+			onOpenExternal: sourcePath
+				? () => {
+						this.hideOutputPager();
+						void this.openExternalTarget(sourcePath);
+					}
+				: undefined,
+			onClose: () => this.hideOutputPager(),
+		});
+		this.pagerOverlayHandle = this.ui.showOverlay(this.pagerOverlay, {
+			width: "100%",
+			row: 0,
+			col: 0,
+		});
+		this.ui.setFocus(this.pagerOverlay);
+		this.ui.requestRender();
+	}
+
+	private hideOutputPager(): void {
+		this.pagerOverlay?.dispose();
+		this.pagerOverlayHandle?.hide();
+		this.pagerOverlayHandle = undefined;
+		this.pagerOverlay = undefined;
+		if (!this.transcriptOverlayHandle) this.ui.setFocus(this.editor);
+		this.ui.requestRender();
+	}
+
+	/** `/skills` — loaded skills, conflict actions, and a winner/loser report. */
+	private async handleSkillsCommand(arg: string): Promise<void> {
+		const result = this.session.resourceLoader.getSkills();
+		const sourceInfos = new Map<string, SourceInfo>();
+		for (const skill of result.skills) {
+			if (skill.sourceInfo) sourceInfos.set(skill.filePath, skill.sourceInfo);
+		}
+
+		const collisions = new Map<string, ResourceDiagnostic[]>();
+		const warnings: ResourceDiagnostic[] = [];
+		for (const diagnostic of result.diagnostics) {
+			if (diagnostic.type === "collision" && diagnostic.collision) {
+				const list = collisions.get(diagnostic.collision.name) ?? [];
+				list.push(diagnostic);
+				collisions.set(diagnostic.collision.name, list);
+			} else if (diagnostic.type !== "collision") {
+				warnings.push(diagnostic);
+			}
+		}
+
+		const [subcommand, ...rest] = arg.split(/\s+/).filter(Boolean);
+		if (subcommand === "disabled") {
+			const paths = this.settingsManager.getDisabledSkills();
+			const lines = [`${theme.bold("Disabled skills")}  ${theme.fg("dim", `${paths.length} hidden`)}`];
+			if (paths.length === 0) lines.push("", "No skills are disabled.");
+			else for (const entry of paths) lines.push(`  ${entry}`);
+			lines.push("", theme.fg("dim", "Use /skills enable <path> to restore one."));
+			this.printInfoBlock(lines.join("\n"));
+			return;
+		}
+		if (subcommand === "enable") {
+			const target = rest.join(" ").trim();
+			if (!target) {
+				this.showWarning("Usage: /skills enable <path>");
+				return;
+			}
+			this.settingsManager.removeDisabledSkill(target);
+			this.printInfoBlock(
+				`Enabled ${theme.bold(target)}\n${theme.fg("dim", "Run /reload to apply the skill index.")}`,
+			);
+			return;
+		}
+		if (subcommand === "disable" || subcommand === "open") {
+			const skipped = rest[rest.length - 1] === "skipped";
+			const name = (skipped ? rest.slice(0, -1) : rest).join(" ").trim();
+			const list = name ? collisions.get(name) : undefined;
+			const collision = list?.[0]?.collision;
+			if (!collision) {
+				this.showWarning(
+					name
+						? `No conflict named "${name}". Use /skills conflicts to list names.`
+						: `Usage: /skills ${subcommand} <name>${subcommand === "open" ? " [skipped]" : ""}`,
+				);
+				return;
+			}
+			if (subcommand === "open") {
+				const target = skipped ? collision.loserPath : collision.winnerPath;
+				await this.openExternalTarget(target);
+				return;
+			}
+			this.settingsManager.addDisabledSkill(collision.loserPath);
+			this.printInfoBlock(
+				`Disabled ${theme.bold(collision.name)} duplicate\n  ${collision.loserPath}\n${theme.fg("dim", "Run /reload to apply; /skills disabled lists hidden paths.")}`,
+			);
+			return;
+		}
+
+		const filter = arg.startsWith("conflicts")
+			? arg.slice("conflicts".length).trim().toLowerCase()
+			: arg.toLowerCase();
+		const names = [...collisions.keys()]
+			.filter((name) => !filter || name.toLowerCase().includes(filter))
+			.sort((a, b) => a.localeCompare(b));
+		const shown = names.slice(0, 25);
+		const parts = [`${result.skills.length} loaded`];
+		if (collisions.size > 0) parts.push(`${collisions.size} name collision${collisions.size === 1 ? "" : "s"}`);
+		if (warnings.length > 0) parts.push(`${warnings.length} warning${warnings.length === 1 ? "" : "s"}`);
+		const lines = [`${theme.bold("Skills")}  ${theme.fg("dim", parts.join(" · "))}`];
+
+		if (shown.length === 0) {
+			lines.push("", filter ? `No conflicts match "${filter}".` : "No skill name conflicts.");
+		} else {
+			lines.push("");
+			for (const name of shown) {
+				const list = collisions.get(name) ?? [];
+				const first = list[0]?.collision;
+				if (!first) continue;
+				lines.push(theme.fg("warning", `"${name}"`));
+				lines.push(
+					`  ${theme.fg("success", "✓")} ${this.formatPathWithSource(first.winnerPath, this.findSourceInfoForPath(first.winnerPath, sourceInfos))}`,
+				);
+				for (const diagnostic of list) {
+					if (!diagnostic.collision) continue;
+					lines.push(
+						`  ${theme.fg("warning", "✗")} ${this.formatPathWithSource(diagnostic.collision.loserPath, this.findSourceInfoForPath(diagnostic.collision.loserPath, sourceInfos))} ${theme.fg("dim", "(skipped)")}`,
+					);
+				}
+			}
+			if (names.length > shown.length) {
+				lines.push(theme.fg("dim", `+${names.length - shown.length} more; /skills conflicts <name>`));
+			}
+			lines.push(
+				"",
+				theme.fg(
+					"dim",
+					"Resolve: /skills open <name> [skipped] · /skills disable <name> · /skills disabled · then /reload.",
+				),
+			);
+		}
+
+		if (warnings.length > 0) {
+			lines.push("", theme.fg("warning", "Warnings"));
+			for (const warning of warnings.slice(0, 5)) {
+				const where = warning.path
+					? `${this.formatPathWithSource(warning.path, this.findSourceInfoForPath(warning.path, sourceInfos))}: `
+					: "";
+				lines.push(`  ${where}${warning.message}`);
+			}
+			if (warnings.length > 5) lines.push(theme.fg("dim", `+${warnings.length - 5} more`));
+		}
+
+		this.printInfoBlock(lines.join("\n"));
+	}
+
 	/** `/sessions` — store stats; archive/compact maintenance. */
 	private async handleSessionsCommand(arg: string): Promise<void> {
 		if (arg === "compact" || arg === "compact apply") {
@@ -7997,48 +8371,355 @@ export class InteractiveMode {
 					? `Reconnected ${name ?? "MCP servers"}.`
 					: `Reconnect failed${name ? ` for ${name}` : ""}: ${result.error ?? "unknown error"}`,
 			);
-			// Fall through so the refreshed state is visible immediately.
+			this.showMcpMenu();
+			return;
 		}
-		const states = getMcpServerStates();
-		let body = `${theme.bold("MCP Servers")}\n\n`;
-		if (states.length === 0) {
-			body += theme.fg("dim", "No MCP servers configured.");
-		} else {
-			for (const state of states) {
-				let marker: string;
-				let line: string;
-				switch (state.status) {
-					case "ok":
-						marker = theme.fg("success", "✓");
-						line =
-							(state.source === "project" ? `${state.name} ${theme.fg("dim", "(project)")}` : `${state.name}`) +
-							(state.toolCount !== undefined ? theme.fg("dim", ` · ${state.toolCount} tools`) : "");
-						break;
-					case "connecting":
-						marker = theme.fg("dim", "…");
-						line = `${state.name} ${theme.fg("dim", "(connecting)")}`;
-						break;
-					case "disabled":
-						marker = theme.fg("dim", "⊘");
-						line = `${state.name} ${theme.fg("dim", `(disabled${state.source === "project" ? ", project" : ""})`)}`;
-						break;
-					default: {
-						marker = state.authRequired ? theme.fg("warning", "🔑") : theme.fg("warning", "⚠");
-						const scope = state.source === "project" ? theme.fg("dim", " (project)") : "";
-						line = state.authRequired
-							? `${state.name}${scope}${theme.fg("warning", " · sign-in required")}`
-							: `${state.name}${scope}${theme.fg("warning", state.error ? `: ${state.error}` : "")}`;
-						break;
-					}
-				}
-				body += `${marker} ${line}\n`;
-			}
-			body += `\n${theme.fg("dim", "Connect: /mcp connect <server>  ·  Disconnect: /mcp disconnect <server>  ·  Reconnect: /mcp reconnect [server]")}`;
-		}
+		this.showMcpMenu();
+	}
 
-		this.chatContainer.addChild(new Spacer(1));
-		this.chatContainer.addChild(new Text(body, 1, 0));
-		this.ui.requestRender();
+	/** Snapshot for the menu: configured servers joined with live connection state. */
+	private getMcpMenuServers(): McpMenuServer[] {
+		const states = new Map(getMcpServerStates().map((state) => [state.name, state]));
+		const tools = this.session.getAllTools();
+		return this.settingsManager.getMcpServers().map((config) => {
+			const prefix = firstClassToolPrefix(config.name);
+			return {
+				config: config as McpServerWithSource,
+				state: states.get(config.name),
+				toolCount: tools.filter((tool) => tool.name.startsWith(prefix)).length,
+				credentialState: getMcpOAuthCredentialState(config.name),
+			};
+		});
+	}
+
+	private showMcpMenu(): void {
+		const servers = this.getMcpMenuServers();
+		this.showSelector((done) => {
+			const component = new McpMenuComponent(servers, {
+				onOpenServer: (server) => {
+					done();
+					this.showMcpServerMenu(server);
+				},
+				onAdd: () => {
+					done();
+					this.showMcpServerForm("add");
+				},
+				onCatalog: () => {
+					done();
+					this.showMcpCatalog();
+				},
+				onSettings: () => {
+					done();
+					void this.openMcpSettings();
+				},
+				onReconnectAll: () => {
+					done();
+					void this.reconnectAllMcp();
+				},
+				onCancel: () => {
+					done();
+					this.ui.requestRender();
+				},
+			});
+			return { component, focus: component };
+		});
+	}
+
+	private showMcpServerMenu(server: McpMenuServer): void {
+		// Re-read so status, tool count and OAuth state reflect the last action.
+		const fresh = this.getMcpMenuServers().find((entry) => entry.config.name === server.config.name) ?? server;
+		this.showSelector((done) => {
+			const component = new McpServerMenuComponent(
+				fresh,
+				(action) => {
+					done();
+					void this.handleMcpServerAction(fresh, action);
+				},
+				() => {
+					done();
+					this.showMcpMenu();
+				},
+			);
+			return { component, focus: component };
+		});
+	}
+
+	private showMcpTools(server: McpMenuServer): void {
+		const tools = this.session.getAllTools();
+		this.showSelector((done) => {
+			const component = new McpToolsComponent(server, tools, () => {
+				done();
+				this.showMcpServerMenu(server);
+			});
+			return { component, focus: component };
+		});
+	}
+
+	private showMcpCatalog(): void {
+		const installed = new Set(this.settingsManager.getMcpServers().map((server) => server.name));
+		this.showSelector((done) => {
+			const component = new McpCatalogComponent(
+				installed,
+				(entry) => {
+					done();
+					void this.addMcpCatalogEntry(entry);
+				},
+				() => {
+					done();
+					this.showMcpMenu();
+				},
+			);
+			return { component, focus: component };
+		});
+	}
+
+	private showMcpServerForm(
+		mode: "add" | "edit",
+		server?: McpMenuServer,
+		initial?: Partial<McpServerFormValues>,
+		error?: string,
+	): void {
+		const values: Partial<McpServerFormValues> | undefined =
+			initial ??
+			(server
+				? {
+						name: server.config.name,
+						transport: server.config.transport,
+						commandOrUrl: server.config.commandOrUrl,
+						argsText: server.config.args?.join(" ") ?? "",
+						description: server.config.description ?? "",
+						enabled: !server.config.disabled,
+						oauth: Boolean(server.config.oauth),
+						scope: server.config.source === "project" ? "project" : "global",
+					}
+				: undefined);
+		this.showSelector((done) => {
+			const component = new McpServerFormComponent({
+				mode,
+				initial: values,
+				canUseProject: this.settingsManager.isProjectTrusted(),
+				initialError: error,
+				onSubmit: (formValues) => {
+					done();
+					void this.saveMcpServerForm(mode, server, formValues);
+				},
+				onCancel: () => {
+					done();
+					this.showMcpMenu();
+				},
+			});
+			return { component, focus: component };
+		});
+	}
+
+	/** Build a settings entry from the form, preserving advanced fields on edit. */
+	private buildMcpServerConfig(values: McpServerFormValues, base?: McpServerConfig): McpServerConfig {
+		const { source: _source, ...rest } = (base ?? {}) as McpServerWithSource;
+		const config: McpServerConfig = {
+			...rest,
+			name: values.name.trim(),
+			transport: values.transport,
+			commandOrUrl: values.commandOrUrl.trim(),
+		};
+		const description = values.description.trim();
+		if (description) config.description = description;
+		else delete config.description;
+		if (values.transport === "stdio") {
+			const args = splitArgs(values.argsText);
+			if (args.length > 0) config.args = args;
+			else delete config.args;
+			delete config.headers;
+			delete config.oauth;
+		} else {
+			// args/env/cwd belong to a stdio process; keeping them on an HTTP entry
+			// would only confuse the next edit.
+			delete config.args;
+			delete config.env;
+			delete config.cwd;
+			if (values.oauth) config.oauth = true;
+			else delete config.oauth;
+		}
+		if (values.enabled) delete config.disabled;
+		else config.disabled = true;
+		return config;
+	}
+
+	private async saveMcpServerForm(
+		mode: "add" | "edit",
+		server: McpMenuServer | undefined,
+		values: McpServerFormValues,
+	): Promise<void> {
+		if (this.session.isStreaming) {
+			this.showError("Wait for the current turn to finish before changing MCP servers.");
+			this.showMcpMenu();
+			return;
+		}
+		const name = values.name.trim();
+		if (mode === "add" && this.settingsManager.getMcpServers().some((entry) => entry.name === name)) {
+			this.showMcpServerForm("add", undefined, { ...values, name }, `An MCP server named "${name}" already exists.`);
+			return;
+		}
+		const scope = mode === "edit" ? (server?.config.source ?? "global") : values.scope;
+		const source =
+			scope === "project" ? this.settingsManager.getProjectMcpServers() : this.settingsManager.getGlobalMcpServers();
+		let next: McpServerConfig[];
+		if (mode === "add") {
+			next = [...source, this.buildMcpServerConfig(values)];
+		} else {
+			const index = source.findIndex((entry) => entry.name === server?.config.name);
+			if (index === -1) {
+				this.showError(`Could not find ${server?.config.name ?? "the server"} in ${scope} settings.`);
+				this.showMcpMenu();
+				return;
+			}
+			next = [...source];
+			next[index] = this.buildMcpServerConfig(values, source[index]);
+		}
+		try {
+			this.persistMcpServers(scope, next);
+		} catch (error) {
+			this.showError(`Could not save MCP settings: ${error instanceof Error ? error.message : String(error)}`);
+			this.showMcpMenu();
+			return;
+		}
+		await this.reloadMcpServers(`${mode === "add" ? "Added" : "Updated"} ${name}.`);
+		this.showMcpMenu();
+	}
+
+	private persistMcpServers(scope: "global" | "project", servers: McpServerConfig[]): void {
+		if (scope === "project") this.settingsManager.setProjectMcpServers(servers);
+		else this.settingsManager.setMcpServers(servers);
+	}
+
+	private async reloadMcpServers(message: string): Promise<void> {
+		this.showStatus("Reloading MCP servers…");
+		try {
+			await this.session.reload();
+			this.clearStatusIndicator();
+			this.printInfoBlock(message);
+		} catch (error) {
+			this.clearStatusIndicator();
+			this.showError(`Saved, but the reload failed: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+
+	private async handleMcpServerAction(server: McpMenuServer, action: McpServerAction): Promise<void> {
+		const name = server.config.name;
+		if (action === "back") {
+			this.showMcpMenu();
+			return;
+		}
+		if (action === "tools") {
+			this.showMcpTools(server);
+			return;
+		}
+		if (action === "signin") {
+			await this.handleMcpConnect(name);
+			this.showMcpMenu();
+			return;
+		}
+		if (action === "signout") {
+			await this.handleMcpDisconnect(name);
+			this.showMcpMenu();
+			return;
+		}
+		if (action === "reconnect") {
+			this.showStatus(`Reconnecting ${name}…`);
+			const result = await reconnectMcpServer(name);
+			this.clearStatusIndicator();
+			this.printInfoBlock(
+				result.ok ? `Reconnected ${name}.` : `Reconnect failed for ${name}: ${result.error ?? "unknown error"}`,
+			);
+			this.showMcpServerMenu(server);
+			return;
+		}
+		if (action === "edit") {
+			this.showMcpServerForm("edit", server);
+			return;
+		}
+		if (this.session.isStreaming) {
+			this.showError("Wait for the current turn to finish before changing MCP servers.");
+			this.showMcpMenu();
+			return;
+		}
+		const scope = server.config.source === "project" ? "project" : "global";
+		const source =
+			scope === "project" ? this.settingsManager.getProjectMcpServers() : this.settingsManager.getGlobalMcpServers();
+		if (action === "enable" || action === "disable") {
+			const next = source.map((entry) => {
+				if (entry.name !== name) return entry;
+				const copy = { ...entry };
+				if (action === "disable") copy.disabled = true;
+				else delete copy.disabled;
+				return copy;
+			});
+			try {
+				this.persistMcpServers(scope, next);
+			} catch (error) {
+				this.showError(`Could not save MCP settings: ${error instanceof Error ? error.message : String(error)}`);
+				this.showMcpMenu();
+				return;
+			}
+			await this.reloadMcpServers(`${action === "enable" ? "Enabled" : "Disabled"} ${name}.`);
+			this.showMcpMenu();
+			return;
+		}
+		if (action === "remove") {
+			const next = source.filter((entry) => entry.name !== name);
+			try {
+				this.persistMcpServers(scope, next);
+			} catch (error) {
+				this.showError(`Could not save MCP settings: ${error instanceof Error ? error.message : String(error)}`);
+				this.showMcpMenu();
+				return;
+			}
+			await this.reloadMcpServers(`Removed ${name}.`);
+			this.showMcpMenu();
+		}
+	}
+
+	private async addMcpCatalogEntry(entry: McpAppCatalogEntry): Promise<void> {
+		if (this.session.isStreaming) {
+			this.showError("Wait for the current turn to finish before adding MCP servers.");
+			this.showMcpMenu();
+			return;
+		}
+		if (this.settingsManager.getMcpServers().some((server) => server.name === entry.name)) {
+			this.showError(`${entry.title} is already configured.`);
+			this.showMcpCatalog();
+			return;
+		}
+		const next = [...this.settingsManager.getGlobalMcpServers(), { ...entry.config, disabled: false }];
+		try {
+			this.settingsManager.setMcpServers(next);
+		} catch (error) {
+			this.showError(`Could not save MCP settings: ${error instanceof Error ? error.message : String(error)}`);
+			this.showMcpMenu();
+			return;
+		}
+		await this.reloadMcpServers(`Added ${entry.title}.`);
+		this.showMcpMenu();
+	}
+
+	private async reconnectAllMcp(): Promise<void> {
+		this.showStatus("Reconnecting MCP servers…");
+		const result = await reconnectMcpServer();
+		this.clearStatusIndicator();
+		this.printInfoBlock(
+			result.ok ? "Reconnected MCP servers." : `Reconnect failed: ${result.error ?? "unknown error"}`,
+		);
+		this.showMcpMenu();
+	}
+
+	private async openMcpSettings(): Promise<void> {
+		const settingsPath = path.join(getAgentDir(), "settings.json");
+		const opened = await this.openPathInExternalEditor(settingsPath);
+		if (!opened) {
+			this.showMcpMenu();
+			return;
+		}
+		await this.reloadMcpServers("Settings saved; MCP servers reloaded.");
+		this.showMcpMenu();
 	}
 
 	/** `/mcp connect <server>` — browser OAuth for an HTTP/SSE MCP server. */
@@ -8166,6 +8847,21 @@ export class InteractiveMode {
 		this.chatContainer.addChild(new Spacer(1));
 		this.chatContainer.addChild(new Text(lines.join("\n"), 1, 0));
 		this.ui.requestRender();
+	}
+
+	/** `/usage` — Ollama Cloud account usage and balance. */
+	private async handleUsageCommand(arg?: string): Promise<void> {
+		const parsed = parseCloudUsageArgs(arg);
+		if ("error" in parsed) {
+			this.showStatus(parsed.error);
+			return;
+		}
+		try {
+			const report = await this.session.getCloudUsage(parsed);
+			this.addCommandOutput(formatCloudUsage(report));
+		} catch (error) {
+			this.showError(error instanceof Error ? error.message : String(error));
+		}
 	}
 
 	/** `/context` — context-window breakdown (system prompt / tools / history / free). */

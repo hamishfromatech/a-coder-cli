@@ -1,4 +1,5 @@
 import { type Component, isReducedMotion, Loader, type TUI, truncateToWidth } from "@earendil-works/pi-tui";
+import type { CompactionProgressPhase } from "../../../core/compaction/index.ts";
 import type { WorkingIndicatorOptions } from "../../../core/extensions/index.ts";
 import { formatDuration } from "../../../utils/duration.ts";
 import { theme } from "../theme/theme.ts";
@@ -150,20 +151,88 @@ export class RetryStatusIndicator extends StatusIndicator {
 
 export type CompactionStatusReason = "manual" | "threshold" | "overflow";
 
+const COMPACTION_BAR_WIDTH = 10;
+const COMPACTION_PHASES: Record<
+	CompactionProgressPhase,
+	{ label: string; start: number; end: number; expectedMs: number }
+> = {
+	preparing: { label: "preparing", start: 0.02, end: 0.04, expectedMs: 800 },
+	ledger: { label: "state", start: 0.04, end: 0.16, expectedMs: 6000 },
+	summarizing: { label: "history", start: 0.18, end: 0.8, expectedMs: 30000 },
+	turn: { label: "turn", start: 0.8, end: 0.88, expectedMs: 8000 },
+	finalizing: { label: "checkpoint", start: 0.9, end: 0.97, expectedMs: 3000 },
+};
+
 export class CompactionStatusIndicator extends StatusIndicator {
+	private readonly reason: CompactionStatusReason;
+	private readonly startedAt = Date.now();
+	private phase: CompactionProgressPhase = "preparing";
+	private phaseStartedAt = Date.now();
+	private progress = COMPACTION_PHASES.preparing.start;
+	private ticker: NodeJS.Timeout | undefined;
+
 	constructor(ui: TUI, reason: CompactionStatusReason) {
-		const cancelHint = `(${keyText("app.interrupt")} to cancel)`;
-		const label =
-			reason === "manual"
-				? `Compacting context... ${cancelHint}`
-				: `${reason === "overflow" ? "Context overflow detected, " : ""}Auto-compacting... ${cancelHint}`;
 		super(
 			"compaction",
 			ui,
 			(spinner) => theme.fg("accent", spinner),
-			(text) => theme.fg("muted", text),
-			label,
+			(text) => text,
+			"",
 		);
+		this.reason = reason;
+		this.renderMessage();
+		this.ticker = setInterval(() => this.tick(), 200);
+	}
+
+	/** Move the bar to the start of a compaction phase. */
+	setProgress(phase: CompactionProgressPhase): void {
+		if (phase === this.phase) return;
+		const config = COMPACTION_PHASES[phase];
+		this.phase = phase;
+		this.phaseStartedAt = Date.now();
+		this.progress = Math.max(this.progress, config.start);
+		this.renderMessage();
+	}
+
+	private tick(): void {
+		const config = COMPACTION_PHASES[this.phase];
+		const elapsed = Date.now() - this.phaseStartedAt;
+		const t = Math.min(1, elapsed / config.expectedMs);
+		const eased = 1 - (1 - t) ** 3;
+		this.progress = Math.max(this.progress, config.start + (config.end - config.start) * eased);
+		this.renderMessage();
+	}
+
+	private renderMessage(): void {
+		const config = COMPACTION_PHASES[this.phase];
+		const base =
+			this.reason === "manual"
+				? "Compacting"
+				: this.reason === "overflow"
+					? "Overflow compaction"
+					: "Auto-compaction";
+		const label = `${base} · ${config.label}`;
+		const percent = Math.round(this.progress * 100);
+		const filled =
+			this.progress <= 0
+				? 0
+				: Math.max(1, Math.min(COMPACTION_BAR_WIDTH, Math.ceil(this.progress * COMPACTION_BAR_WIDTH)));
+		const bar = `${theme.fg("accent", "█".repeat(filled))}${theme.fg("dim", "░".repeat(COMPACTION_BAR_WIDTH - filled))}`;
+		const elapsedMs = Date.now() - this.startedAt;
+		const elapsed = elapsedMs >= 1000 ? `${formatDuration(elapsedMs)} · ` : "";
+		const interruptKey = keyText("app.interrupt");
+		const hint = `${elapsed}${interruptKey ? `${interruptKey} ` : ""}to cancel`;
+		super.setMessage(
+			`${theme.fg("muted", label)}  ${bar} ${theme.fg("muted", `${percent}%`)}  ${theme.fg("dim", `(${hint})`)}`,
+		);
+	}
+
+	override dispose(): void {
+		if (this.ticker) {
+			clearInterval(this.ticker);
+			this.ticker = undefined;
+		}
+		super.dispose();
 	}
 }
 

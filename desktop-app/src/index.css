@@ -17,6 +17,11 @@
 		"Apple Color Emoji", "Segoe UI Emoji";
 	--font-mono: "JetBrains Mono", "SF Mono", "Geist Mono", ui-monospace,
 		SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	/* Display face: page titles and names only. Editorial serif on purpose —
+	   it separates "a place in the app" from "a line of UI" without adding
+	   another UI weight. Themes may override the stack. */
+	--font-display: ui-serif, "New York", "Iowan Old Style", "Charter",
+		"Palatino", Georgia, "Times New Roman", serif;
 
 	font-family: var(--font-sans);
 	font-feature-settings: "cv11", "ss01", "tnum";
@@ -44,6 +49,15 @@
 	--pi-space-4: 1rem;
 	--pi-control-h-sm: 1.5rem;
 	--pi-control-h-md: 1.75rem;
+
+	/* ---------- Motion ----------
+	   Hover returns fast, disclosures settle, drawers take their time. One
+	   easing. Navigation and selection never animate. */
+	--pi-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+	--pi-motion-fast: 120ms;
+	--pi-motion-tab: 150ms;
+	--pi-motion-base: 180ms;
+	--pi-motion-slow: 240ms;
 
 	/* ---------- Z-index ladder ---------- */
 	--z-base: 0;
@@ -357,6 +371,48 @@ html.has-page body::after {
 		0 0 0 3px var(--pi-accent-ring);
 }
 
+/* ============================================================
+   Type roles — display for names, sans for UI, mono for signal text.
+   ============================================================ */
+.pi-display {
+	font-family: var(--font-display);
+	font-weight: 400;
+	letter-spacing: -0.02em;
+	line-height: 1.02;
+	font-variant-numeric: lining-nums;
+}
+.pi-h1 {
+	font-family: var(--font-display);
+	font-weight: 400;
+	font-size: 2.25rem;
+	line-height: 1.02;
+	letter-spacing: -0.02em;
+}
+.pi-h2 {
+	font-family: var(--font-display);
+	font-weight: 400;
+	font-size: 1.5rem;
+	line-height: 1.1;
+	letter-spacing: -0.015em;
+}
+/* Section eyebrows and table headers: mono, uppercase, wide tracking. */
+.pi-eyebrow {
+	font-family: var(--font-mono);
+	font-size: 0.6875rem;
+	line-height: 1.2;
+	text-transform: uppercase;
+	letter-spacing: 0.14em;
+	color: var(--pi-text-muted);
+}
+/* Timestamps, paths, counts, statuses: signal text, read not parsed. */
+.pi-meta {
+	font-family: var(--font-mono);
+	font-size: 0.6875rem;
+	line-height: 1.35;
+	letter-spacing: 0.01em;
+	font-variant-numeric: tabular-nums;
+}
+
 /* Tabular numerals for stats / status bars. */
 .pi-tabular {
 	font-variant-numeric: tabular-nums;
@@ -458,6 +514,122 @@ input[type="range"].pi-range,
 	-webkit-backdrop-filter: blur(0.75rem) saturate(1.08);
 }
 
+/* One brand gesture per surface: a 2px accent edge on the composer. Quiet at
+   rest, fully lit while the editor has focus. */
+.pi-accent-edge::after {
+	content: "";
+	position: absolute;
+	left: 18px;
+	right: 18px;
+	bottom: 0;
+	height: 2px;
+	border-radius: 999px;
+	pointer-events: none;
+	background: linear-gradient(
+		90deg,
+		transparent,
+		var(--pi-accent) 26%,
+		var(--pi-tool) 62%,
+		transparent
+	);
+	opacity: 0.45;
+	transition: opacity var(--pi-motion-base) var(--pi-ease);
+}
+.pi-accent-edge:focus-within::after {
+	opacity: 1;
+}
+
+/* An image resting on the page: contact + ambience, both named tokens. */
+.pi-image-rest {
+	box-shadow: var(--pi-image-contact-shadow), var(--pi-image-ambience-shadow);
+}
+
+/* Media work never spins. Pending is a hairline progress line on the asset
+   itself: a short accent segment sweeping the bottom edge. */
+.pi-media-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	height: 1px;
+	overflow: hidden;
+	pointer-events: none;
+}
+.pi-media-progress::after {
+	content: "";
+	position: absolute;
+	inset: 0 auto 0 0;
+	width: 40%;
+	background: var(--pi-accent);
+	animation: pi-media-progress 1.4s var(--pi-ease) infinite;
+}
+.pi-media-progress[data-state="failed"]::after {
+	width: 100%;
+	background: var(--pi-error);
+	animation: none;
+}
+@keyframes pi-media-progress {
+	from {
+		transform: translateX(-100%);
+	}
+	to {
+		transform: translateX(250%);
+	}
+}
+
+/* Generated-image placeholder: a mono bar-ladder. Rows of short vertical
+   ticks, accented on the leading edge, lighting in sequence. It reads as
+   activity, not as progress we do not have. */
+.pi-gen-ladder {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 3px;
+	width: 100%;
+	height: 100%;
+	padding: 1.25rem;
+}
+.pi-gen-row {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	opacity: 0.35;
+	animation: pi-gen-row 1.6s var(--pi-ease) infinite;
+	animation-delay: calc(var(--row, 0) * 90ms);
+	font-family: var(--font-mono);
+}
+.pi-gen-tick {
+	width: 2px;
+	height: 8px;
+	background: var(--pi-text-faint);
+}
+.pi-gen-row .pi-gen-tick:first-child {
+	background: var(--pi-accent);
+}
+.pi-gen-ladder.is-paused .pi-gen-row {
+	animation-play-state: paused;
+}
+@keyframes pi-gen-row {
+	0%,
+	100% {
+		opacity: 0.28;
+	}
+	45% {
+		opacity: 0.9;
+	}
+}
+@media (prefers-reduced-motion: reduce) {
+	.pi-media-progress::after {
+		width: 100%;
+		opacity: 0.5;
+		animation: none;
+	}
+	.pi-gen-ladder .pi-gen-row {
+		animation: none;
+		opacity: 0.55;
+	}
+}
+
 /* The fade that the floating composer sits on above the thread. */
 .pi-composer-fade {
 	background: linear-gradient(
@@ -493,6 +665,19 @@ input[type="range"].pi-range,
 }
 .active-press:active {
 	transform: scale(0.98);
+}
+
+/* Hover paints instantly; only the return eases. Named properties only —
+   never transform (transform is feedback and gets its own transition). Use
+   this on interactive surfaces instead of `.transition-hover`, which eases
+   every property both ways and reads as lag. */
+.hover-paint {
+	transition-property: background-color, border-color, color, fill, stroke, opacity;
+	transition-timing-function: var(--pi-ease);
+	transition-duration: var(--pi-motion-fast);
+}
+.hover-paint:hover {
+	transition: none;
 }
 
 /* Accessibility: backdrop blur is texture, never the legibility layer.
@@ -553,14 +738,24 @@ input[type="range"].pi-range,
 	--chat-text-scale: 1.1;
 	--conversation-text-font-size: calc(0.8125rem * var(--chat-text-scale));
 	--conversation-tool-font-size: calc(0.6875rem * var(--chat-text-scale));
-	--dt-line-height: 1.5;
+	--dt-line-height: 1.62;
 	--paragraph-gap: 0.7rem;
-	--pi-image-preview-max-width: 34rem;
-	--pi-image-preview-height: clamp(16rem, 40dvh, 26rem);
+	/* One cap for every inline transcript image. The reserved frame, the
+	   lightbox thumbnail and the generated-image placeholder all read these. */
+	--image-preview-height: clamp(16rem, 40dvh, 26rem);
+	--image-preview-max-width: 34rem;
+	--pi-image-preview-max-width: var(--image-preview-max-width);
+	--pi-image-preview-height: var(--image-preview-height);
+	/* Two-layer rest shadow for an image sitting on the page: 1px contact +
+	   one soft ambience. Never ad-hoc values at call sites. */
+	--pi-image-contact-shadow: 0 1px 1px rgb(0 0 0 / 0.22);
+	--pi-image-ambience-shadow: 0 6px 20px rgb(0 0 0 / 0.2);
 	--pi-inline-code-background: rgb(255 255 255 / 0.08);
 	--pi-inline-code-foreground: var(--pi-text);
 }
 .light {
+	--pi-image-contact-shadow: 0 1px 1px rgb(0 0 0 / 0.1);
+	--pi-image-ambience-shadow: 0 6px 20px rgb(0 0 0 / 0.08);
 	--pi-inline-code-background: rgb(0 0 0 / 0.06);
 	--pi-inline-code-foreground: var(--pi-text);
 }

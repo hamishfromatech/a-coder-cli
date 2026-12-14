@@ -6,6 +6,8 @@ import type { PermissionMode } from "../stores/session-store";
 import type {
 	AutoContinueSettings,
 	DecisionModelInfo,
+	PredictionSettings,
+	PredictionSettingsPatch,
 	ResolvedAutoContinueSettings,
 } from "./settings.types";
 
@@ -25,6 +27,13 @@ export interface SessionStartEvent {
 export interface SessionInfoChangedEvent {
 	type: "session_info_changed";
 	name: string | undefined;
+}
+
+/** Active agent mode changed (via the mode picker or an engine-side switch). */
+export interface AgentModeChangedEvent {
+	type: "agent_mode_changed";
+	name: string;
+	variables: Record<string, string>;
 }
 
 /** Per-session runtime status from the engine's runtime registry (Phase 1 of
@@ -405,6 +414,7 @@ export type RpcEvent =
 	| CompactionEndEvent
 	| SessionsUpdateEvent
 	| ThinkingLevelChangedEvent
+	| AgentModeChangedEvent
 	| OfficeUpdateEvent
 	| OfficeHuddleEvent
 	| OfficeHuddleDeltaEvent
@@ -766,6 +776,16 @@ export type ExtensionUiRequestEvent =
 			toolName?: string;
 			/** Present on run_workflow permission prompts: workflow name + declared phases. */
 			workflow?: { name: string; phases: string[] };
+			/** Un-applied diff of what the pending edit/write would change. */
+			preview?: {
+				path: string;
+				diff: string;
+				added: number;
+				removed: number;
+				firstChangedLine?: number;
+				/** The diff was cut for size; the +/− counts describe the whole change. */
+				truncated?: boolean;
+			};
 			sessionFile?: string;
 	  }
 	| {
@@ -822,7 +842,13 @@ export type ExtensionUiRequestEvent =
 
 export type ExtensionUiResponse =
 	| { type: "extension_ui_response"; id: string; value: string }
-	| { type: "extension_ui_response"; id: string; confirmed: boolean }
+	| {
+			type: "extension_ui_response";
+			id: string;
+			confirmed: boolean;
+			/** Ids from the approval's `preview.hunks`; omitted means every hunk. */
+			acceptedHunks?: string[];
+	  }
 	| { type: "extension_ui_response"; id: string; answers: Record<string, string> }
 	| { type: "extension_ui_response"; id: string; cancelled: true };
 
@@ -1012,6 +1038,10 @@ export interface EngineSessionState {
 	thinkingLevel?: string;
 	permissionMode?: PermissionMode;
 	planMode?: boolean;
+	/** Active agent mode ("default", "learn", or a custom mode name). */
+	agentMode?: string;
+	/** Mode prompt variables in effect, e.g. { level: "beginner" }. */
+	agentModeVariables?: Record<string, string>;
 	sessionName?: string;
 	sessionId?: string;
 	sessionFile?: string;
@@ -1101,6 +1131,10 @@ export interface NewSessionResult {
 export interface ForkResult {
 	text: string;
 	cancelled: boolean;
+}
+
+export interface RewindToEntryResult {
+	text: string;
 }
 
 export interface CloneResult {
@@ -1253,6 +1287,61 @@ export const getPlanMode = () =>
 export const setPlanMode = (enabled: boolean) =>
 	sendCommand({ type: "set_plan_mode", enabled }) as Promise<{ success: boolean }>;
 
+// ---- agent mode (prompt overlay + tool allowlist) ----
+export interface AgentModeInfo {
+	name: string;
+	description: string;
+	source: string;
+	tools: string[];
+}
+/** Switch mode; records it in the session by default so a resume restores it. */
+export const setMode = (
+	mode: string,
+	variables?: Record<string, string>,
+	options?: { persist?: boolean; recordInSession?: boolean },
+) =>
+	sendCommand({
+		type: "set_mode",
+		mode,
+		variables,
+		persist: options?.persist,
+		recordInSession: options?.recordInSession,
+	}) as Promise<{ mode: string; variables: Record<string, string> }>;
+
+export const listModes = () =>
+	sendCommand({ type: "list_modes" }) as Promise<{ active: string; modes: AgentModeInfo[] }>;
+
+// ---- Learn Mode progress ----
+export interface LearnProgressPayload {
+	progress: unknown;
+	badges: Array<{ id: string; label: string; unlocked: boolean }>;
+}
+export const learnGetProgress = () =>
+	sendCommand({ type: "learn_get_progress" }) as Promise<LearnProgressPayload>;
+export const learnRecord = (input: {
+	kind: "exercise" | "quiz" | "lesson";
+	threadId: string;
+	exerciseId?: string;
+	quizId?: string;
+	lessonId?: string;
+	solved?: boolean;
+	hintsUsed?: number;
+	score?: number;
+	total?: number;
+	completed?: boolean;
+	sectionId?: string;
+}) => sendCommand({ type: "learn_record", ...input }) as Promise<LearnProgressPayload>;
+export const learnReset = (scope: "progress" | "all" = "progress") =>
+	sendCommand({ type: "learn_reset", scope }) as Promise<LearnProgressPayload>;
+export interface LearnLessonSummary {
+	id: string;
+	title: string;
+	path: string;
+	updatedAt: number;
+}
+export const learnListLessons = () =>
+	sendCommand({ type: "learn_list_lessons" }) as Promise<{ lessons: LearnLessonSummary[] }>;
+
 /** Grant session-scoped allow rules (the approval card's "Always allow"). */
 export const addSessionAllowRules = (rules: string[]) =>
 	sendCommand({ type: "add_session_allow_rules", rules }) as Promise<{ success: boolean }>
@@ -1284,6 +1373,7 @@ export interface McpCatalogConfig {
 	transport: "stdio" | "http" | "sse";
 	commandOrUrl: string;
 	args?: string[];
+	cwd?: string;
 	env?: Record<string, string>;
 	headers?: Record<string, string>;
 	timeoutMs?: number;
@@ -1299,6 +1389,8 @@ export interface McpCatalogEntry {
 	description: string;
 	requirements: string;
 	docsUrl: string;
+	/** Catalog grouping: app integrations (default) or vendored business servers. */
+	category?: "app" | "business";
 	config: McpCatalogConfig;
 }
 
@@ -1372,6 +1464,57 @@ export const bash = (command: string, excludeFromContext = false) =>
 export const abortBash = () => sendCommand({ type: "abort_bash" });
 
 // ---- session ----
+export type CloudUsageRange = "24h" | "7d" | "30d";
+
+export interface CloudUsageCounts {
+	request_count?: number;
+	usage_usd?: number;
+	input_tokens?: number;
+	cached_input_tokens?: number;
+	output_tokens?: number;
+}
+
+export interface CloudUsageGroup extends CloudUsageCounts {
+	model: string;
+}
+
+export interface CloudUsageBucket extends CloudUsageCounts {
+	from: string;
+	until: string;
+	partial?: boolean;
+	groups?: CloudUsageGroup[];
+}
+
+export interface CloudUsageResponse {
+	range: CloudUsageRange;
+	scope?: string;
+	granularity?: "hour" | "day";
+	from?: string;
+	until?: string;
+	totals?: CloudUsageCounts & { groups?: CloudUsageGroup[] };
+	buckets?: CloudUsageBucket[];
+}
+
+export interface CloudBalanceResponse {
+	included?: {
+		balance_usd?: number;
+		allowance_usd?: number;
+		period?: { from?: string; until?: string };
+		session?: { remaining_percent?: number; resets_at?: string };
+		weekly?: { remaining_percent?: number; resets_at?: string };
+	};
+	purchased?: { balance_usd?: number };
+}
+
+export interface CloudUsageReport {
+	usage: CloudUsageResponse;
+	balance?: CloudBalanceResponse;
+}
+
+export const getCloudUsage = (options?: {
+	range?: CloudUsageRange;
+	groupByModel?: boolean;
+}) => sendCommand({ type: "get_cloud_usage", ...options }) as Promise<CloudUsageReport>;
 export const getSessionStats = () => sendCommand({ type: "get_session_stats" }) as Promise<SessionStats>;
 export const exportHtml = (outputPath?: string) =>
 	sendCommand({ type: "export_html", outputPath }) as Promise<ExportHtmlResult>;
@@ -1404,6 +1547,9 @@ export const removeSubagent = (subagentId: string) =>
 	sendCommand({ type: "remove_subagent", subagentId }) as Promise<{ removed: boolean }>;
 export const fork = (entryId: string) =>
 	sendCommand({ type: "fork", entryId }) as Promise<ForkResult>;
+/** Move the leaf to just before a user message in the same session file. */
+export const rewindToEntry = (entryId: string) =>
+	sendCommand({ type: "rewind_to_entry", entryId }) as Promise<RewindToEntryResult>;
 export const clone = () => sendCommand({ type: "clone" }) as Promise<CloneResult>;
 export const getForkMessages = () =>
 	sendCommand({ type: "get_fork_messages" }) as Promise<ForkMessagesResult>;
@@ -1549,6 +1695,11 @@ export async function readFileBase64(
 	return { content: res.content, mimeType: res.mime_type };
 }
 
+/** Write base64 bytes to a path the user chose with the native save dialog. */
+export async function writeFileBase64(path: string, content: string): Promise<void> {
+	await invoke("write_file_base64", { path, content });
+}
+
 export type GitFileStatus = "modified" | "added" | "deleted" | "renamed" | "untracked";
 
 export interface GitFileChange {
@@ -1584,6 +1735,187 @@ export async function gitUnstage(cwd: string, paths: string[]): Promise<void> {
 
 export async function gitDiscard(cwd: string, path: string): Promise<void> {
 	return await invoke<void>("git_discard", { cwd, path });
+}
+
+/** Staged diff plus its stat, capped engine-side for the message prompt. */
+export interface StagedDiff {
+	stat: string;
+	diff: string;
+	truncated: boolean;
+}
+
+export async function gitStagedDiff(cwd: string, limit?: number): Promise<StagedDiff> {
+	return await invoke<StagedDiff>("git_staged_diff", { cwd, limit });
+}
+
+/** Commit the index; resolves with the short hash of the new commit. */
+export async function gitCommit(cwd: string, message: string, amend = false): Promise<string> {
+	return await invoke<string>("git_commit", { cwd, message, amend });
+}
+
+/** One-shot commit message for a staged diff (engine call, no agent turn). */
+export function generateCommitMessage(stat: string, diff: string, model?: string): Promise<{ message: string }> {
+	return sendCommand({ type: "commit_message", stat, diff, model }) as Promise<{ message: string }>;
+}
+
+/** Outcome of an inline completion request. */
+export interface PredictionResult {
+	/** Completion text, empty when the position was rejected. */
+	text: string;
+	/** True when the engine refused rather than completing. */
+	rejected?: boolean;
+	/** Why: `inside-string`, `inside-comment`, `too-small`, `prediction disabled`, … */
+	reason?: string;
+	/** "provider/modelId" that answered, so a cache key can change when the model does. */
+	model?: string;
+	/** Token budget the engine actually used. */
+	maxTokens?: number;
+}
+
+export interface PredictionRequest {
+	text: string;
+	/** Caret offset in UTF-16 code units, matching JavaScript string indexing. */
+	cursorOffset: number;
+	/** "provider/modelId"; defaults to the session model and must support FIM. */
+	model?: string;
+	maxTokens?: number;
+	timeoutMs?: number;
+	suffixLimit?: number;
+	/** Token for `cancelPrediction`; without one a request can only time out. */
+	requestToken?: string;
+}
+
+/**
+ * One inline FIM completion at a caret position.
+ *
+ * The engine owns the safety analysis (inside a string or comment?) and the protocol
+ * choice, so this is transport only: treat `rejected` as a normal result, not an error.
+ * Autocomplete is off by default and answers with `rejected` until `prediction.enabled`
+ * is set.
+ */
+export function requestPrediction(request: PredictionRequest): Promise<PredictionResult> {
+	return sendCommand({ type: "prediction", ...request }) as Promise<PredictionResult>;
+}
+
+/** Abort an in-flight completion. Idempotent, and false when nothing was pending. */
+export function cancelPrediction(requestToken: string): Promise<{ cancelled: boolean }> {
+	return sendCommand({ type: "cancel_prediction", requestToken }) as Promise<{ cancelled: boolean }>;
+}
+
+/** Open Terminal sandbox connection state (engine `get_open_terminal`). */
+export interface OpenTerminalFeatures {
+	terminal: boolean;
+	notebooks: boolean;
+	system: boolean;
+	git: boolean;
+	events: boolean;
+	agents: boolean;
+	browser: boolean;
+	desktop: boolean;
+}
+
+export interface OpenTerminalStatus {
+	configured: boolean;
+	enabled: boolean;
+	url?: string;
+	workspace?: string;
+	hasApiKey: boolean;
+	connected: boolean;
+	error?: string;
+	features?: OpenTerminalFeatures;
+}
+
+export function getOpenTerminal(): Promise<OpenTerminalStatus> {
+	return sendCommand({ type: "get_open_terminal" }) as Promise<OpenTerminalStatus>;
+}
+
+/** Probe a URL and key without saving them. */
+export function testOpenTerminal(url: string, apiKey?: string): Promise<OpenTerminalStatus> {
+	return sendCommand({ type: "open_terminal_test", url, apiKey }) as Promise<OpenTerminalStatus>;
+}
+
+/** Save the connection (key goes to the engine's 0600 file) and update the toolset. */
+export function setOpenTerminal(patch: {
+	enabled?: boolean;
+	url?: string;
+	workspace?: string;
+	apiKey?: string | null;
+}): Promise<OpenTerminalStatus> {
+	return sendCommand({ type: "set_open_terminal", ...patch }) as Promise<OpenTerminalStatus>;
+}
+
+// ---------------------------------------------------------------------------
+// Open Terminal local Docker container (Rust commands)
+// ---------------------------------------------------------------------------
+
+export interface OpenTerminalContainerInfo {
+	name: string;
+	image: string;
+	running: boolean;
+	status: string;
+	port?: number;
+}
+
+export interface OpenTerminalDockerStatus {
+	dockerInstalled: boolean;
+	daemonRunning: boolean;
+	version?: string;
+	container?: OpenTerminalContainerInfo;
+}
+
+export function openTerminalDockerStatus(name?: string): Promise<OpenTerminalDockerStatus> {
+	return invoke<OpenTerminalDockerStatus>("open_terminal_docker_status", { name });
+}
+
+export function openTerminalDockerSetup(args: {
+	name?: string;
+	image?: string;
+	apiKey: string;
+	port?: number;
+}): Promise<{ name: string; image: string; port: number }> {
+	return invoke("open_terminal_docker_setup", args);
+}
+
+export function openTerminalDockerAction(
+	action: "start" | "stop" | "remove",
+	name?: string,
+): Promise<void> {
+	return invoke("open_terminal_docker_action", { action, name });
+}
+
+export function openTerminalDockerLogs(name?: string, tail?: number): Promise<string> {
+	return invoke("open_terminal_docker_logs", { name, tail });
+}
+
+export function openTerminalInstallDocker(): Promise<string> {
+	return invoke("open_terminal_install_docker");
+}
+
+/** A model the engine knows can serve fill-in-the-middle completions. */
+export interface FimModel {
+	provider: string;
+	id: string;
+	name: string;
+}
+
+/** Models offered to the settings page, limited to providers with a FIM endpoint. */
+export function getFimModels(): Promise<{ models: FimModel[]; sessionModel?: string }> {
+	return sendCommand({ type: "get_fim_models" }) as Promise<{ models: FimModel[]; sessionModel?: string }>;
+}
+
+/**
+ * Change inline-completion settings on the running engine.
+ *
+ * Partial: omitted fields are unchanged and `null` clears one. The engine persists the
+ * result to `scope`, so this both takes effect now and survives a restart.
+ */
+export function setPredictionSettings(
+	settings: PredictionSettingsPatch,
+	scope: "global" | "project" = "global",
+): Promise<{ settings: PredictionSettings }> {
+	return sendCommand({ type: "set_prediction_settings", settings, scope }) as Promise<{
+		settings: PredictionSettings;
+	}>;
 }
 
 /** One matched line from a workspace text search. */

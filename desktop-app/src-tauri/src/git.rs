@@ -1,5 +1,4 @@
 use std::path::Path;
-use std::process::Command;
 
 use serde::Serialize;
 
@@ -45,7 +44,8 @@ pub fn git_status(cwd: String) -> Result<GitStatus, String> {
 		return Err(format!("Directory does not exist: {cwd}"));
 	}
 
-	let output = Command::new("git")
+	let output = crate::deps::command_for(crate::deps::TOOL_GIT)
+		.map_err(|e| e.to_string())?
 		.args([
 			"status",
 			"--porcelain=v1",
@@ -54,13 +54,13 @@ pub fn git_status(cwd: String) -> Result<GitStatus, String> {
 		])
 		.current_dir(cwd_path)
 		.output()
-		.map_err(|e| format!("Failed to invoke git: {e}. Is git installed and on PATH?"))?;
+		.map_err(|e| format!("Git could not be started: {e}"))?;
 
 	if !output.status.success() {
 		let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
 		// An empty stderr with non-zero status usually means not a git repo.
 		if stderr.is_empty() {
-			return Err("Not a git repository (or no git binary on PATH)".to_string());
+			return Err("This folder is not a git repository.".to_string());
 		}
 		return Err(stderr);
 	}
@@ -83,11 +83,12 @@ pub fn git_file_content(cwd: String, path: String, rev: String) -> Result<Option
 	} else {
 		format!("HEAD:{path}")
 	};
-	let output = Command::new("git")
+	let output = crate::deps::command_for(crate::deps::TOOL_GIT)
+		.map_err(|e| e.to_string())?
 		.args(["show", &spec])
 		.current_dir(cwd_path)
 		.output()
-		.map_err(|e| format!("Failed to invoke git: {e}. Is git installed and on PATH?"))?;
+		.map_err(|e| format!("Git could not be started: {e}"))?;
 	if !output.status.success() {
 		// New file (index) or deleted file (HEAD): no blob, not an error.
 		return Ok(None);
@@ -112,11 +113,12 @@ pub fn git_diff(cwd: String, path: String, staged: bool) -> Result<String, Strin
 	args.push("--");
 	args.push(&path);
 
-	let output = Command::new("git")
+	let output = crate::deps::command_for(crate::deps::TOOL_GIT)
+		.map_err(|e| e.to_string())?
 		.args(&args)
 		.current_dir(cwd_path)
 		.output()
-		.map_err(|e| format!("Failed to invoke git: {e}"))?;
+		.map_err(|e| format!("Git could not be started: {e}"))?;
 
 	if !output.status.success() {
 		let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
@@ -252,17 +254,28 @@ fn map_status(code: char) -> Option<FileStatus> {
 }
 
 fn run_git(cwd: &Path, args: &[&str]) -> Result<String, String> {
-	let output = Command::new("git")
+	let output = crate::deps::command_for(crate::deps::TOOL_GIT)
+		.map_err(|e| e.to_string())?
 		.args(args)
 		.current_dir(cwd)
 		.output()
-		.map_err(|e| format!("Failed to invoke git: {e}. Is git installed and on PATH?"))?;
+		.map_err(|e| format!("Git could not be started: {e}"))?;
 	if !output.status.success() {
+		// Report both streams. Git hooks (pre-commit, commit-msg) write diagnostics to stdout,
+		// so returning only stderr showed "husky - pre-commit script failed (code 1)" with no
+		// list of the files that actually broke the build.
+		let mut message = String::from_utf8_lossy(&output.stdout).trim().to_string();
 		let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
-		if stderr.is_empty() {
+		if !stderr.is_empty() {
+			if !message.is_empty() {
+				message.push('\n');
+			}
+			message.push_str(&stderr);
+		}
+		if message.is_empty() {
 			return Err("git command failed".to_string());
 		}
-		return Err(stderr);
+		return Err(message);
 	}
 	Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
@@ -309,6 +322,67 @@ pub fn git_discard(cwd: String, path: String) -> Result<(), String> {
 		return Err(format!("Directory does not exist: {cwd}"));
 	}
 	run_git(cwd_path, &["checkout", "--", &path]).map(|_out| ())
+}
+
+/// Summary of what is staged: a stat line and the diff itself, capped so a huge
+/// commit does not blow the prompt budget.
+#[derive(Debug, Clone, Serialize)]
+pub struct StagedDiff {
+	pub stat: String,
+	pub diff: String,
+	/// True when the diff was truncated to `limit` bytes.
+	pub truncated: bool,
+}
+
+const STAGED_DIFF_LIMIT: usize = 24_000;
+
+/// Staged diff (`git diff --cached`) plus its stat, for the commit-message prompt.
+#[tauri::command]
+pub fn git_staged_diff(cwd: String, limit: Option<usize>) -> Result<StagedDiff, String> {
+	let cwd_path = Path::new(&cwd);
+	if !cwd_path.exists() {
+		return Err(format!("Directory does not exist: {cwd}"));
+	}
+	let stat = run_git(cwd_path, &["diff", "--cached", "--stat"])?;
+	let diff = run_git(cwd_path, &["diff", "--cached"])?;
+
+	let cap = limit.unwrap_or(STAGED_DIFF_LIMIT);
+	// Truncate on a char boundary; the diff is UTF-8 and slicing mid-char panics.
+	let (diff, truncated) = if diff.len() > cap {
+		let mut end = cap;
+		while end > 0 && !diff.is_char_boundary(end) {
+			end -= 1;
+		}
+		(format!("{}\n... [diff truncated]", &diff[..end]), true)
+	} else {
+		(diff, false)
+	};
+
+	Ok(StagedDiff { stat, diff, truncated })
+}
+
+/// Create a commit from the index with the given message.
+/// Returns the short hash of the new commit.
+#[tauri::command]
+pub fn git_commit(cwd: String, message: String, amend: Option<bool>) -> Result<String, String> {
+	let cwd_path = Path::new(&cwd);
+	if !cwd_path.exists() {
+		return Err(format!("Directory does not exist: {cwd}"));
+	}
+	let message = message.trim();
+	if message.is_empty() {
+		return Err("Commit message is empty".to_string());
+	}
+	let mut args: Vec<&str> = vec!["commit"];
+	if amend.unwrap_or(false) {
+		args.push("--amend");
+	}
+	args.push("-m");
+	args.push(message);
+	run_git(cwd_path, &args)?;
+	Ok(run_git(cwd_path, &["rev-parse", "--short", "HEAD"])?
+		.trim()
+		.to_string())
 }
 
 #[cfg(test)]

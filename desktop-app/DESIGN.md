@@ -26,7 +26,11 @@ When a rule and the code disagree, fix whichever is wrong rather than forking a 
 - **Chat is the home surface.** The transcript and composer stay primary; tools, previews, files, and settings complement the conversation.
 - **Sidebar is workspace context.** Projects, tasks, and todos live in the left sidebar. The sidebar can be pinned (always visible) or hover-rail (collapsed until mouse nears).
 - **Right sidebar is tool context.** File tree, subagent panels, and tool-specific views appear on the right. Resizable drawer.
-- **Pages are overlays.** Settings, model picker, session picker, and onboarding render as modal overlays, not navigation routes.
+- **Settings is a page; pickers are overlays.** Settings renders as a durable destination in the main
+  column (`SettingsPanel variant="page"`: rail → settings nav → page header → sections) and keeps a
+  `Back to chat` action. Model picker, session picker, and onboarding stay modal overlays.
+- **Status is one control.** The status bar keeps the project, permission mode and connection state;
+  context, token, cost and message counts live behind one quiet control that opens a sheet on click.
 - **One action, one home.** A command may have keyboard, palette, and visible affordances, but they invoke the same action and state. Do not fork behavior per entry point.
 
 Navigation must preserve context. A background session finishing, a tool result arriving, or a project refresh may update badges and cached data; it must not replace the foreground transcript or steal focus.
@@ -93,10 +97,13 @@ Use the semantic classes where possible (`z-overlay`, `z-modal`, etc.) rather th
 
 | Token | Use |
 | --- | --- |
+| `--font-display` | Page titles, workspace and agent names only — editorial serif (`ui-serif` on macOS), tracked tight |
 | `--font-sans` | UI text — native system stack |
-| `--font-mono` | Code, numerals — JetBrains Mono |
-| `--conversation-text-font-size` | Body text in chat (0.8125rem) |
-| `--conversation-tool-font-size` | Tool captions (0.6875rem) |
+| `--font-mono` | Code, numerals, signal text — JetBrains Mono |
+| `--conversation-text-font-size` | Body text in chat (0.8125rem × chat text scale) |
+| `--conversation-tool-font-size` | Tool captions (0.6875rem × chat text scale) |
+
+Three roles, one utility each: `.pi-h1`/`.pi-h2` (display), `.pi-eyebrow` (mono, uppercase, `.14em`) for section labels and table headers, `.pi-meta` (mono, tabular) for timestamps, paths, counts and statuses. Tailwind's `font-serif` maps to `--font-display`, so a heading picks up the brand face without a new class.
 
 Use `font-mono` for code blocks, inline code, and numerical stats (tabular figures). The `.pi-tabular` utility sets `font-variant-numeric: tabular-nums`.
 
@@ -133,6 +140,25 @@ Icon size should match the containing button's `size`:
 - `icon` button → `className="size-4"` (16px)
 - `default` button → `className="size-5"` (20px)
 - `lg` button → `className="size-6"` (24px)
+
+## Transcript — the work log
+
+A turn that calls tools renders one `WorkLog` (`src/components/WorkLog.tsx`) instead of a
+stack of tool cards:
+
+- while it runs the header counts up (`Working · 6s`) and the rows are open;
+- when it settles it folds to one quiet line (`Worked for 6s`) the reader can reopen;
+- the open/closed toggle lives in the session view store, so a row the reader opened stays
+  open when the streaming row becomes the committed one;
+- a pending approval always forces the log open — never hide an actionable row;
+- reasoning inside a turn is part of the log; a structured question
+  (`ask_user_question`) is a deliverable and renders outside it.
+
+Tool rows inside the fold use `RichToolCall variant="row"`: no rail, no per-row card.
+
+User messages keep their full-width glass bubble with a hairline border; assistant prose is
+borderless and full-width. The composer is one rounded surface with a 2px accent edge on its
+bottom edge (`.pi-accent-edge`) — quiet at rest, lit on focus.
 
 ## Animation & Motion
 

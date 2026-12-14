@@ -25,7 +25,7 @@ import {
 import chalk from "chalk";
 import { APP_NAME, getCustomThemesDir, getThemesDir } from "../../../config.ts";
 import type { SourceInfo } from "../../../core/source-info.ts";
-import { closeWatcher, watchWithErrorHandler } from "../../../utils/fs-watch.ts";
+import { closeWatcher, shouldPollDarwinWatchers, watchWithErrorHandler } from "../../../utils/fs-watch.ts";
 import { getHighlightLanguageCount, highlight, supportsLanguage } from "../../../utils/syntax-highlight.ts";
 import { stripBom } from "../../../utils/text.ts";
 import { generateSystemThemeColors, SYSTEM_THEME_NAME, terminalAppearance } from "./system-theme.ts";
@@ -832,6 +832,7 @@ function setGlobalTheme(t: Theme): void {
 
 let currentThemeName: string | undefined;
 let themeWatcher: fs.FSWatcher | undefined;
+let themePollPath: string | undefined;
 let themeReloadTimer: NodeJS.Timeout | undefined;
 let onThemeChangeCallback: (() => void) | undefined;
 const registeredThemes = new Map<string, Theme>();
@@ -953,6 +954,21 @@ function startThemeWatcher(): void {
 		}, 100);
 	};
 
+	if (shouldPollDarwinWatchers()) {
+		themePollPath = themeFile;
+		fs.watchFile(themeFile, { interval: 1000 }, (current, previous) => {
+			if (currentThemeName !== watchedThemeName) return;
+			if (
+				current.mtimeMs !== previous.mtimeMs ||
+				current.ctimeMs !== previous.ctimeMs ||
+				current.size !== previous.size
+			) {
+				scheduleReload();
+			}
+		});
+		return;
+	}
+
 	themeWatcher =
 		watchWithErrorHandler(
 			customThemesDir,
@@ -983,6 +999,10 @@ export function stopThemeWatcher(): void {
 	}
 	closeWatcher(themeWatcher);
 	themeWatcher = undefined;
+	if (themePollPath) {
+		fs.unwatchFile(themePollPath);
+		themePollPath = undefined;
+	}
 }
 
 // ============================================================================

@@ -7,6 +7,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import type { AgentEvent, AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ImageContent } from "@earendil-works/pi-ai";
+import type {
+	OllamaCloudBalanceResponse,
+	OllamaCloudUsageRange,
+	OllamaCloudUsageResponse,
+} from "@earendil-works/pi-ai/providers/ollama-cloud-usage";
 import type { SessionStats } from "../../core/agent-session.ts";
 import type { BashResult } from "../../core/bash-executor.ts";
 import type { CompactionResult } from "../../core/compaction/index.ts";
@@ -378,6 +383,17 @@ export class RpcClient {
 	}
 
 	/**
+	 * Get Ollama Cloud account usage and balance.
+	 */
+	async getCloudUsage(options?: {
+		range?: OllamaCloudUsageRange;
+		groupByModel?: boolean;
+	}): Promise<{ usage: OllamaCloudUsageResponse; balance?: OllamaCloudBalanceResponse }> {
+		const response = await this.send({ type: "get_cloud_usage", ...options });
+		return this.getData(response);
+	}
+
+	/**
 	 * Export session to HTML.
 	 */
 	async exportHtml(outputPath?: string): Promise<{ path: string }> {
@@ -400,6 +416,16 @@ export class RpcClient {
 	 */
 	async fork(entryId: string): Promise<{ text: string; cancelled: boolean }> {
 		const response = await this.send({ type: "fork", entryId });
+		return this.getData(response);
+	}
+
+	/**
+	 * Rewind the active branch to just before a user message, in place.
+	 * The session file is unchanged; the next prompt appends as a sibling.
+	 * @returns Object with `text` (the message text)
+	 */
+	async rewindToEntry(entryId: string): Promise<{ text: string }> {
+		const response = await this.send({ type: "rewind_to_entry", entryId });
 		return this.getData(response);
 	}
 

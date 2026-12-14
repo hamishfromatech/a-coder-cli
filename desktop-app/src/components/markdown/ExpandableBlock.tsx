@@ -41,7 +41,7 @@ export function ExpandableBlock({ children, className }: ExpandableBlockProps) {
 				<button
 					aria-expanded={expanded}
 					aria-label={expanded ? "Collapse" : "Expand"}
-					className="absolute inset-x-0 bottom-0 flex h-7 cursor-pointer items-end justify-center bg-gradient-to-t from-pi-bg to-transparent pb-1 text-pi-text-muted transition-smooth hover:text-pi-text"
+					className="absolute inset-x-0 bottom-0 flex h-7 cursor-pointer items-end justify-center bg-gradient-to-t from-pi-bg to-transparent pb-1 text-pi-text-muted hover-paint hover:text-pi-text"
 					onClick={() => setExpanded((v) => !v)}
 					type="button"
 				>
