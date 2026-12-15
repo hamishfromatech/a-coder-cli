@@ -9,8 +9,8 @@ export interface SessionListPrefs {
 }
 
 export const SESSION_LIST_DENSITIES: { id: SessionListDensity; label: string; detail: string }[] = [
-	{ id: "compact", label: "Compact", detail: "One line per session" },
-	{ id: "comfortable", label: "Comfortable", detail: "Title plus last-message preview" },
+	{ id: "compact", label: "Compact", detail: "Status, title and time" },
+	{ id: "comfortable", label: "Comfortable", detail: "Title, context and last-message preview" },
 	{ id: "detailed", label: "Detailed", detail: "Preview plus model and usage" },
 ];
 
@@ -26,7 +26,7 @@ const DENSITIES = new Set<SessionListDensity>(SESSION_LIST_DENSITIES.map((item) 
 const META = new Set<SessionMetaId>(SESSION_META_ITEMS.map((item) => item.id));
 
 export const DEFAULT_SESSION_LIST_PREFS: SessionListPrefs = {
-	density: "compact",
+	density: "comfortable",
 	meta: ["messages"],
 	grouping: "date",
 };

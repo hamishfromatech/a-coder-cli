@@ -15,7 +15,16 @@ import {
 	resolveEnvPlaceholders,
 	resolveHeaderPlaceholders,
 } from "../src/core/mcp/client.ts";
-import { firstClassToolName, formatMcpResult, MAX_FIRST_CLASS_TOOLS } from "../src/core/mcp/inline-extension.ts";
+import {
+	firstClassToolName,
+	formatMcpResourceResult,
+	formatMcpResult,
+	MAX_FIRST_CLASS_TOOLS,
+	mcpResourceContent,
+	mcpResourceDetails,
+	mcpResultContent,
+	mcpResultDetails,
+} from "../src/core/mcp/inline-extension.ts";
 import type { McpServerConfig } from "../src/core/mcp/types.ts";
 
 const config: McpServerConfig = { name: "test", transport: "stdio", commandOrUrl: "unused" };
@@ -405,6 +414,65 @@ describe("formatMcpResult", () => {
 
 	it("returns empty string for empty content", () => {
 		expect(formatMcpResult({ content: [] })).toBe("");
+	});
+});
+
+describe("MCP result content", () => {
+	const image = { type: "image" as const, data: "aGVsbG8=", mimeType: "image/png" };
+
+	it("keeps a text-only tool result as one text block", () => {
+		expect(mcpResultContent({ content: [{ type: "text", text: "hello" }] })).toEqual([
+			{ type: "text", text: "hello" },
+		]);
+	});
+
+	it("preserves image blocks alongside text, in order", () => {
+		expect(
+			mcpResultContent({
+				content: [{ type: "text", text: "screenshot" }, image, { type: "text", text: "done" }],
+			}),
+		).toEqual([
+			{ type: "text", text: "screenshot" },
+			{ type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+			{ type: "text", text: "done" },
+		]);
+	});
+
+	it("turns an embedded image resource into an image block", () => {
+		expect(
+			mcpResultContent({
+				content: [
+					{ type: "resource", resource: { uri: "file:///shot.png", mimeType: "image/png", blob: "aGVsbG8=" } },
+				],
+			}),
+		).toEqual([
+			{ type: "text", text: "[image: image/png] file:///shot.png" },
+			{ type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+		]);
+	});
+
+	it("strips image payloads from details", () => {
+		const result = mcpResultDetails({ content: [{ type: "text", text: "x" }, image] }) as {
+			content: Array<Record<string, unknown>>;
+		};
+		expect(result.content[1]).toEqual({ type: "image", mimeType: "image/png", bytes: 5 });
+		expect(JSON.stringify(result)).not.toContain("aGVsbG8=");
+	});
+
+	it("keeps a text-only resource read as its existing text block", () => {
+		const result = { contents: [{ uri: "file:///a.txt", mimeType: "text/plain", text: "contents" }] };
+		expect(mcpResourceContent(result)).toEqual([{ type: "text", text: formatMcpResourceResult(result) }]);
+	});
+
+	it("renders an image resource as a text header plus an image block", () => {
+		const result = { contents: [{ uri: "file:///a.png", mimeType: "image/png", blob: "aGVsbG8=" }] };
+		expect(mcpResourceContent(result)).toEqual([
+			{ type: "text", text: "[image: image/png] file:///a.png" },
+			{ type: "image", data: "aGVsbG8=", mimeType: "image/png" },
+		]);
+		expect(mcpResourceDetails(result)).toMatchObject({
+			contents: [{ uri: "file:///a.png", mimeType: "image/png", bytes: 5 }],
+		});
 	});
 });
 

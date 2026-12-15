@@ -109,23 +109,22 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS Apple Silicon
-          - platform: macos-latest
+          # macOS Apple Silicon. Built on the Intel runners: GitHub-hosted
+          # macOS arm64 capacity is constrained ("jobs ... may experience
+          # longer queue times"), and a job that cannot acquire a runner is
+          # cancelled after ~15 minutes. arm64 cross-compilation on Intel is
+          # supported by the toolchain and by Tauri's bundler.
+          - platform: macos-15-intel
             target: aarch64-apple-darwin
             args: --target aarch64-apple-darwin
             engine_platform: darwin
             engine_arch: arm64
-          # macOS Intel: the x64 mac runner pool has had sustained outages
-          # (jobs assigned, then cancelled with zero steps for ~15 minutes).
-          # Non-blocking so a broken pool can't hold the whole release
-          # hostage; the latest.json generator skips the platform, and Intel
-          # users simply stay on their current version until it recovers.
-          - platform: macos-latest
+          # macOS Intel. Same Intel runner, native target.
+          - platform: macos-15-intel
             target: x86_64-apple-darwin
             args: --target x86_64-apple-darwin
             engine_platform: darwin
             engine_arch: x64
-            allow_broken_runner: true
           # Linux
           - platform: ubuntu-latest
             target: x86_64-unknown-linux-gnu
@@ -140,8 +139,7 @@ jobs:
             engine_arch: x64
 
     runs-on: ${{ matrix.platform }}
-    # Legs can opt out of blocking the whole build job (see the matrix note
-    # on the macOS x64 entry for why).
+    # Legs can opt out of blocking the whole build job.
     continue-on-error: ${{ matrix.allow_broken_runner == true }}
     defaults:
       run:
@@ -221,7 +219,7 @@ jobs:
       #   APPLE_TEAM_ID               10-character team identifier
       # ──────────────────────────────────────────────────────────────────────
       - name: Import Apple Developer certificate
-        if: matrix.platform == 'macos-latest' && env.APPLE_CERTIFICATE != ''
+        if: startsWith(matrix.platform, 'macos') && env.APPLE_CERTIFICATE != ''
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -257,7 +255,7 @@ jobs:
         # "damaged and can't be opened" on every Mac.
         # NOTE: the `secrets` context can't be used in a step `if:`, so the
         # non-empty check is done in the shell via env vars.
-        if: matrix.platform == 'macos-latest'
+        if: startsWith(matrix.platform, 'macos')
         env:
           APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
@@ -275,7 +273,7 @@ jobs:
           fi
 
       - name: Build desktop app (macOS)
-        if: matrix.platform == 'macos-latest'
+        if: startsWith(matrix.platform, 'macos')
         env:
           # Updater signing key (for the .tar.gz.sig artifacts). Optional but
           # required if the updater plugin is enabled.
@@ -291,7 +289,7 @@ jobs:
       # was linker-signed but the bundle had no _CodeSignature, so Gatekeeper
       # said "damaged and can't be opened" on Apple Silicon.
       - name: Verify macOS bundle signature
-        if: matrix.platform == 'macos-latest'
+        if: startsWith(matrix.platform, 'macos')
         run: |
           set -euo pipefail
           BUNDLE_DIR="src-tauri/target/${{ matrix.target }}/release/bundle"
@@ -305,7 +303,7 @@ jobs:
           codesign -dv --verbose=4 "$APP_PATH" 2>&1 | grep -E "^(Identifier|Signature|TeamIdentifier|Sealed Resources)" || true
 
       - name: Build desktop app (Linux/Windows)
-        if: matrix.platform != 'macos-latest'
+        if: ${{ !startsWith(matrix.platform, 'macos') }}
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
@@ -319,7 +317,7 @@ jobs:
       # notarization fails the build instead of shipping an unsigned DMG.
       # ──────────────────────────────────────────────────────────────────────
       - name: Notarize and staple macOS bundle
-        if: matrix.platform == 'macos-latest' && env.APPLE_ID != ''
+        if: startsWith(matrix.platform, 'macos') && env.APPLE_ID != ''
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
@@ -459,7 +457,7 @@ jobs:
           }
 
       - name: Cleanup keychain
-        if: always() && matrix.platform == 'macos-latest'
+        if: always() && startsWith(matrix.platform, 'macos')
         run: |
           KEYCHAIN_PATH="$RUNNER_TEMP/build.keychain-db"
           if [ -f "$KEYCHAIN_PATH" ]; then

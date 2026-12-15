@@ -60,10 +60,21 @@ import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { resolvePath } from "../utils/paths.ts";
 import { sleep } from "../utils/sleep.ts";
 import { normalizeToolResultImages } from "../utils/tool-result-images.ts";
+import {
+	type AgentModeVariables,
+	DEFAULT_MODE_NAME,
+	getActiveAgentMode,
+	getAgentModePrompt,
+	loadAgentModes,
+	normalizeAgentModeVariables,
+	resolveModeToolRestrictions,
+	setActiveAgentModeName,
+} from "./agent-modes.ts";
 import { type AgentPermissionMode, findAgent, resolveAgentTools } from "./agents/index.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
 import {
+	type CompactionProgressPhase,
 	type CompactionResult,
 	calculateContextTokens,
 	collectEntriesForBranchSummary,
@@ -129,6 +140,11 @@ import type { ClaudeHookEventName } from "./hooks/hook-events.ts";
 import { buildHookInput, type HookRunOutcome, runConfiguredHooks } from "./hooks/run-hooks.ts";
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
 import type { ModelRegistry } from "./model-registry.ts";
+import {
+	createOpenTerminalClient,
+	type OpenTerminalClient,
+	resolveOpenTerminalSettings,
+} from "./open-terminal/client.ts";
 import { applyPersistedOutputStyle, getOutputStylePrompt, loadOutputStyles } from "./output-styles.ts";
 import { classifyToolCall, classifyToolCallWithDecisionModel } from "./permission-classifier.ts";
 import { gcStaleTaskLists, getTaskListId } from "./tasks/task-store.ts";
@@ -148,6 +164,7 @@ import {
 	freezeMcpGate,
 	selectAllMcpServers,
 } from "./mcp/gate.ts";
+import { firstClassToolPrefix, gatewayToolName } from "./mcp/inline-extension.ts";
 import { decideMcpTriage } from "./mcp/triage.ts";
 import {
 	AUTO_MODE_SAFE_TOOL_NAMES,
@@ -191,10 +208,17 @@ import { type AgentSurface, type BuildSystemPromptOptions, buildSystemPrompt } f
 import { drainUnreadMessages, formatMailboxAttachment } from "./teams/mailbox.ts";
 import { addTeamMember, formatAgentId, setMemberActive } from "./teams/team-file.ts";
 import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
-import { allToolNames, createAllToolDefinitions, createTool, type ToolName } from "./tools/index.ts";
+import {
+	allToolNames,
+	createAllToolDefinitions,
+	createTool,
+	SANDBOX_TOOL_NAMES,
+	type ToolName,
+} from "./tools/index.ts";
 import type { PlanExitDecision } from "./tools/plan-mode.ts";
 import { createSendMessageTool } from "./tools/teams.ts";
 import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
+import type { McpServerLoadOutcome } from "./tools/tool-search.ts";
 import { shouldReuseVerdict, TriageCache, type TriageVerdict, verdictKeywords } from "./triage-cache.ts";
 import { createAgentWorktree, hasWorktreeChanges, removeAgentWorktree, type WorktreeInfo } from "./worktree.ts";
 
@@ -241,6 +265,11 @@ export type AgentSessionEvent =
 	| { type: "subagents_update"; agents: InProcessSubAgentRecord[] }
 	| { type: "tool_permission_update"; toolCallId: string; waiting: boolean }
 	| { type: "compaction_start"; reason: "manual" | "threshold" | "overflow" }
+	| {
+			type: "compaction_progress";
+			reason: "manual" | "threshold" | "overflow";
+			phase: CompactionProgressPhase;
+	  }
 	| { type: "entry_appended"; entry: SessionEntry }
 	| {
 			type: "session_tree_changed";
@@ -249,6 +278,7 @@ export type AgentSessionEvent =
 			version: number;
 	  }
 	| { type: "session_info_changed"; name: string | undefined }
+	| { type: "agent_mode_changed"; name: string; variables: Record<string, string> }
 	| { type: "thinking_level_changed"; level: ThinkingLevel }
 	| { type: "plan_mode_changed"; enabled: boolean }
 	| {
@@ -1079,6 +1109,21 @@ export class AgentSession {
 	private _initialActiveToolNames?: string[];
 	private _allowedToolNames?: Set<string>;
 	private _excludedToolNames?: Set<string>;
+	/** Active agent mode and its tool restrictions (see agent-modes.ts). */
+	private _modeName: string = DEFAULT_MODE_NAME;
+	private _modeVariables: AgentModeVariables = {};
+	private _modeAllowedToolNames?: Set<string>;
+	private _modeExcludedToolNames?: Set<string>;
+	/**
+	 * The tool set as it stood before a mode took over, so leaving the mode restores exactly
+	 * that rather than everything in the registry.
+	 *
+	 * Entering a mode replaces the active set with its allowlist. On the way out, "newly
+	 * discovered" tools are treated as newly added and switched on — which, because the previous
+	 * registry was only the mode's subset, re-enabled every tool in the app: `computer` even when
+	 * computer use is disabled, plus MCP tools and all six teaching tools.
+	 */
+	private _toolsBeforeMode?: string[];
 	private _baseToolsOverride?: Record<string, AgentTool>;
 	private _sessionStartEvent: SessionStartEvent;
 	private _extensionUIContext?: ExtensionUIContext;
@@ -1118,6 +1163,8 @@ export class AgentSession {
 
 	// Tool registry for extension getTools/setTools
 	private _toolRegistry: Map<string, AgentTool> = new Map();
+	/** Cached Open Terminal client; rebuilt when the URL, workspace or session changes. */
+	private _openTerminalClient: { key: string; client: OpenTerminalClient } | undefined;
 	private _toolDefinitions: Map<string, ToolDefinitionEntry> = new Map();
 	private _toolPromptSnippets: Map<string, string> = new Map();
 	private _toolPromptGuidelines: Map<string, string[]> = new Map();
@@ -1175,6 +1222,17 @@ export class AgentSession {
 		// preference so the first prompt reflects the user's chosen style.
 		loadOutputStyles({ cwd: this._cwd });
 		applyPersistedOutputStyle(this.settingsManager.getOutputStyleSetting());
+
+		// Load agent modes and apply this session's mode before the first tool
+		// registry build, so the tool allowlist is correct from turn one. The
+		// session file wins over the settings default: resuming a Learn-mode
+		// session must not silently drop back to the default toolset.
+		loadAgentModes({ cwd: this._cwd, projectTrusted: this.settingsManager.isProjectTrusted() });
+		const recordedMode = this.sessionManager.getSessionMode();
+		this._applyAgentModeState(
+			recordedMode?.mode ?? this.settingsManager.getModeSetting() ?? DEFAULT_MODE_NAME,
+			recordedMode?.variables ?? this.settingsManager.getModeVariables(),
+		) || this._applyAgentModeState(DEFAULT_MODE_NAME, {});
 
 		// Always subscribe to agent events for internal handling
 		// (session persistence, extensions, auto-compaction, retry logic)
@@ -2235,6 +2293,77 @@ export class AgentSession {
 		this.agent.state.systemPrompt = this._baseSystemPrompt;
 	}
 
+	/** Active agent mode name. */
+	get agentModeName(): string {
+		return this._modeName;
+	}
+
+	/** Active agent mode variables (e.g. the learn level). */
+	get agentModeVariables(): Record<string, string> {
+		const result: Record<string, string> = {};
+		for (const [key, value] of Object.entries(this._modeVariables)) {
+			if (typeof value === "string") result[key] = value;
+		}
+		return result;
+	}
+
+	/**
+	 * Switch the active mode: rebuilds the tool registry against the mode's
+	 * allowlist and refreshes the system prompt.
+	 *
+	 * @param persist write the choice to settings so new sessions inherit it
+	 * @param recordInSession write a session_info entry so resuming this session
+	 *        restores the mode (independent of the settings default)
+	 */
+	setAgentMode(
+		name: string,
+		variables?: Record<string, string>,
+		options: { persist?: boolean; recordInSession?: boolean } = {},
+	): boolean {
+		if (!this._applyAgentModeState(name, variables ?? {})) return false;
+		if (options.recordInSession) {
+			this.sessionManager.appendSessionInfo(this.sessionManager.getSessionName() ?? "", {
+				mode: this._modeName,
+				variables: this.agentModeVariables,
+			});
+		}
+		if (options.persist) this.settingsManager.setMode(this._modeName, this.agentModeVariables);
+		this._refreshToolRegistry({});
+		this.rebuildSystemPrompt();
+		const event = { type: "agent_mode_changed", name: this._modeName, variables: this.agentModeVariables } as const;
+		this._emit(event);
+		void this._extensionRunner.emit(event);
+		return true;
+	}
+
+	/** Resolve the mode into module state + cached tool restrictions. */
+	private _applyAgentModeState(name: string, rawVariables: Record<string, string>): boolean {
+		// Unknown names must not silently fall back: setAgentMode reports the
+		// rejection to the caller and leaves the current tool set untouched.
+		//
+		// Normalize first. `variables` arrives from settings, a stored session entry or an RPC
+		// body, so a missing or invented level reaches interpolation verbatim — which put the
+		// literal `{{level}}` into the Learn prompt whenever no level was named.
+		const variables = normalizeAgentModeVariables(rawVariables) as AgentModeVariables & Record<string, string>;
+		if (!setActiveAgentModeName(name, variables)) return false;
+		const mode = getActiveAgentMode();
+		const { allow, deny } = resolveModeToolRestrictions(mode);
+
+		// Remember what was active before a mode narrowed the set, and only on that way in —
+		// otherwise leaving a mode would restore the mode itself. The saved set is consumed by
+		// the registry rebuild that follows, not cleared here: clearing it at this point wiped it
+		// before anything could read it, so switching back fell through to "newly discovered".
+		if (allow !== undefined && this._modeAllowedToolNames === undefined) {
+			this._toolsBeforeMode = this.getActiveToolNames();
+		}
+
+		this._modeName = mode.name;
+		this._modeVariables = { ...variables };
+		this._modeAllowedToolNames = allow;
+		this._modeExcludedToolNames = deny;
+		return true;
+	}
+
 	/** Current retry attempt (0 if not retrying) */
 	get retryAttempt(): number {
 		return this._retryAttempt;
@@ -2407,19 +2536,25 @@ export class AgentSession {
 	 * way past it: releasing a server costs the next request a re-prefill, which
 	 * is why the model asks rather than the harness guessing.
 	 */
-	private async _loadMcpServerTools(serverName: string): Promise<number | undefined> {
+	private async _loadMcpServerTools(serverName: string): Promise<McpServerLoadOutcome | undefined> {
 		const gate = this.resourceLoader.getMcpToolGate?.();
 		if (!gate) return undefined;
-		// Count this server's own tools: a delta is 0 when they were already
-		// attached, which reads as "nothing happened" instead of "already there".
-		const countServerTools = (): number =>
-			[...this._toolRegistry.keys()].filter((name) => name.startsWith(`mcp__${serverName}__`)).length;
 		forceMcpServer(gate, serverName);
 		// A deliberate load gets a longer window than the prompt build: the model
 		// asked for this server, so waiting beats reporting an empty hand.
 		await awaitMcpServersSettled(gate, [serverName], AgentSession.MCP_LOAD_TIMEOUT_MS);
 		this.rebuildSystemPrompt();
-		return countServerTools();
+		// A server above MAX_FIRST_CLASS_TOOLS registers one gateway stub and no
+		// first-class tools, so counting `mcp__<server>__*` alone reported it as
+		// unreachable while its gateway sat in the tool list.
+		const names = [...this._toolRegistry.keys()];
+		const prefix = firstClassToolPrefix(serverName);
+		const gatewayTool = gatewayToolName(serverName);
+		return {
+			firstClass: names.filter((name) => name.startsWith(prefix)).length,
+			...(names.includes(gatewayTool) ? { gatewayTool } : {}),
+			timedOut: !gate.settled.has(serverName),
+		};
 	}
 
 	/**
@@ -2717,7 +2852,14 @@ export class AgentSession {
 		// Fold the active output style's prompt into the append block so a
 		// `/output-style` switch takes effect on the next prompt rebuild.
 		const stylePrompt = getOutputStylePrompt();
-		const appendParts = stylePrompt ? [...loaderAppendSystemPrompt, stylePrompt] : loaderAppendSystemPrompt;
+		// The active mode's overlay goes last so its rules win over the base prompt
+		// and the (user-chosen) output style when the two disagree.
+		const modePrompt = getAgentModePrompt(this._modeVariables);
+		const appendParts = [
+			...loaderAppendSystemPrompt,
+			...(stylePrompt ? [stylePrompt] : []),
+			...(modePrompt ? [modePrompt] : []),
+		];
 		const appendSystemPrompt = appendParts.length > 0 ? appendParts.join("\n\n") : undefined;
 		const loadedSkills = this._resourceLoader.getSkills().skills;
 		const loadedAgents = this._resourceLoader.getSubAgents();
@@ -3847,7 +3989,10 @@ export class AgentSession {
 				if (lastEntry?.type === "compaction") {
 					throw new Error("Already compacted");
 				}
-				throw new Error("Nothing to compact (session too small)");
+				const contextTokens = estimateContextTokens(this.sessionManager.buildSessionContext().messages).tokens;
+				throw new Error(
+					`Nothing to compact: ${contextTokens.toLocaleString()} context tokens, keep-recent budget ${settings.keepRecentTokens.toLocaleString()}; no older turn is available.`,
+				);
 			}
 
 			let extensionCompaction: CompactionResult | undefined;
@@ -3900,6 +4045,9 @@ export class AgentSession {
 					this.agent.streamFn,
 					env,
 					this._cwd,
+					(progress) => {
+						this._emit({ type: "compaction_progress", reason: "manual", phase: progress.phase });
+					},
 				);
 				summary = result.summary;
 				firstKeptEntryId = result.firstKeptEntryId;
@@ -4212,6 +4360,9 @@ export class AgentSession {
 					this.agent.streamFn,
 					env,
 					this._cwd,
+					(progress) => {
+						this._emit({ type: "compaction_progress", reason, phase: progress.phase });
+					},
 				);
 				summary = compactResult.summary;
 				firstKeptEntryId = compactResult.firstKeptEntryId;
@@ -4617,6 +4768,51 @@ export class AgentSession {
 		);
 	}
 
+	/**
+	 * Resolve the Open Terminal client for this session, or undefined when it is
+	 * not configured. Cached so the workspace cwd is applied once, but rebuilt when
+	 * the URL, workspace or session changes (and explicitly on connect/disconnect).
+	 */
+	getOpenTerminalClient(): OpenTerminalClient | undefined {
+		const settings = this.settingsManager.getOpenTerminalSettings();
+		const resolved = resolveOpenTerminalSettings(settings);
+		if (!resolved.enabled || !resolved.url) return undefined;
+		const key = `${resolved.url}\u0000${resolved.workspace ?? ""}\u0000${this.sessionId}`;
+		if (this._openTerminalClient?.key !== key) {
+			const client = createOpenTerminalClient({
+				settings,
+				agentDir: getAgentDir(),
+				sessionId: this.sessionId,
+			});
+			if (!client) return undefined;
+			this._openTerminalClient = { key, client };
+		}
+		return this._openTerminalClient.client;
+	}
+
+	/**
+	 * Add or remove the sandbox tools after a connection change.
+	 *
+	 * The definitions are always registered (so enabling does not require a rebuild),
+	 * but the prompt must not advertise a sandbox that is not connected: the tool
+	 * list is what the model plans from.
+	 */
+	syncOpenTerminalTools(): void {
+		this._openTerminalClient = undefined;
+		const enabled = this.settingsManager.getResolvedOpenTerminalSettings().enabled;
+		const sandboxNames = new Set<string>(SANDBOX_TOOL_NAMES);
+		const current = this.getActiveToolNames();
+		const next = current.filter((name) => !sandboxNames.has(name));
+		if (enabled) {
+			for (const name of SANDBOX_TOOL_NAMES) {
+				if (this._toolRegistry.has(name) && !next.includes(name)) next.push(name);
+			}
+		}
+		if (next.length !== current.length || next.some((name, index) => name !== current[index])) {
+			this.setActiveToolsByName(next);
+		}
+	}
+
 	private _refreshToolRegistry(options?: {
 		activeToolNames?: string[];
 		includeAllExtensionTools?: boolean;
@@ -4636,9 +4832,14 @@ export class AgentSession {
 		const previousActiveToolNames = this.getActiveToolNames();
 		const allowedToolNames = this._allowedToolNames;
 		const excludedToolNames = this._excludedToolNames;
+		const modeAllowedToolNames = this._modeAllowedToolNames;
+		const modeExcludedToolNames = this._modeExcludedToolNames;
 		const defaultBuiltIns = new Set(["read", "bash", "edit", "write", "plan_mode"]);
 		const isAllowedTool = (name: string): boolean =>
-			(!allowedToolNames || allowedToolNames.has(name)) && !excludedToolNames?.has(name);
+			(!allowedToolNames || allowedToolNames.has(name)) &&
+			!excludedToolNames?.has(name) &&
+			(!modeAllowedToolNames || modeAllowedToolNames.has(name)) &&
+			!modeExcludedToolNames?.has(name);
 		const isAutoEnabledBuiltIn = (name: string): boolean =>
 			this._noTools === "builtin" ? false : defaultBuiltIns.has(name);
 
@@ -4706,7 +4907,14 @@ export class AgentSession {
 			options?.activeToolNames ? [...options.activeToolNames] : [...previousActiveToolNames]
 		).filter((name) => isAllowedTool(name));
 
-		if (allowedToolNames) {
+		if (modeAllowedToolNames) {
+			// A mode owns the tool set: every allowlisted, permitted tool becomes
+			// active regardless of what was active before, so switching in and out
+			// of a mode is symmetric (no tools left behind from the previous set).
+			for (const toolName of this._toolRegistry.keys()) {
+				if (modeAllowedToolNames.has(toolName) && isAllowedTool(toolName)) nextActiveToolNames.push(toolName);
+			}
+		} else if (allowedToolNames) {
 			for (const toolName of this._toolRegistry.keys()) {
 				if (allowedToolNames.has(toolName)) {
 					nextActiveToolNames.push(toolName);
@@ -4716,6 +4924,30 @@ export class AgentSession {
 			for (const tool of wrappedExtensionTools) {
 				nextActiveToolNames.push(tool.name);
 			}
+		} else if (this._toolsBeforeMode !== undefined && !options?.activeToolNames) {
+			// Leaving a mode: restore the set that was active before it took over rather than
+			// treating everything outside the mode's allowlist as newly discovered. Without this,
+			// switching back re-enabled tools the user never had — including `computer` when
+			// computer use is off, since its gate is applied at startup only.
+			const before = new Set(this._toolsBeforeMode);
+			nextActiveToolNames.length = 0;
+			for (const toolName of this._toolRegistry.keys()) {
+				if (before.has(toolName) && isAllowedTool(toolName)) nextActiveToolNames.push(toolName);
+			}
+			// Extension tools registered while the mode was active should still be available. Only
+			// those: iterating the whole registry here re-enabled every built-in the mode had just
+			// filtered out, because a mode-sized registry makes them all look undiscovered.
+			for (const tool of wrappedExtensionTools) {
+				if (
+					!before.has(tool.name) &&
+					!previousRegistryNames.has(tool.name) &&
+					options?.autoEnableExtensionTools !== false
+				) {
+					nextActiveToolNames.push(tool.name);
+				}
+			}
+			// Consumed. A later rebuild with no mode must not resurrect this one.
+			this._toolsBeforeMode = undefined;
 		} else if (!options?.activeToolNames) {
 			// When no explicit active tool names are provided, keep previously active tools.
 			// Newly discovered extension tools are auto-enabled by default (e.g. a tool
@@ -4732,7 +4964,13 @@ export class AgentSession {
 			}
 		}
 
+		// Leaving a mode consumes the saved set; anything after this point rebuilds from scratch.
+		if (modeAllowedToolNames === undefined) this._toolsBeforeMode = undefined;
+
 		this.setActiveToolsByName([...new Set(nextActiveToolNames)]);
+		// A mode switch rebuilds the registry, so a sandbox enabled while another mode
+		// was active has to be re-added (or dropped when the new mode forbids it).
+		this.syncOpenTerminalTools();
 	}
 
 	private _buildRuntime(options: {
@@ -4754,6 +4992,7 @@ export class AgentSession {
 			: createAllToolDefinitions(this._cwd, {
 					read: { autoResizeImages },
 					bash: { commandPrefix: shellCommandPrefix, shellPath, sessionId: this.sessionId },
+					openTerminal: { getClient: () => this.getOpenTerminalClient() },
 					planMode: {
 						callbacks: {
 							getPlanMode: () => this._planMode,
@@ -4839,9 +5078,14 @@ export class AgentSession {
 		this._bindExtensionCore(this._extensionRunner);
 		this._applyExtensionBindings(this._extensionRunner);
 
+		const openTerminalEnabled = this.settingsManager.getResolvedOpenTerminalSettings().enabled;
 		const defaultActiveToolNames = this._baseToolsOverride
 			? Object.keys(this._baseToolsOverride)
-			: [...DEFAULT_TOOL_NAMES, ...(this.settingsManager.getComputerUseEnabled() ? ["computer"] : [])];
+			: [
+					...DEFAULT_TOOL_NAMES,
+					...(this.settingsManager.getComputerUseEnabled() ? ["computer"] : []),
+					...(openTerminalEnabled ? [...SANDBOX_TOOL_NAMES] : []),
+				];
 		const baseActiveToolNames = options.activeToolNames ?? defaultActiveToolNames;
 		this._refreshToolRegistry({
 			activeToolNames: baseActiveToolNames,
@@ -4861,6 +5105,10 @@ export class AgentSession {
 		resetApiProviders();
 		await emitSessionShutdownEvent(this._extensionRunner, { type: "session_shutdown", reason: "reload" });
 		await this._resourceLoader.reload();
+		// Mode files are read once at construction, which made the documented "/reload picks up
+		// new mode files" false. A user adding `.a-coder-cli/modes/foo.md` mid-session should not
+		// need to restart the engine for it.
+		loadAgentModes({ cwd: this._cwd, projectTrusted: this.settingsManager.isProjectTrusted() });
 		// Model catalogs are provider-owned and cache live additions (Inception,
 		// OpenRouter, local servers). A reload should refresh them in the
 		// background so reopening the picker does not require a second action.
@@ -4871,6 +5119,7 @@ export class AgentSession {
 			autoEnableExtensionTools: false,
 			includeAllExtensionTools: !this._noTools,
 		});
+		this.syncOpenTerminalTools();
 
 		if (this._extensionsBound) {
 			await options?.beforeSessionStart?.();
@@ -5684,6 +5933,7 @@ export class AgentSession {
 						try {
 							return createTool(name as ToolName, cwd, {
 								schedule: { getService: () => this._scheduleService },
+								openTerminal: { getClient: () => this.getOpenTerminalClient() },
 							});
 						} catch {
 							// Fall back to the registry tool below.

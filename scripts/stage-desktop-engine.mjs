@@ -132,12 +132,36 @@ function installNodeWrappers(engineDir) {
 	}
 }
 
+/**
+ * Give a locally built engine a valid ad-hoc signature.
+ *
+ * `bun build --compile` emits a linker-signed binary whose code-directory hash is
+ * computed one page past the end. Older macOS accepted it; macOS 27 kills the
+ * process with SIGKILL (exit 137) at exec. Release archives are re-signed on a
+ * macOS runner by sign-darwin-artifacts; a source build has to do it here or the
+ * app it packages cannot start its own engine. Downloaded archives are already
+ * signed; signing them again is harmless.
+ */
+function signEngineBinary(engineDir) {
+	if (process.platform !== "darwin" || platform !== "darwin") return;
+	const binary = join(engineDir, "pi");
+	if (!existsSync(binary)) return;
+	try {
+		execFileSync("codesign", ["--force", "--sign", "-", binary], { stdio: "pipe" });
+		execFileSync("codesign", ["--verify", "--strict", binary], { stdio: "pipe" });
+		log("signed engine binary (ad-hoc)");
+	} catch (error) {
+		fail(`codesign failed for ${binary}: ${error instanceof Error ? error.message : String(error)}`);
+	}
+}
+
 function createEngineArchive(source, target) {
 	const temp = mkdtempSync(join(tmpdir(), "a-coder-engine-pack-"));
 	try {
 		const packaged = join(temp, "pi");
 		cpSync(source, packaged, { recursive: true, verbatimSymlinks: true });
 		installNodeWrappers(packaged);
+		signEngineBinary(packaged);
 		const version = engineVersion(packaged) ?? desktopVersion;
 		writeFileSync(join(packaged, "ENGINE_VERSION"), `${version}\n`);
 		mkdirSync(resolve(target, ".."), { recursive: true });
