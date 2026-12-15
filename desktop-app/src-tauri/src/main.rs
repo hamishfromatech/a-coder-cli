@@ -5,12 +5,14 @@ mod bench;
 mod bootstrap;
 mod browser;
 mod cli;
+mod deps;
 mod fs;
 mod git;
 mod ide;
 mod launch;
 mod menu;
 mod macos_permissions;
+mod open_terminal;
 mod power;
 mod resources;
 mod rpc;
@@ -115,6 +117,11 @@ fn main() {
 			browser::agentserver::browser_set_permission_mode,
 			cli::get_initial_workspace,
 			bootstrap::bootstrap_cli,
+			deps::ensure_dependencies,
+			deps::dependencies_status,
+			deps::install_xcode_command_line_tools,
+			deps::dependencies_notices,
+			deps::dependency_license,
 			bench::bench_list_tasks,
 			bench::bench_scaffold,
 			bench::bench_start,
@@ -149,11 +156,14 @@ fn main() {
 			git::git_stage,
 			git::git_unstage,
 			git::git_discard,
+			git::git_staged_diff,
+			git::git_commit,
 			fs::debug_log,
 			fs::canonicalize_path,
 			fs::read_text_file,
 			fs::file_info,
 			fs::read_file_base64,
+			fs::write_file_base64,
 			fs::list_files,
 			fs::list_directory,
 			ide::write_text_file,
@@ -169,6 +179,11 @@ fn main() {
 			ide::ide_pty_write,
 			ide::ide_pty_resize,
 			ide::ide_pty_kill,
+			open_terminal::open_terminal_docker_status,
+			open_terminal::open_terminal_docker_setup,
+			open_terminal::open_terminal_docker_action,
+			open_terminal::open_terminal_docker_logs,
+			open_terminal::open_terminal_install_docker,
 			settings::get_settings_paths,
 			settings::read_settings_file,
 			settings::write_settings_file,

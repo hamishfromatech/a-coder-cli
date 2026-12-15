@@ -115,6 +115,10 @@ export interface LabelEntry extends SessionEntryBase {
 export interface SessionInfoEntry extends SessionEntryBase {
 	type: "session_info";
 	name?: string;
+	/** Active agent mode when this entry was written; absent means default. */
+	mode?: string;
+	/** Mode prompt variables (e.g. learn level) captured alongside the mode. */
+	modeVariables?: Record<string, string>;
 }
 
 /**
@@ -1178,8 +1182,8 @@ export class SessionManager {
 		return entry.id;
 	}
 
-	/** Append a session info entry (e.g., display name). Returns entry id. */
-	appendSessionInfo(name: string): string {
+	/** Append a session info entry (e.g., display name, active mode). Returns entry id. */
+	appendSessionInfo(name: string, mode?: { mode?: string; variables?: Record<string, string> }): string {
 		const sanitizedName = name.replace(/[\r\n]+/g, " ").trim();
 		const entry: SessionInfoEntry = {
 			type: "session_info",
@@ -1188,8 +1192,30 @@ export class SessionManager {
 			timestamp: new Date().toISOString(),
 			name: sanitizedName,
 		};
+		if (mode?.mode) entry.mode = mode.mode;
+		if (mode?.variables && Object.keys(mode.variables).length > 0) entry.modeVariables = { ...mode.variables };
 		this._appendEntry(entry);
 		return entry.id;
+	}
+
+	/**
+	 * The mode recorded by the latest session_info entry, if any. Entries that
+	 * predate modes (or only set a name) return undefined so the caller falls
+	 * back to the settings default.
+	 */
+	getSessionMode(): { mode?: string; variables?: Record<string, string> } | undefined {
+		const entries = this.getEntries();
+		for (let i = entries.length - 1; i >= 0; i--) {
+			const entry = entries[i];
+			if (entry?.type !== "session_info") continue;
+			// Keep looking rather than giving up: `session_info` also carries the display name,
+			// so renaming a session writes an entry with no `mode`. Returning undefined here meant
+			// one rename dropped the recorded mode, and resuming put a Learn session back in the
+			// terminal — silently, since nothing else about it changed.
+			if (!entry.mode) continue;
+			return { mode: entry.mode, variables: entry.modeVariables };
+		}
+		return undefined;
 	}
 
 	/** Get the current session name from the latest session_info entry, if any. */

@@ -5,6 +5,7 @@ import {
 	Check,
 	ChevronDown,
 	ChevronRight,
+	Code2,
 	FileText,
 	FlaskConical,
 	Globe,
@@ -63,6 +64,7 @@ import { ThemePicker } from "./panels/widgets/ThemePicker";
 import { ChatTextSizeSection } from "./panels/widgets/ChatTextSizeSection";
 import { InterfaceModeSection } from "./panels/widgets/InterfaceModeSection";
 import { KeepAwakeSection } from "./panels/widgets/KeepAwakeSection";
+import { DependencyCheckSection } from "./panels/widgets/DependencyCheckSection";
 import { AutoContinueSection } from "./panels/widgets/AutoContinueSection";
 import { ThinkingPresetPicker } from "./panels/widgets/ThinkingPresetPicker";
 import { ModelsPicker } from "./panels/widgets/ModelsPicker";
@@ -81,6 +83,8 @@ import { PathListInput } from "./panels/widgets/PathListInput";
 import { PermissionPoliciesEditor } from "./panels/widgets/PermissionPoliciesEditor";
 import { BenchRunnerSection } from "./panels/widgets/BenchRunnerSection";
 import { VoiceSection } from "./panels/widgets/VoiceSection";
+import { FimModelPicker } from "./panels/widgets/FimModelPicker";
+import { IdeEditorSection } from "./panels/widgets/IdeEditorSection";
 import { MobileAccessSection } from "./panels/widgets/MobileAccessSection";
 import { UpdatesSection } from "./panels/widgets/UpdatesSection";
 import { CompletionSoundPicker } from "./panels/widgets/CompletionSoundPicker";
@@ -102,6 +106,7 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 	"ai-model": Sparkles,
 	"look-and-feel": Palette,
 	"chat-behaviour": MessagesSquare,
+	ide: Code2,
 	office: Building2,
 	browser: Globe,
 	voice: Mic,
@@ -627,10 +632,21 @@ function renderCustom(
 			return <CompletionSoundPicker />;
 		case "onboardingTour":
 			return <Button variant="secondary" size="md" onClick={() => replayOnboarding()}>Start guided tour</Button>;
+		case "dependencyCheck":
+			return <DependencyCheckSection />;
 		case "computerUse":
 			return <ComputerUseWidget value={value} onChange={onChange} />;
 		case "browserSettings":
 			return <BrowserSettingsWidget value={value} onChange={onChange} />;
+		case "fimModel":
+			return (
+				<FimModelPicker
+					value={value as string | undefined}
+					onChange={(next) => onChange(next)}
+				/>
+			);
+		case "ideEditor":
+			return <IdeEditorSection />;
 		default:
 			return null;
 	}
@@ -1256,11 +1272,16 @@ export function SettingsPanel({
 	onClose,
 	initialNavId,
 	cwd,
+	variant = "modal",
 }: {
 	onClose: () => void;
 	initialNavId?: string;
 	cwd?: string;
+	/** `page` renders Settings as a durable destination in the main column
+	 *  (rail + nav + panel); `modal` keeps the overlay for in-context jumps. */
+	variant?: "modal" | "page";
 }) {
+	const isPage = variant === "page";
 	const projectCwd = cwd?.trim() || undefined;
 	const projectAvailable = Boolean(projectCwd);
 	const [scope, setScope] = useState<Scope>("global");
@@ -1391,7 +1412,7 @@ export function SettingsPanel({
 
 			// Push runtime fields straight to the engine.
 			const spec = sectionFieldSpecs.find((field) => field.path === path);
-			if (spec?.runtimeSync) applyRuntimeSync(path, value);
+			if (spec?.runtimeSync) applyRuntimeSync(path, value, scope);
 
 			// A scope switch must not cancel the previous scope's pending write.
 			const pending = pendingSave.current;
@@ -1545,13 +1566,8 @@ export function SettingsPanel({
 			: `${searchCount} matching setting${searchCount === 1 ? "" : "s"} across every page.`
 		: section?.description;
 
-	return (
-		<ModalBackdrop ref={modalRef} aria-label="Settings" onClick={onClose}>
-			<ModalPanel
-				data-tour-id="tour-settings-panel"
-				className="max-w-[min(1080px,calc(100vw-3rem))] bg-pi-surface"
-				onClick={(e) => e.stopPropagation()}
-			>
+	const inner = (
+		<>
 				{/* Row wrapper: ModalPanel is flex-col, the sidebar needs a row */}
 				<div className="flex min-h-0 flex-1">
 					{/* =================== Left nav =================== */}
@@ -1647,7 +1663,14 @@ export function SettingsPanel({
 						{/* Header */}
 						<div className="flex shrink-0 items-center justify-between gap-4 border-b border-pi-border px-6 py-4">
 							<div className="min-w-0">
-								<h2 className="font-serif text-[22px] leading-tight tracking-tight text-pi-text">
+								{isPage && <div className="pi-eyebrow mb-1.5">Settings</div>}
+								<h2
+									className={
+										isPage
+											? "pi-h1 text-pi-text"
+											: "font-serif text-[22px] leading-tight tracking-tight text-pi-text"
+									}
+								>
 									{headerTitle}
 								</h2>
 								{headerDescription && (
@@ -1839,11 +1862,34 @@ export function SettingsPanel({
 								</span>
 							</div>
 							<Button variant="ghost" size="md" onClick={onClose}>
-								Close
+								{isPage ? "Back to chat" : "Close"}
 							</Button>
 						</div>
 					</div>
 				</div>
+		</>
+	);
+
+	if (isPage) {
+		return (
+			<div
+				ref={modalRef}
+				data-tour-id="tour-settings-panel"
+				className="flex min-h-0 flex-1 flex-col overflow-hidden bg-pi-bg"
+			>
+				{inner}
+			</div>
+		);
+	}
+
+	return (
+		<ModalBackdrop ref={modalRef} aria-label="Settings" onClick={onClose}>
+			<ModalPanel
+				data-tour-id="tour-settings-panel"
+				className="max-w-[min(1080px,calc(100vw-3rem))] bg-pi-surface"
+				onClick={(e) => e.stopPropagation()}
+			>
+				{inner}
 			</ModalPanel>
 		</ModalBackdrop>
 	);

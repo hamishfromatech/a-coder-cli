@@ -38,6 +38,7 @@ type RenderSessionContextThis = {
 	clearPendingTools: () => void;
 	chatContainer: Container;
 	footer: { invalidate(): void };
+	activityFeed: { finish(toolCallId: string): void };
 	ui: TUI;
 	settingsManager: {
 		getShowImages(): boolean;
@@ -75,6 +76,7 @@ function createFakeInteractiveModeThis(): RenderSessionContextThis {
 		},
 		chatContainer,
 		footer: { invalidate: vi.fn() },
+		activityFeed: { finish: vi.fn() },
 		ui: { requestRender: vi.fn() } as unknown as TUI,
 		settingsManager: {
 			getShowImages: () => false,

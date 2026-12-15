@@ -15,12 +15,24 @@ vi.mock("../stores/browser-store", () => {
 	useBrowserStore.subscribe = () => () => {};
 	return { useBrowserStore, hydrateLinkTarget: async () => {} };
 });
+vi.mock("../lib/rpc", () => ({
+	fork: vi.fn(),
+	rewindToEntry: vi.fn(),
+	prompt: vi.fn(),
+	getForkMessages: vi.fn(),
+}));
 import { MessageList } from "./MessageList";
+import * as rpc from "../lib/rpc";
 import { useSessionStore } from "../stores/session-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useSessionViewStore } from "../stores/session-view-store";
 
 const started = 1_700_000_000_000;
+
+const mockedFork = vi.mocked(rpc.fork);
+const mockedRewind = vi.mocked(rpc.rewindToEntry);
+const mockedPrompt = vi.mocked(rpc.prompt);
+const mockedGetForkMessages = vi.mocked(rpc.getForkMessages);
 
 function assistantMessage(): AssistantMessage {
 	return {
@@ -69,6 +81,7 @@ beforeEach(() => {
 	});
 	useSettingsStore.setState({ cliGlobalSettings: { hideThinkingBlock: false } });
 	useSessionViewStore.setState({ reasoningExpanded: {}, expanded: {}, scroll: {} });
+	vi.clearAllMocks();
 });
 
 afterEach(async () => {
@@ -82,24 +95,62 @@ async function render() {
 	});
 }
 
+async function click(element: Element | null | undefined) {
+	await act(async () => {
+		element?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+	});
+}
+
+const sessionFile = "test-session.jsonl";
+const workRowKey = `assistant:${started}:work`;
+const firstReasoningRowKey = `assistant:${started}:thinking:0`;
+
+function workLog(): HTMLElement | null {
+	return container.querySelector<HTMLElement>("[data-work-log]");
+}
+
+function logToggle(): HTMLButtonElement | null {
+	return workLog()?.querySelector<HTMLButtonElement>("button") ?? null;
+}
+
+function reasoningRows(): HTMLElement[] {
+	return Array.from(container.querySelectorAll<HTMLElement>("[data-reasoning-row]"));
+}
+
+/** A settled turn folds its work; reasoning only exists inside an open log. */
+async function openLog() {
+	expect(logToggle()?.getAttribute("aria-expanded")).toBe("false");
+	await click(logToggle());
+	expect(logToggle()?.getAttribute("aria-expanded")).toBe("true");
+}
+
 describe("reasoning rows in the transcript", () => {
-	it("renders two reasoning rows in message order around the prose", async () => {
+	it("gathers reasoning into the work log instead of message order", async () => {
 		await render();
 
-		const rows = Array.from(container.querySelectorAll<HTMLElement>("[data-reasoning-row]"));
+		const log = workLog();
+		expect(log).not.toBeNull();
+		expect(logToggle()?.getAttribute("aria-expanded")).toBe("false");
+		// Folded: the bodies are not painted at all.
+		expect(reasoningRows()).toHaveLength(0);
+
+		await openLog();
+
+		const rows = reasoningRows();
 		expect(rows).toHaveLength(2);
 		expect(rows[0].textContent).toContain("Thought for 12s");
 		expect(rows[1].textContent).toContain("Thought for 3s");
 
-		// Row one precedes the prose, which precedes row two.
-		const first = rows[0].compareDocumentPosition(rows[1]);
-		expect(first & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		// Both rows live inside the log, not as siblings in message order.
+		for (const row of rows) expect(workLog()!.contains(row)).toBe(true);
+		expect(rows[0].compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+		// Prose is outside the fold.
 		const prose = Array.from(container.querySelectorAll("*")).find(
 			(el) => el.children.length === 0 && el.textContent === "The middle sentence.",
 		);
 		expect(prose).toBeDefined();
-		expect(rows[0].compareDocumentPosition(prose!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-		expect(prose!.compareDocumentPosition(rows[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+		expect(workLog()!.contains(prose!)).toBe(false);
 
 		// Nothing may offer a copy control on a reasoning row.
 		for (const row of rows) {
@@ -107,40 +158,43 @@ describe("reasoning rows in the transcript", () => {
 		}
 	});
 
-	it("settles a finished block collapsed and opens it on toggle", async () => {
+	it("settles a finished block collapsed inside an opened log, and opens it on toggle", async () => {
 		await render();
-		const row = container.querySelector<HTMLElement>("[data-reasoning-row]")!;
+		await openLog();
+
+		const row = reasoningRows()[0];
 		expect(row.querySelector("button")?.getAttribute("aria-expanded")).toBe("false");
 		expect(row.textContent).not.toContain("First, read the request.");
 
-		await act(async () => {
-			row.querySelector("button")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-		});
+		await click(row.querySelector("button"));
 
 		expect(row.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
 		expect(row.textContent).toContain("First, read the request.");
 	});
 
-	it("keeps an explicit toggle across a remount", async () => {
+	it("remembers explicit toggles in the session-view store across a remount", async () => {
 		await render();
-		const row = container.querySelector<HTMLElement>("[data-reasoning-row]")!;
-		await act(async () => {
-			row.querySelector("button")?.dispatchEvent(new MouseEvent("click", { bubbles: true }));
-		});
-		expect(row.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+		await openLog();
+		await click(reasoningRows()[0].querySelector("button"));
+		expect(reasoningRows()[0].querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+
+		// Both overrides are stored per session and per row, not in component state.
+		const view = useSessionViewStore.getState();
+		expect(view.expanded[sessionFile]).toContain(workRowKey);
+		expect(view.reasoningExpanded[sessionFile]?.[firstReasoningRowKey]).toBe(true);
 
 		// The streaming row and the committed row are different React trees; the
-		// toggle lives in the session view store, so a remount must not close it.
+		// toggles live in the session view store, so a remount must not close them.
 		await act(async () => root.unmount());
 		root = createRoot(container);
 		await render();
 
-		const remounted = container.querySelector<HTMLElement>("[data-reasoning-row]")!;
-		expect(remounted.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
-		expect(remounted.textContent).toContain("First, read the request.");
+		expect(logToggle()?.getAttribute("aria-expanded")).toBe("true");
+		expect(reasoningRows()[0].querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+		expect(reasoningRows()[0].textContent).toContain("First, read the request.");
 	});
 
-	it("settles collapsed when the live stream commits", async () => {
+	it("opens the log and the row while streaming, and folds both when the stream commits", async () => {
 		const live = {
 			...assistantMessage(),
 			content: [{ type: "thinking", thinking: "tokens arriving", startedAt: started }],
@@ -148,9 +202,9 @@ describe("reasoning rows in the transcript", () => {
 		useSessionStore.setState({ messages: [], streamingMessage: live, isStreaming: true });
 
 		await render();
-		expect(
-			container.querySelector("[data-reasoning-row] button")?.getAttribute("aria-expanded"),
-		).toBe("true");
+		expect(logToggle()?.getAttribute("aria-expanded")).toBe("true");
+		expect(reasoningRows()[0].querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
+		expect(reasoningRows()[0].textContent).toContain("tokens arriving");
 
 		const committed = {
 			...live,
@@ -162,10 +216,13 @@ describe("reasoning rows in the transcript", () => {
 			useSessionStore.setState({ messages: [committed], streamingMessage: null, isStreaming: false });
 		});
 
-		expect(
-			container.querySelector("[data-reasoning-row] button")?.getAttribute("aria-expanded"),
-		).toBe("false");
-		expect(container.textContent).toContain("Thought for 4s");
+		// Settled: the log folds to one quiet line and paints no reasoning body.
+		expect(logToggle()?.getAttribute("aria-expanded")).toBe("false");
+		expect(reasoningRows()).toHaveLength(0);
+		expect(container.textContent).not.toContain("tokens arriving");
+
+		await openLog();
+		expect(reasoningRows()[0].textContent).toContain("Thought for 4s");
 	});
 
 	it("renders a redacted block as one quiet row with no body or control", async () => {
@@ -183,8 +240,9 @@ describe("reasoning rows in the transcript", () => {
 		useSessionStore.setState({ messages: [redacted], streamingMessage: null, isStreaming: false });
 
 		await render();
+		await openLog();
 
-		const rows = container.querySelectorAll<HTMLElement>("[data-reasoning-row]");
+		const rows = reasoningRows();
 		expect(rows).toHaveLength(1);
 		expect(rows[0].textContent).toContain("Reasoning hidden by provider");
 		expect(rows[0].textContent).not.toContain("Reasoning redacted");
@@ -198,7 +256,7 @@ describe("reasoning rows in the transcript", () => {
 		expect(container.textContent).toContain("The middle sentence.");
 	});
 
-	it("renders a live thinking row open with its streaming body", async () => {
+	it("opens the log while streaming and contains the streaming reasoning body", async () => {
 		const live = {
 			...assistantMessage(),
 			// The desktop typechecks against the published pi-ai build, which lags
@@ -213,9 +271,42 @@ describe("reasoning rows in the transcript", () => {
 
 		await render();
 
-		const row = container.querySelector<HTMLElement>("[data-reasoning-row]")!;
+		expect(logToggle()?.getAttribute("aria-expanded")).toBe("true");
+		const row = reasoningRows()[0];
 		expect(row.querySelector("button")?.getAttribute("aria-expanded")).toBe("true");
 		expect(row.textContent).toContain("Thinking");
 		expect(row.textContent).toContain("tokens arriving");
+	});
+});
+
+describe("message actions", () => {
+	function userMessage() {
+		return { role: "user" as const, content: "Retry me", timestamp: started };
+	}
+
+	it("retries by rewinding in place, never by forking a session", async () => {
+		useSessionStore.setState({ messages: [userMessage() as never] });
+		mockedGetForkMessages.mockResolvedValue({ messages: [{ entryId: "entry-1", text: "Retry me" }] });
+		mockedRewind.mockResolvedValue({ text: "Retry me" });
+		mockedPrompt.mockResolvedValue(undefined as never);
+
+		await render();
+
+		const retry = container.querySelector<HTMLButtonElement>('[aria-label="Retry from here"]');
+		expect(retry).not.toBeNull();
+
+		// The hidden row is not hit-testable while the message is not hovered.
+		const actions = retry!.parentElement!;
+		expect(actions.className).toContain("invisible");
+		expect(actions.className).toContain("pointer-events-none");
+
+		await act(async () => {
+			retry!.click();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+
+		expect(mockedRewind).toHaveBeenCalledWith("entry-1");
+		expect(mockedPrompt).toHaveBeenCalledWith("Retry me");
+		expect(mockedFork).not.toHaveBeenCalled();
 	});
 });

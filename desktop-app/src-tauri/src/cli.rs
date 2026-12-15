@@ -119,6 +119,18 @@ pub fn build_cli_command(cli_path: &Path, args: &[String]) -> Result<Command, St
 	let mut cmd = build_cli_command_inner(cli_path, args)?;
 	suppress_console(&mut cmd);
 	cmd.env("PATH", reconstructed_path());
+	// Point the engine at the bundled shell. Its own Windows lookup checks
+	// Program Files\Git before PATH, which would otherwise let a system Git
+	// for Windows shadow the copy this app carries.
+	if let Some(bash) = crate::deps::bundled_tool_path(crate::deps::TOOL_BASH) {
+		cmd.env("A_CODER_BUNDLED_BASH", bash);
+	}
+	// The business MCP catalogue resolves its uv/python launch paths from this
+	// directory. It is staged before the engine connects.
+	let business_dir = crate::deps::business_mcp_install_dir();
+	if business_dir.is_dir() {
+		cmd.env("A_CODER_BUSINESS_MCP_DIR", business_dir);
+	}
 	Ok(cmd)
 }
 
@@ -259,6 +271,12 @@ pub fn resolve_cli_path(override_path: Option<String>) -> Result<PathBuf, String
 /// CLI and to spawn `node` with the correct environment.
 pub fn reconstructed_path() -> String {
 	let mut dirs = Vec::new();
+
+	// 0. Bundled tools first. A user's broken or old git/gh must never shadow
+	// the copies the app carries (deps::resolve_tool applies the same order).
+	for dir in crate::deps::bundled_path_dirs() {
+		dirs.push(dir);
+	}
 
 	// 1. Directories from the current process PATH.
 	if let Ok(path_var) = std::env::var("PATH") {

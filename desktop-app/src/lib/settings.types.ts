@@ -58,6 +58,32 @@ export interface ResolvedAutoContinueSettings extends Required<Omit<AutoContinue
 	model?: string;
 }
 
+/** Inline fill-in-the-middle autocomplete (engine `prediction` settings). */
+export interface PredictionSettings {
+	/** Master switch. Default false. */
+	enabled?: boolean;
+	/** "provider/modelId"; defaults to the session model and must support FIM. */
+	model?: string;
+	/** Idle milliseconds before a request leaves. */
+	debounceMs?: number;
+	/** Completion budget in tokens. */
+	maxTokens?: number;
+	/** Abandon a request after this many ms. */
+	timeoutMs?: number;
+	/** Maximum suffix characters sent to the server. */
+	suffixLimit?: number;
+}
+
+/** Partial update; `null` clears a field. Mirrors the engine's PredictionSettingsPatch. */
+export interface PredictionSettingsPatch {
+	enabled?: boolean;
+	model?: string | null;
+	debounceMs?: number | null;
+	maxTokens?: number | null;
+	timeoutMs?: number | null;
+	suffixLimit?: number | null;
+}
+
 export interface CronSettings {
 	/** Triage finished scheduled runs with a System One model. Default: true. */
 	triage?: boolean;
@@ -220,6 +246,8 @@ export interface CliSettings {
 	minimizeToTray?: boolean;
 	/** Local provider base URLs. */
 	localProviders?: LocalProviderSettings;
+	/** Inline fill-in-the-middle autocomplete. */
+	prediction?: PredictionSettings;
 	/** Experimental desktop control via cua-driver. Default: false. */
 	computerUse?: boolean;
 	/** Task-graph dirs untouched this many days are GC'd at engine startup (0 = keep forever). Default 30. */

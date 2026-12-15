@@ -56,6 +56,15 @@ import {
 	createTaskUpdateToolDefinition,
 } from "./tasks.ts";
 import {
+	createDisplayLessonToolDefinition,
+	createExerciseToolDefinition,
+	createExplainCodeToolDefinition,
+	createLessonPlanToolDefinition,
+	createQuizToolDefinition,
+	createTeachConceptToolDefinition,
+	createTeachingToolDefinitions,
+} from "./teach.ts";
+import {
 	createSendMessageTool,
 	createSendMessageToolDefinition,
 	createTeamCreateTool,
@@ -64,6 +73,7 @@ import {
 	createTeamDeleteToolDefinition,
 } from "./teams.ts";
 import { createTodoTool, createTodoToolDefinition } from "./todo.ts";
+import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
 export {
 	createMemoryTool,
@@ -119,16 +129,29 @@ import { createFindTool, createFindToolDefinition, type FindToolOptions } from "
 import { createGrepTool, createGrepToolDefinition, type GrepToolOptions } from "./grep.ts";
 import { createLsTool, createLsToolDefinition, type LsToolOptions } from "./ls.ts";
 import { createMemoryTool, createMemoryToolDefinition } from "./memory.ts";
+import {
+	createSandboxTool,
+	createSandboxToolDefinitions,
+	type OpenTerminalToolOptions,
+	SANDBOX_TOOL_NAMES,
+} from "./open-terminal.ts";
+
+export { type OpenTerminalToolOptions, SANDBOX_TOOL_NAMES } from "./open-terminal.ts";
+
 import { createPlanModeTool, createPlanModeToolDefinition, type PlanModeToolCallbacks } from "./plan-mode.ts";
 import { createReadTool, createReadToolDefinition, type ReadToolOptions } from "./read.ts";
 import { createScheduleTaskTool, createScheduleTaskToolDefinition } from "./schedule.ts";
 import { createSkillTool, createSkillToolDefinition, type SkillToolOptions } from "./skill.ts";
+import { createSkillSearchTool, createSkillSearchToolDefinition, type SkillSearchToolOptions } from "./skill-search.ts";
+import { createToolSearchTool, createToolSearchToolDefinition, type ToolSearchToolOptions } from "./tool-search.ts";
 import { createWriteTool, createWriteToolDefinition, type WriteToolOptions } from "./write.ts";
 
 export type Tool = AgentTool<any>;
 export type ToolDef = ToolDefinition<any, any>;
 export type ToolName =
 	| "skill"
+	| "skill_search"
+	| "tool_search"
 	| "read"
 	| "bash"
 	| "edit"
@@ -149,9 +172,25 @@ export type ToolName =
 	| "computer"
 	| "team_create"
 	| "team_delete"
-	| "send_message";
+	| "send_message"
+	| "explain_code"
+	| "teach_concept"
+	| "create_lesson_plan"
+	| "create_exercise"
+	| "create_quiz"
+	| "display_lesson"
+	| "sandbox_command"
+	| "sandbox_process"
+	| "sandbox_read"
+	| "sandbox_write"
+	| "sandbox_edit"
+	| "sandbox_files"
+	| "sandbox_browser"
+	| "sandbox_desktop";
 export const allToolNames: Set<ToolName> = new Set([
 	"skill",
+	"skill_search",
+	"tool_search",
 	"read",
 	"bash",
 	"edit",
@@ -173,6 +212,13 @@ export const allToolNames: Set<ToolName> = new Set([
 	"team_create",
 	"team_delete",
 	"send_message",
+	"explain_code",
+	"teach_concept",
+	"create_lesson_plan",
+	"create_exercise",
+	"create_quiz",
+	"display_lesson",
+	...SANDBOX_TOOL_NAMES,
 ]);
 
 export interface ToolsOptions {
@@ -187,13 +233,21 @@ export interface ToolsOptions {
 	memory?: { sessionDir: string; sessionId: string };
 	schedule?: { getService: () => CronToolService | undefined };
 	skill?: SkillToolOptions;
+	skillSearch?: SkillSearchToolOptions;
+	toolSearch?: ToolSearchToolOptions;
 	decide?: DecideToolDefinitionContext;
+	/** Open Terminal sandbox tools; omitted tools fail with a connect hint. */
+	openTerminal?: OpenTerminalToolOptions;
 }
 
 export function createToolDefinition(toolName: ToolName, cwd: string, options?: ToolsOptions): ToolDef {
 	switch (toolName) {
 		case "skill":
 			return createSkillToolDefinition(options?.skill ?? { getSkills: () => [] });
+		case "skill_search":
+			return createSkillSearchToolDefinition(options?.skillSearch ?? { getSkills: () => [] });
+		case "tool_search":
+			return createToolSearchToolDefinition(options?.toolSearch ?? { getServers: () => [] });
 		case "read":
 			return createReadToolDefinition(cwd, options?.read);
 		case "bash":
@@ -242,6 +296,27 @@ export function createToolDefinition(toolName: ToolName, cwd: string, options?: 
 			return createTeamDeleteToolDefinition();
 		case "send_message":
 			return createSendMessageToolDefinition();
+		case "explain_code":
+			return createExplainCodeToolDefinition();
+		case "teach_concept":
+			return createTeachConceptToolDefinition();
+		case "create_lesson_plan":
+			return createLessonPlanToolDefinition();
+		case "create_exercise":
+			return createExerciseToolDefinition();
+		case "create_quiz":
+			return createQuizToolDefinition();
+		case "display_lesson":
+			return createDisplayLessonToolDefinition();
+		case "sandbox_command":
+		case "sandbox_process":
+		case "sandbox_read":
+		case "sandbox_write":
+		case "sandbox_edit":
+		case "sandbox_files":
+		case "sandbox_browser":
+		case "sandbox_desktop":
+			return createSandboxToolDefinitions(options?.openTerminal ?? { getClient: () => undefined })[toolName];
 		default:
 			throw new Error(`Unknown tool name: ${toolName}`);
 	}
@@ -297,6 +372,27 @@ export function createTool(toolName: ToolName, cwd: string, options?: ToolsOptio
 			return createTeamDeleteTool();
 		case "send_message":
 			return createSendMessageTool();
+		case "explain_code":
+			return wrapToolDefinition(createExplainCodeToolDefinition());
+		case "teach_concept":
+			return wrapToolDefinition(createTeachConceptToolDefinition());
+		case "create_lesson_plan":
+			return wrapToolDefinition(createLessonPlanToolDefinition());
+		case "create_exercise":
+			return wrapToolDefinition(createExerciseToolDefinition());
+		case "create_quiz":
+			return wrapToolDefinition(createQuizToolDefinition());
+		case "display_lesson":
+			return wrapToolDefinition(createDisplayLessonToolDefinition());
+		case "sandbox_command":
+		case "sandbox_process":
+		case "sandbox_read":
+		case "sandbox_write":
+		case "sandbox_edit":
+		case "sandbox_files":
+		case "sandbox_browser":
+		case "sandbox_desktop":
+			return createSandboxTool(toolName, options?.openTerminal ?? { getClient: () => undefined });
 		default:
 			throw new Error(`Unknown tool name: ${toolName}`);
 	}
@@ -316,6 +412,8 @@ export function createReadOnlyToolDefinitions(cwd: string, options?: ToolsOption
 export function createAllToolDefinitions(cwd: string, options?: ToolsOptions): Record<ToolName, ToolDef> {
 	return {
 		skill: createSkillToolDefinition(options?.skill ?? { getSkills: () => [] }),
+		skill_search: createSkillSearchToolDefinition(options?.skillSearch ?? { getSkills: () => [] }),
+		tool_search: createToolSearchToolDefinition(options?.toolSearch ?? { getServers: () => [] }),
 		read: createReadToolDefinition(cwd, options?.read),
 		bash: createBashToolDefinition(cwd, options?.bash),
 		edit: createEditToolDefinition(cwd, options?.edit),
@@ -339,6 +437,8 @@ export function createAllToolDefinitions(cwd: string, options?: ToolsOptions): R
 		team_create: createTeamCreateToolDefinition(),
 		team_delete: createTeamDeleteToolDefinition(),
 		send_message: createSendMessageToolDefinition(),
+		...createTeachingToolDefinitions(),
+		...createSandboxToolDefinitions(options?.openTerminal ?? { getClient: () => undefined }),
 	};
 }
 
@@ -400,9 +500,25 @@ export function createAllTools(cwd: string, options?: ToolsOptions): Record<Tool
 		schedule_task: createScheduleTaskTool(options?.schedule),
 		decide: createDecideTool(options?.decide),
 		skill: createSkillTool(options?.skill ?? { getSkills: () => [] }),
+		skill_search: createSkillSearchTool(options?.skillSearch ?? { getSkills: () => [] }),
+		tool_search: createToolSearchTool(options?.toolSearch ?? { getServers: () => [] }),
 		team_create: createTeamCreateTool(),
 		team_delete: createTeamDeleteTool(),
 		send_message: createSendMessageTool(),
+		explain_code: wrapToolDefinition(createExplainCodeToolDefinition()),
+		teach_concept: wrapToolDefinition(createTeachConceptToolDefinition()),
+		create_lesson_plan: wrapToolDefinition(createLessonPlanToolDefinition()),
+		create_exercise: wrapToolDefinition(createExerciseToolDefinition()),
+		create_quiz: wrapToolDefinition(createQuizToolDefinition()),
+		display_lesson: wrapToolDefinition(createDisplayLessonToolDefinition()),
+		sandbox_command: createSandboxTool("sandbox_command", options?.openTerminal ?? { getClient: () => undefined }),
+		sandbox_process: createSandboxTool("sandbox_process", options?.openTerminal ?? { getClient: () => undefined }),
+		sandbox_read: createSandboxTool("sandbox_read", options?.openTerminal ?? { getClient: () => undefined }),
+		sandbox_write: createSandboxTool("sandbox_write", options?.openTerminal ?? { getClient: () => undefined }),
+		sandbox_edit: createSandboxTool("sandbox_edit", options?.openTerminal ?? { getClient: () => undefined }),
+		sandbox_files: createSandboxTool("sandbox_files", options?.openTerminal ?? { getClient: () => undefined }),
+		sandbox_browser: createSandboxTool("sandbox_browser", options?.openTerminal ?? { getClient: () => undefined }),
+		sandbox_desktop: createSandboxTool("sandbox_desktop", options?.openTerminal ?? { getClient: () => undefined }),
 	};
 }
 

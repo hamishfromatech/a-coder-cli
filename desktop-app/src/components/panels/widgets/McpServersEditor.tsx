@@ -245,6 +245,8 @@ export function McpServersEditor({ value, onChange, scope = "global" }: Props) {
 	const catalogByName = new Map(catalog.map((entry) => [entry.name, entry]));
 	const configuredNames = new Set(servers.map((server) => server.name).filter((name): name is string => Boolean(name)));
 	const availableCatalog = catalog.filter((entry) => !configuredNames.has(entry.name));
+	const availableAppCatalog = availableCatalog.filter((entry) => entry.category !== "business");
+	const availableBusinessCatalog = availableCatalog.filter((entry) => entry.category === "business");
 	const enabledCount = servers.filter((server) => server.name && !server.disabled).length;
 	const errorCount = Object.values(states).filter((state) => state.status === "error").length;
 
@@ -291,18 +293,21 @@ export function McpServersEditor({ value, onChange, scope = "global" }: Props) {
 		[servers, emit],
 	);
 
-	const addAllCatalog = useCallback(() => {
-		const missing = availableCatalog.filter(
-			(entry) => !servers.some((server) => server.name === entry.name),
-		);
-		if (missing.length === 0) return;
-		const next = [
-			...servers,
-			...missing.map((entry) => cliToUi({ ...entry.config, disabled: true })),
-		];
-		emit(next);
-		setExpanded(servers.length);
-	}, [availableCatalog, servers, emit]);
+	const addCatalogEntries = useCallback(
+		(entries: rpc.McpCatalogEntry[]) => {
+			const missing = entries.filter(
+				(entry) => !servers.some((server) => server.name === entry.name),
+			);
+			if (missing.length === 0) return;
+			const next = [
+				...servers,
+				...missing.map((entry) => cliToUi({ ...entry.config, disabled: true })),
+			];
+			emit(next);
+			setExpanded(servers.length);
+		},
+		[servers, emit],
+	);
 
 	const addServer = useCallback(() => {
 		const next: McpServerUi[] = [...servers, { command: "", args: [], env: {}, headers: {} }];
@@ -630,53 +635,24 @@ export function McpServersEditor({ value, onChange, scope = "global" }: Props) {
 				);
 			})}
 
-			{availableCatalog.length > 0 && (
-				<div className="space-y-2">
-					<div className="flex items-start justify-between gap-3">
-						<div>
-							<div className="text-xs font-semibold text-pi-text">App integrations</div>
-							<p className="text-2xs text-pi-text-muted">
-								Bundled servers for 3D, game and design apps. They are added disabled;
-								flip the switch when the app is ready.
-							</p>
-						</div>
-						<button
-							type="button"
-							onClick={addAllCatalog}
-							className="shrink-0 rounded-md border border-pi-border px-2 py-1 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
-						>
-							Add all
-						</button>
-					</div>
-					<div className="grid gap-2">
-						{availableCatalog.map((entry) => (
-							<div key={entry.id} className="rounded-lg border border-pi-border p-2.5">
-								<div className="flex items-center justify-between gap-2">
-									<span className="text-xs font-medium text-pi-text">{entry.title}</span>
-									<button
-										type="button"
-										onClick={() => addCatalogEntry(entry)}
-										className="inline-flex items-center gap-1 rounded-md bg-pi-surface-overlay px-2 py-1 text-2xs font-medium text-pi-text transition-hover active-press hover:bg-pi-surface-raised"
-									>
-										<Plus className="h-3 w-3" />
-										Add
-									</button>
-								</div>
-								<p className="mt-0.5 text-2xs text-pi-text-muted">{entry.description}</p>
-								<p className="mt-1 text-3xs leading-relaxed text-pi-text-faint">{entry.requirements}</p>
-								<a
-									href={entry.docsUrl}
-									target="_blank"
-									rel="noreferrer"
-									className="mt-1 inline-flex items-center gap-1 text-2xs text-pi-accent hover:underline"
-								>
-									<ExternalLink className="h-3 w-3" />
-									Setup guide
-								</a>
-							</div>
-						))}
-					</div>
-				</div>
+			{availableAppCatalog.length > 0 && (
+				<CatalogSection
+					title="App integrations"
+					description="Bundled servers for 3D, game and design apps. They are added disabled; flip the switch when the app is ready."
+					entries={availableAppCatalog}
+					onAdd={addCatalogEntry}
+					onAddAll={() => addCatalogEntries(availableAppCatalog)}
+				/>
+			)}
+
+			{availableBusinessCatalog.length > 0 && (
+				<CatalogSection
+					title="Business servers"
+					description={`${availableBusinessCatalog.length} vendored business apps — CRM, finance, projects, operations and more. They run on the bundled Python and are added disabled; flip the switch when you need one.`}
+					entries={availableBusinessCatalog}
+					onAdd={addCatalogEntry}
+					onAddAll={() => addCatalogEntries(availableBusinessCatalog)}
+				/>
 			)}
 
 			<button
@@ -687,6 +663,66 @@ export function McpServersEditor({ value, onChange, scope = "global" }: Props) {
 				<Plus className="h-3 w-3" />
 				Add MCP server
 			</button>
+		</div>
+	);
+}
+
+function CatalogSection({
+	title,
+	description,
+	entries,
+	onAdd,
+	onAddAll,
+}: {
+	title: string;
+	description: string;
+	entries: rpc.McpCatalogEntry[];
+	onAdd: (entry: rpc.McpCatalogEntry) => void;
+	onAddAll: () => void;
+}) {
+	return (
+		<div className="space-y-2">
+			<div className="flex items-start justify-between gap-3">
+				<div>
+					<div className="text-xs font-semibold text-pi-text">{title}</div>
+					<p className="text-2xs text-pi-text-muted">{description}</p>
+				</div>
+				<button
+					type="button"
+					onClick={onAddAll}
+					className="shrink-0 rounded-md border border-pi-border px-2 py-1 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
+				>
+					Add all
+				</button>
+			</div>
+			<div className="grid gap-2">
+				{entries.map((entry) => (
+					<div key={entry.id} className="rounded-lg border border-pi-border p-2.5">
+						<div className="flex items-center justify-between gap-2">
+							<span className="text-xs font-medium text-pi-text">{entry.title}</span>
+							<button
+								type="button"
+								onClick={() => onAdd(entry)}
+								className="inline-flex items-center gap-1 rounded-md bg-pi-surface-overlay px-2 py-1 text-2xs font-medium text-pi-text transition-hover active-press hover:bg-pi-surface-raised"
+							>
+								<Plus className="h-3 w-3" />
+								Add
+							</button>
+						</div>
+						<p className="mt-0.5 text-2xs text-pi-text-muted">{entry.description}</p>
+						<p className="mt-1 text-3xs leading-relaxed text-pi-text-faint">{entry.requirements}</p>
+						<a
+							href={entry.docsUrl}
+							target="_blank"
+							rel="noreferrer"
+							className="mt-1 inline-flex items-center gap-1 text-2xs text-pi-accent hover:underline"
+						>
+							<ExternalLink className="h-3 w-3" />
+							Setup guide
+						</a>
+					</div>
+				))}
+			</div>
 		</div>
 	);
 }

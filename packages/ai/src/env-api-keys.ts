@@ -77,6 +77,7 @@ function getApiKeyEnvVars(provider: string): readonly string[] | undefined {
 	}
 
 	const envMap: Record<string, string> = {
+		amaara: "AMAARA_API_KEY",
 		"ant-ling": "ANT_LING_API_KEY",
 		inception: "INCEPTION_API_KEY",
 		openadapter: "OPENADAPTER_API_KEY",

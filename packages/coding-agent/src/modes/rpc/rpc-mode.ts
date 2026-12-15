@@ -12,10 +12,11 @@
  */
 
 import * as crypto from "node:crypto";
-import { createWriteStream, existsSync } from "node:fs";
+import { createWriteStream, existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { getOAuthProvider } from "@earendil-works/pi-ai/oauth";
-import { VERSION } from "../../config.ts";
+import { getAgentDir, VERSION } from "../../config.ts";
+import { listAgentModes, loadAgentModes } from "../../core/agent-modes.ts";
 import type { AgentSessionRuntime } from "../../core/agent-session-runtime.ts";
 import { captureCliSessionEnd } from "../../core/analytics.ts";
 import { CronService } from "../../core/cron/service.ts";
@@ -25,7 +26,10 @@ import type {
 	ExtensionWidgetOptions,
 	WorkingIndicatorOptions,
 } from "../../core/extensions/index.ts";
+import { generateCommitMessage } from "../../core/git/commit-message.ts";
+import { LearnProgressStore } from "../../core/learn/progress.ts";
 import { getMcpAppCatalog } from "../../core/mcp/builtin-app-servers.ts";
+import { getBusinessMcpCatalog } from "../../core/mcp/builtin-business-servers.ts";
 import { reconnectMcpServer } from "../../core/mcp/inline-extension.ts";
 import { clearMcpOAuth, startMcpOAuthFlow } from "../../core/mcp/oauth.ts";
 import { getMcpServerStates } from "../../core/mcp/status-store.ts";
@@ -33,11 +37,20 @@ import { summarizeCoworkerSession } from "../../core/office/coworker-stats.ts";
 import { OfficeService } from "../../core/office/service.ts";
 import type { Errand } from "../../core/office/types.ts";
 import {
+	OpenTerminalClient,
+	readOpenTerminalApiKey,
+	writeOpenTerminalApiKey,
+} from "../../core/open-terminal/client.ts";
+import {
 	flushRawStdout,
 	takeOverStdout,
 	waitForRawStdoutBackpressure,
 	writeRawStdout,
 } from "../../core/output-guard.ts";
+import { buildFimContext } from "../../core/prediction/context.ts";
+import { FIM_BASE_URL_OVERRIDE, FIM_FORMAT_BY_PROVIDER, supportsFim } from "../../core/prediction/fim-capabilities.ts";
+import { sendFimRequest } from "../../core/prediction/fim-client.ts";
+import { PredictionRequestRegistry } from "../../core/prediction/request-registry.ts";
 import { archiveSessionFile } from "../../core/session-maintenance.ts";
 import { type SessionInfo, SessionManager } from "../../core/session-manager.ts";
 import {
@@ -49,6 +62,15 @@ import {
 	requestBackground,
 	subscribeBackgroundProcesses,
 } from "../../core/stores/index.ts";
+import {
+	applyEditsToNormalizedContent,
+	computeEditsDiff,
+	type Edit,
+	generateDiffString,
+	normalizeToLF,
+	stripBom,
+} from "../../core/tools/edit-diff.ts";
+import { diffStats } from "../../core/tools/result-headline.ts";
 import { findWorkflow } from "../../core/workflows/loader.ts";
 import { getWorkflowRunSummaries, stopWorkflowRun, subscribeWorkflowRuns } from "../../core/workflows/registry.ts";
 import { killProcessTree, killTrackedDetachedChildren } from "../../utils/shell.ts";
@@ -58,6 +80,7 @@ import { externalizeAttachments, type RpcAttachmentData } from "./rpc-attachment
 import { flattenSessionTree, pageMessages, pageTranscriptEntries, toTranscriptEntries } from "./rpc-history.ts";
 import { RpcSessionEventStream } from "./rpc-stream.ts";
 import type {
+	OpenTerminalStatus,
 	RpcCapability,
 	RpcCommand,
 	RpcCronRunEvent,
@@ -91,6 +114,304 @@ export type {
  */
 /** Default page for unbounded get_messages callers (recent window). */
 const DEFAULT_MESSAGE_PAGE = 200;
+
+/** One reviewer-selectable piece of an edit call. Ids are `e<index>`, matching the call's
+ *  `edits[]` order, because that is what the tool consumes: a "hunk" the reviewer can drop has to
+ *  correspond to something that can actually be left out. */
+interface PermissionPreviewHunk {
+	id: string;
+	/** Position in the call's `edits[]`, for the client to sort or label by. */
+	index: number;
+	added: number;
+	removed: number;
+	diff: string;
+}
+
+interface PermissionPreview {
+	path: string;
+	diff: string;
+	added: number;
+	removed: number;
+	firstChangedLine?: number;
+	/** Per-edit slices, present only when the call carries more than one edit. A single edit has
+	 *  nothing to choose between, and a `write` is atomic: you want the file or you do not. */
+	hunks?: PermissionPreviewHunk[];
+	/** True when the diff was too large to send whole. The counts stay accurate; only the
+	 *  rendered text is cut, so a card still shows the shape of a huge change without shipping it. */
+	truncated?: boolean;
+}
+
+/** Same budget as the staged-diff cap in the git bridge: enough for a real review, small enough
+ *  that a generated file or lockfile does not turn the approval card into a multi-megabyte frame
+ *  and a several-second repaint of a component that gates the agent. */
+const MAX_PREVIEW_DIFF_CHARS = 24_000;
+
+/** Cut at a line boundary, so no half-row is rendered and diff headers stay intact. */
+function capPreviewDiff(diff: string): { diff: string; truncated: boolean } {
+	if (diff.length <= MAX_PREVIEW_DIFF_CHARS) return { diff, truncated: false };
+
+	let cut = MAX_PREVIEW_DIFF_CHARS;
+	const breakAt = diff.indexOf("\n", cut);
+	// If the next newline is far away there is no boundary to honour; a fixed cut still beats a
+	// whole file.
+	if (breakAt !== -1 && breakAt - cut <= 200) cut = breakAt + 1;
+
+	return { diff: diff.slice(0, cut), truncated: true };
+}
+
+/** Pull `{oldText,newText}` pairs out of an edit call, tolerating the legacy single-edit shape. */
+function editsFromArgs(args: Record<string, unknown>): Edit[] {
+	const edits: Edit[] = [];
+	if (Array.isArray(args.edits)) {
+		for (const entry of args.edits) {
+			if (!entry || typeof entry !== "object") continue;
+			const record = entry as Record<string, unknown>;
+			if (typeof record.oldText !== "string" || typeof record.newText !== "string") continue;
+			edits.push({
+				oldText: record.oldText,
+				newText: record.newText,
+				...(record.replaceAll === true ? { replaceAll: true } : {}),
+			});
+		}
+	}
+	if (edits.length === 0 && typeof args.oldText === "string" && typeof args.newText === "string") {
+		edits.push({ oldText: args.oldText, newText: args.newText });
+	}
+	return edits;
+}
+
+/**
+ * Compute the un-applied diff for a pending mutating call so the approval card
+ * can show what would change. Best-effort: a preview that cannot be computed
+ * must never block the approval itself.
+ */
+/** Per-edit diffs, produced by replaying the edits one at a time.
+ *
+ *  Diffing the whole call cannot be mapped back to individual edits: adjacent edits merge into one
+ *  hunk and a replacement can split into several. Replaying is the only way to give a reviewer a
+ *  choice that corresponds to what the tool will actually be asked to skip. A single edit is not
+ *  listed: there is nothing to choose between.
+ */
+function perEditHunks(path: string, edits: Edit[], content: string): PermissionPreviewHunk[] | undefined {
+	if (edits.length < 2) return undefined;
+	const hunks: PermissionPreviewHunk[] = [];
+	let running = content;
+	for (let index = 0; index < edits.length; index++) {
+		const edit = edits[index];
+		if (!edit) continue;
+		try {
+			const applied = applyEditsToNormalizedContent(running, [edit], path);
+			const result = generateDiffString(applied.baseContent, applied.newContent);
+			if (result.diff.trim()) {
+				const { added, removed } = diffStats(result.diff);
+				hunks.push({
+					id: `e${index}`,
+					index,
+					added,
+					removed,
+					// One slice cannot exceed the budget that guards the whole card, but a generated
+					// 5k-line insertion would still dominate it; cut each slice separately.
+					diff: capPreviewDiff(result.diff).diff,
+				});
+			}
+			running = applied.newContent;
+		} catch {
+			// An edit that would not apply on its own makes the subset meaningless; fall back to
+			// all-or-nothing rather than showing a checklist whose boxes cannot be honoured.
+			return undefined;
+		}
+	}
+	return hunks.length > 1 ? hunks : undefined;
+}
+
+/** Drop the edits a reviewer unchecked, in place.
+ *
+ *  The permission handler hands the tool the same `args` object it showed, so filtering here is
+ *  what makes "keep this hunk" mean "the tool never sees the other one". Returns false when the
+ *  selection leaves nothing to do, which the caller treats as a denial: executing an `edit` with
+ *  no edits would fail with a validation error instead of the reviewer's intent.
+ */
+export function applyAcceptedHunks(args: Record<string, unknown>, acceptedHunks: readonly string[]): boolean {
+	if (!Array.isArray(args.edits)) return true;
+	const keep = new Set(acceptedHunks);
+	const kept = args.edits.filter((_entry, index) => keep.has(`e${index}`));
+	if (kept.length === 0) return false;
+	args.edits = kept;
+	return true;
+}
+
+/** Apply a client's hunk selection and report the resulting decision.
+ *
+ *  Extracted from the response handler because this is the glue that decides what actually runs:
+ *  a wrong answer here either drops edits the reviewer kept or runs the ones they refused.
+ */
+export function resolveHunkApproval(
+	args: Record<string, unknown> | undefined,
+	confirmed: boolean,
+	acceptedHunks: readonly string[] | undefined,
+): boolean {
+	if (!confirmed) return false;
+	if (!Array.isArray(acceptedHunks) || !args || args.edits === undefined) return true;
+	// Nothing kept is a refusal, not an empty edit.
+	return applyAcceptedHunks(args, acceptedHunks);
+}
+
+export async function buildPermissionPreview(
+	toolName: string,
+	args: Record<string, unknown> | undefined,
+	cwd: string,
+	openTerminal?: OpenTerminalClient,
+): Promise<PermissionPreview | undefined> {
+	if (!args) return undefined;
+	try {
+		// Sandbox writes happen on a different filesystem, so the local reader below
+		// would diff against a file that has nothing to do with the call. Fetch the
+		// real previous content over the API; if that fails, show no preview rather
+		// than a confidently wrong one.
+		if (
+			openTerminal &&
+			(toolName === "sandbox_write" || toolName === "sandbox_edit") &&
+			typeof args.path === "string"
+		) {
+			const path = args.path;
+			let previous = "";
+			try {
+				const read = await openTerminal.readFile(path);
+				if (read.kind !== "text") return undefined;
+				previous = normalizeToLF(stripBom(read.text).text);
+			} catch {
+				return undefined;
+			}
+			if (toolName === "sandbox_write") {
+				if (typeof args.content !== "string" || previous === args.content) return undefined;
+				const result = generateDiffString(previous, args.content);
+				if (!result.diff.trim()) return undefined;
+				const { added, removed } = diffStats(result.diff);
+				const capped = capPreviewDiff(result.diff);
+				return {
+					path,
+					diff: capped.diff,
+					added,
+					removed,
+					...(result.firstChangedLine !== undefined ? { firstChangedLine: result.firstChangedLine } : {}),
+					...(capped.truncated ? { truncated: true } : {}),
+				};
+			}
+			const edits = editsFromArgs(args);
+			if (edits.length === 0) return undefined;
+			let running = previous;
+			for (const edit of edits) {
+				running = applyEditsToNormalizedContent(running, [edit], path).newContent;
+			}
+			if (running === previous) return undefined;
+			const result = generateDiffString(previous, running);
+			if (!result.diff.trim()) return undefined;
+			const { added, removed } = diffStats(result.diff);
+			const capped = capPreviewDiff(result.diff);
+			return {
+				path,
+				diff: capped.diff,
+				added,
+				removed,
+				...(result.firstChangedLine !== undefined ? { firstChangedLine: result.firstChangedLine } : {}),
+				...(capped.truncated ? { truncated: true } : {}),
+				...(perEditHunks(path, edits, previous) ? { hunks: perEditHunks(path, edits, previous) } : {}),
+			};
+		}
+		if (toolName === "edit" && typeof args.path === "string") {
+			const edits = editsFromArgs(args);
+			if (edits.length === 0) return undefined;
+			const result = await computeEditsDiff(args.path, edits, cwd);
+			if ("error" in result || !result.diff.trim()) return undefined;
+			const { added, removed } = diffStats(result.diff);
+			const capped = capPreviewDiff(result.diff);
+			// Hunk boundaries need the file as it is now; a preview whose read fails simply has no
+			// per-edit breakdown, which is the same all-or-nothing card as before.
+			let hunks: PermissionPreviewHunk[] | undefined;
+			try {
+				const absolute = resolve(cwd, args.path);
+				if (existsSync(absolute)) {
+					const { text } = stripBom(readFileSync(absolute, "utf-8"));
+					hunks = perEditHunks(args.path, edits, normalizeToLF(text));
+				}
+			} catch {
+				hunks = undefined;
+			}
+			return {
+				path: args.path,
+				diff: capped.diff,
+				added,
+				removed,
+				...(result.firstChangedLine !== undefined ? { firstChangedLine: result.firstChangedLine } : {}),
+				...(capped.truncated ? { truncated: true } : {}),
+				...(hunks ? { hunks } : {}),
+			};
+		}
+
+		if (toolName === "write" && typeof args.path === "string" && typeof args.content === "string") {
+			const absolute = resolve(cwd, args.path);
+			const previous = existsSync(absolute) ? readFileSync(absolute, "utf-8") : "";
+			if (previous === args.content) return undefined;
+			const result = generateDiffString(previous, args.content);
+			if (!result.diff.trim()) return undefined;
+			const { added, removed } = diffStats(result.diff);
+			const capped = capPreviewDiff(result.diff);
+			return {
+				path: args.path,
+				diff: capped.diff,
+				added,
+				removed,
+				...(result.firstChangedLine !== undefined ? { firstChangedLine: result.firstChangedLine } : {}),
+				...(capped.truncated ? { truncated: true } : {}),
+			};
+		}
+	} catch {
+		// Preview failures are silent by design; the approval still proceeds.
+	}
+	return undefined;
+}
+
+/**
+ * Probe an Open Terminal server with the same client the tools use, and turn the
+ * result into the status shape the Capabilities card renders. Never throws: an
+ * unreachable server is a state, not a failed RPC.
+ */
+async function openTerminalStatus(options: {
+	url?: string;
+	apiKey?: string;
+	workspace?: string;
+	enabled?: boolean;
+	hasApiKey: boolean;
+}): Promise<OpenTerminalStatus> {
+	const configured = Boolean(options.url);
+	const base = {
+		configured,
+		enabled: configured && options.enabled === true,
+		...(options.url ? { url: options.url } : {}),
+		...(options.workspace ? { workspace: options.workspace } : {}),
+		hasApiKey: options.hasApiKey,
+	};
+	if (!configured || !options.url) {
+		return { ...base, connected: false, error: "No Open Terminal URL configured." };
+	}
+	const client = new OpenTerminalClient({
+		baseUrl: options.url,
+		apiKey: options.apiKey,
+		sessionId: "status",
+		timeoutMs: 5_000,
+	});
+	try {
+		await client.health();
+		const config = await client.config();
+		return { ...base, connected: true, features: config.features };
+	} catch (error) {
+		return {
+			...base,
+			connected: false,
+			error: error instanceof Error ? error.message : String(error),
+		};
+	}
+}
 
 export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { logPath?: string }): Promise<never> {
 	takeOverStdout();
@@ -665,6 +986,15 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 			permissionPromptHandler: async (toolName, reason, args) => {
 				const id = crypto.randomUUID();
 				runtimeHost.markSessionNeedsInput?.(boundSessionFile, true);
+				// Show what the call would change, not just its name. The tool has not
+				// run yet, so this is the only point where the decision can be made
+				// against the actual diff.
+				const preview = await buildPermissionPreview(
+					toolName,
+					args,
+					session.sessionManager.getCwd(),
+					toolName.startsWith("sandbox_") ? session.getOpenTerminalClient() : undefined,
+				);
 				// Workflow detail for the desktop's run_workflow approval card: the
 				// workflow name and its meta-declared phases.
 				let workflow: { name: string; phases: string[] } | undefined;
@@ -685,7 +1015,10 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 							if ("cancelled" in response && response.cancelled) {
 								resolve(false);
 							} else if ("confirmed" in response) {
-								resolve(response.confirmed);
+								// A subset selection is applied by removing the other edits from the call the
+								// tool is about to run. Nothing else can express it: the permission channel is
+								// a boolean, and re-issuing the call would lose the reviewer's place in the turn.
+								resolve(resolveHunkApproval(args, response.confirmed, response.acceptedHunks));
 							} else {
 								resolve(false);
 							}
@@ -704,6 +1037,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 						kind: "permission",
 						toolName,
 						...(workflow !== undefined ? { workflow } : {}),
+						...(preview !== undefined ? { preview } : {}),
 						sessionFile: boundSessionFile,
 					} as RpcExtensionUIRequest);
 				});
@@ -806,6 +1140,20 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 	void session.modelRegistry.refreshDynamicModels().catch(() => {});
 
 	// Handle a single command
+	let learnStore: LearnProgressStore | undefined;
+	const getLearnStore = (): LearnProgressStore => {
+		if (!learnStore) learnStore = new LearnProgressStore({ agentDir: runtimeHost.services.agentDir });
+		return learnStore;
+	};
+
+	// Per-session, not module-level: one engine instance owns its in-flight completions,
+	// and a cancel must not be able to reach into another session's requests.
+	let predictionRegistry: PredictionRequestRegistry | undefined;
+	const getPredictionRegistry = (): PredictionRequestRegistry => {
+		predictionRegistry ??= new PredictionRequestRegistry();
+		return predictionRegistry;
+	};
+
 	const currentSessionState = (): RpcSessionState => ({
 		model: session.model,
 		thinkingLevel: session.thinkingLevel,
@@ -820,6 +1168,8 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 		sessionId: session.sessionId,
 		sessionName: session.sessionName,
 		activationId,
+		agentMode: session.agentModeName,
+		agentModeVariables: session.agentModeVariables,
 		autoCompactionEnabled: session.autoCompactionEnabled,
 		compactionAutoContinue: session.compactionAutoContinue,
 		messageCount: session.messages.length,
@@ -1054,6 +1404,20 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				return success(id, "get_available_models", { models });
 			}
 
+			case "get_fim_models": {
+				// Autocomplete can only use a model with a real FIM endpoint; offering the
+				// whole catalog here is how a user ends up with a setting that is refused on
+				// every keystroke. The capability table lives engine-side, so the desktop does
+				// not have to keep a second copy of it in sync.
+				void session.modelRegistry.refreshDynamicModels().catch(() => {});
+				const models = session.modelRegistry
+					.getAvailable()
+					.filter((entry) => supportsFim(entry.provider, entry.id))
+					.map((entry) => ({ provider: entry.provider, id: entry.id, name: entry.name }));
+				const sessionModel = session.model ? `${session.model.provider}/${session.model.id}` : undefined;
+				return success(id, "get_fim_models", { models, ...(sessionModel ? { sessionModel } : {}) });
+			}
+
 			case "refresh_models": {
 				session.modelRegistry.refresh();
 				const refreshError = await session.modelRegistry.refreshDynamicModels(true);
@@ -1077,6 +1441,96 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 
 			case "get_auto_continue_settings": {
 				return success(id, "get_auto_continue_settings", session.getAutoContinueSettings());
+			}
+
+			// =================================================================
+			// Open Terminal sandbox
+			// =================================================================
+
+			case "get_open_terminal": {
+				const resolved = session.settingsManager.getResolvedOpenTerminalSettings();
+				const key = readOpenTerminalApiKey(getAgentDir());
+				return success(
+					id,
+					"get_open_terminal",
+					await openTerminalStatus({
+						url: resolved.url,
+						workspace: resolved.workspace,
+						enabled: resolved.enabled,
+						apiKey: key.apiKey,
+						hasApiKey: Boolean(key.apiKey),
+					}),
+				);
+			}
+
+			case "open_terminal_test": {
+				const rawUrl = typeof command.url === "string" ? command.url.trim().replace(/\/+$/, "") : "";
+				if (!rawUrl) return error(id, "open_terminal_test", "url is required");
+				let parsed: URL;
+				try {
+					parsed = new URL(rawUrl);
+				} catch {
+					return error(id, "open_terminal_test", "url must be a full http(s) URL, e.g. http://127.0.0.1:8000");
+				}
+				if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+					return error(id, "open_terminal_test", "url must start with http:// or https://");
+				}
+				const supplied =
+					typeof command.apiKey === "string" && command.apiKey.trim() ? command.apiKey.trim() : undefined;
+				const key = supplied ?? readOpenTerminalApiKey(getAgentDir()).apiKey;
+				const settings = session.settingsManager.getOpenTerminalSettings();
+				return success(
+					id,
+					"open_terminal_test",
+					await openTerminalStatus({
+						url: rawUrl,
+						workspace: settings.workspace,
+						enabled: true,
+						apiKey: key,
+						hasApiKey: Boolean(key),
+					}),
+				);
+			}
+
+			case "set_open_terminal": {
+				const rawUrl = command.url === undefined ? undefined : command.url.trim().replace(/\/+$/, "");
+				if (rawUrl) {
+					let parsed: URL;
+					try {
+						parsed = new URL(rawUrl);
+					} catch {
+						return error(id, "set_open_terminal", "url must be a full http(s) URL, e.g. http://127.0.0.1:8000");
+					}
+					if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+						return error(id, "set_open_terminal", "url must start with http:// or https://");
+					}
+				}
+				try {
+					// Write the key before the setting, so a permissions failure leaves the
+					// previous connection intact instead of enabling a sandbox it cannot reach.
+					if (command.apiKey !== undefined) writeOpenTerminalApiKey(getAgentDir(), command.apiKey);
+					session.settingsManager.setOpenTerminalSettings({
+						...(command.enabled !== undefined ? { enabled: command.enabled } : {}),
+						...(command.url !== undefined ? { url: rawUrl ?? "" } : {}),
+						...(command.workspace !== undefined ? { workspace: command.workspace } : {}),
+					});
+					session.syncOpenTerminalTools();
+				} catch (e) {
+					return error(id, "set_open_terminal", e instanceof Error ? e.message : String(e));
+				}
+				const resolved = session.settingsManager.getResolvedOpenTerminalSettings();
+				const key = readOpenTerminalApiKey(getAgentDir());
+				return success(
+					id,
+					"set_open_terminal",
+					await openTerminalStatus({
+						url: resolved.url,
+						workspace: resolved.workspace,
+						enabled: resolved.enabled,
+						apiKey: key.apiKey,
+						hasApiKey: Boolean(key.apiKey),
+					}),
+				);
 			}
 
 			case "set_auto_continue_settings": {
@@ -1163,6 +1617,221 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				return success(id, "set_plan_mode");
 			}
 
+			case "set_mode": {
+				const ok = session.setAgentMode(command.mode, command.variables, {
+					persist: command.persist,
+					recordInSession: command.recordInSession ?? true,
+				});
+				if (!ok) return error(id, "set_mode", `Unknown mode: ${command.mode}`);
+				return success(id, "set_mode", {
+					mode: session.agentModeName,
+					variables: session.agentModeVariables,
+				});
+			}
+
+			case "list_modes": {
+				// Rescan first. The desktop opens the picker on demand, and a user adding a mode
+				// file mid-session should see it without restarting the engine — which is what
+				// docs/modes.md promises `/reload` does for them too.
+				loadAgentModes({ cwd: session.cwd, projectTrusted: session.settingsManager.isProjectTrusted() });
+				return success(id, "list_modes", {
+					active: session.agentModeName,
+					modes: listAgentModes().map((mode) => ({
+						name: mode.name,
+						description: mode.description,
+						source: mode.source,
+						tools: mode.tools,
+					})),
+				});
+			}
+
+			case "learn_get_progress": {
+				const store = getLearnStore();
+				return success(id, "learn_get_progress", {
+					progress: store.get(),
+					badges: store.listBadges(),
+				});
+			}
+
+			case "learn_record": {
+				const store = getLearnStore();
+				const progress = store.record({
+					kind: command.kind,
+					threadId: command.threadId,
+					exerciseId: command.exerciseId,
+					quizId: command.quizId,
+					lessonId: command.lessonId,
+					solved: command.solved,
+					hintsUsed: command.hintsUsed,
+					score: command.score,
+					total: command.total,
+					completed: command.completed,
+					sectionId: command.sectionId,
+				});
+				return success(id, "learn_record", { progress, badges: store.listBadges() });
+			}
+
+			case "learn_reset": {
+				const store = getLearnStore();
+				const progress = store.reset(command.scope ?? "progress");
+				return success(id, "learn_reset", { progress, badges: store.listBadges() });
+			}
+
+			case "learn_list_lessons": {
+				return success(id, "learn_list_lessons", { lessons: getLearnStore().listLessons() });
+			}
+
+			case "commit_message": {
+				const model = command.model
+					? (() => {
+							const slash = command.model.indexOf("/");
+							if (slash <= 0) return undefined;
+							const provider = command.model.slice(0, slash);
+							const modelId = command.model.slice(slash + 1);
+							return session.modelRegistry
+								.getAvailable()
+								.find((entry) => entry.provider === provider && entry.id === modelId);
+						})()
+					: session.model;
+				if (!model) return error(id, "commit_message", "No model available for commit messages");
+				const auth = await session.modelRegistry.getApiKeyAndHeaders(model);
+				if (!auth.ok) return error(id, "commit_message", auth.error);
+				try {
+					const { message } = await generateCommitMessage({
+						model,
+						apiKey: auth.apiKey,
+						headers: auth.headers,
+						env: auth.env,
+						stat: command.stat,
+						diff: command.diff,
+					});
+					return success(id, "commit_message", { message });
+				} catch (e) {
+					return error(id, "commit_message", e instanceof Error ? e.message : String(e));
+				}
+			}
+
+			case "prediction": {
+				const predictionSettings = session.settingsManager.getSettings().prediction ?? {};
+				if (predictionSettings.enabled !== true) {
+					// Autocomplete is off by default. Answer with an explicit rejection
+					// rather than failing, so a client cannot mistake silence for support.
+					return success(id, "prediction", { text: "", rejected: true, reason: "prediction disabled" });
+				}
+
+				const context = buildFimContext(command.text, command.cursorOffset, {
+					suffixLimit: predictionSettings.suffixLimit ?? command.suffixLimit,
+				});
+				if (!context.ok) {
+					return success(id, "prediction", { text: "", rejected: true, reason: context.reason });
+				}
+
+				const requested = command.model ?? predictionSettings.model;
+				const model = requested
+					? session.modelRegistry.getAvailable().find((entry) => `${entry.provider}/${entry.id}` === requested)
+					: session.model;
+				// Two different situations, and they deserve different words: the name does not
+				// resolve at all (typo, model removed, not signed in) is a configuration problem,
+				// while a resolved model without an FIM endpoint is one.
+				if (!model) {
+					return success(id, "prediction", {
+						text: "",
+						rejected: true,
+						reason: `unknown model ${requested ?? "(session default)"}`,
+					});
+				}
+				if (!supportsFim(model.provider, model.id)) {
+					return success(id, "prediction", { text: "", rejected: true, reason: "model has no FIM support" });
+				}
+
+				// Register before any await. Commands are dispatched concurrently and clients
+				// abort as soon as they start a replacement request, so a registration that
+				// happens after the model lookup leaves a window where cancel finds nothing — and
+				// then the abandoned request runs to its full timeout behind the new one.
+				let controller: AbortController | undefined;
+				if (command.requestToken) {
+					controller = getPredictionRegistry().register(command.requestToken);
+				}
+
+				const auth = await session.modelRegistry.getApiKeyAndHeaders(model);
+				if (!auth.ok) return error(id, "prediction", auth.error);
+
+				const result = await sendFimRequest({
+					prefix: context.prefix,
+					suffix: context.suffix,
+					format: FIM_FORMAT_BY_PROVIDER[model.provider] ?? "openai-compatible",
+					model: model.id,
+					baseUrl: FIM_BASE_URL_OVERRIDE[model.provider] ?? model.baseUrl,
+					maxTokens: predictionSettings.maxTokens ?? command.maxTokens,
+					timeout: predictionSettings.timeoutMs ?? command.timeoutMs,
+					signal: controller?.signal,
+					auth: { apiKey: auth.apiKey, headers: auth.headers },
+					provider: model.provider,
+				}).finally(() => {
+					// Unbind only our own controller. `cancel(token)` aborts whoever currently
+					// holds the token, and tokens are reused (the client's counter restarts on
+					// remount), so releasing by identity is what stops a finishing request from
+					// killing its replacement mid-flight.
+					if (command.requestToken && controller) {
+						getPredictionRegistry().release(command.requestToken, controller);
+					}
+				});
+
+				// A cancel is an ordinary outcome, not a failure: reporting it as an error makes
+				// every keystroke that supersedes a request look like a broken feature, and any
+				// client that logs failures would record one per burst of typing.
+				if (!result.ok && result.reason === "aborted") {
+					return success(id, "prediction", { text: "", rejected: true, reason: "cancelled" });
+				}
+				if (!result.ok) return error(id, "prediction", result.error);
+				// Report which model actually answered and with what budget. The client caches
+				// completions and needs a key that changes when either does; guessing it from
+				// settings would go stale the moment the engine resolves a different default.
+				return success(id, "prediction", {
+					text: result.text,
+					model: `${model.provider}/${model.id}`,
+					maxTokens: predictionSettings.maxTokens ?? command.maxTokens,
+				});
+			}
+
+			case "cancel_prediction": {
+				// Cancel is idempotent and never an error: a client that sends it for a
+				// request already finished should not see a failed command.
+				return success(id, "cancel_prediction", {
+					cancelled: getPredictionRegistry().cancel(command.requestToken),
+				});
+			}
+
+			case "set_prediction_settings": {
+				const patch = command.settings;
+				if (!patch || typeof patch !== "object") {
+					return error(id, "set_prediction_settings", "settings must be an object");
+				}
+				if (patch.enabled !== undefined && typeof patch.enabled !== "boolean") {
+					return error(id, "set_prediction_settings", "enabled must be a boolean");
+				}
+				if (patch.model !== undefined && patch.model !== null && typeof patch.model !== "string") {
+					return error(id, "set_prediction_settings", "model must be provider/model or null");
+				}
+				for (const key of ["debounceMs", "maxTokens", "timeoutMs", "suffixLimit"] as const) {
+					const value = patch[key];
+					if (value === undefined || value === null) continue;
+					if (typeof value !== "number" || !Number.isFinite(value)) {
+						return error(id, "set_prediction_settings", `${key} must be a number`);
+					}
+				}
+				const scope = command.scope ?? "global";
+				if (scope !== "global" && scope !== "project") {
+					return error(id, "set_prediction_settings", `Unknown scope: ${String(scope)}`);
+				}
+				try {
+					const settings = session.settingsManager.setPredictionSettings(patch, scope);
+					return success(id, "set_prediction_settings", { settings });
+				} catch (e) {
+					return error(id, "set_prediction_settings", e instanceof Error ? e.message : String(e));
+				}
+			}
+
 			case "get_plan_mode": {
 				return success(id, "get_plan_mode", { enabled: session.planMode });
 			}
@@ -1190,7 +1859,11 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 			}
 
 			case "mcp_catalog": {
-				return success(id, "mcp_catalog", { servers: getMcpAppCatalog() });
+				// App integrations and the vendored business servers share the
+				// desktop catalogue surface; the latter are catalogue-only.
+				return success(id, "mcp_catalog", {
+					servers: [...getMcpAppCatalog(), ...getBusinessMcpCatalog()],
+				});
 			}
 
 			case "reload": {
@@ -1396,6 +2069,14 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				return success(id, "get_session_stats", stats);
 			}
 
+			case "get_cloud_usage": {
+				const data = await session.getCloudUsage({
+					range: command.range,
+					groupByModel: command.groupByModel,
+				});
+				return success(id, "get_cloud_usage", data);
+			}
+
 			case "export_html": {
 				const path = await session.exportToHtml(command.outputPath);
 				return success(id, "export_html", { path });
@@ -1503,6 +2184,13 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 			case "fork": {
 				const result = await runtimeHost.fork(command.entryId);
 				return success(id, "fork", { text: result.selectedText, cancelled: result.cancelled, activationId });
+			}
+
+			case "rewind_to_entry": {
+				// Move the leaf inside the current session file (retry / edit from
+				// here), never a new session. The next prompt appends as a sibling.
+				const result = await runtimeHost.rewindToEntry(command.entryId);
+				return success(id, "rewind_to_entry", { text: result.text });
 			}
 
 			case "clone": {
@@ -2037,6 +2725,8 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 			process.exit(exitCode);
 		}
 		shuttingDown = true;
+		// No completion should outlive the process, so drop every in-flight one.
+		predictionRegistry?.cancelAll();
 		for (const cleanup of signalCleanupHandlers) {
 			cleanup();
 		}

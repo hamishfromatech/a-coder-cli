@@ -20,6 +20,10 @@
 					"path": "subagents.md"
 				},
 				{
+					"title": "Modes and Learn Mode",
+					"path": "modes.md"
+				},
+				{
 					"title": "Your Office",
 					"path": "office.md"
 				},
@@ -96,6 +100,10 @@
 				{
 					"title": "Computer Use",
 					"path": "computer-use.md"
+				},
+				{
+					"title": "Open Terminal",
+					"path": "open-terminal.md"
 				},
 				{
 					"title": "Session Format",
