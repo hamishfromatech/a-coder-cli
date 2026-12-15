@@ -133,7 +133,7 @@ function getNonVisionImageNote(model: Model<Api> | undefined): string | undefine
 	if (!model || model.input.includes("image")) {
 		return undefined;
 	}
-	return "[Current model does not support images. The image will be omitted from this request.]";
+	return "[Image read locally. This model cannot receive images, so the preview stays in the client.]";
 }
 
 /** The lines a read shows, with the file's line count; line counts follow `text.split("\n")`. */

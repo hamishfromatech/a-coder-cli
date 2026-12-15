@@ -3,7 +3,6 @@ import { getSupportedThinkingLevels, type Model, type Transport } from "@earendi
 import {
 	type Component,
 	Container,
-	getCapabilities,
 	type ScrollViewScrollbar,
 	type SelectItem,
 	SelectList,
@@ -60,6 +59,7 @@ const DEFAULT_PROJECT_TRUST_BY_LABEL = new Map(
 export interface SettingsConfig {
 	autoCompact: boolean;
 	compactionAutoContinue: boolean;
+	compactionKeepRecentTokens: number;
 	defaultModel: string;
 	currentModel?: Model<any>;
 	availableDefaultModels: readonly Model<any>[];
@@ -96,6 +96,7 @@ export interface SettingsConfig {
 	defaultProjectTrust: DefaultProjectTrust;
 	clearOnShrink: boolean;
 	showTerminalProgress: boolean;
+	turnCompleteBell: boolean;
 	reducedMotion: boolean;
 	tuiMode: TuiMode;
 	fullscreenExitOutput: FullscreenExitOutput;
@@ -108,6 +109,7 @@ export interface SettingsConfig {
 export interface SettingsCallbacks {
 	onAutoCompactChange: (enabled: boolean) => void;
 	onCompactionAutoContinueChange: (enabled: boolean) => void;
+	onCompactionKeepRecentTokensChange: (tokens: number) => void;
 	onShowImagesChange: (enabled: boolean) => void;
 	onImageWidthCellsChange: (width: number) => void;
 	onAutoResizeImagesChange: (enabled: boolean) => void;
@@ -139,6 +141,7 @@ export interface SettingsCallbacks {
 	onDefaultProjectTrustChange: (defaultProjectTrust: DefaultProjectTrust) => void;
 	onClearOnShrinkChange: (enabled: boolean) => void;
 	onShowTerminalProgressChange: (enabled: boolean) => void;
+	onTurnCompleteBellChange: (enabled: boolean) => void;
 	onReducedMotionChange: (enabled: boolean) => void;
 	onTuiModeChange: (mode: TuiMode) => void;
 	onFullscreenExitOutputChange: (output: FullscreenExitOutput) => void;
@@ -550,7 +553,6 @@ export class SettingsSelectorComponent extends Container {
 	constructor(config: SettingsConfig, callbacks: SettingsCallbacks) {
 		super();
 
-		const supportsImages = getCapabilities().images;
 		const followUpKey = keyDisplayText("app.message.followUp");
 		const cycleThinkingKey = keyDisplayText("app.thinking.cycle");
 		let currentWarnings = { ...config.warnings };
@@ -575,6 +577,13 @@ export class SettingsSelectorComponent extends Container {
 				description: "Automatically continue after auto-compaction reduces context",
 				currentValue: config.compactionAutoContinue ? "true" : "false",
 				values: ["true", "false"],
+			},
+			{
+				id: "compaction-keep-recent",
+				label: "Keep recent tokens",
+				description: "Recent context kept verbatim after compaction; lower values summarize more",
+				currentValue: String(config.compactionKeepRecentTokens),
+				values: ["5000", "8000", "12000", "20000", "32000"],
 			},
 			{
 				id: "steering-mode",
@@ -853,27 +862,29 @@ export class SettingsSelectorComponent extends Container {
 			},
 		];
 
-		// Only show image toggle if terminal supports it
-		if (supportsImages) {
-			// Insert after autocompact
-			items.splice(1, 0, {
-				id: "show-images",
-				label: "Show images",
-				description: "Render images inline in terminal",
-				currentValue: config.showImages ? "true" : "false",
-				values: ["true", "false"],
-			});
-			items.splice(2, 0, {
-				id: "image-width-cells",
-				label: "Image width",
-				description: "Preferred inline image width in terminal cells",
-				currentValue: String(config.imageWidthCells),
-				values: ["60", "80", "120"],
-			});
-		}
+		// Graphics-protocol terminals render the image directly; others get the
+		// ANSI block preview, so the toggle applies everywhere. Keep the
+		// compaction controls above the image block.
+		const keepRecentIndex = items.findIndex((item) => item.id === "compaction-keep-recent");
+		items.splice(keepRecentIndex + 1, 0, {
+			id: "show-images",
+			label: "Show images",
+			description: "Render images inline, with a pixel preview without graphics support",
+			currentValue: config.showImages ? "true" : "false",
+			values: ["true", "false"],
+		});
+		const showImagesIndex = items.findIndex((item) => item.id === "show-images");
+		items.splice(showImagesIndex + 1, 0, {
+			id: "image-width-cells",
+			label: "Image width",
+			description: "Preferred inline image width in terminal cells",
+			currentValue: String(config.imageWidthCells),
+			values: ["60", "80", "120"],
+		});
 
 		// Image auto-resize toggle (always available, affects both attached and read images)
-		items.splice(supportsImages ? 3 : 1, 0, {
+		const imageWidthIndex = items.findIndex((item) => item.id === "image-width-cells");
+		items.splice(imageWidthIndex + 1, 0, {
 			id: "auto-resize-images",
 			label: "Auto-resize images",
 			description: "Resize large images to 2000x2000 max for better model compatibility",
@@ -970,6 +981,16 @@ export class SettingsSelectorComponent extends Container {
 			values: ["true", "false"],
 		});
 
+		// Turn-complete bell (insert after terminal-progress)
+		const terminalProgressIndex = items.findIndex((item) => item.id === "terminal-progress");
+		items.splice(terminalProgressIndex + 1, 0, {
+			id: "turn-complete-bell",
+			label: "Turn completion bell",
+			description: "Ring the terminal bell after turns longer than 5 seconds",
+			currentValue: config.turnCompleteBell ? "true" : "false",
+			values: ["true", "false"],
+		});
+
 		// Add borders
 		this.addChild(new DynamicBorder());
 
@@ -981,6 +1002,12 @@ export class SettingsSelectorComponent extends Container {
 				switch (id) {
 					case "autocompact":
 						callbacks.onAutoCompactChange(newValue === "true");
+						break;
+					case "compaction-auto-continue":
+						callbacks.onCompactionAutoContinueChange(newValue === "true");
+						break;
+					case "compaction-keep-recent":
+						callbacks.onCompactionKeepRecentTokensChange(parseInt(newValue, 10));
 						break;
 					case "show-images":
 						callbacks.onShowImagesChange(newValue === "true");
@@ -1069,6 +1096,9 @@ export class SettingsSelectorComponent extends Container {
 						break;
 					case "terminal-progress":
 						callbacks.onShowTerminalProgressChange(newValue === "true");
+						break;
+					case "turn-complete-bell":
+						callbacks.onTurnCompleteBellChange(newValue === "true");
 						break;
 					case "tui-mode":
 						callbacks.onTuiModeChange(newValue as TuiMode);

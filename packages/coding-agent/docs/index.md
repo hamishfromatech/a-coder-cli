@@ -91,3 +91,8 @@ For the full first-run flow, see [Quickstart](quickstart.md).
 ## Development
 
 - [Development](development.md) - local setup, project structure, and debugging.
+
+## Modes
+
+Modes bundle a system-prompt overlay with a tool allowlist. `default` is the normal agent; `learn` is a tutor with teaching tools and no terminal. Switch with `/mode`, or from the mode chip in A-Coder Desktop. See [Modes and Learn Mode](modes.md).
+

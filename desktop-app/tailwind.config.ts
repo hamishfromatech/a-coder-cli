@@ -49,6 +49,8 @@ const config: Config = {
 					"sans-serif",
 				],
 				mono: ["JetBrains Mono", "SF Mono", "Geist Mono", "ui-monospace", "monospace"],
+				// Display face for page titles and names (themes may override the stack).
+				serif: ["var(--font-display)"],
 			},
 			boxShadow: {
 				// Flat, not boxed: in-panel structure is a hairline ring with only the

@@ -167,6 +167,40 @@ Project skill`,
 			expect(theme?.sourcePath).toBe(projectThemePath);
 		});
 
+		it("should hide disabled skill paths and their collision diagnostics", async () => {
+			const userSkillDir = join(agentDir, "skills", "disabled-collision");
+			const projectSkillDir = join(cwd, ".a-coder-cli", "skills", "disabled-collision");
+			mkdirSync(userSkillDir, { recursive: true });
+			mkdirSync(projectSkillDir, { recursive: true });
+			const userSkillPath = join(userSkillDir, "SKILL.md");
+			const projectSkillPath = join(projectSkillDir, "SKILL.md");
+			writeFileSync(
+				userSkillPath,
+				`---
+name: disabled-collision
+description: user
+---
+User skill`,
+			);
+			writeFileSync(
+				projectSkillPath,
+				`---
+name: disabled-collision
+description: project
+---
+Project skill`,
+			);
+
+			const settingsManager = SettingsManager.create(cwd, agentDir);
+			settingsManager.addDisabledSkill(userSkillPath);
+			const loader = new DefaultResourceLoader({ cwd, agentDir, settingsManager });
+			await loader.reload();
+
+			const { skills, diagnostics } = loader.getSkills();
+			expect(skills.find((skill) => skill.name === "disabled-collision")?.filePath).toBe(projectSkillPath);
+			expect(diagnostics.some((diagnostic) => diagnostic.collision?.name === "disabled-collision")).toBe(false);
+		});
+
 		it("should load symlinked user and project extensions once", async () => {
 			const sharedExtDir = join(tempDir, "shared-extensions");
 			mkdirSync(sharedExtDir, { recursive: true });

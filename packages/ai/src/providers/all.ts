@@ -3,6 +3,7 @@ import { createImagesModels, type ImagesProvider, type MutableImagesModels } fro
 import { MODELS } from "../models.generated.ts";
 import { type CreateModelsOptions, createModels, type MutableModels, type Provider } from "../models.ts";
 import type { Api, Model } from "../types.ts";
+import { amaaraProvider } from "./amaara.ts";
 import { amazonBedrockProvider } from "./amazon-bedrock.ts";
 import { antLingProvider } from "./ant-ling.ts";
 import { anthropicProvider } from "./anthropic.ts";
@@ -12,7 +13,12 @@ import { cerebrasProvider } from "./cerebras.ts";
 import { cloudflareAIGatewayProvider } from "./cloudflare-ai-gateway.ts";
 import { cloudflareWorkersAIProvider } from "./cloudflare-workers-ai.ts";
 import modelDataManifest from "./data/.manifest.json" with { type: "json" };
-import { localDecisionsProviders, openrouterDecisionsProvider, typesafeDecisionsProvider } from "./decisions/static.ts";
+import {
+	localDecisionsProviders,
+	ollamaCloudDecisionsProvider,
+	openrouterDecisionsProvider,
+	typesafeDecisionsProvider,
+} from "./decisions/static.ts";
 import { deepseekProvider } from "./deepseek.ts";
 import { fireworksProvider } from "./fireworks.ts";
 import { githubCopilotProvider } from "./github-copilot.ts";
@@ -100,6 +106,7 @@ export function getBuiltinModels<TProvider extends BuiltinProvider>(
 /** All built-in providers, freshly constructed. */
 export function builtinProviders(): Provider[] {
 	return [
+		amaaraProvider(),
 		amazonBedrockProvider(),
 		antLingProvider(),
 		anthropicProvider(),
@@ -179,7 +186,12 @@ export function builtinImagesModels(options?: CreateModelsOptions): MutableImage
 /** All built-in decision-model providers, freshly constructed: the two System One
  * cloud routes plus one provider per keyless local server that speaks the wire. */
 export function builtinDecisionsProviders(): DecisionsProvider[] {
-	return [typesafeDecisionsProvider(), openrouterDecisionsProvider(), ...localDecisionsProviders()];
+	return [
+		typesafeDecisionsProvider(),
+		ollamaCloudDecisionsProvider(),
+		openrouterDecisionsProvider(),
+		...localDecisionsProviders(),
+	];
 }
 
 /** A `DecisionsModels` collection with every built-in decision-model provider registered. */

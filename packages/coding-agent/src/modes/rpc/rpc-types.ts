@@ -7,6 +7,11 @@
 
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import type { ImageContent, Model } from "@earendil-works/pi-ai";
+import type {
+	OllamaCloudBalanceResponse,
+	OllamaCloudUsageRange,
+	OllamaCloudUsageResponse,
+} from "@earendil-works/pi-ai/providers/ollama-cloud-usage";
 import type { LlamaCppStatus, SessionStats } from "../../core/agent-session.ts";
 import type { RuntimeSessionStatus } from "../../core/agent-session-runtime.ts";
 import type { BashResult } from "../../core/bash-executor.ts";
@@ -22,6 +27,7 @@ import type {
 	CronVariable,
 } from "../../core/cron/types.ts";
 import type { InProcessSubAgentRecord } from "../../core/extensions/types.ts";
+import type { LearnLessonSummary, LearnProgress } from "../../core/learn/types.ts";
 import type { McpAppCatalogEntry } from "../../core/mcp/builtin-app-servers.ts";
 import type { McpServerState } from "../../core/mcp/status-store.ts";
 import type {
@@ -40,9 +46,36 @@ import type { SessionEntry, SessionTreeNode } from "../../core/session-manager.t
 import type {
 	AutoContinueSettings,
 	PermissionMode,
+	PredictionSettings,
+	PredictionSettingsPatch,
 	ResolvedAutoContinueSettings,
 } from "../../core/settings-manager.ts";
 import type { SourceInfo } from "../../core/source-info.ts";
+
+/** Connection state of the Open Terminal sandbox, shared by the three commands below. */
+export interface OpenTerminalStatus {
+	/** A URL is configured (settings or OPEN_TERMINAL_URL). */
+	configured: boolean;
+	/** Usable: configured and enabled. */
+	enabled: boolean;
+	url?: string;
+	workspace?: string;
+	/** A key is available from the environment or the 0600 file. */
+	hasApiKey: boolean;
+	/** The probe reached /health. */
+	connected: boolean;
+	error?: string;
+	features?: {
+		terminal: boolean;
+		notebooks: boolean;
+		system: boolean;
+		git: boolean;
+		events: boolean;
+		agents: boolean;
+		browser: boolean;
+		desktop: boolean;
+	};
+}
 
 // ============================================================================
 // RPC Commands (stdin)
@@ -106,6 +139,114 @@ export type RpcCommand =
 	| { id?: string; type: "set_plan_mode"; enabled: boolean }
 	| { id?: string; type: "get_plan_mode" }
 
+	// Agent mode (prompt overlay + tool allowlist; see core/agent-modes.ts)
+	| {
+			id?: string;
+			type: "set_mode";
+			mode: string;
+			variables?: Record<string, string>;
+			/** Also write the choice to settings so new sessions inherit it. */
+			persist?: boolean;
+			/** Also record it in the session file so resuming restores it. */
+			recordInSession?: boolean;
+	  }
+	| { id?: string; type: "list_modes" }
+	| {
+			id?: string;
+			type: "cancel_prediction";
+			/** Token from a `prediction` request that is no longer wanted. */
+			requestToken: string;
+	  }
+
+	// Open Terminal sandbox
+	| { id?: string; type: "get_open_terminal" }
+	| { id?: string; type: "open_terminal_test"; url: string; apiKey?: string }
+	| {
+			id?: string;
+			type: "set_open_terminal";
+			enabled?: boolean;
+			url?: string;
+			workspace?: string;
+			/** A string saves it to the 0600 key file; null removes it. */
+			apiKey?: string | null;
+	  }
+
+	/** Models that can actually serve fill-in-the-middle completions. */
+	| { id?: string; type: "get_fim_models" }
+	/**
+	 * Change inline-completion settings on the running engine and persist them.
+	 *
+	 * Partial: fields left out stay as they are, `null` removes them. This is how the
+	 * desktop settings page applies a change without making the user restart the engine.
+	 */
+	| {
+			id?: string;
+			type: "set_prediction_settings";
+			settings: PredictionSettingsPatch;
+			/** Where to persist; defaults to global. */
+			scope?: "global" | "project";
+	  }
+
+	/**
+	 * Ask the engine for one inline completion at a cursor position.
+	 *
+	 * The client sends text and a caret offset, never file paths: the engine does not
+	 * touch the filesystem on this path, so an unsaved buffer can be completed too.
+	 *
+	 * Non-streaming by design. Every FIM server supported here returns one completion
+	 * object for a single-line edit, so chunked delivery would add protocol work and a
+	 * reordering problem (a partial prefix is worse than no prefix) with nothing to gain.
+	 */
+	| {
+			id?: string;
+			type: "prediction";
+			/** Text before and after the caret. */
+			text: string;
+			/** Caret offset in `text`, in UTF-16 code units (JS string semantics). */
+			cursorOffset: number;
+			/** "provider/modelId"; defaults to the session model. */
+			model?: string;
+			/** Client-side debounce, so a typing burst does not queue many requests. */
+			debounceMs?: number;
+			maxTokens?: number;
+			timeoutMs?: number;
+			/** Suffix cap; the engine defaults to 2000 characters. */
+			suffixLimit?: number;
+			/** Caller-chosen token for `cancel_prediction`. Without one, a request can
+			 *  only be abandoned by its timeout or by the transport closing. */
+			requestToken?: string;
+	  }
+
+	// Learn Mode progress
+	| { id?: string; type: "learn_get_progress" }
+	| { id?: string; type: "learn_list_lessons" }
+	| {
+			id?: string;
+			type: "learn_record";
+			threadId: string;
+			kind: "exercise" | "quiz" | "lesson";
+			exerciseId?: string;
+			quizId?: string;
+			lessonId?: string;
+			solved?: boolean;
+			hintsUsed?: number;
+			score?: number;
+			total?: number;
+			completed?: boolean;
+			sectionId?: string;
+	  }
+	| { id?: string; type: "learn_reset"; scope?: "progress" | "all" }
+
+	// Commit message (one-shot completion over a staged diff)
+	| {
+			id?: string;
+			type: "commit_message";
+			stat: string;
+			diff: string;
+			/** Model override as "provider/id"; defaults to the session model. */
+			model?: string;
+	  }
+
 	// Auth
 	| { id?: string; type: "reload_auth" }
 	| { id?: string; type: "oauth_login"; providerId: string }
@@ -149,11 +290,13 @@ export type RpcCommand =
 
 	// Session
 	| { id?: string; type: "get_session_stats" }
+	| { id?: string; type: "get_cloud_usage"; range?: OllamaCloudUsageRange; groupByModel?: boolean }
 	| { id?: string; type: "export_html"; outputPath?: string }
 	| { id?: string; type: "export_jsonl"; outputPath?: string }
 	| { id?: string; type: "import_jsonl"; inputPath: string }
 	| { id?: string; type: "switch_session"; sessionPath: string; cwd?: string }
 	| { id?: string; type: "fork"; entryId: string }
+	| { id?: string; type: "rewind_to_entry"; entryId: string }
 	| { id?: string; type: "clone" }
 	| { id?: string; type: "get_fork_messages" }
 	| { id?: string; type: "get_entries"; since?: string }
@@ -362,6 +505,10 @@ export interface RpcSessionState {
 	/** Monotonic id for the current engine session activation. Events carry
 	 *  the same value so a client can discard frames from a prior activation. */
 	activationId?: number;
+	/** Active agent mode ("default", "learn", or a custom mode name). */
+	agentMode: string;
+	/** Mode prompt variables in effect, e.g. { level: "beginner" }. */
+	agentModeVariables: Record<string, string>;
 	autoCompactionEnabled: boolean;
 	compactionAutoContinue: boolean;
 	messageCount: number;
@@ -551,6 +698,13 @@ export type RpcResponse =
 
 	// Session
 	| { id?: string; type: "response"; command: "get_session_stats"; success: true; data: SessionStats }
+	| {
+			id?: string;
+			type: "response";
+			command: "get_cloud_usage";
+			success: true;
+			data: { usage: OllamaCloudUsageResponse; balance?: OllamaCloudBalanceResponse };
+	  }
 	| { id?: string; type: "response"; command: "export_html"; success: true; data: { path: string } }
 	| { id?: string; type: "response"; command: "export_jsonl"; success: true; data: { path: string } }
 	| { id?: string; type: "response"; command: "import_jsonl"; success: true; data: { cancelled: boolean } }
@@ -576,6 +730,13 @@ export type RpcResponse =
 			command: "fork";
 			success: true;
 			data: { text: string; cancelled: boolean; activationId?: number };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "rewind_to_entry";
+			success: true;
+			data: { text: string };
 	  }
 	| {
 			id?: string;
@@ -778,6 +939,89 @@ export type RpcResponse =
 	| { id?: string; type: "response"; command: "cron_revisions"; success: true; data: { revisions: CronJobRevision[] } }
 	| { id?: string; type: "response"; command: "cron_restore_revision"; success: true; data: { job: CronJob } }
 
+	// Agent modes
+	| {
+			id?: string;
+			type: "response";
+			command: "set_mode";
+			success: true;
+			data: { mode: string; variables: Record<string, string> };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "list_modes";
+			success: true;
+			data: {
+				active: string;
+				modes: Array<{ name: string; description: string; source: string; tools: string[] }>;
+			};
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "learn_get_progress";
+			success: true;
+			data: { progress: LearnProgress; badges: Array<{ id: string; label: string; unlocked: boolean }> };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "learn_record";
+			success: true;
+			data: { progress: LearnProgress; badges: Array<{ id: string; label: string; unlocked: boolean }> };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "learn_reset";
+			success: true;
+			data: { progress: LearnProgress; badges: Array<{ id: string; label: string; unlocked: boolean }> };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "commit_message";
+			success: true;
+			data: { message: string };
+	  }
+	| { id?: string; type: "response"; command: "get_open_terminal"; success: true; data: OpenTerminalStatus }
+	| { id?: string; type: "response"; command: "open_terminal_test"; success: true; data: OpenTerminalStatus }
+	| { id?: string; type: "response"; command: "set_open_terminal"; success: true; data: OpenTerminalStatus }
+	| {
+			id?: string;
+			type: "response";
+			/** The completion, or the reason one cannot be produced at this position. */
+			command: "prediction";
+			success: true;
+			data: { text: string; rejected?: boolean; reason?: string; model?: string; maxTokens?: number };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "get_fim_models";
+			success: true;
+			data: {
+				models: Array<{ provider: string; id: string; name: string }>;
+				/** "provider/id" of the session model, when one is selected. */
+				sessionModel?: string;
+			};
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "set_prediction_settings";
+			success: true;
+			data: { settings: PredictionSettings };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "learn_list_lessons";
+			success: true;
+			data: { lessons: LearnLessonSummary[] };
+	  }
+
 	// Error response (any command can fail). `error` stays the human-readable
 	// message for older clients; code/retryable/details are additive.
 	| {
@@ -821,6 +1065,17 @@ export type RpcExtensionUIRequest =
 			kind?: "permission";
 			toolName?: string;
 			workflow?: { name: string; phases: string[] };
+			/** Un-applied preview of what an `edit`/`write` call would change, so the
+			 *  approval decision is made against the diff rather than the tool name. */
+			preview?: {
+				path: string;
+				diff: string;
+				added: number;
+				removed: number;
+				firstChangedLine?: number;
+				/** The diff was cut for size; the counts above describe the whole change. */
+				truncated?: boolean;
+			};
 	  }
 	| {
 			type: "extension_ui_request";
@@ -870,7 +1125,14 @@ export type RpcExtensionUIRequest =
 /** Response to an extension UI request */
 export type RpcExtensionUIResponse =
 	| { type: "extension_ui_response"; id: string; value: string }
-	| { type: "extension_ui_response"; id: string; confirmed: boolean }
+	| {
+			type: "extension_ui_response";
+			id: string;
+			confirmed: boolean;
+			/** Ids from the approval's `preview.hunks`. Omitted means "all of them", so clients that
+			 *  do not render a choice keep working unchanged. */
+			acceptedHunks?: string[];
+	  }
 	| { type: "extension_ui_response"; id: string; answers: Record<string, string> }
 	| { type: "extension_ui_response"; id: string; cancelled: true };
 

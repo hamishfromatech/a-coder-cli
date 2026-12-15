@@ -42,6 +42,7 @@ import {
 	type AgentEventDeps,
 } from "./agent-event-pipeline";
 import { useSessionStore } from "../stores/session-store";
+import { useUiStore } from "../stores/ui-store";
 import { useToastStore } from "../stores/toast-store";
 import { clearSessionCache, getCachedSessionMessages, setCachedSessionMessages } from "./session-cache";
 import { useSessionTranscriptsStore } from "../stores/session-transcripts-store";
@@ -131,6 +132,172 @@ describe("mergeUserEchoes", () => {
 	it("does not duplicate an echo the snapshot already contains", () => {
 		const merged = mergeUserEchoes([user("same text")], [user("same text")]);
 		expect(merged).toHaveLength(1);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Abort latch
+// ---------------------------------------------------------------------------
+
+describe("abort latch", () => {
+	it("clears the stop state when an aborted turn ends", () => {
+		const store = useSessionStore.getState();
+		store.setIsStreaming(true);
+		store.setAbortRequested(true);
+
+		processAgentEvent({ type: "agent_end", messages: [] } as unknown as rpc.RpcEvent, makeDeps());
+
+		const state = useSessionStore.getState();
+		expect(state.isStreaming).toBe(false);
+		expect(state.abortRequested).toBe(false);
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Question routing across Windows path spellings
+// ---------------------------------------------------------------------------
+
+describe("question routing", () => {
+	it("activates a request whose session path differs only in spelling", () => {
+		const activeFile = String.raw`C:\Users\Hamish\session.jsonl`;
+		useSessionStore.getState().setSessionFile(activeFile);
+		const question = {
+			question: "Pick one",
+			header: "Pick",
+			options: [{ label: "A" }, { label: "B" }],
+			multiSelect: false,
+		};
+
+		processAgentEvent(
+			{
+				type: "extension_ui_request",
+				id: "q1",
+				method: "question",
+				title: "Questions",
+				questions: [question],
+				sessionFile: "c:/Users/Hamish/session.jsonl",
+			} as unknown as rpc.RpcEvent,
+			makeDeps(activeFile),
+		);
+
+		expect(useSessionStore.getState().questionRequest).toEqual({ id: "q1", questions: [question] });
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Lessons open their own pane
+// ---------------------------------------------------------------------------
+
+describe("display_lesson reveals the preview pane", () => {
+	function lessonResult(lessonId: string, filePath?: string) {
+		return {
+			type: "message_end",
+			message: {
+				role: "toolResult",
+				toolCallId: `call-${lessonId}`,
+				toolName: "display_lesson",
+				content: [{ type: "text", text: 'Lesson "x" is open in the preview pane.' }],
+				details: { kind: "lesson", lessonId, title: "Python: your first program", filePath },
+			},
+		} as unknown as rpc.RpcEvent;
+	}
+
+	beforeEach(() => {
+		useUiStore.getState().setSelectedLessonPath(null);
+		useUiStore.getState().setRightSidebarOpen(false);
+		useUiStore.getState().setRightSidebarTab("files");
+	});
+
+	it("opens the Learn tab on the lesson the tool just wrote", () => {
+		// The tool tells the model the lesson is open in the preview pane; before this it was not,
+		// and a lesson landed as a chat card with the pane still closed.
+		processAgentEvent(lessonResult("closures-abc", "/agent/learn/lessons/closures-abc.md"), makeDeps());
+
+		const ui = useUiStore.getState();
+		expect(ui.selectedLessonPath).toBe("/agent/learn/lessons/closures-abc.md");
+		expect(ui.rightSidebarTab).toBe("learn");
+		expect(ui.rightSidebarOpen).toBe(true);
+	});
+
+	it("stays put when the lesson was too large to save", () => {
+		processAgentEvent(lessonResult("big-xyz"), makeDeps());
+		expect(useUiStore.getState().selectedLessonPath).toBeNull();
+	});
+
+	it("does not reopen the same lesson on a repeated result", () => {
+		processAgentEvent(lessonResult("repeats-1", "/agent/learn/lessons/repeats-1.md"), makeDeps());
+		useUiStore.getState().setSelectedLessonPath(null);
+		processAgentEvent(lessonResult("repeats-1", "/agent/learn/lessons/repeats-1.md"), makeDeps());
+		expect(useUiStore.getState().selectedLessonPath).toBeNull();
+	});
+});
+
+// ---------------------------------------------------------------------------
+// Artifacts open the preview pane
+// ---------------------------------------------------------------------------
+
+describe("a written artifact opens the Files pane", () => {
+	const CWD = "/w/proj";
+
+	function assistantCall(id: string, name: string, path: string) {
+		return {
+			type: "message_end",
+			message: {
+				role: "assistant",
+				content: [{ type: "toolCall", id, name, arguments: { path } }],
+			},
+		} as unknown as rpc.RpcEvent;
+	}
+
+	function result(id: string, isError = false) {
+		return {
+			type: "message_end",
+			message: {
+				role: "toolResult",
+				toolCallId: id,
+				toolName: "write",
+				isError,
+				content: [{ type: "text", text: "ok" }],
+				details: {},
+			},
+		} as unknown as rpc.RpcEvent;
+	}
+
+	beforeEach(() => {
+		useSessionStore.getState().setCwd(CWD);
+		useUiStore.getState().setSelectedArtifactPath(null);
+		useUiStore.getState().setRightSidebarOpen(false);
+		useUiStore.getState().setRightSidebarTab("git");
+	});
+
+	it("previews a page the agent wrote, relative to the workspace", () => {
+		processAgentEvent(assistantCall("c1", "write", "site/index.html"), makeDeps());
+		processAgentEvent(result("c1"), makeDeps());
+
+		const ui = useUiStore.getState();
+		expect(ui.selectedArtifactPath).toBe("site/index.html");
+		expect(ui.rightSidebarTab).toBe("files");
+		expect(ui.rightSidebarOpen).toBe(true);
+	});
+
+	it("leaves the pane alone for source files", () => {
+		processAgentEvent(assistantCall("c2", "write", "src/app.ts"), makeDeps());
+		processAgentEvent(result("c2"), makeDeps());
+		expect(useUiStore.getState().selectedArtifactPath).toBeNull();
+	});
+
+	it("does not open the pane when the write failed", () => {
+		// A rejected write leaves no file; pointing the viewer at it would show an error.
+		processAgentEvent(assistantCall("c3", "write", "site/missing.html"), makeDeps());
+		processAgentEvent(result("c3", true), makeDeps());
+		expect(useUiStore.getState().selectedArtifactPath).toBeNull();
+	});
+
+	it("ignores an artifact written outside the workspace", () => {
+		// The viewer joins its own project path, so an absolute outside path cannot be shown.
+		processAgentEvent(assistantCall("c4", "write", "/tmp/clip.mp4"), makeDeps());
+		processAgentEvent(result("c4"), makeDeps());
+		expect(useUiStore.getState().selectedArtifactPath).toBeNull();
 	});
 });
 

@@ -36,7 +36,7 @@ export function Zoomable({ children, className, overlay, label = "Open" }: Zooma
 					onClick={() => setOpen(false)}
 				>
 					<button
-						className="absolute right-3 top-3 rounded-md bg-black/50 p-1.5 text-white transition-smooth hover:bg-black/70"
+						className="absolute right-3 top-3 rounded-md bg-black/50 p-1.5 text-white hover-paint hover:bg-black/70"
 						onClick={() => setOpen(false)}
 						type="button"
 						aria-label="Close"

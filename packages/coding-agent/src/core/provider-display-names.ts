@@ -1,4 +1,5 @@
 export const BUILT_IN_PROVIDER_DISPLAY_NAMES: Record<string, string> = {
+	amaara: "Amaara Cloud",
 	anthropic: "Anthropic",
 	"amazon-bedrock": "Amazon Bedrock",
 	"ant-ling": "Ant Ling",

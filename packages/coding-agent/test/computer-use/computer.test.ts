@@ -187,8 +187,8 @@ describe("computer tool conformance against a fake cua-driver MCP server", () =>
 		resetComputerToolState();
 	});
 
-	afterEach(() => {
-		resetComputerToolState();
+	afterEach(async () => {
+		await resetComputerToolState();
 		delete process.env.A_CODER_CUA_DRIVER_CMD;
 		if (SAVED_ENV !== undefined) {
 			process.env.A_CODER_CUA_DRIVER_CMD = SAVED_ENV;
@@ -196,8 +196,8 @@ describe("computer tool conformance against a fake cua-driver MCP server", () =>
 		fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
 	});
 
-	afterAll(() => {
-		resetComputerToolState();
+	afterAll(async () => {
+		await resetComputerToolState();
 	});
 
 	function readCalls(): Array<{ name: string; args: Record<string, unknown> }> {

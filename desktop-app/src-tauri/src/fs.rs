@@ -336,6 +336,31 @@ pub fn read_file_base64(path: String) -> Result<FileBase64, String> {
 	})
 }
 
+/// Write base64 bytes to a path the renderer chose with the native save
+/// dialog. The transcript lightbox saves the original image resolution, so the
+/// payload is bounded generously but never unbounded.
+#[tauri::command]
+pub fn write_file_base64(path: String, content: String) -> Result<(), String> {
+	const MAX_ENCODED_BYTES: usize = 48 * 1024 * 1024;
+	if content.len() > MAX_ENCODED_BYTES {
+		return Err(format!(
+			"Payload too large to save ({} bytes, max {}).",
+			content.len(),
+			MAX_ENCODED_BYTES
+		));
+	}
+	let bytes = base64::engine::general_purpose::STANDARD
+		.decode(content)
+		.map_err(|e| format!("Invalid base64 payload: {e}"))?;
+	let path = PathBuf::from(&path);
+	if let Some(parent) = path.parent() {
+		fs::create_dir_all(parent)
+			.map_err(|e| fs_error(parent, format!("Failed to create parent directory: {e}"), &e))?;
+	}
+	fs::write(&path, bytes)
+		.map_err(|e| fs_error(&path, format!("Failed to write {}", path.display()), &e))
+}
+
 fn mime_type_from_path(path: &Path) -> String {
 	match path.extension().and_then(|e| e.to_str()) {
 		Some("png") => "image/png",
