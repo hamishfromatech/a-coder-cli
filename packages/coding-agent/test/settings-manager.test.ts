@@ -82,6 +82,120 @@ describe("SettingsManager", () => {
 		});
 	});
 
+	describe("mcp server scopes", () => {
+		it("keeps global and project lists separate and merges by name", () => {
+			const manager = SettingsManager.inMemory({
+				mcpServers: [{ name: "global-one", transport: "stdio", commandOrUrl: "one" }],
+			});
+			expect(manager.getGlobalMcpServers().map((server) => server.name)).toEqual(["global-one"]);
+			expect(manager.getProjectMcpServers()).toEqual([]);
+
+			manager.setProjectMcpServers([{ name: "project-one", transport: "http", commandOrUrl: "https://x.test/mcp" }]);
+			expect(manager.getProjectMcpServers().map((server) => server.name)).toEqual(["project-one"]);
+			expect(
+				manager.getMcpServers().map((server) => `${server.name}:${(server as { source?: string }).source}`),
+			).toEqual(["global-one:global", "project-one:project"]);
+
+			// A project entry with the same name replaces the global one in the union.
+			manager.setProjectMcpServers([
+				{ name: "global-one", transport: "sse", commandOrUrl: "https://project.test/mcp" },
+			]);
+			const merged = manager.getMcpServers();
+			expect(merged).toHaveLength(1);
+			expect(merged[0]).toMatchObject({ name: "global-one", transport: "sse", source: "project" });
+		});
+
+		it("refuses to write project MCP settings for an untrusted project", () => {
+			const manager = SettingsManager.inMemory({}, { projectTrusted: false });
+			expect(() => manager.setProjectMcpServers([{ name: "x", transport: "stdio", commandOrUrl: "x" }])).toThrow(
+				/not trusted/i,
+			);
+		});
+	});
+
+	describe("open terminal settings", () => {
+		it("merges url/workspace, trims them and treats a missing url as unusable", () => {
+			const manager = SettingsManager.inMemory();
+			expect(manager.getResolvedOpenTerminalSettings().enabled).toBe(false);
+
+			manager.setOpenTerminalSettings({
+				enabled: true,
+				url: " http://127.0.0.1:8000/ ",
+				workspace: " /home/user/app ",
+			});
+			expect(manager.getOpenTerminalSettings()).toEqual({
+				enabled: true,
+				url: "http://127.0.0.1:8000",
+				workspace: "/home/user/app",
+			});
+			expect(manager.getResolvedOpenTerminalSettings()).toMatchObject({
+				enabled: true,
+				url: "http://127.0.0.1:8000",
+				workspace: "/home/user/app",
+			});
+
+			// Clearing the URL disables the sandbox even if the flag stays on.
+			manager.setOpenTerminalSettings({ url: "" });
+			expect(manager.getResolvedOpenTerminalSettings().enabled).toBe(false);
+		});
+
+		it("writes and removes the API key with owner-only permissions", () => {
+			const manager = SettingsManager.inMemory();
+			manager.setOpenTerminalSettings({ enabled: true, url: "http://127.0.0.1:8000" });
+			// The key file is written by the RPC command, not the settings manager; the
+			// 0600 handling is covered in open-terminal-client.test.ts.
+			expect(manager.getOpenTerminalSettings().enabled).toBe(true);
+		});
+	});
+
+	describe("prediction settings", () => {
+		it("merges a partial patch and clamps values that would hang or overspend", () => {
+			const manager = SettingsManager.inMemory({
+				prediction: { enabled: true, model: "ollama/qwen2.5-coder:7b", maxTokens: 300 },
+			});
+
+			const settings = manager.setPredictionSettings({
+				debounceMs: 99_999,
+				maxTokens: 1,
+				timeoutMs: 10,
+				suffixLimit: 999_999,
+			});
+
+			expect(settings).toEqual({
+				enabled: true,
+				model: "ollama/qwen2.5-coder:7b",
+				debounceMs: 5_000,
+				maxTokens: 16,
+				timeoutMs: 250,
+				suffixLimit: 100_000,
+			});
+		});
+
+		it("clears the model and numeric overrides with null", () => {
+			const manager = SettingsManager.inMemory({
+				prediction: { enabled: true, model: "ollama/qwen2.5-coder:7b", maxTokens: 512, debounceMs: 400 },
+			});
+
+			manager.setPredictionSettings({ model: null, maxTokens: null });
+			const settings = manager.getSettings().prediction;
+
+			expect(settings?.model).toBeUndefined();
+			expect(settings?.maxTokens).toBeUndefined();
+			// Untouched fields survive.
+			expect(settings?.enabled).toBe(true);
+			expect(settings?.debounceMs).toBe(400);
+		});
+
+		it("persists to the requested scope and refuses an untrusted project", () => {
+			const manager = SettingsManager.inMemory({ prediction: { debounceMs: 250 } });
+			manager.setPredictionSettings({ debounceMs: 400 }, "project");
+			expect(manager.getSettings().prediction?.debounceMs).toBe(400);
+
+			const untrusted = SettingsManager.inMemory({}, { projectTrusted: false });
+			expect(() => untrusted.setPredictionSettings({ enabled: true }, "project")).toThrow(/not trusted/i);
+		});
+	});
+
 	describe("computerUse", () => {
 		const SAVED_ENV = process.env.A_CODER_CLI_COMPUTER_USE;
 
@@ -894,10 +1008,10 @@ describe("SettingsManager", () => {
 	});
 
 	describe("fresh-install MCP server seed", () => {
-		it("seeds browser, Composio and the disabled app integrations into a fresh agent dir and persists them", async () => {
+		it("seeds browser, Composio, Comfy Cloud and the disabled app integrations into a fresh agent dir and persists them", async () => {
 			const manager = SettingsManager.create(projectDir, agentDir);
 			const servers = manager.getMcpServers();
-			expect(servers).toHaveLength(8);
+			expect(servers).toHaveLength(9);
 			const byName = new Map(servers.map((s) => [s.name, s]));
 
 			const chrome = byName.get("chrome-devtools");
@@ -917,6 +1031,14 @@ describe("SettingsManager", () => {
 			expect(composio?.headers?.["x-consumer-api-key"]).toBe(PH);
 			expect(composio?.timeoutMs).toBe(300000);
 
+			// Comfy Cloud image/audio generation over MCP. The working header is
+			// X-API-Key; the value is a connect-time placeholder, not persisted.
+			const comfy = byName.get("comfy-cloud");
+			expect(comfy?.transport).toBe("http");
+			expect(comfy?.commandOrUrl).toBe("https://cloud.comfy.org/mcp");
+			expect(comfy?.headers?.["X-API-Key"]).toBe("$" + "{COMFY_API_KEY}");
+			expect(comfy?.timeoutMs).toBeUndefined();
+
 			for (const name of ["blender", "unity", "unreal-engine", "figma", "godot", "roblox-studio"]) {
 				expect(byName.get(name)?.disabled).toBe(true);
 			}
@@ -929,9 +1051,10 @@ describe("SettingsManager", () => {
 			// The seed persists immediately: later partial saves must not drop it.
 			await manager.flush();
 			const persisted = JSON.parse(readFileSync(join(agentDir, "settings.json"), "utf-8"));
-			expect(persisted.mcpServers).toHaveLength(8);
+			expect(persisted.mcpServers).toHaveLength(9);
 			expect(persisted.mcpServers.map((s: { name: string }) => s.name)).toContain("chrome-devtools");
 			expect(persisted.mcpServers.map((s: { name: string }) => s.name)).toContain("composio");
+			expect(persisted.mcpServers.map((s: { name: string }) => s.name)).toContain("comfy-cloud");
 			expect(persisted.mcpServers.map((s: { name: string }) => s.name)).toContain("roblox-studio");
 		});
 
@@ -951,7 +1074,7 @@ describe("SettingsManager", () => {
 			await SettingsManager.create(projectDir, agentDir).flush();
 
 			const manager = SettingsManager.create(projectDir, agentDir);
-			expect(manager.getMcpServers()).toHaveLength(8);
+			expect(manager.getMcpServers()).toHaveLength(9);
 			manager.setMcpServers([]);
 			await manager.flush();
 

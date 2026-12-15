@@ -3,7 +3,9 @@ import {
 	type Component,
 	Container,
 	getCapabilities,
+	getImageDimensions,
 	Image,
+	imageFallback,
 	Spacer,
 	Text,
 	type TUI,
@@ -16,9 +18,20 @@ import { getTextOutput as getRenderedTextOutput } from "../../../core/tools/rend
 import { formatPreviewResult } from "../../../core/tools/result-headline.ts";
 import { getToolRendererOverride } from "../../../core/tools/tool-renderer-registry.ts";
 import { formatDuration } from "../../../utils/duration.ts";
+import { decodeImageForBlocks, type RawImage } from "../../../utils/image-blocks.ts";
 import { convertToPng } from "../../../utils/image-convert.ts";
 import { theme } from "../theme/theme.ts";
 import { isBlinkVisible, subscribeBlink } from "./blink-clock.ts";
+import { BlockImage } from "./block-image.ts";
+
+type ToolBackground = "toolPendingBg" | "toolSuccessBg" | "toolErrorBg";
+
+/** The card's own background, for transparent pixels in a block preview. */
+function cardBackground(token: ToolBackground): readonly [number, number, number] {
+	const ansi = theme.getBgAnsi(token);
+	const rgb = /\x1b\[48;2;(\d+);(\d+);(\d+)m/.exec(ansi);
+	return rgb ? [Number(rgb[1]), Number(rgb[2]), Number(rgb[3])] : [0, 0, 0];
+}
 
 export interface ToolExecutionOptions {
 	showImages?: boolean;
@@ -32,8 +45,10 @@ export class ToolExecutionComponent extends Container {
 	private callRendererComponent?: Component;
 	private resultRendererComponent?: Component;
 	private rendererState: any = {};
-	private imageComponents: Image[] = [];
+	private imageComponents: Component[] = [];
 	private imageSpacers: Spacer[] = [];
+	private blockImageBitmaps: Map<number, RawImage> = new Map();
+	private blockImagePending: Set<number> = new Set();
 	private toolName: string;
 	private toolCallId: string;
 	private args: any;
@@ -254,6 +269,7 @@ export class ToolExecutionComponent extends Container {
 		if (!isPartial) this.stopElapsedTimer();
 		this.updateDisplay();
 		this.maybeConvertImagesForKitty();
+		this.maybeDecodeBlockImages();
 	}
 
 	private maybeConvertImagesForKitty(): void {
@@ -276,6 +292,29 @@ export class ToolExecutionComponent extends Container {
 					this.ui.requestRender();
 				}
 			});
+		}
+	}
+
+	/** Decode images for the ANSI block fallback when the terminal has no
+	 * Kitty/iTerm2 graphics protocol. Decoding happens once per image. */
+	private maybeDecodeBlockImages(): void {
+		if (getCapabilities().images || !this.showImages || !this.result) return;
+
+		const imageBlocks = this.result.content.filter((c) => c.type === "image");
+		for (let i = 0; i < imageBlocks.length; i++) {
+			const img = imageBlocks[i];
+			if (!img.data || !img.mimeType) continue;
+			if (this.blockImageBitmaps.has(i) || this.blockImagePending.has(i)) continue;
+
+			this.blockImagePending.add(i);
+			void decodeImageForBlocks(img.data, img.mimeType)
+				.then((bitmap) => {
+					if (!bitmap || !this.showImages) return;
+					this.blockImageBitmaps.set(i, bitmap);
+					this.updateDisplay();
+					this.ui.requestRender();
+				})
+				.finally(() => this.blockImagePending.delete(i));
 		}
 	}
 
@@ -308,6 +347,7 @@ export class ToolExecutionComponent extends Container {
 	setShowImages(show: boolean): void {
 		this.showImages = show;
 		this.updateDisplay();
+		if (show) this.maybeDecodeBlockImages();
 	}
 
 	setImageWidthCells(width: number): void {
@@ -457,21 +497,48 @@ export class ToolExecutionComponent extends Container {
 			const caps = getCapabilities();
 			for (let i = 0; i < imageBlocks.length; i++) {
 				const img = imageBlocks[i];
-				if (caps.images && this.showImages && img.data && img.mimeType) {
+				if (!this.showImages || !img.data || !img.mimeType) continue;
+
+				let imageComponent: Component | undefined;
+				if (caps.images) {
 					const converted = this.convertedImages.get(i);
 					const imageData = converted?.data ?? img.data;
 					const imageMimeType = converted?.mimeType ?? img.mimeType;
 					if (caps.images === "kitty" && imageMimeType !== "image/png") continue;
-
-					const spacer = new Spacer(1);
-					this.addChild(spacer);
-					this.imageSpacers.push(spacer);
-					const imageComponent = new Image(
+					imageComponent = new Image(
 						imageData,
 						imageMimeType,
 						{ fallbackColor: (s: string) => theme.fg("toolOutput", s) },
 						{ maxWidthCells: this.imageWidthCells },
 					);
+				} else {
+					const bitmap = this.blockImageBitmaps.get(i);
+					const dimensions = img.data ? getImageDimensions(img.data, img.mimeType) : undefined;
+					if (bitmap) {
+						const preview = new Container();
+						const background = cardBackground(
+							this.isPartial ? "toolPendingBg" : this.isResultError() ? "toolErrorBg" : "toolSuccessBg",
+						);
+						preview.addChild(new BlockImage(bitmap, this.imageWidthCells, this.expanded ? 30 : 12, background));
+						const size = dimensions ? ` · ${dimensions.widthPx}×${dimensions.heightPx}` : "";
+						const hint = this.expanded
+							? "block preview · expanded · /image saves"
+							: "block preview · click expands · /image saves";
+						preview.addChild(new Text(theme.fg("dim", `${img.mimeType}${size} · ${hint}`), 1, 0));
+						imageComponent = preview;
+					} else {
+						imageComponent = new Text(
+							theme.fg("toolOutput", imageFallback(img.mimeType, dimensions ?? undefined)),
+							0,
+							0,
+						);
+					}
+				}
+
+				if (imageComponent) {
+					const spacer = new Spacer(1);
+					this.addChild(spacer);
+					this.imageSpacers.push(spacer);
 					this.imageComponents.push(imageComponent);
 					this.addChild(imageComponent);
 				}

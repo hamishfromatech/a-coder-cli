@@ -22,6 +22,10 @@ export interface McpServerConfig {
 	transport: "stdio" | "http" | "sse";
 	commandOrUrl: string;
 	args?: string[];
+	/** Working directory for a stdio server. Vendored business servers persist
+	 *  JSON beside themselves, so they are launched with cwd set to their own
+	 *  directory. */
+	cwd?: string;
 	/** Environment entries. A value that is exactly `${ENV_VAR}` is resolved
 	 *  from the parent environment at connect time; a missing variable drops
 	 *  the key rather than passing the literal placeholder. */

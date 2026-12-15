@@ -1,5 +1,6 @@
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { type Component, Text, type TUI } from "@earendil-works/pi-tui";
+import { type Component, setCapabilityOverrides, Text, type TUI } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { beforeAll, describe, expect, test } from "vitest";
 import { getReadmePath } from "../src/config.ts";
@@ -225,6 +226,44 @@ describe("ToolExecutionComponent parity", () => {
 		expect(rendered).not.toMatch(/line-4000[^\n]*\n[^\S\n]*\n[^\S\n]*\n \[Full output:/);
 		expect(rendered).toContain("Truncated: showing 2000 of 4000 lines");
 		expect(rendered).not.toContain("[Showing lines 2001-4000 of 4000. Full output:");
+	});
+
+	test("renders an ANSI block preview when the terminal has no image protocol", async () => {
+		setCapabilityOverrides({ images: null, trueColor: true, hyperlinks: false });
+		try {
+			const png = readFileSync(resolve(import.meta.dirname, "../../../desktop-app/public/app-icon.png"));
+			const component = new ToolExecutionComponent(
+				"read",
+				"tool-block-image",
+				{ path: "app-icon.png" },
+				{ showImages: true, imageWidthCells: 40 },
+				createReadToolDefinition(process.cwd()),
+				createFakeTui(),
+				process.cwd(),
+			);
+			component.updateResult(
+				{
+					content: [
+						{ type: "text", text: "Read image file [image/png]" },
+						{ type: "image", data: png.toString("base64"), mimeType: "image/png" },
+					],
+					details: undefined,
+					isError: false,
+				},
+				false,
+			);
+
+			let rendered = "";
+			for (let attempt = 0; attempt < 50; attempt++) {
+				rendered = stripAnsi(component.render(80).join("\n"));
+				if (rendered.includes("▀")) break;
+				await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+			}
+			expect(rendered).toContain("▀");
+			expect(rendered).toContain("Read image file [image/png]");
+		} finally {
+			setCapabilityOverrides({});
+		}
 	});
 
 	test("does not duplicate built-in headers when passed the active built-in definition", () => {

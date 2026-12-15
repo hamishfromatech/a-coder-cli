@@ -56,8 +56,9 @@ export function getTextOutput(
 
 	let output = textBlocks.map((c) => sanitizeBinaryOutput(stripAnsi(c.text || "")).replace(/\r/g, "")).join("\n");
 
-	const caps = getCapabilities();
-	if (imageBlocks.length > 0 && (!caps.images || !showImages)) {
+	// A terminal with no graphics protocol still gets the ANSI block preview
+	// from the TUI. Only show the textual placeholder when images are disabled.
+	if (imageBlocks.length > 0 && !showImages) {
 		const imageIndicators = imageBlocks
 			.map((img) => {
 				const mimeType = img.mimeType ?? "image/unknown";

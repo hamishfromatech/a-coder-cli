@@ -4,18 +4,15 @@ import {
 	BookOpen,
 	Check,
 	ChevronDown,
-	Coins,
 	Eye,
 	Hand,
-	Hash,
 	Loader2,
+	Activity,
 	Lock,
-	MessageSquare,
 	RefreshCw,
 	Shield,
 	SquareArrowOutUpRight,
 	Timer,
-	Wrench,
 	X,
 	Zap,
 } from "lucide-react";
@@ -114,6 +111,24 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 	const [hidden, setHidden] = useState<ReadonlySet<StatusBarItemId>>(() => readHiddenStatusItems());
 	const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
 	const menuRef = useRef<HTMLDivElement | null>(null);
+	const [detailsOpen, setDetailsOpen] = useState(false);
+	const detailsRef = useRef<HTMLDivElement | null>(null);
+
+	useEffect(() => {
+		if (!detailsOpen) return;
+		const onDown = (event: MouseEvent) => {
+			if (!detailsRef.current?.contains(event.target as Node)) setDetailsOpen(false);
+		};
+		const onKey = (event: KeyboardEvent) => {
+			if (event.key === "Escape") setDetailsOpen(false);
+		};
+		document.addEventListener("mousedown", onDown);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", onDown);
+			document.removeEventListener("keydown", onKey);
+		};
+	}, [detailsOpen]);
 
 	useEffect(() => {
 		if (!menuAt) return;
@@ -225,6 +240,12 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 						<PermissionModePicker mode={permissionMode} />
 					</>
 				)}
+				{status === "connected" && !hidden.has("mode") && (
+					<>
+						<Sep />
+						<ModePicker />
+					</>
+				)}
 				{!simple && planMode && !hidden.has("plan") && (
 					<>
 						<Sep />
@@ -245,22 +266,80 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 				)}
 			</div>
 
-			{/* Middle: context usage + stats */}
-			<div className="flex shrink-0 items-center gap-1 font-mono pi-tabular text-pi-text-muted">
-				{!simple && contextUsage && contextUsage.contextWindow > 0 && !hidden.has("context") && (
-					<ContextUsageBar usage={contextUsage} />
-				)}
-				{!simple && stats && !hidden.has("stats") && (
-					<>
-						<Stat icon={MessageSquare} label="Msgs" value={stats.totalMessages} />
-						{stats.toolCalls > 0 && (
-							<Stat icon={Wrench} label="Tools" value={stats.toolCalls} />
+			{/* Middle: one quiet control. The numbers live in its sheet, so the bar
+			    stays a status line and not a dashboard. */}
+			{!simple && (contextUsage || stats) && (
+				<div ref={detailsRef} className="relative flex shrink-0 items-center">
+					<button
+						type="button"
+						onClick={() => setDetailsOpen((v) => !v)}
+						aria-expanded={detailsOpen}
+						aria-haspopup="dialog"
+						title="Session stats"
+						className="pi-tabular flex items-center gap-1.5 rounded-pi-sm px-1.5 py-0.5 font-mono text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					>
+						<Activity className="h-3 w-3 text-pi-text-faint" />
+						{contextUsage && contextUsage.contextWindow > 0 ? (
+							<span>{Math.round(contextUsage.percent ?? 0)}%</span>
+						) : (
+							<span>Stats</span>
 						)}
-						<Stat icon={Hash} label="Tok" value={stats.tokens.total} />
-						<Stat icon={Coins} label="$" value={stats.cost.toFixed(4)} />
-					</>
-				)}
-			</div>
+						<ChevronDown
+							className={`h-3 w-3 transition-transform duration-[var(--pi-motion-base)] ${detailsOpen ? "rotate-180" : ""}`}
+						/>
+					</button>
+					{detailsOpen && (
+						<div
+							role="dialog"
+							aria-label="Session stats"
+							className="absolute bottom-full right-0 z-popover mb-1.5 w-64 overflow-hidden rounded-pi-xl border border-pi-border bg-pi-surface-overlay p-3 shadow-overlay"
+						>
+							<div className="pi-eyebrow mb-2">Session</div>
+							{contextUsage && contextUsage.contextWindow > 0 && (
+								<div className="mb-3">
+									<ContextUsageBar usage={contextUsage} />
+								</div>
+							)}
+							{stats && (
+								<dl className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-2xs">
+									<div className="flex items-baseline justify-between gap-2">
+										<dt className="text-pi-text-muted">Messages</dt>
+										<dd className="m-0 font-mono pi-tabular text-pi-text-secondary">
+											{stats.totalMessages.toLocaleString()}
+										</dd>
+									</div>
+									<div className="flex items-baseline justify-between gap-2">
+										<dt className="text-pi-text-muted">Tools</dt>
+										<dd className="m-0 font-mono pi-tabular text-pi-text-secondary">
+											{stats.toolCalls.toLocaleString()}
+										</dd>
+									</div>
+									<div className="flex items-baseline justify-between gap-2">
+										<dt className="text-pi-text-muted">Tokens</dt>
+										<dd className="m-0 font-mono pi-tabular text-pi-text-secondary">
+											{stats.tokens.total.toLocaleString()}
+										</dd>
+									</div>
+									<div className="flex items-baseline justify-between gap-2">
+										<dt className="text-pi-text-muted">Cost</dt>
+										<dd className="m-0 font-mono pi-tabular text-pi-text-secondary">
+											${stats.cost.toFixed(4)}
+										</dd>
+									</div>
+								</dl>
+							)}
+							{thinkingLevel && thinkingLevel !== "off" && (
+								<div className="mt-3 flex items-center justify-between border-t border-pi-border pt-2 text-2xs">
+									<span className="text-pi-text-muted">Thinking</span>
+									<span className="font-medium uppercase tracking-wide text-pi-text-secondary">
+										{thinkingLevel}
+									</span>
+								</div>
+							)}
+						</div>
+					)}
+				</div>
+			)}
 
 			{/* Right: status / streaming / compacting / error */}
 			<div className="flex items-center gap-1.5">
@@ -380,7 +459,7 @@ function ContextUsageBar({
 	const color =
 		percent > 90 ? "bg-pi-error" : percent > 70 ? "bg-pi-warning" : "bg-pi-accent";
 	return (
-		<div className="mr-2 flex w-24 flex-col gap-0.5" title={`${tokens.toLocaleString()} / ${window.toLocaleString()} tokens`}>
+		<div className="flex w-full flex-col gap-1" title={`${tokens.toLocaleString()} / ${window.toLocaleString()} tokens`}>
 			<div className="flex justify-between text-4xs text-pi-text-faint">
 				<span>Context</span>
 				<span>{Math.round(percent)}%</span>
@@ -391,6 +470,157 @@ function ContextUsageBar({
 					style={{ width: `${Math.min(100, percent)}%` }}
 				/>
 			</div>
+		</div>
+	);
+}
+
+const MODE_LABELS: Record<string, string> = { default: "Default", learn: "Learn" };
+const LEARN_LEVELS = ["beginner", "intermediate", "advanced"] as const;
+
+/**
+ * Agent mode picker. Session-scoped: the choice is recorded in the session file
+ * so a resume restores it, but it is not written to global settings (that would
+ * make a one-off Learn session the default for every new project).
+ */
+function ModePicker() {
+	const mode = useSessionStore((s) => s.agentMode);
+	const variables = useSessionStore((s) => s.agentModeVariables);
+	const setAgentMode = useSessionStore((s) => s.setAgentMode);
+	const [open, setOpen] = useState(false);
+	const [modes, setModes] = useState<rpc.AgentModeInfo[]>([]);
+	const triggerRef = useRef<HTMLButtonElement>(null);
+	const menuRef = useRef<HTMLDivElement>(null);
+
+	useEffect(() => {
+		if (!open) return;
+		void rpc
+			.listModes()
+			.then((result) => setModes(result.modes))
+			.catch(() => setModes([]));
+	}, [open]);
+
+	useEffect(() => {
+		if (!open) return;
+		function onClickOutside(event: MouseEvent) {
+			if (triggerRef.current?.contains(event.target as Node) || menuRef.current?.contains(event.target as Node)) {
+				return;
+			}
+			setOpen(false);
+		}
+		function onKey(event: KeyboardEvent) {
+			if (event.key === "Escape") setOpen(false);
+		}
+		document.addEventListener("mousedown", onClickOutside);
+		document.addEventListener("keydown", onKey);
+		return () => {
+			document.removeEventListener("mousedown", onClickOutside);
+			document.removeEventListener("keydown", onKey);
+		};
+	}, [open]);
+
+	const apply = async (name: string, level?: string) => {
+		const nextVariables: Record<string, string> = level
+			? { level }
+			: name === "learn"
+				? { level: variables.level ?? "beginner" }
+				: {};
+		// Optimistic for responsiveness, but reverted on failure. The comment here used to say the
+		// engine echoes `agent_mode_changed` and corrects this — it only emits on success, so a
+		// rejection left the chip claiming "Learn" while the engine kept running the default prompt
+		// with the full tool set, and nothing in the UI said so.
+		const previous = { mode, variables };
+		setAgentMode(name, nextVariables);
+		try {
+			await rpc.setMode(name, nextVariables, { persist: false, recordInSession: true });
+		} catch (e) {
+			setAgentMode(previous.mode, previous.variables);
+			toast.error("Failed to switch mode", e instanceof Error ? e.message : String(e));
+		}
+	};
+
+	const handleSelect = (name: string) => {
+		// Learn opens its level submenu rather than switching immediately, so leaving the popover
+		// open is deliberate — but picking a level must close it, or there is no way out except
+		// clicking elsewhere.
+		void apply(name);
+		setOpen(false);
+	};
+
+	const label = MODE_LABELS[mode] ?? mode;
+	const isLearn = mode === "learn";
+
+	return (
+		<div className="relative">
+			<button
+				ref={triggerRef}
+				type="button"
+				onClick={() => setOpen((v) => !v)}
+				aria-haspopup="listbox"
+				aria-expanded={open}
+				className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-pi-sm px-1.5 py-0.5 text-2xs font-medium transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${isLearn ? "bg-pi-accent-soft text-pi-accent" : "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"}`}
+			>
+				<BookOpen className="h-3 w-3" />
+				<span>{label}</span>
+				{isLearn && variables.level && <span className="text-pi-text-muted">· {variables.level}</span>}
+				<ChevronDown className={`h-3 w-3 transition-smooth ${open ? "rotate-180" : ""}`} />
+			</button>
+
+			{open && (
+				<div
+					ref={menuRef}
+					role="listbox"
+					className="absolute bottom-full left-0 z-popover mb-1.5 w-60 origin-bottom-left overflow-hidden rounded-pi-xl bg-pi-surface-overlay py-1 shadow-overlay"
+				>
+					{(modes.length > 0 ? modes : [{ name: "default", description: "No overlay", source: "built-in", tools: [] }]).map(
+						(entry) => {
+							const active = entry.name === mode;
+							return (
+								<button
+									key={entry.name}
+									onClick={() => handleSelect(entry.name)}
+									role="option"
+									aria-selected={active}
+									className={`flex w-full items-start gap-2 px-2.5 py-2 text-left transition-hover focus-visible:shadow-focus focus-visible:outline-none ${active ? "bg-pi-surface-raised" : "hover:bg-pi-surface-raised"}`}
+								>
+									<div className={`mt-0.5 rounded-pi-sm p-1 ${active ? "bg-pi-accent-soft text-pi-accent" : "bg-pi-surface-raised text-pi-text-secondary"}`}>
+										<BookOpen className="h-3 w-3" />
+									</div>
+									<div className="flex-1">
+										<div className="flex items-center justify-between text-2xs">
+											<span className="font-semibold text-pi-text">{MODE_LABELS[entry.name] ?? entry.name}</span>
+											{active && <Check className="h-3 w-3 text-pi-accent" />}
+										</div>
+										<div className="mt-0.5 text-3xs leading-snug text-pi-text-muted">{entry.description}</div>
+									</div>
+								</button>
+							);
+						},
+					)}
+					{isLearn && (
+						<div className="mt-1 border-t border-pi-border/60 pt-1">
+							<div className="px-2.5 pb-1 pt-1 text-3xs font-semibold uppercase tracking-wide text-pi-text-faint">Level</div>
+							{LEARN_LEVELS.map((level) => {
+								const active = (variables.level ?? "beginner") === level;
+								return (
+									<button
+										key={level}
+										onClick={() => {
+											void apply("learn", level);
+											setOpen(false);
+										}}
+										role="option"
+										aria-selected={active}
+										className={`flex w-full items-center justify-between px-2.5 py-1.5 text-2xs capitalize transition-hover focus-visible:shadow-focus focus-visible:outline-none ${active ? "text-pi-accent" : "text-pi-text-secondary hover:bg-pi-surface-raised"}`}
+									>
+										<span>{level}</span>
+										{active && <Check className="h-3 w-3" />}
+									</button>
+								);
+							})}
+						</div>
+					)}
+				</div>
+			)}
 		</div>
 	);
 }
@@ -496,26 +726,6 @@ function PermissionModePicker({ mode }: { mode: PermissionMode }) {
 				</div>
 			)}
 		</div>
-	);
-}
-
-function Stat({
-	icon: Icon,
-	label,
-	value,
-}: {
-	icon: typeof Coins;
-	label: string;
-	value: number | string;
-}) {
-	return (
-		<span className="flex items-center gap-1 rounded-pi-sm px-1.5 py-0.5">
-			<Icon className="h-3 w-3 text-pi-text-faint" />
-			<span className="text-pi-text-faint">{label}</span>
-			<span className="font-semibold text-pi-text-secondary">
-				{typeof value === "number" ? value.toLocaleString() : value}
-			</span>
-		</span>
 	);
 }
 

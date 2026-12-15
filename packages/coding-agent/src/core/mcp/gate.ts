@@ -47,6 +47,11 @@ export function createMcpToolGate(servers: McpServerConfig[] = []): McpToolGate 
  * Queue a registration until the selection is known. Once a selection exists the
  * callback runs when its server was chosen — unless the gate has frozen, in which
  * case it is held for a reconnect so the prompt prefix stays untouched.
+ *
+ * A server the selection did not choose keeps its callback queued instead of
+ * dropping it: `tool_search` and `/mcp reconnect` exist to attach a server the
+ * request did not advertise, and they can only do that if the registration is
+ * still there to release. Held callbacks register nothing until they are released.
  */
 export function offerMcpServerTools(gate: McpToolGate | undefined, serverName: string, register: () => void): void {
 	if (!gate) {
@@ -54,26 +59,21 @@ export function offerMcpServerTools(gate: McpToolGate | undefined, serverName: s
 		return;
 	}
 	const selection = gate.selection;
-	if (selection === null) {
-		gate.queued.set(serverName, register);
-		return;
-	}
-	if (!selection.has(serverName)) return;
-	if (gate.frozen && !gate.forced.has(serverName)) {
+	if (selection === null || !selection.has(serverName) || (gate.frozen && !gate.forced.has(serverName))) {
 		gate.queued.set(serverName, register);
 		return;
 	}
 	register();
 }
 
-/** Apply a selection: flush the queued registrations it kept, drop the rest. */
+/** Apply a selection: flush the queued registrations it kept, hold the rest. */
 export function applyMcpSelection(gate: McpToolGate, selected: Iterable<string>): void {
 	const selection = new Set(selected);
 	gate.selection = selection;
-	const queued = [...gate.queued.entries()];
-	gate.queued.clear();
-	for (const [serverName, register] of queued) {
-		if (selection.has(serverName)) register();
+	for (const [serverName, register] of [...gate.queued.entries()]) {
+		if (!selection.has(serverName)) continue;
+		gate.queued.delete(serverName);
+		register();
 	}
 }
 

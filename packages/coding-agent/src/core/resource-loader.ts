@@ -714,14 +714,22 @@ export class DefaultResourceLoader implements ResourceLoader {
 			});
 		}
 		const resolvedSkills = this.skillsOverride ? this.skillsOverride(skillsResult) : skillsResult;
-		this.skills = resolvedSkills.skills.map((skill) => ({
+		const disabledSkills = new Set(this.settingsManager.getDisabledSkills());
+		const visibleSkills = resolvedSkills.skills.filter((skill) => !disabledSkills.has(skill.filePath));
+		const visibleDiagnostics = resolvedSkills.diagnostics.filter((diagnostic) => {
+			if (diagnostic.type !== "collision" || !diagnostic.collision) return true;
+			return (
+				!disabledSkills.has(diagnostic.collision.winnerPath) && !disabledSkills.has(diagnostic.collision.loserPath)
+			);
+		});
+		this.skills = visibleSkills.map((skill) => ({
 			...skill,
 			sourceInfo:
 				this.findSourceInfoForPath(skill.filePath, this.extensionSkillSourceInfos, metadataByPath) ??
 				skill.sourceInfo ??
 				this.getDefaultSourceInfoForPath(skill.filePath),
 		}));
-		this.skillDiagnostics = resolvedSkills.diagnostics;
+		this.skillDiagnostics = visibleDiagnostics;
 	}
 
 	private updatePromptsFromPaths(promptPaths: string[], metadataByPath?: Map<string, PathMetadata>): void {
