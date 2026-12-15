@@ -8,6 +8,22 @@ import type { ResourceDiagnostic } from "./diagnostics.ts";
 import { SOP_FILE_SUFFIX, validateSop } from "./sop.ts";
 import { createSyntheticSourceInfo, type SourceInfo } from "./source-info.ts";
 
+/**
+ * Installers disambiguate a skill copied twice by suffixing its name with a
+ * content hash (`hormozi-hooks--06b687c17c`). That is a file name, not a skill
+ * name: left alone it adds a near-identical entry for every copy, which flattens
+ * the ranking (identical documents everywhere) and bloats the prompt. Stripping
+ * the suffix lets the ordinary name-collision rule keep one copy.
+ */
+const INSTALLER_SUFFIX = /--[0-9a-f]{8,}$/;
+
+/** The skill name an installer meant, without its content-hash suffix. */
+export function normalizeSkillName(name: string): string {
+	// Only strip when something remains: a short hash-like name stays as authored.
+	const stripped = name.replace(INSTALLER_SUFFIX, "");
+	return stripped.length >= 3 ? stripped : name;
+}
+
 /** Max name length per spec */
 const MAX_NAME_LENGTH = 64;
 
@@ -128,6 +144,112 @@ export interface Skill {
 export interface LoadSkillsResult {
 	skills: Skill[];
 	diagnostics: ResourceDiagnostic[];
+}
+
+export interface RankedSkill {
+	skill: Skill;
+	score: number;
+}
+
+/**
+ * Lowercase alphanumeric runs; single characters carry no signal.
+ *
+ * Trailing plurals are folded so "pages" matches "page" — the request says what
+ * the user wants, the description says what the thing does, and they rarely agree
+ * on number. Folding both sides the same way keeps matching symmetric.
+ */
+function tokenizeForRanking(text: string): string[] {
+	return text
+		.toLowerCase()
+		.split(/[^a-z0-9]+/)
+		.filter((token) => token.length > 1)
+		.map((token) => (token.length > 4 && token.endsWith("s") && !token.endsWith("ss") ? token.slice(0, -1) : token));
+}
+
+export interface RankedDocument<T> {
+	item: T;
+	score: number;
+}
+
+/**
+ * Rank documents that carry a name and a description with BM25.
+ *
+ * Deterministic and model-free, which is why it can sit in front of a cache: an
+ * identical query always yields an identical order, so the prompt prefix stays
+ * byte-stable across runs. Name tokens are weighted above description tokens
+ * because a name is the strongest statement of what a thing does.
+ */
+export function rankByQuery<T extends { name: string; description: string }>(
+	documents: readonly T[],
+	query: string,
+	limit = 24,
+	/**
+	 * How much a name token counts against a description token. Skill names are
+	 * written to be descriptive ("tiktok-comment-replies"), so they earn the boost;
+	 * MCP server names are mostly literal ("desktop-browser"), where the same boost
+	 * lets a coincidence in the name beat the description that actually fits.
+	 */
+	nameWeight = 3,
+): RankedDocument<T>[] {
+	if (documents.length === 0 || limit <= 0) return [];
+	const terms = tokenizeForRanking(query);
+	if (terms.length === 0) {
+		return documents
+			.slice()
+			.sort((a, b) => a.name.localeCompare(b.name))
+			.slice(0, limit)
+			.map((item) => ({ item, score: 0 }));
+	}
+
+	const scored = documents.map((doc) => {
+		const nameTokens = tokenizeForRanking(doc.name.replace(/-/g, " "));
+		const descriptionTokens = tokenizeForRanking(doc.description);
+		const frequency = new Map<string, number>();
+		for (const token of nameTokens) frequency.set(token, (frequency.get(token) ?? 0) + nameWeight);
+		for (const token of descriptionTokens) frequency.set(token, (frequency.get(token) ?? 0) + 1);
+		return {
+			item: doc,
+			frequency,
+			length: nameTokens.length * nameWeight + descriptionTokens.length,
+		};
+	});
+
+	const averageLength = scored.reduce((sum, doc) => sum + doc.length, 0) / scored.length || 1;
+	const documentFrequency = new Map<string, number>();
+	for (const term of new Set(terms)) {
+		let count = 0;
+		for (const doc of scored) {
+			if (doc.frequency.has(term)) count += 1;
+		}
+		documentFrequency.set(term, count);
+	}
+
+	const k1 = 1.2;
+	const b = 0.75;
+	const ranked = scored.map((doc) => {
+		let score = 0;
+		for (const term of terms) {
+			const frequency = doc.frequency.get(term) ?? 0;
+			if (frequency === 0) continue;
+			const df = documentFrequency.get(term) ?? 0;
+			const idf = Math.log(1 + (scored.length - df + 0.5) / (df + 0.5));
+			score += idf * ((frequency * (k1 + 1)) / (frequency + k1 * (1 - b + (b * doc.length) / averageLength)));
+		}
+		return { item: doc.item, score };
+	});
+
+	ranked.sort((left, right) => right.score - left.score || left.item.name.localeCompare(right.item.name));
+	const matched = ranked.filter((entry) => entry.score > 0);
+	return (matched.length > 0 ? matched : ranked).slice(0, limit);
+}
+
+/**
+ * Rank skills against a query. The shortlist that fits a System One `choice`
+ * question (26 options) is built from this, and it is the fallback whenever no
+ * decision model is reachable.
+ */
+export function rankSkills(skills: Skill[], query: string, limit = 24): RankedSkill[] {
+	return rankByQuery(skills, query, limit).map((entry) => ({ skill: entry.item, score: entry.score }));
 }
 
 /**
@@ -337,8 +459,10 @@ function loadSkillFromFile(
 			diagnostics.push({ type: "warning", message: error, path: filePath });
 		}
 
-		// Use name from frontmatter, or fall back to parent directory name
-		const name = frontmatter.name || parentDirName;
+		// Use name from frontmatter, or fall back to parent directory name. Either
+		// can carry an installer's content-hash suffix, which names the copy, not
+		// the skill, so it is normalised before validation and collision checks.
+		const name = normalizeSkillName(frontmatter.name || parentDirName);
 
 		// Validate name
 		const nameErrors = validateName(name);
@@ -385,7 +509,11 @@ function loadSkillFromFile(
  * Skills with disableModelInvocation=true are excluded from the prompt
  * (they can only be invoked explicitly via /skill:name commands).
  */
-export function formatSkillsForPrompt(skills: Skill[], fileReadTool: "read" | "bash" = "read"): string {
+export function formatSkillsForPrompt(
+	skills: Skill[],
+	fileReadTool: "read" | "bash" = "read",
+	hasSkillTool = false,
+): string {
 	const visibleSkills = skills.filter((s) => !s.disableModelInvocation);
 
 	if (visibleSkills.length === 0) {
@@ -406,7 +534,11 @@ export function formatSkillsForPrompt(skills: Skill[], fileReadTool: "read" | "b
 		lines.push("  <skill>");
 		lines.push(`    <name>${escapeXml(skill.name)}</name>`);
 		lines.push(`    <description>${escapeXml(skill.description)}</description>`);
-		lines.push(`    <location>${escapeXml(skill.filePath)}</location>`);
+		// With the skill tool the name is enough to load it, and a path per skill
+		// is thousands of tokens across a library.
+		if (!hasSkillTool) {
+			lines.push(`    <location>${escapeXml(skill.filePath)}</location>`);
+		}
 		lines.push("  </skill>");
 	}
 

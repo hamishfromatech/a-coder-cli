@@ -45,6 +45,13 @@ import {
 	streamSimple,
 } from "@earendil-works/pi-ai/compat";
 import { fetchLlamaCppServerInfo, resolveLlamaCppBaseUrl } from "@earendil-works/pi-ai/providers/llama-cpp";
+import {
+	fetchOllamaCloudBalance,
+	fetchOllamaCloudUsage,
+	type OllamaCloudBalanceResponse,
+	type OllamaCloudUsageRange,
+	type OllamaCloudUsageResponse,
+} from "@earendil-works/pi-ai/providers/ollama-cloud-usage";
 import ignore from "ignore";
 import { getAgentDir, getMemoryPath, getWorkspaceMemoryPath } from "../config.ts";
 import { getThemeByName, theme } from "../modes/interactive/theme/theme.ts";
@@ -53,10 +60,21 @@ import { stripFrontmatter } from "../utils/frontmatter.ts";
 import { resolvePath } from "../utils/paths.ts";
 import { sleep } from "../utils/sleep.ts";
 import { normalizeToolResultImages } from "../utils/tool-result-images.ts";
+import {
+	type AgentModeVariables,
+	DEFAULT_MODE_NAME,
+	getActiveAgentMode,
+	getAgentModePrompt,
+	loadAgentModes,
+	normalizeAgentModeVariables,
+	resolveModeToolRestrictions,
+	setActiveAgentModeName,
+} from "./agent-modes.ts";
 import { type AgentPermissionMode, findAgent, resolveAgentTools } from "./agents/index.ts";
 import { formatNoApiKeyFoundMessage, formatNoModelSelectedMessage } from "./auth-guidance.ts";
 import { type BashResult, executeBashWithOperations } from "./bash-executor.ts";
 import {
+	type CompactionProgressPhase,
 	type CompactionResult,
 	calculateContextTokens,
 	collectEntriesForBranchSummary,
@@ -122,6 +140,11 @@ import type { ClaudeHookEventName } from "./hooks/hook-events.ts";
 import { buildHookInput, type HookRunOutcome, runConfiguredHooks } from "./hooks/run-hooks.ts";
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
 import type { ModelRegistry } from "./model-registry.ts";
+import {
+	createOpenTerminalClient,
+	type OpenTerminalClient,
+	resolveOpenTerminalSettings,
+} from "./open-terminal/client.ts";
 import { applyPersistedOutputStyle, getOutputStylePrompt, loadOutputStyles } from "./output-styles.ts";
 import { classifyToolCall, classifyToolCallWithDecisionModel } from "./permission-classifier.ts";
 import { gcStaleTaskLists, getTaskListId } from "./tasks/task-store.ts";
@@ -133,6 +156,16 @@ function getComputerActionArg(args: Record<string, unknown> | undefined): string
 	return typeof args?.action === "string" ? args.action : "";
 }
 
+import { AuthStorageCredentialStore } from "./decisions-credentials.ts";
+import {
+	applyMcpSelection,
+	awaitMcpServersSettled,
+	forceMcpServer,
+	freezeMcpGate,
+	selectAllMcpServers,
+} from "./mcp/gate.ts";
+import { firstClassToolPrefix, gatewayToolName } from "./mcp/inline-extension.ts";
+import { decideMcpTriage } from "./mcp/triage.ts";
 import {
 	AUTO_MODE_SAFE_TOOL_NAMES,
 	DEFAULT_MUTATING_TOOL_NAMES,
@@ -155,6 +188,7 @@ import {
 	type SettingsManager,
 } from "./settings-manager.ts";
 import type { Skill } from "./skills.ts";
+import { decideSkillTriage, rankSkillSelection } from "./skills-triage.ts";
 import type { SlashCommandInfo } from "./slash-commands.ts";
 import { createSyntheticSourceInfo, type SourceInfo } from "./source-info.ts";
 import {
@@ -174,10 +208,18 @@ import { type AgentSurface, type BuildSystemPromptOptions, buildSystemPrompt } f
 import { drainUnreadMessages, formatMailboxAttachment } from "./teams/mailbox.ts";
 import { addTeamMember, formatAgentId, setMemberActive } from "./teams/team-file.ts";
 import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
-import { allToolNames, createAllToolDefinitions, createTool, type ToolName } from "./tools/index.ts";
+import {
+	allToolNames,
+	createAllToolDefinitions,
+	createTool,
+	SANDBOX_TOOL_NAMES,
+	type ToolName,
+} from "./tools/index.ts";
 import type { PlanExitDecision } from "./tools/plan-mode.ts";
 import { createSendMessageTool } from "./tools/teams.ts";
 import { createToolDefinitionFromAgentTool } from "./tools/tool-definition-wrapper.ts";
+import type { McpServerLoadOutcome } from "./tools/tool-search.ts";
+import { shouldReuseVerdict, TriageCache, type TriageVerdict, verdictKeywords } from "./triage-cache.ts";
 import { createAgentWorktree, hasWorktreeChanges, removeAgentWorktree, type WorktreeInfo } from "./worktree.ts";
 
 // ============================================================================
@@ -223,6 +265,11 @@ export type AgentSessionEvent =
 	| { type: "subagents_update"; agents: InProcessSubAgentRecord[] }
 	| { type: "tool_permission_update"; toolCallId: string; waiting: boolean }
 	| { type: "compaction_start"; reason: "manual" | "threshold" | "overflow" }
+	| {
+			type: "compaction_progress";
+			reason: "manual" | "threshold" | "overflow";
+			phase: CompactionProgressPhase;
+	  }
 	| { type: "entry_appended"; entry: SessionEntry }
 	| {
 			type: "session_tree_changed";
@@ -231,6 +278,7 @@ export type AgentSessionEvent =
 			version: number;
 	  }
 	| { type: "session_info_changed"; name: string | undefined }
+	| { type: "agent_mode_changed"; name: string; variables: Record<string, string> }
 	| { type: "thinking_level_changed"; level: ThinkingLevel }
 	| { type: "plan_mode_changed"; enabled: boolean }
 	| {
@@ -637,11 +685,20 @@ export class AgentSession {
 	 * per session (explicit settings pick first, then live local-server probes,
 	 * then OpenRouter). "unavailable" after the first failed resolution so
 	 * tool calls never pay repeated probe latencies. */
+	/**
+	 * Decisions models wired to the CLI's stored credentials. Without this the
+	 * decisions layer only sees environment keys, so a provider signed in through
+	 * `auth.json` (ollama-cloud, for example) answers 401 while chat works.
+	 */
+	private _builtinDecisionsModels(): ReturnType<typeof builtinDecisionsModels> {
+		return builtinDecisionsModels({ credentials: new AuthStorageCredentialStore(this._modelRegistry.authStorage) });
+	}
+
 	private async _decisionGateModel(): Promise<DecisionsModel<any> | undefined> {
 		if (this._decisionsModel === "unavailable") return undefined;
 		if (this._decisionsModel) return this._decisionsModel;
 		try {
-			this._decisionsModels ??= builtinDecisionsModels();
+			this._decisionsModels ??= this._builtinDecisionsModels();
 			// Cheap placeholder input: resolution must not require real state.
 			this._decisionsModel = await resolveDecideModel(
 				this._decisionsModels,
@@ -657,7 +714,7 @@ export class AgentSession {
 
 	private _decisionModels(): DecisionsModels | undefined {
 		if (!this._decisionsModels) {
-			this._decisionsModels = builtinDecisionsModels();
+			this._decisionsModels = this._builtinDecisionsModels();
 		}
 		return this._decisionsModels;
 	}
@@ -700,7 +757,7 @@ export class AgentSession {
 		const configured = this.settingsManager.getDecisionsSettings();
 		const explicit = Boolean(configured.provider || configured.model);
 		try {
-			this._decisionsModels ??= builtinDecisionsModels();
+			this._decisionsModels ??= this._builtinDecisionsModels();
 			this._cronTriageModel = await resolveDecideModel(
 				this._decisionsModels,
 				{
@@ -739,7 +796,7 @@ export class AgentSession {
 		if (this._autoContinueModel === "unavailable") return undefined;
 		if (this._autoContinueModel) return this._autoContinueModel;
 		try {
-			this._decisionsModels ??= builtinDecisionsModels();
+			this._decisionsModels ??= this._builtinDecisionsModels();
 			this._autoContinueModel = await resolveDecideModel(
 				this._decisionsModels,
 				{
@@ -1052,6 +1109,21 @@ export class AgentSession {
 	private _initialActiveToolNames?: string[];
 	private _allowedToolNames?: Set<string>;
 	private _excludedToolNames?: Set<string>;
+	/** Active agent mode and its tool restrictions (see agent-modes.ts). */
+	private _modeName: string = DEFAULT_MODE_NAME;
+	private _modeVariables: AgentModeVariables = {};
+	private _modeAllowedToolNames?: Set<string>;
+	private _modeExcludedToolNames?: Set<string>;
+	/**
+	 * The tool set as it stood before a mode took over, so leaving the mode restores exactly
+	 * that rather than everything in the registry.
+	 *
+	 * Entering a mode replaces the active set with its allowlist. On the way out, "newly
+	 * discovered" tools are treated as newly added and switched on — which, because the previous
+	 * registry was only the mode's subset, re-enabled every tool in the app: `computer` even when
+	 * computer use is disabled, plus MCP tools and all six teaching tools.
+	 */
+	private _toolsBeforeMode?: string[];
 	private _baseToolsOverride?: Record<string, AgentTool>;
 	private _sessionStartEvent: SessionStartEvent;
 	private _extensionUIContext?: ExtensionUIContext;
@@ -1091,6 +1163,8 @@ export class AgentSession {
 
 	// Tool registry for extension getTools/setTools
 	private _toolRegistry: Map<string, AgentTool> = new Map();
+	/** Cached Open Terminal client; rebuilt when the URL, workspace or session changes. */
+	private _openTerminalClient: { key: string; client: OpenTerminalClient } | undefined;
 	private _toolDefinitions: Map<string, ToolDefinitionEntry> = new Map();
 	private _toolPromptSnippets: Map<string, string> = new Map();
 	private _toolPromptGuidelines: Map<string, string[]> = new Map();
@@ -1148,6 +1222,17 @@ export class AgentSession {
 		// preference so the first prompt reflects the user's chosen style.
 		loadOutputStyles({ cwd: this._cwd });
 		applyPersistedOutputStyle(this.settingsManager.getOutputStyleSetting());
+
+		// Load agent modes and apply this session's mode before the first tool
+		// registry build, so the tool allowlist is correct from turn one. The
+		// session file wins over the settings default: resuming a Learn-mode
+		// session must not silently drop back to the default toolset.
+		loadAgentModes({ cwd: this._cwd, projectTrusted: this.settingsManager.isProjectTrusted() });
+		const recordedMode = this.sessionManager.getSessionMode();
+		this._applyAgentModeState(
+			recordedMode?.mode ?? this.settingsManager.getModeSetting() ?? DEFAULT_MODE_NAME,
+			recordedMode?.variables ?? this.settingsManager.getModeVariables(),
+		) || this._applyAgentModeState(DEFAULT_MODE_NAME, {});
 
 		// Always subscribe to agent events for internal handling
 		// (session persistence, extensions, auto-compaction, retry logic)
@@ -2208,6 +2293,77 @@ export class AgentSession {
 		this.agent.state.systemPrompt = this._baseSystemPrompt;
 	}
 
+	/** Active agent mode name. */
+	get agentModeName(): string {
+		return this._modeName;
+	}
+
+	/** Active agent mode variables (e.g. the learn level). */
+	get agentModeVariables(): Record<string, string> {
+		const result: Record<string, string> = {};
+		for (const [key, value] of Object.entries(this._modeVariables)) {
+			if (typeof value === "string") result[key] = value;
+		}
+		return result;
+	}
+
+	/**
+	 * Switch the active mode: rebuilds the tool registry against the mode's
+	 * allowlist and refreshes the system prompt.
+	 *
+	 * @param persist write the choice to settings so new sessions inherit it
+	 * @param recordInSession write a session_info entry so resuming this session
+	 *        restores the mode (independent of the settings default)
+	 */
+	setAgentMode(
+		name: string,
+		variables?: Record<string, string>,
+		options: { persist?: boolean; recordInSession?: boolean } = {},
+	): boolean {
+		if (!this._applyAgentModeState(name, variables ?? {})) return false;
+		if (options.recordInSession) {
+			this.sessionManager.appendSessionInfo(this.sessionManager.getSessionName() ?? "", {
+				mode: this._modeName,
+				variables: this.agentModeVariables,
+			});
+		}
+		if (options.persist) this.settingsManager.setMode(this._modeName, this.agentModeVariables);
+		this._refreshToolRegistry({});
+		this.rebuildSystemPrompt();
+		const event = { type: "agent_mode_changed", name: this._modeName, variables: this.agentModeVariables } as const;
+		this._emit(event);
+		void this._extensionRunner.emit(event);
+		return true;
+	}
+
+	/** Resolve the mode into module state + cached tool restrictions. */
+	private _applyAgentModeState(name: string, rawVariables: Record<string, string>): boolean {
+		// Unknown names must not silently fall back: setAgentMode reports the
+		// rejection to the caller and leaves the current tool set untouched.
+		//
+		// Normalize first. `variables` arrives from settings, a stored session entry or an RPC
+		// body, so a missing or invented level reaches interpolation verbatim — which put the
+		// literal `{{level}}` into the Learn prompt whenever no level was named.
+		const variables = normalizeAgentModeVariables(rawVariables) as AgentModeVariables & Record<string, string>;
+		if (!setActiveAgentModeName(name, variables)) return false;
+		const mode = getActiveAgentMode();
+		const { allow, deny } = resolveModeToolRestrictions(mode);
+
+		// Remember what was active before a mode narrowed the set, and only on that way in —
+		// otherwise leaving a mode would restore the mode itself. The saved set is consumed by
+		// the registry rebuild that follows, not cleared here: clearing it at this point wiped it
+		// before anything could read it, so switching back fell through to "newly discovered".
+		if (allow !== undefined && this._modeAllowedToolNames === undefined) {
+			this._toolsBeforeMode = this.getActiveToolNames();
+		}
+
+		this._modeName = mode.name;
+		this._modeVariables = { ...variables };
+		this._modeAllowedToolNames = allow;
+		this._modeExcludedToolNames = deny;
+		return true;
+	}
+
 	/** Current retry attempt (0 if not retrying) */
 	get retryAttempt(): number {
 		return this._retryAttempt;
@@ -2353,6 +2509,258 @@ export class AgentSession {
 		return Array.from(unique);
 	}
 
+	/** Skill shortlist chosen for this session's request; null until triage runs. */
+	private _skillsTriage: Skill[] | null = null;
+	/** Explains the shortlist to the model (and how to search the rest). */
+	private _skillsTriageNote: string | null = null;
+	/** Set once triage has run (or been skipped), so it never repeats. */
+	private _skillsTriageDone = false;
+	/** Same, for the MCP server selection. */
+	private _mcpTriageDone = false;
+	/** Per-agent verdict cache: the same agent keeps the same prompt prefix. */
+	private _triageCache: TriageCache | null = null;
+	/** Verdict this session reused, if any. */
+	private _triageVerdict: TriageVerdict | null = null;
+	/** True when the cached verdict covered this request. */
+	private _triageReused = false;
+
+	/** Bound on waiting for the selected MCP servers to settle before freezing. */
+	private static readonly MCP_SETTLE_TIMEOUT_MS = 2500;
+	/** Longer bound for a server the model asked for explicitly. */
+	private static readonly MCP_LOAD_TIMEOUT_MS = 8000;
+
+	/**
+	 * Attach one server's tools now, for `tool_search` and `/mcp reconnect`.
+	 *
+	 * The gate is frozen once the prompt is built, so this is the one deliberate
+	 * way past it: releasing a server costs the next request a re-prefill, which
+	 * is why the model asks rather than the harness guessing.
+	 */
+	private async _loadMcpServerTools(serverName: string): Promise<McpServerLoadOutcome | undefined> {
+		const gate = this.resourceLoader.getMcpToolGate?.();
+		if (!gate) return undefined;
+		forceMcpServer(gate, serverName);
+		// A deliberate load gets a longer window than the prompt build: the model
+		// asked for this server, so waiting beats reporting an empty hand.
+		await awaitMcpServersSettled(gate, [serverName], AgentSession.MCP_LOAD_TIMEOUT_MS);
+		this.rebuildSystemPrompt();
+		// A server above MAX_FIRST_CLASS_TOOLS registers one gateway stub and no
+		// first-class tools, so counting `mcp__<server>__*` alone reported it as
+		// unreachable while its gateway sat in the tool list.
+		const names = [...this._toolRegistry.keys()];
+		const prefix = firstClassToolPrefix(serverName);
+		const gatewayTool = gatewayToolName(serverName);
+		return {
+			firstClass: names.filter((name) => name.startsWith(prefix)).length,
+			...(names.includes(gatewayTool) ? { gatewayTool } : {}),
+			timedOut: !gate.settled.has(serverName),
+		};
+	}
+
+	/**
+	 * Decide which MCP servers' tools this request gets, and freeze the tool list.
+	 *
+	 * Order matters for the prefix cache: triage selects, the selected servers are
+	 * given a bounded window to finish discovering, and only then does the gate
+	 * freeze. A tool that registers after the first prompt would land near the top
+	 * of the prompt and invalidate every cached token below it, so late arrivals
+	 * wait for `/mcp reconnect` instead.
+	 */
+	private async _maybeSelectMcp(requestText: string): Promise<void> {
+		if (this._mcpTriageDone) return;
+		this._mcpTriageDone = true;
+		const gate = this._resourceLoader.getMcpToolGate?.();
+		if (!gate) return;
+		const triage = this.settingsManager.getTriageSettings();
+		const enabled = gate.servers.filter((server) => !server.disabled);
+		if (!triage.enabled || triage.mcp.mode === "off" || enabled.length === 0 || !requestText.trim()) {
+			// Triage off means old behaviour exactly: every server registers as it
+			// discovers, including late, so no freeze.
+			selectAllMcpServers(gate);
+			return;
+		}
+
+		let selectedNames: string[] | undefined;
+		let cacheable = false;
+		try {
+			if (this._triageReused && this._triageVerdict?.mcpDecided) {
+				selectedNames = this._triageVerdict.servers.filter((name) =>
+					enabled.some((server) => server.name === name),
+				);
+				if (selectedNames.length > 0 && process.env.A_CODER_CLI_MCP_TRIAGE_DEBUG === "1") {
+					console.error("[mcp-triage] reused", JSON.stringify({ selected: selectedNames }));
+				}
+			}
+			// An empty server list is a real verdict ("this work needs no MCP"), so
+			// only classify when nothing is cached at all.
+			if (selectedNames === undefined) {
+				if (!this._decisionsModels) this._decisionsModels = this._builtinDecisionsModels();
+				const models = this._decisionsModels;
+				const model = await this._decisionGateModel();
+				if (!model) {
+					selectAllMcpServers(gate);
+					return;
+				}
+				const result = await decideMcpTriage(
+					{
+						requestText,
+						servers: gate.servers,
+						// The chosen skills name the tools the task runs through, which is
+						// what tells the classifier "comments" means a browser, not a scheduler.
+						...(this._skillsTriage ? { skills: this._skillsTriage } : {}),
+						minProbability: triage.mcp.minProbability,
+						maxServers: triage.mcp.maxServers,
+						alwaysInclude: triage.mcp.alwaysInclude,
+						signal: AbortSignal.timeout(triage.timeoutMs),
+					},
+					models,
+					model,
+				);
+				selectedNames = result.selected.map((server) => server.name);
+				cacheable = result.source === "decision";
+				if (process.env.A_CODER_CLI_MCP_TRIAGE_DEBUG === "1") {
+					console.error(
+						"[mcp-triage]",
+						JSON.stringify({
+							source: result.source,
+							reason: result.reason,
+							selected: selectedNames,
+							tokensIn: result.tokensIn,
+						}),
+					);
+				}
+			}
+		} catch (error) {
+			if (process.env.A_CODER_CLI_MCP_TRIAGE_DEBUG === "1") {
+				console.error("[mcp-triage] failed:", error instanceof Error ? error.message : String(error));
+			}
+			selectAllMcpServers(gate);
+			return;
+		}
+
+		applyMcpSelection(gate, selectedNames);
+		await awaitMcpServersSettled(gate, selectedNames, AgentSession.MCP_SETTLE_TIMEOUT_MS);
+		freezeMcpGate(gate);
+		if (cacheable) this._saveVerdict(selectedNames, true, requestText);
+	}
+
+	/** The per-agent verdict cache, created on first use. */
+	private _triageCacheFor(): TriageCache {
+		this._triageCache ??= new TriageCache(join(getAgentDir(), "triage-cache.json"));
+		return this._triageCache;
+	}
+
+	/** Same agent, same workspace, same model = same key. */
+	private _triageCacheKey(): string {
+		const model = this.model ? `${this.model.provider}/${this.model.id}` : "none";
+		return [process.env.PAPERCLIP_AGENT_ID ?? process.env.A_CODER_AGENT_ID ?? "cli", this._cwd, model].join("\u0000");
+	}
+
+	/**
+	 * Persist the verdict so the next wake of this agent advertises the same
+	 * skills and servers. The skills half is saved as soon as skills are chosen,
+	 * with `mcpDecided: false` until the MCP layer has actually classified, so a
+	 * session with no MCP triage still keeps a stable skill prefix.
+	 */
+	private _saveVerdict(servers: string[], mcpDecided: boolean, requestText: string): void {
+		const triage = this.settingsManager.getTriageSettings();
+		if (!triage.cache) return;
+		const verdict: TriageVerdict = {
+			skills: this._skillsTriage?.map((skill) => skill.name) ?? [],
+			servers,
+			mcpDecided,
+			keywords: verdictKeywords(requestText),
+			updatedAt: Date.now(),
+		};
+		this._triageVerdict = verdict;
+		this._triageCacheFor().write(this._triageCacheKey(), verdict);
+	}
+
+	/**
+	 * Choose the skills for this session's first request. Reuses this agent's
+	 * cached verdict when the request still points at work it covers, otherwise
+	 * runs the decision model (or ranking) and refreshes the verdict.
+	 */
+	private async _maybeSelectSkills(requestText: string): Promise<void> {
+		if (this._skillsTriageDone) return;
+		this._skillsTriageDone = true;
+		const triage = this.settingsManager.getTriageSettings();
+		if (!triage.enabled || triage.skills.mode === "off") return;
+		if (!requestText.trim()) return;
+		const candidates = this._filterVisibleSkills(this._resourceLoader.getSkills().skills);
+		if (candidates.length <= triage.skills.inject) return;
+
+		// B: keep the prefix stable for this agent unless the request moved on.
+		const gate = this._resourceLoader.getMcpToolGate?.();
+		const serverDocs = (gate?.servers ?? [])
+			.filter((server) => !server.disabled)
+			.map((server) => ({ name: server.name, description: server.description ?? "" }));
+		const cached = triage.cache ? this._triageCacheFor().read(this._triageCacheKey()) : undefined;
+		if (
+			shouldReuseVerdict(cached, {
+				requestText,
+				skillNames: candidates.map((skill) => skill.name),
+				serverDocs,
+				ttlMs: triage.cacheTtlMs,
+			})
+		) {
+			const byName = new Map(candidates.map((skill) => [skill.name, skill]));
+			const injected = (cached?.skills ?? []).map((name) => byName.get(name)).filter((skill) => skill !== undefined);
+			if (injected.length > 0) {
+				this._triageVerdict = cached ?? null;
+				this._triageReused = true;
+				if (process.env.A_CODER_CLI_TRIAGE_DEBUG === "1") {
+					console.error("[skills-triage] reused", JSON.stringify({ skills: cached?.skills ?? [] }));
+				}
+				this._applySkillsShortlist(injected, candidates.length);
+				return;
+			}
+		}
+
+		let result = rankSkillSelection(candidates, requestText, triage.skills.inject);
+		if (triage.skills.mode === "decision") {
+			try {
+				if (!this._decisionsModels) this._decisionsModels = this._builtinDecisionsModels();
+				const models = this._decisionsModels;
+				const model = await this._decisionGateModel();
+				if (model) {
+					result = await decideSkillTriage(
+						{
+							requestText,
+							skills: candidates,
+							inject: triage.skills.inject,
+							minConfidence: triage.skills.minConfidence,
+							shortlistLimit: triage.skills.shortlistLimit,
+							signal: AbortSignal.timeout(triage.timeoutMs),
+						},
+						models,
+						model,
+					);
+				}
+			} catch {
+				// Ranking already produced a selection; a decision-model failure is not fatal.
+			}
+		}
+
+		if (result.inject.length === 0) return;
+		this._applySkillsShortlist(result.inject, candidates.length);
+		// Save the skills half now. MCP triage runs afterwards and rewrites the
+		// verdict with the server half; if it is off, absent or fails, the skill
+		// prefix stays stable anyway.
+		this._saveVerdict([], false, requestText);
+	}
+
+	/** Inject a skill shortlist and say in the prompt that it is one. */
+	private _applySkillsShortlist(inject: Skill[], total: number): void {
+		this._skillsTriage = inject;
+		const shown = inject.map((skill) => skill.name).join(", ");
+		this._skillsTriageNote = [
+			`The available_skills list above is a shortlist chosen for this request: ${inject.length} of ${total} skills (${shown}).`,
+			"Call skill_search with a description of the task whenever a needed skill may not be listed, then load it with the skill tool.",
+		].join("\n");
+		this.rebuildSystemPrompt();
+	}
+
 	/**
 	 * easy-agent `paths` frontmatter: conditional skills are excluded from the
 	 * model-visible skill listing until one of their path patterns matches a
@@ -2444,7 +2852,14 @@ export class AgentSession {
 		// Fold the active output style's prompt into the append block so a
 		// `/output-style` switch takes effect on the next prompt rebuild.
 		const stylePrompt = getOutputStylePrompt();
-		const appendParts = stylePrompt ? [...loaderAppendSystemPrompt, stylePrompt] : loaderAppendSystemPrompt;
+		// The active mode's overlay goes last so its rules win over the base prompt
+		// and the (user-chosen) output style when the two disagree.
+		const modePrompt = getAgentModePrompt(this._modeVariables);
+		const appendParts = [
+			...loaderAppendSystemPrompt,
+			...(stylePrompt ? [stylePrompt] : []),
+			...(modePrompt ? [modePrompt] : []),
+		];
 		const appendSystemPrompt = appendParts.length > 0 ? appendParts.join("\n\n") : undefined;
 		const loadedSkills = this._resourceLoader.getSkills().skills;
 		const loadedAgents = this._resourceLoader.getSubAgents();
@@ -2452,13 +2867,21 @@ export class AgentSession {
 
 		this._baseSystemPromptOptions = {
 			cwd: this._cwd,
-			skills: this._filterVisibleSkills(loadedSkills),
+			skills: this._skillsTriage ?? this._filterVisibleSkills(loadedSkills),
+			...(this._skillsTriageNote ? { skillsNote: this._skillsTriageNote } : {}),
 			agents: loadedAgents,
 			contextFiles: loadedContextFiles,
 			memory: this._loadMemoryForPrompt(),
 			customPrompt: loaderSystemPrompt,
 			appendSystemPrompt,
 			selectedTools: validToolNames,
+			// Names only: the prompt lists what is connected so tool_search has something to find.
+			mcpServers: (this.resourceLoader.getMcpToolGate?.()?.servers ?? [])
+				.filter((server) => !server.disabled)
+				.map((server) => ({
+					name: server.name,
+					...(server.description ? { description: server.description } : {}),
+				})),
 			toolSnippets,
 			promptGuidelines,
 			surface: this._surface,
@@ -2633,6 +3056,12 @@ export class AgentSession {
 				return;
 			}
 			let { text: currentText, images: currentImages } = processedInput;
+
+			// First request of the session: pick the skills worth injecting so the
+			// system prompt carries a shortlist instead of the whole library, then
+			// release only the MCP servers whose tools this request needs.
+			await this._maybeSelectSkills(currentText);
+			await this._maybeSelectMcp(currentText);
 
 			// UserPromptSubmit hooks: additionalContext is appended to the prompt;
 			// a blocking hook drops the prompt and records the reason as a session
@@ -3560,7 +3989,10 @@ export class AgentSession {
 				if (lastEntry?.type === "compaction") {
 					throw new Error("Already compacted");
 				}
-				throw new Error("Nothing to compact (session too small)");
+				const contextTokens = estimateContextTokens(this.sessionManager.buildSessionContext().messages).tokens;
+				throw new Error(
+					`Nothing to compact: ${contextTokens.toLocaleString()} context tokens, keep-recent budget ${settings.keepRecentTokens.toLocaleString()}; no older turn is available.`,
+				);
 			}
 
 			let extensionCompaction: CompactionResult | undefined;
@@ -3613,6 +4045,9 @@ export class AgentSession {
 					this.agent.streamFn,
 					env,
 					this._cwd,
+					(progress) => {
+						this._emit({ type: "compaction_progress", reason: "manual", phase: progress.phase });
+					},
 				);
 				summary = result.summary;
 				firstKeptEntryId = result.firstKeptEntryId;
@@ -3925,6 +4360,9 @@ export class AgentSession {
 					this.agent.streamFn,
 					env,
 					this._cwd,
+					(progress) => {
+						this._emit({ type: "compaction_progress", reason, phase: progress.phase });
+					},
 				);
 				summary = compactResult.summary;
 				firstKeptEntryId = compactResult.firstKeptEntryId;
@@ -4330,6 +4768,51 @@ export class AgentSession {
 		);
 	}
 
+	/**
+	 * Resolve the Open Terminal client for this session, or undefined when it is
+	 * not configured. Cached so the workspace cwd is applied once, but rebuilt when
+	 * the URL, workspace or session changes (and explicitly on connect/disconnect).
+	 */
+	getOpenTerminalClient(): OpenTerminalClient | undefined {
+		const settings = this.settingsManager.getOpenTerminalSettings();
+		const resolved = resolveOpenTerminalSettings(settings);
+		if (!resolved.enabled || !resolved.url) return undefined;
+		const key = `${resolved.url}\u0000${resolved.workspace ?? ""}\u0000${this.sessionId}`;
+		if (this._openTerminalClient?.key !== key) {
+			const client = createOpenTerminalClient({
+				settings,
+				agentDir: getAgentDir(),
+				sessionId: this.sessionId,
+			});
+			if (!client) return undefined;
+			this._openTerminalClient = { key, client };
+		}
+		return this._openTerminalClient.client;
+	}
+
+	/**
+	 * Add or remove the sandbox tools after a connection change.
+	 *
+	 * The definitions are always registered (so enabling does not require a rebuild),
+	 * but the prompt must not advertise a sandbox that is not connected: the tool
+	 * list is what the model plans from.
+	 */
+	syncOpenTerminalTools(): void {
+		this._openTerminalClient = undefined;
+		const enabled = this.settingsManager.getResolvedOpenTerminalSettings().enabled;
+		const sandboxNames = new Set<string>(SANDBOX_TOOL_NAMES);
+		const current = this.getActiveToolNames();
+		const next = current.filter((name) => !sandboxNames.has(name));
+		if (enabled) {
+			for (const name of SANDBOX_TOOL_NAMES) {
+				if (this._toolRegistry.has(name) && !next.includes(name)) next.push(name);
+			}
+		}
+		if (next.length !== current.length || next.some((name, index) => name !== current[index])) {
+			this.setActiveToolsByName(next);
+		}
+	}
+
 	private _refreshToolRegistry(options?: {
 		activeToolNames?: string[];
 		includeAllExtensionTools?: boolean;
@@ -4349,9 +4832,14 @@ export class AgentSession {
 		const previousActiveToolNames = this.getActiveToolNames();
 		const allowedToolNames = this._allowedToolNames;
 		const excludedToolNames = this._excludedToolNames;
+		const modeAllowedToolNames = this._modeAllowedToolNames;
+		const modeExcludedToolNames = this._modeExcludedToolNames;
 		const defaultBuiltIns = new Set(["read", "bash", "edit", "write", "plan_mode"]);
 		const isAllowedTool = (name: string): boolean =>
-			(!allowedToolNames || allowedToolNames.has(name)) && !excludedToolNames?.has(name);
+			(!allowedToolNames || allowedToolNames.has(name)) &&
+			!excludedToolNames?.has(name) &&
+			(!modeAllowedToolNames || modeAllowedToolNames.has(name)) &&
+			!modeExcludedToolNames?.has(name);
 		const isAutoEnabledBuiltIn = (name: string): boolean =>
 			this._noTools === "builtin" ? false : defaultBuiltIns.has(name);
 
@@ -4419,7 +4907,14 @@ export class AgentSession {
 			options?.activeToolNames ? [...options.activeToolNames] : [...previousActiveToolNames]
 		).filter((name) => isAllowedTool(name));
 
-		if (allowedToolNames) {
+		if (modeAllowedToolNames) {
+			// A mode owns the tool set: every allowlisted, permitted tool becomes
+			// active regardless of what was active before, so switching in and out
+			// of a mode is symmetric (no tools left behind from the previous set).
+			for (const toolName of this._toolRegistry.keys()) {
+				if (modeAllowedToolNames.has(toolName) && isAllowedTool(toolName)) nextActiveToolNames.push(toolName);
+			}
+		} else if (allowedToolNames) {
 			for (const toolName of this._toolRegistry.keys()) {
 				if (allowedToolNames.has(toolName)) {
 					nextActiveToolNames.push(toolName);
@@ -4429,6 +4924,30 @@ export class AgentSession {
 			for (const tool of wrappedExtensionTools) {
 				nextActiveToolNames.push(tool.name);
 			}
+		} else if (this._toolsBeforeMode !== undefined && !options?.activeToolNames) {
+			// Leaving a mode: restore the set that was active before it took over rather than
+			// treating everything outside the mode's allowlist as newly discovered. Without this,
+			// switching back re-enabled tools the user never had — including `computer` when
+			// computer use is off, since its gate is applied at startup only.
+			const before = new Set(this._toolsBeforeMode);
+			nextActiveToolNames.length = 0;
+			for (const toolName of this._toolRegistry.keys()) {
+				if (before.has(toolName) && isAllowedTool(toolName)) nextActiveToolNames.push(toolName);
+			}
+			// Extension tools registered while the mode was active should still be available. Only
+			// those: iterating the whole registry here re-enabled every built-in the mode had just
+			// filtered out, because a mode-sized registry makes them all look undiscovered.
+			for (const tool of wrappedExtensionTools) {
+				if (
+					!before.has(tool.name) &&
+					!previousRegistryNames.has(tool.name) &&
+					options?.autoEnableExtensionTools !== false
+				) {
+					nextActiveToolNames.push(tool.name);
+				}
+			}
+			// Consumed. A later rebuild with no mode must not resurrect this one.
+			this._toolsBeforeMode = undefined;
 		} else if (!options?.activeToolNames) {
 			// When no explicit active tool names are provided, keep previously active tools.
 			// Newly discovered extension tools are auto-enabled by default (e.g. a tool
@@ -4445,7 +4964,13 @@ export class AgentSession {
 			}
 		}
 
+		// Leaving a mode consumes the saved set; anything after this point rebuilds from scratch.
+		if (modeAllowedToolNames === undefined) this._toolsBeforeMode = undefined;
+
 		this.setActiveToolsByName([...new Set(nextActiveToolNames)]);
+		// A mode switch rebuilds the registry, so a sandbox enabled while another mode
+		// was active has to be re-added (or dropped when the new mode forbids it).
+		this.syncOpenTerminalTools();
 	}
 
 	private _buildRuntime(options: {
@@ -4467,6 +4992,7 @@ export class AgentSession {
 			: createAllToolDefinitions(this._cwd, {
 					read: { autoResizeImages },
 					bash: { commandPrefix: shellCommandPrefix, shellPath, sessionId: this.sessionId },
+					openTerminal: { getClient: () => this.getOpenTerminalClient() },
 					planMode: {
 						callbacks: {
 							getPlanMode: () => this._planMode,
@@ -4512,6 +5038,17 @@ export class AgentSession {
 						getSessionId: () => this.sessionManager.getSessionId(),
 						addSessionAllowRules: (rules) => this.addSessionAllowRules(rules),
 					},
+					skillSearch: {
+						// Search reaches the same full library, so a skill left out of the
+						// prompt's shortlist is still discoverable by description.
+						getSkills: () => this.resourceLoader.getSkills().skills,
+					},
+					toolSearch: {
+						// Every configured server stays discoverable by name; loading one
+						// attaches its tools late, through the same gate /mcp reconnect uses.
+						getServers: () => this.resourceLoader.getMcpToolGate?.()?.servers ?? [],
+						loadServer: (serverName) => this._loadMcpServerTools(serverName),
+					},
 					decide: {
 						settings: this.settingsManager.getDecisionsSettings(),
 					},
@@ -4541,9 +5078,14 @@ export class AgentSession {
 		this._bindExtensionCore(this._extensionRunner);
 		this._applyExtensionBindings(this._extensionRunner);
 
+		const openTerminalEnabled = this.settingsManager.getResolvedOpenTerminalSettings().enabled;
 		const defaultActiveToolNames = this._baseToolsOverride
 			? Object.keys(this._baseToolsOverride)
-			: [...DEFAULT_TOOL_NAMES, ...(this.settingsManager.getComputerUseEnabled() ? ["computer"] : [])];
+			: [
+					...DEFAULT_TOOL_NAMES,
+					...(this.settingsManager.getComputerUseEnabled() ? ["computer"] : []),
+					...(openTerminalEnabled ? [...SANDBOX_TOOL_NAMES] : []),
+				];
 		const baseActiveToolNames = options.activeToolNames ?? defaultActiveToolNames;
 		this._refreshToolRegistry({
 			activeToolNames: baseActiveToolNames,
@@ -4563,6 +5105,10 @@ export class AgentSession {
 		resetApiProviders();
 		await emitSessionShutdownEvent(this._extensionRunner, { type: "session_shutdown", reason: "reload" });
 		await this._resourceLoader.reload();
+		// Mode files are read once at construction, which made the documented "/reload picks up
+		// new mode files" false. A user adding `.a-coder-cli/modes/foo.md` mid-session should not
+		// need to restart the engine for it.
+		loadAgentModes({ cwd: this._cwd, projectTrusted: this.settingsManager.isProjectTrusted() });
 		// Model catalogs are provider-owned and cache live additions (Inception,
 		// OpenRouter, local servers). A reload should refresh them in the
 		// background so reopening the picker does not require a second action.
@@ -4573,6 +5119,7 @@ export class AgentSession {
 			autoEnableExtensionTools: false,
 			includeAllExtensionTools: !this._noTools,
 		});
+		this.syncOpenTerminalTools();
 
 		if (this._extensionsBound) {
 			await options?.beforeSessionStart?.();
@@ -5072,6 +5619,27 @@ export class AgentSession {
 	}
 
 	/**
+	 * Ollama Cloud account usage and balance for /usage and the RPC client.
+	 * Balance failure is non-fatal: usage is the primary report.
+	 */
+	async getCloudUsage(
+		options: { range?: OllamaCloudUsageRange; groupByModel?: boolean; signal?: AbortSignal } = {},
+	): Promise<{ usage: OllamaCloudUsageResponse; balance?: OllamaCloudBalanceResponse }> {
+		const apiKey = await this._modelRegistry.getApiKeyForProvider("ollama-cloud");
+		if (!apiKey) {
+			throw new Error("Ollama Cloud is not signed in. Run /login ollama-cloud or set OLLAMA_API_KEY.");
+		}
+		const usage = await fetchOllamaCloudUsage({
+			apiKey,
+			range: options.range,
+			groupByModel: options.groupByModel,
+			signal: options.signal,
+		});
+		const balance = await fetchOllamaCloudBalance({ apiKey, signal: options.signal }).catch(() => undefined);
+		return { usage, balance };
+	}
+
+	/**
 	 * Get session statistics.
 	 */
 	getSessionStats(): SessionStats {
@@ -5365,6 +5933,7 @@ export class AgentSession {
 						try {
 							return createTool(name as ToolName, cwd, {
 								schedule: { getService: () => this._scheduleService },
+								openTerminal: { getClient: () => this.getOpenTerminalClient() },
 							});
 						} catch {
 							// Fall back to the registry tool below.

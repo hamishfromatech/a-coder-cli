@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, ChevronDown, ChevronRight, ChevronsUpDown, GitBranch, Plus, Settings, X } from "lucide-react";
+import { Bell, ChevronRight, ChevronsUpDown, GitBranch, Plus, Settings, X } from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { initDesktopAnalytics } from "./lib/analytics";
 import { toggleHud } from "./lib/hud";
@@ -41,6 +42,7 @@ import { useClosedTabsStore } from "./stores/closed-tabs-store";
 import { useUpdateCheck } from "./hooks/useUpdateCheck";
 import { assetPath } from "./lib/asset-path";
 import { Loader } from "./components/ui/Loader";
+import { Tip } from "./components/ui/Tip";
 import { ChangelogModal } from "./components/ChangelogModal";
 import { ChatBackdrop } from "./components/ChatBackdrop";
 import { CommandCenter } from "./components/CommandCenter";
@@ -81,6 +83,9 @@ import { UpdateModal } from "./components/UpdateModal";
 import { ApprovalModal } from "./components/panels/ApprovalModal";
 import { ApprovalCardStack } from "./components/ApprovalCardStack";
 import { ConnectingOverlay } from "./components/ConnectingOverlay";
+import { DependencySetup } from "./components/DependencySetup";
+import { missingRequired, useDepsStore } from "./stores/deps-store";
+import { notice } from "./stores/notice-store";
 import { useShallow } from "zustand/react/shallow";
 import { HISTORY_PAGE_SIZE } from "./lib/history";
 import { setCachedSessionMessages } from "./lib/session-cache";
@@ -143,6 +148,10 @@ export default function App() {
 	// Gate first connect on the initial-workspace lookup so a `pi --desktop`
 	// launch preselects the terminal's folder before the engine boots.
 	const [bootReady, setBootReady] = useState(false);
+	// First-launch dependency staging (bundled git/shell/gh). Kept separate from
+	// bootReady because it also runs on warm launches as a fast marker check.
+	const [depsReady, setDepsReady] = useState(false);
+	const markDepsReady = useCallback(() => setDepsReady(true), []);
 	const unlistenRef = useRef<(() => void) | null>(null);
 	const switchProjectRef = useRef<(path: string) => void>(() => {});
 	const loadingHistoryRef = useRef(false);
@@ -161,6 +170,7 @@ export default function App() {
 		setThinkingLevel,
 		setPermissionMode,
 		setPlanMode,
+		setAgentMode,
 		setSessionName,
 		setSessionId,
 		setSessionFile,
@@ -217,6 +227,7 @@ export default function App() {
 			setThinkingLevel: s.setThinkingLevel,
 			setPermissionMode: s.setPermissionMode,
 			setPlanMode: s.setPlanMode,
+			setAgentMode: s.setAgentMode,
 			setSessionName: s.setSessionName,
 			setSessionId: s.setSessionId,
 			setSessionFile: s.setSessionFile,
@@ -252,7 +263,7 @@ export default function App() {
 	// request arrived, unmounting the whole tree (black window).
 	const sessionFile = useSessionStore((s) => s.sessionFile);
 	const requestIsForCurrentSession = (r: { sessionFile?: string }) =>
-		!r.sessionFile || r.sessionFile === sessionFile;
+		!r.sessionFile || samePath(r.sessionFile, sessionFile);
 	// Confirm-style requests (permission or generic extension confirms) render
 	// inline in the transcript; full-screen modal backdrops black out on this
 	// system's WKWebView (backdrop-filter compositing), so they must never be
@@ -531,6 +542,9 @@ export default function App() {
 			if (s?.permissionMode) setPermissionMode(s.permissionMode);
 			// Plan mode is boolean-authoritative from the engine; apply both ways.
 			setPlanMode(s?.planMode ?? false);
+			// Agent mode is string-authoritative: switching to a default-mode session
+			// must clear the previous session's learn mode.
+			setAgentMode(s?.agentMode ?? "default", s?.agentModeVariables ?? {});
 			// Always apply the name, including clearing it: switching to an unnamed
 			// session must not inherit the previous session's name (the tab strip
 			// derives its labels from this field). The authority marker records
@@ -749,6 +763,7 @@ export default function App() {
 		async function bootstrap() {
 			if (cancelled) return;
 			if (!bootReady) return; // Wait for the initial-workspace lookup
+			if (!depsReady) return; // Wait for bundled-tool verification
 			if (showOnboarding) return; // Wait for onboarding to complete
 			const current = useWorkspaceStore.getState().current;
 			const startCwd = reopenLastProject ? (current || FALLBACK_CWD) : FALLBACK_CWD;
@@ -767,7 +782,7 @@ export default function App() {
 			unlistenRef.current?.();
 			rpc.disconnect().catch(() => {});
 		};
-	}, [connectEngine, showOnboarding, reopenLastProject, bootReady]);
+	}, [connectEngine, showOnboarding, reopenLastProject, bootReady, depsReady]);
 
 	// Listen for native menu actions.
 	useEffect(() => {
@@ -1398,13 +1413,52 @@ export default function App() {
 		};
 	}, [sessionList, statsState]);
 
-	if (!bootReady) {
+	// Missing tools degrade features, they never block a chat. Surface what is
+	// unavailable once per launch with a path to the recovery action.
+	useEffect(() => {
+		if (!depsReady) return;
+		const report = useDepsStore.getState().report;
+		const missing = missingRequired(report);
+		if (missing.length === 0) return;
+		const gitMissing = missing.find((tool) => tool.id === "git");
+		const canInstallTools = gitMissing?.fix === "xcodeCommandLineTools";
+		notice({
+			id: "dependencies-missing",
+			title:
+				missing.length === 1
+					? `${missing[0].label} isn't available`
+					: "Some built-in tools aren't available",
+			message: `Chatting still works. These won't: ${missing
+				.map((tool) => tool.blocks.toLowerCase().replace(/\.$/, ""))
+				.join("; ")}.`,
+			tone: "warning",
+			action: canInstallTools
+				? {
+						label: "Install Command Line Tools",
+						onSelect: () => {
+							void invoke("install_xcode_command_line_tools").catch((error) => {
+								console.error("Command Line Tools install failed", error);
+							});
+						},
+					}
+				: {
+						label: "Open settings",
+						onSelect: () => {
+							window.location.hash = "general";
+							setShowSettings(true);
+						},
+					},
+		});
+	}, [depsReady]);
+
+	if (!bootReady || !depsReady) {
 		return (
 			<div className="flex h-full w-full items-center justify-center bg-pi-bg text-pi-text">
 				<div className="flex flex-col items-center gap-3">
 					<Loader className="size-8" />
 					<p className="text-sm text-pi-muted">Starting A-Coder Desktop…</p>
 				</div>
+				{!depsReady ? <DependencySetup onDone={markDepsReady} /> : null}
 			</div>
 		);
 	}
@@ -1484,6 +1538,16 @@ export default function App() {
 								Open a project (⌘K → Open project) to use the IDE workspace.
 							</div>
 						)
+					) : showSettings ? (
+						<SettingsPanel
+							variant="page"
+							onClose={() => {
+								setShowSettings(false);
+								setSettingsNavId(null);
+							}}
+							initialNavId={settingsNavId ?? undefined}
+							cwd={cwd ?? projectPath ?? undefined}
+						/>
 					) : (
 						<>
 					<ChatContainer>
@@ -1575,17 +1639,6 @@ export default function App() {
 
 			{showMemory && (
 				<MemoryModal open={showMemory} onClose={() => setShowMemory(false)} />
-			)}
-
-			{showSettings && (
-				<SettingsPanel
-					onClose={() => {
-						setShowSettings(false);
-						setSettingsNavId(null);
-					}}
-					initialNavId={settingsNavId ?? undefined}
-					cwd={cwd ?? projectPath ?? undefined}
-				/>
 			)}
 
 			{modalRequest && (
@@ -1726,35 +1779,42 @@ function SidebarContent({
 			</div>
 
 			{section === "sessions" ? (
-				<div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 py-3">
-					<SessionList />
-					{!simple && showTree && (
-						<div className="mt-1.5 border-t border-pi-border pt-1.5">
-							<SessionTree />
-						</div>
-					)}
+				<>
+					<div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 py-3">
+						<SessionList />
+						{!simple && showTree && (
+							<div className="mt-2 border-t border-pi-border/60 pt-2">
+								<SessionTree />
+							</div>
+						)}
+					</div>
 					{!simple && (
-						<div className="mt-1.5 border-t border-pi-border pt-1.5 pb-1"
-							// Current-session actions live with the list; the tree
-							// toggle keeps the rail at two items instead of three.
-						>
-							<SessionActions />
-							<button
-								onClick={() => setShowTree((value) => !value)}
-								aria-expanded={showTree}
-								className="mt-0.5 flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
-							>
-								<GitBranch className="h-3.5 w-3.5 transition-smooth" />
-								{showTree ? "Hide session tree" : "Show session tree"}
-								{showTree ? (
-									<ChevronDown className="ml-auto h-3 w-3 text-pi-text-faint opacity-60" />
-								) : (
-									<ChevronRight className="ml-auto h-3 w-3 text-pi-text-faint opacity-60" />
-								)}
-							</button>
+						<div className="border-t border-pi-border/60 px-2 py-1.5">
+							<div className="flex items-center gap-1">
+								<span className="pl-1 font-mono text-3xs uppercase tracking-[0.16em] text-pi-text-faint">
+									Session
+								</span>
+								<div className="ml-auto flex items-center gap-0.5">
+									<SessionActions />
+									<Tip content={showTree ? "Hide session tree" : "Show session tree"} placement="control">
+										<button
+											onClick={() => setShowTree((value) => !value)}
+											aria-expanded={showTree}
+											aria-label={showTree ? "Hide session tree" : "Show session tree"}
+											className={`flex h-6 w-6 items-center justify-center rounded-pi-sm transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+												showTree
+													? "bg-pi-surface-raised text-pi-text"
+													: "text-pi-text-faint hover:bg-pi-text/[0.07] hover:text-pi-text"
+											}`}
+										>
+											<GitBranch className="h-3.5 w-3.5" />
+										</button>
+									</Tip>
+								</div>
+							</div>
 						</div>
 					)}
-				</div>
+				</>
 			) : (
 				<div className="flex min-h-0 flex-1 flex-col overflow-auto px-2 py-3">
 					<div className="mb-1 flex items-center justify-between px-2.5">

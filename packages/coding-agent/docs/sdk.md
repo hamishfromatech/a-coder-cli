@@ -320,6 +320,7 @@ session.subscribe((event) => {
       console.log(event.steering, event.followUp);
       break;
     case "compaction_start":
+    case "compaction_progress":
     case "compaction_end":
     case "auto_retry_start":
     case "auto_retry_end":

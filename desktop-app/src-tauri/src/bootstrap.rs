@@ -482,9 +482,9 @@ fn stage_and_swap_archive(archive: &Path, lib_dir: &Path, is_zip: bool) -> Resul
 	// top-level `pi/` dir; strip it so the binary + assets land directly in
 	// the staging dir.
 	let extraction = if is_zip {
-		extract_zip(archive, &staging)
+		extract_zip(archive, &staging, true)
 	} else {
-		extract_tarball(archive, &staging)
+		extract_tar_gz(archive, &staging, true)
 	};
 	if let Err(e) = extraction {
 		let _ = std::fs::remove_dir_all(&staging);
@@ -546,57 +546,95 @@ fn stage_and_swap_archive(archive: &Path, lib_dir: &Path, is_zip: bool) -> Resul
 	Ok(())
 }
 
-fn extract_tarball(archive: &Path, dest: &Path) -> Result<(), String> {
-	let out = std::process::Command::new("tar")
-		.arg("-xzf")
-		.arg(archive)
-		.arg("-C")
-		.arg(dest)
-		.arg("--strip-components=1")
-		.output()
-		.map_err(|e| format!("failed to run tar: {}", e))?;
-	if !out.status.success() {
-		return Err(format!(
-			"tar extraction failed: {}",
-			String::from_utf8_lossy(&out.stderr)
-		));
+/// Extract a gzipped tarball without shelling out to `tar`.
+///
+/// `strip_top` drops the archive's single top-level directory (the release
+/// artifacts wrap their contents in `pi/`; the dependency bundle does not).
+pub(crate) fn extract_tar_gz(archive: &Path, dest: &Path, strip_top: bool) -> Result<(), String> {
+	let file = std::fs::File::open(archive)
+		.map_err(|e| format!("failed to open {}: {}", archive.display(), e))?;
+	let reader = flate2::read::GzDecoder::new(file);
+	let mut archive = tar::Archive::new(reader);
+	let entries = archive
+		.entries()
+		.map_err(|e| format!("failed to read tarball: {}", e))?;
+	for entry in entries {
+		let mut entry = entry.map_err(|e| format!("failed to read tar entry: {}", e))?;
+		let raw = entry
+			.path()
+			.map_err(|e| format!("invalid tar path: {}", e))?
+			.into_owned();
+		let Some(relative) = safe_relative(&raw, strip_top) else {
+			continue;
+		};
+		let target = dest.join(&relative);
+		if let Some(parent) = target.parent() {
+			std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+		}
+		entry
+			.unpack(&target)
+			.map_err(|e| format!("failed to extract {}: {}", relative.display(), e))?;
 	}
 	Ok(())
 }
 
-/// Extract a zip. Prefer `unzip`; fall back to `tar -xf` (Windows 10+ tar.exe
-/// can read zip archives).
-fn extract_zip(archive: &Path, dest: &Path) -> Result<(), String> {
-	let out = std::process::Command::new("unzip")
-		.arg("-qo")
-		.arg(archive)
-		.arg("-d")
-		.arg(dest)
-		.output();
-	match out {
-		Ok(o) if o.status.success() => Ok(()),
-		_ => {
-			let out2 = std::process::Command::new("tar")
-				.arg("-xf")
-				.arg(archive)
-				.arg("-C")
-				.arg(dest)
-				.output()
-				.map_err(|e| format!("failed to run tar for zip: {}", e))?;
-			if out2.status.success() {
-				Ok(())
-			} else {
-				Err(format!(
-					"zip extraction failed: {}",
-					String::from_utf8_lossy(&out2.stderr)
-				))
-			}
+/// Extract a zip without shelling out to `unzip` or `tar`.
+fn extract_zip(archive: &Path, dest: &Path, strip_top: bool) -> Result<(), String> {
+	let file = std::fs::File::open(archive)
+		.map_err(|e| format!("failed to open {}: {}", archive.display(), e))?;
+	let mut zip =
+		zip::ZipArchive::new(file).map_err(|e| format!("failed to read zip: {}", e))?;
+	for index in 0..zip.len() {
+		let mut entry = zip
+			.by_index(index)
+			.map_err(|e| format!("failed to read zip entry: {}", e))?;
+		let Some(name) = entry.enclosed_name() else {
+			continue;
+		};
+		let Some(relative) = safe_relative(&name, strip_top) else {
+			continue;
+		};
+		let target = dest.join(&relative);
+		if entry.is_dir() {
+			std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
+			continue;
+		}
+		if let Some(parent) = target.parent() {
+			std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+		}
+		let mut out = std::fs::File::create(&target)
+			.map_err(|e| format!("failed to create {}: {}", target.display(), e))?;
+		std::io::copy(&mut entry, &mut out)
+			.map_err(|e| format!("failed to extract {}: {}", relative.display(), e))?;
+		#[cfg(unix)]
+		if let Some(mode) = entry.unix_mode() {
+			use std::os::unix::fs::PermissionsExt;
+			let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(mode));
 		}
 	}
+	Ok(())
+}
+
+/// Reject absolute paths and `..` traversal; optionally drop one leading
+/// component. Returns None for entries that sanitise to nothing.
+fn safe_relative(path: &Path, strip_top: bool) -> Option<PathBuf> {
+	let mut components = path.components();
+	if strip_top {
+		components.next();
+	}
+	let mut out = PathBuf::new();
+	for component in components {
+		match component {
+			std::path::Component::Normal(part) => out.push(part),
+			std::path::Component::CurDir => {}
+			_ => return None,
+		}
+	}
+	(!out.as_os_str().is_empty()).then_some(out)
 }
 
 /// The shared `~/.a-coder` product root (cli/, ide/, desktop/).
-fn a_coder_dir() -> PathBuf {
+pub(crate) fn a_coder_dir() -> PathBuf {
 	let home = if cfg!(windows) {
 		std::env::var("USERPROFILE").unwrap_or_default()
 	} else {
@@ -611,7 +649,7 @@ fn cli_install_dir() -> PathBuf {
 	a_coder_dir().join("cli")
 }
 
-fn platform_arch() -> (String, String) {
+pub(crate) fn platform_arch() -> (String, String) {
 	let platform = if cfg!(target_os = "macos") {
 		"darwin"
 	} else if cfg!(target_os = "windows") {
@@ -766,5 +804,84 @@ mod tests {
 		assert_eq!(compare_dotted_versions("0.81.0-beta.1", "0.81.0"), None);
 		assert_eq!(compare_dotted_versions("dev", "0.80.113"), None);
 		assert_eq!(compare_dotted_versions("", "0.80.113"), None);
+	}
+
+	#[test]
+	fn extract_zip_handles_wrapped_and_plain_archives() {
+		use std::io::Write;
+		let root = std::env::temp_dir().join(format!("ac-extract-zip-{}", std::process::id()));
+		let _ = std::fs::remove_dir_all(&root);
+		std::fs::create_dir_all(&root).unwrap();
+		let archive = root.join("wrapped.zip");
+		{
+			let mut zip = zip::ZipWriter::new(std::fs::File::create(&archive).unwrap());
+			zip.start_file("pi/hello.txt", zip::write::SimpleFileOptions::default())
+				.unwrap();
+			zip.write_all(b"wrapped").unwrap();
+			zip.start_file("pi/nested/deep.txt", zip::write::SimpleFileOptions::default())
+				.unwrap();
+			zip.write_all(b"deep").unwrap();
+			zip.finish().unwrap();
+		}
+
+		let stripped = root.join("stripped");
+		extract_zip(&archive, &stripped, true).unwrap();
+		assert_eq!(std::fs::read_to_string(stripped.join("hello.txt")).unwrap(), "wrapped");
+		assert_eq!(
+			std::fs::read_to_string(stripped.join("nested/deep.txt")).unwrap(),
+			"deep"
+		);
+
+		let plain = root.join("plain");
+		extract_zip(&archive, &plain, false).unwrap();
+		assert_eq!(
+			std::fs::read_to_string(plain.join("pi/hello.txt")).unwrap(),
+			"wrapped"
+		);
+
+		let _ = std::fs::remove_dir_all(&root);
+	}
+
+	#[test]
+	fn extract_tar_gz_handles_wrapped_and_plain_archives() {
+		use std::io::Write;
+		let root = std::env::temp_dir().join(format!("ac-extract-tar-{}", std::process::id()));
+		let _ = std::fs::remove_dir_all(&root);
+		std::fs::create_dir_all(&root).unwrap();
+		let archive = root.join("wrapped.tar.gz");
+		{
+			let file = std::fs::File::create(&archive).unwrap();
+			let encoder = flate2::write::GzEncoder::new(file, flate2::Compression::default());
+			let mut builder = tar::Builder::new(encoder);
+			let mut header = tar::Header::new_gnu();
+			header.set_size(7);
+			header.set_mode(0o644);
+			header.set_cksum();
+			builder
+				.append_data(&mut header, "pi/hello.txt", &b"wrapped"[..])
+				.unwrap();
+			builder.finish().unwrap();
+		}
+
+		let stripped = root.join("stripped");
+		extract_tar_gz(&archive, &stripped, true).unwrap();
+		assert_eq!(std::fs::read_to_string(stripped.join("hello.txt")).unwrap(), "wrapped");
+
+		let plain = root.join("plain");
+		extract_tar_gz(&archive, &plain, false).unwrap();
+		assert_eq!(
+			std::fs::read_to_string(plain.join("pi/hello.txt")).unwrap(),
+			"wrapped"
+		);
+
+		let _ = std::fs::remove_dir_all(&root);
+	}
+
+	#[test]
+	fn safe_relative_blocks_traversal() {
+		assert_eq!(safe_relative(Path::new("pi/file.txt"), true), Some(PathBuf::from("file.txt")));
+		assert_eq!(safe_relative(Path::new("../escape.txt"), false), None);
+		assert_eq!(safe_relative(Path::new("/absolute.txt"), false), None);
+		assert_eq!(safe_relative(Path::new("pi"), true), None);
 	}
 }

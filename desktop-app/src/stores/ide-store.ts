@@ -37,6 +37,18 @@ export interface IdeState {
 	editorAutoSave: boolean;
 	/** Indentation width for new and existing models. */
 	editorTabSize: number;
+	/** Ghost text for inline FIM completions. The engine still requires
+	 *  `prediction.enabled` in settings, so this is the visible switch, not the only gate. */
+	editorInlineCompletions: boolean;
+	/**
+	 * True when the engine answered a completion request with "prediction disabled".
+	 *
+	 * FIM is off until `prediction.enabled` is set, so a user who toggles this on and sees no
+	 * ghost text cannot tell whether the feature works. This flag exists so the settings row can
+	 * say why instead of leaving them to guess. Not persisted: it is derived from the engine's
+	 * answer, which may change whenever settings or models do.
+	 */
+	inlineCompletionsBlockedByEngine: boolean;
 	/** Consumed by the editor group; the editor clears it after revealing. */
 	pendingReveal: IdeRevealRequest | null;
 
@@ -54,6 +66,8 @@ export interface IdeState {
 	setEditorRenderWhitespace: (enabled: boolean) => void;
 	setEditorAutoSave: (enabled: boolean) => void;
 	setEditorTabSize: (size: number) => void;
+	setEditorInlineCompletions: (enabled: boolean) => void;
+	setInlineCompletionsBlockedByEngine: (blocked: boolean) => void;
 	/** Drag reorder in the editor tab strip. */
 	moveTab: (path: string, beforePath: string) => void;
 	setPendingReveal: (request: IdeRevealRequest | null) => void;
@@ -77,6 +91,10 @@ export const useIdeStore = create<IdeState>()(
 			editorRenderWhitespace: false,
 			editorAutoSave: false,
 			editorTabSize: 2,
+			// On by default here: the engine refuses to complete unless FIM is enabled in
+			// settings, so a user who has not configured it sees nothing either way.
+			editorInlineCompletions: true,
+			inlineCompletionsBlockedByEngine: false,
 			pendingReveal: null,
 
 			openFile: (path, content) => {
@@ -115,6 +133,9 @@ export const useIdeStore = create<IdeState>()(
 			setEditorAutoSave: (editorAutoSave) => set({ editorAutoSave }),
 			setEditorTabSize: (editorTabSize) =>
 				set({ editorTabSize: Math.min(8, Math.max(1, Math.round(editorTabSize))) }),
+			setEditorInlineCompletions: (editorInlineCompletions) => set({ editorInlineCompletions }),
+			setInlineCompletionsBlockedByEngine: (inlineCompletionsBlockedByEngine) =>
+				set({ inlineCompletionsBlockedByEngine }),
 			moveTab: (path, beforePath) =>
 				set((state) => {
 					const from = state.openTabs.findIndex((tab) => tab.path === path);
@@ -143,6 +164,10 @@ export const useIdeStore = create<IdeState>()(
 				editorRenderWhitespace: state.editorRenderWhitespace,
 				editorAutoSave: state.editorAutoSave,
 				editorTabSize: state.editorTabSize,
+				// Every editor preference belongs in this list. A key missing here is not a
+				// crash: zustand falls back to the declared default, so the setting silently
+				// reverts instead of remembering what the user chose.
+				editorInlineCompletions: state.editorInlineCompletions,
 			}),
 		},
 	),

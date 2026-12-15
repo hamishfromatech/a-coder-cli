@@ -886,6 +886,16 @@ Response:
 
 `contextUsage` is omitted when no model or context window is available. `contextUsage.tokens` and `contextUsage.percent` are `null` immediately after compaction until a fresh post-compaction assistant response provides valid usage data.
 
+#### get_cloud_usage
+
+Get Ollama Cloud account usage and remaining balance (the `/usage` command and the desktop Account card use this).
+
+```json
+{"type": "get_cloud_usage", "range": "7d", "groupByModel": true}
+```
+
+`range` is `24h` (default), `7d`, or `30d`; `groupByModel` adds `totals.groups` and `buckets[].groups`. Response `data` carries `usage` (the `GET https://ollama.com/api/usage` payload) and `balance` (the `GET https://ollama.com/api/balance` payload, omitted when that request fails). Both need the normal Ollama Cloud API key; without one the command fails with the sign-in guidance.
+
 #### export_html
 
 Export session to an HTML file.
@@ -1409,6 +1419,7 @@ Events are streamed to stdout as JSON lines during agent operation. Events do NO
 | `tool_execution_end` | Tool completes |
 | `queue_update` | Pending steering/follow-up queue changed |
 | `compaction_start` | Compaction begins |
+| `compaction_progress` | Compaction moves to a new phase |
 | `compaction_end` | Compaction completes |
 | `auto_retry_start` | Auto-retry begins (after transient error) |
 | `auto_retry_end` | Auto-retry completes (success or final failure) |
@@ -1599,7 +1610,7 @@ Emitted whenever the pending steering or follow-up queue changes.
 }
 ```
 
-### compaction_start / compaction_end
+### compaction_start / compaction_progress / compaction_end
 
 Emitted when compaction runs, whether manual or automatic.
 
@@ -1608,6 +1619,12 @@ Emitted when compaction runs, whether manual or automatic.
 ```
 
 The `reason` field is `"manual"`, `"threshold"`, or `"overflow"`.
+
+`compaction_progress` reports the active phase: `"preparing"`, `"ledger"`, `"summarizing"`, `"turn"`, or `"finalizing"`. Providers do not expose a compaction percentage, so clients should pace a bar across these phases rather than treating each event as an exact fraction.
+
+```json
+{"type": "compaction_progress", "reason": "threshold", "phase": "summarizing"}
+```
 
 ```json
 {

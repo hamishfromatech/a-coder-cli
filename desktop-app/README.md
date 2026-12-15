@@ -277,6 +277,8 @@ A draft GitHub release will be created with installers for all platforms. Review
 | `APPLE_PASSWORD` | App-specific password generated at appleid.apple.com |
 | `APPLE_TEAM_ID` | 10-character team identifier |
 
+If these secrets are absent, CI ad-hoc signs the `.app` (`APPLE_SIGNING_IDENTITY=-`) so the bundle is valid; macOS still gates the first launch behind Gatekeeper (Open Anyway in System Settings → Privacy & Security). An unsigned bundle is reported as "damaged and can't be opened" on Apple Silicon, so the ad-hoc fallback is mandatory. Notarization and a normal double-click launch require the Developer ID secrets above. The build fails if `codesign --verify` rejects the bundle.
+
 **Certificate Setup:**
 
 1. In the Apple Developer portal, create a "Developer ID Application" certificate

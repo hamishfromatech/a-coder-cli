@@ -20,6 +20,11 @@ import { normalizeMcpServers } from "./mcp/config-converter.ts";
 import type { McpServerConfig } from "./mcp/types.ts";
 import { defaultStderrSuppressPatterns } from "./mcp/types.ts";
 import {
+	type OpenTerminalSettings,
+	type ResolvedOpenTerminalSettings,
+	resolveOpenTerminalSettings,
+} from "./open-terminal/client.ts";
+import {
 	WORKFLOW_DEFAULT_MAX_CONCURRENT,
 	WORKFLOW_DEFAULT_STAGGER_MS,
 	WORKFLOW_MAX_CONCURRENT_LIMIT,
@@ -33,6 +38,46 @@ export interface LocalProviderSettings {
 	unslothBaseUrl?: string;
 	vllmBaseUrl?: string;
 	sglangBaseUrl?: string;
+}
+
+/**
+ * Inline FIM autocomplete configuration.
+ *
+ * Off by default. Autocomplete is the one feature whose failure mode is a wrong
+ * answer rather than an error, so it has to be opted in explicitly and must name
+ * a model that actually supports fill-in-the-middle: most chat models do not,
+ * and completing with them silently produces worse text than typing.
+ */
+export interface PredictionSettings {
+	/** Master switch. Default false. */
+	enabled?: boolean;
+	/** "provider/modelId" used for inline completions. Defaults to the session model. */
+	model?: string;
+	/** Milliseconds of idle before a request is sent. */
+	debounceMs?: number;
+	/** Cap on the completion. Default 300 tokens. */
+	maxTokens?: number;
+	/** Abandon a request after this many ms rather than hanging. Default 3000. */
+	timeoutMs?: number;
+	/** Maximum suffix sent to the server. */
+	suffixLimit?: number;
+}
+
+/**
+ * Runtime update for {@link PredictionSettings}.
+ *
+ * A field left out is unchanged; `null` removes it (the model falls back to the
+ * session model, the numbers to their defaults). The desktop settings page sends
+ * whichever field the user touched, so one slider does not have to repeat the
+ * rest of the object and risk overwriting a concurrent change.
+ */
+export interface PredictionSettingsPatch {
+	enabled?: boolean;
+	model?: string | null;
+	debounceMs?: number | null;
+	maxTokens?: number | null;
+	timeoutMs?: number | null;
+	suffixLimit?: number | null;
 }
 
 export interface CompactionModelOverride {
@@ -82,6 +127,7 @@ export interface TerminalSettings {
 	imageWidthCells?: number; // default: 60 (preferred inline image width in terminal cells)
 	clearOnShrink?: boolean; // default: false (clear empty rows when content shrinks)
 	showTerminalProgress?: boolean; // default: false (OSC 9;4 terminal progress indicators)
+	turnCompleteBell?: boolean; // default: true - ring the terminal bell after long turns
 	reducedMotion?: boolean; // default: false (render static frames instead of animated spinners/shimmer)
 	hyperlinks?: boolean | "auto"; // default: "auto" (override OSC 8 hyperlink detection)
 	images?: "kitty" | "iterm2" | "auto" | false; // default: "auto" (override image protocol detection)
@@ -162,6 +208,23 @@ export function defaultComposioMcpServer(): McpServerConfig {
 		timeoutMs: 300000,
 	};
 }
+
+/**
+ * Default MCP server seeded into every fresh installation alongside
+ * chrome-devtools and Composio: Comfy Cloud (https://cloud.comfy.org/mcp), the
+ * hosted image/audio generation service for Comfy workflows. The API key is
+ * interpolated from `COMFY_API_KEY` at connect time rather than persisted —
+ * create one in Comfy Cloud's API-key settings.
+ */
+export function defaultComfyCloudMcpServer(): McpServerConfig {
+	return {
+		name: "comfy-cloud",
+		transport: "http",
+		commandOrUrl: "https://cloud.comfy.org/mcp",
+		// biome-ignore lint/suspicious/noTemplateCurlyInString: deliberate placeholder the MCP client resolves from the environment at connect time
+		headers: { "X-API-Key": "${COMFY_API_KEY}" },
+	};
+}
 /**
  * How the codemode tool presents tools while it is active.
  * - `on`: declared tools that scripts can call get a note on calling them from scripts appended to
@@ -228,6 +291,55 @@ export interface DecisionsSettings {
 	provider?: string;
 	/** Preferred decision model id: e.g. "clef-flash", "~typesafe/jev-latest". */
 	model?: string;
+}
+
+/** Which skills the session injects, and how they are chosen. */
+export interface TriageSkillsSettings {
+	/** "decision" asks a System One model, "rank" is deterministic BM25, "off" disables triage. */
+	mode?: "decision" | "rank" | "off";
+	/** How many skills to inject once the choice is made. */
+	inject?: number;
+	/** Below this confidence the deterministic ranking wins instead. */
+	minConfidence?: number;
+	/** Candidates offered to the decision model (`choice` caps at 26 options). */
+	shortlistLimit?: number;
+}
+
+/** Which MCP servers the session advertises tools for. */
+export interface TriageMcpSettings {
+	/** "decision" asks a System One model, "off" advertises every enabled server. */
+	mode?: "decision" | "off";
+	/** Probability above which a server counts as needed. */
+	minProbability?: number;
+	/** Upper bound on connected servers once triage has run. */
+	maxServers?: number;
+	/** Servers always kept, whatever the classifier says. */
+	alwaysInclude?: string[];
+}
+
+export interface TriageSettings {
+	/** Master switch. Default: true. */
+	enabled?: boolean;
+	skills?: TriageSkillsSettings;
+	mcp?: TriageMcpSettings;
+	/** Decision model for triage; falls back to `decisions`. */
+	model?: DecisionsSettings;
+	/** Reuse a verdict for this agent instead of reclassifying every wake. Default: true. */
+	cache?: boolean;
+	/** How long a verdict stays valid. Default: 12 hours. */
+	cacheTtlMs?: number;
+	/** Upper bound on one classification round trip. Default: 4000. */
+	timeoutMs?: number;
+}
+
+export interface ResolvedTriageSettings {
+	enabled: boolean;
+	skills: { mode: "decision" | "rank" | "off"; inject: number; minConfidence: number; shortlistLimit: number };
+	mcp: { mode: "decision" | "off"; minProbability: number; maxServers: number; alwaysInclude: string[] };
+	model: DecisionsSettings;
+	cache: boolean;
+	cacheTtlMs: number;
+	timeoutMs: number;
 }
 
 /** Scheduled-task settings. */
@@ -325,6 +437,8 @@ export interface Settings {
 	followUpMode?: "all" | "one-at-a-time";
 	theme?: string;
 	outputStyle?: string; // Active output style name (built-in: default/Explanatory/Learning, or a custom style)
+	mode?: string; // Active agent mode name (built-in: default/learn, or a custom mode file)
+	modeVariables?: Record<string, string>; // Mode prompt variables, e.g. { level: "beginner" }
 	compaction?: CompactionSettings;
 	branchSummary?: BranchSummarySettings;
 	retry?: RetrySettings;
@@ -351,6 +465,7 @@ export interface Settings {
 	themes?: string[]; // Array of local theme file paths or directories
 	workflows?: string[]; // Array of local workflow script paths or directories
 	enableSkillCommands?: boolean; // default: true - register skills as /skill:name commands
+	disabledSkills?: string[]; // Skill file paths hidden from loading (duplicate losers)
 	terminal?: TerminalSettings;
 	images?: ImageSettings;
 	enabledModels?: string[]; // Model patterns for cycling (same format as --models CLI flag)
@@ -374,6 +489,7 @@ export interface Settings {
 	permissionPolicies?: PermissionPolicyConfig; // policy rules for "auto" mode
 	autoMode?: AutoModeSettings; // LLM classifier for "auto" mode (opt-in)
 	decisions?: DecisionsSettings; // System One decision model target for the `decide` tool + auto-mode classifier
+	triage?: TriageSettings; // Decision-model triage of the skills index and MCP servers per request
 	autoContinue?: AutoContinueSettings; // Decision-model-assisted auto-continue (default: "smart"; "off" disables)
 	cron?: CronSettings; // Scheduled-task policy, including post-run triage
 	memory?: MemoryInjectionSettings; // inject MEMORY.md contents into the system prompt
@@ -385,6 +501,14 @@ export interface Settings {
 	cacheWarming?: CacheWarmingMode; // default: "streaming"; global only because each refresh costs money
 	websocketConnectTimeoutMs?: number; // WebSocket connect/open handshake timeout in milliseconds; 0 disables it
 	localProviders?: LocalProviderSettings;
+	/** Inline fill-in-the-middle autocomplete. Default false; see {@link PredictionSettings}. */
+	prediction?: PredictionSettings;
+	/**
+	 * Open Terminal sandbox: a self-hosted REST API for a sandboxed computer.
+	 * The API key is not stored here — it lives in `<agentDir>/open-terminal.json`
+	 * (mode 0600) or OPEN_TERMINAL_API_KEY.
+	 */
+	openTerminal?: OpenTerminalSettings;
 	computerUse?: boolean; // Enable the experimental `computer` tool (desktop control via cua-driver). Default: false; env A_CODER_CLI_COMPUTER_USE=1 also enables.
 	taskRetentionDays?: number; // Task-graph dirs untouched this many days are removed at startup (0 keeps them forever). Default: 30.
 	tuiMode?: TuiMode; // default: "fullscreen"
@@ -421,6 +545,11 @@ function deepMergeObjects(base: Record<string, unknown>, overrides: Record<strin
 export const DEFAULT_TOOL_NAMES: readonly string[] = [
 	"read",
 	"bash",
+	// The prompt advertises the skill shortlist and the MCP server catalog, so the
+	// tools that act on them have to be reachable by default.
+	"skill",
+	"skill_search",
+	"tool_search",
 	"edit",
 	"write",
 	"ask_user_question",
@@ -719,7 +848,12 @@ export class SettingsManager {
 			// are not affected.
 			if (scope === "global") {
 				const seeded: Settings = {
-					mcpServers: [defaultChromeDevtoolsMcpServer(), defaultComposioMcpServer(), ...defaultAppMcpServers()],
+					mcpServers: [
+						defaultChromeDevtoolsMcpServer(),
+						defaultComposioMcpServer(),
+						defaultComfyCloudMcpServer(),
+						...defaultAppMcpServers(),
+					],
 				};
 				storage.withLock(scope, (current) => (current ? undefined : JSON.stringify(seeded, null, 2)));
 				return seeded;
@@ -1192,6 +1326,32 @@ export class SettingsManager {
 		this.save();
 	}
 
+	getModeSetting(): string | undefined {
+		const value = this.settings.mode;
+		return typeof value === "string" ? value : undefined;
+	}
+
+	/** Mode variables (level, etc.) as persisted, ignoring non-string values. */
+	getModeVariables(): Record<string, string> {
+		const value = this.settings.modeVariables;
+		if (!value || typeof value !== "object") return {};
+		const result: Record<string, string> = {};
+		for (const [key, entry] of Object.entries(value)) {
+			if (typeof entry === "string") result[key] = entry;
+		}
+		return result;
+	}
+
+	setMode(name: string, variables?: Record<string, string>): void {
+		this.globalSettings.mode = name;
+		this.markModified("mode");
+		if (variables) {
+			this.globalSettings.modeVariables = { ...variables };
+			this.markModified("modeVariables");
+		}
+		this.save();
+	}
+
 	getDefaultThinkingLevel(): ThinkingLevel | undefined {
 		return this.settings.defaultThinkingLevel;
 	}
@@ -1299,6 +1459,18 @@ export class SettingsManager {
 
 	getCompactionKeepRecentTokens(model?: Pick<Model<string>, "provider" | "id">): number {
 		return this.getCompactionTokenSetting("keepRecentTokens", model);
+	}
+
+	setCompactionKeepRecentTokens(tokens: number): void {
+		if (!Number.isSafeInteger(tokens) || tokens < 0) {
+			throw new Error("compaction.keepRecentTokens must be a non-negative safe integer");
+		}
+		if (!this.globalSettings.compaction) {
+			this.globalSettings.compaction = {};
+		}
+		this.globalSettings.compaction.keepRecentTokens = tokens;
+		this.markModified("compaction", "keepRecentTokens");
+		this.save();
 	}
 
 	/** Resolve each token setting through model override, ordinary setting, then built-in default. */
@@ -1549,6 +1721,38 @@ export class SettingsManager {
 		};
 	}
 
+	/**
+	 * Resolved triage policy. `triage.enabled` defaults to true: the skills
+	 * index and the MCP catalogue are the two largest fixed costs in a
+	 * request, and triage falls back to deterministic ranking when no decision
+	 * model answers, so being on by default cannot break a session.
+	 */
+	getTriageSettings(): ResolvedTriageSettings {
+		const triage = this.settings.triage;
+		const skills = triage?.skills;
+		const mcp = triage?.mcp;
+		const skillsMode = skills?.mode === "off" || skills?.mode === "rank" ? skills.mode : "decision";
+		return {
+			enabled: triage?.enabled !== false,
+			skills: {
+				mode: skillsMode,
+				inject: Math.max(1, Math.min(skills?.inject ?? 2, 10)),
+				minConfidence: Math.min(Math.max(skills?.minConfidence ?? 0.35, 0), 1),
+				shortlistLimit: Math.max(2, Math.min(skills?.shortlistLimit ?? 24, 25)),
+			},
+			mcp: {
+				mode: mcp?.mode === "off" ? "off" : "decision",
+				minProbability: Math.min(Math.max(mcp?.minProbability ?? 0.5, 0), 1),
+				maxServers: Math.max(1, mcp?.maxServers ?? 8),
+				alwaysInclude: mcp?.alwaysInclude ?? [],
+			},
+			model: { provider: triage?.model?.provider, model: triage?.model?.model },
+			cache: triage?.cache !== false,
+			cacheTtlMs: Math.max(60_000, triage?.cacheTtlMs ?? 12 * 60 * 60 * 1000),
+			timeoutMs: Math.max(250, triage?.timeoutMs ?? 4000),
+		};
+	}
+
 	getCronTriageEnabled(): boolean {
 		return this.settings.cron?.triage !== false;
 	}
@@ -1575,6 +1779,53 @@ export class SettingsManager {
 		this.globalSettings.cron.model = model?.trim() || undefined;
 		this.markModified("cron", "model");
 		this.save();
+	}
+
+	/**
+	 * Apply a partial inline-completion settings update and persist it to `scope`.
+	 *
+	 * Numbers are clamped rather than rejected: a slider or a hand-edited settings file
+	 * should not be able to turn a typo into a completion that hangs for an hour or a
+	 * budget that drains a paid provider. Returns the effective settings after the merge.
+	 */
+	setPredictionSettings(patch: PredictionSettingsPatch, scope: "global" | "project" = "global"): PredictionSettings {
+		const apply = (settings: Settings): void => {
+			const next: PredictionSettings = { ...settings.prediction };
+			if (patch.enabled !== undefined) next.enabled = patch.enabled;
+			if (patch.model !== undefined) {
+				const model = patch.model?.trim();
+				if (model) next.model = model;
+				else delete next.model;
+			}
+			const ranges = [
+				["debounceMs", 0, 5000],
+				["maxTokens", 16, 4096],
+				["timeoutMs", 250, 60_000],
+				["suffixLimit", 0, 100_000],
+			] as const;
+			for (const [key, min, max] of ranges) {
+				const value = patch[key];
+				if (value === undefined) continue;
+				if (value === null) {
+					delete next[key];
+					continue;
+				}
+				if (typeof value === "number" && Number.isFinite(value)) {
+					next[key] = Math.min(max, Math.max(min, Math.round(value)));
+				}
+			}
+			settings.prediction = next;
+		};
+
+		if (scope === "project") {
+			this.updateProjectSettings("prediction", apply);
+		} else {
+			apply(this.globalSettings);
+			this.markModified("prediction");
+			this.save();
+		}
+
+		return this.settings.prediction ?? {};
 	}
 
 	getAutoContinueSettings(): ResolvedAutoContinueSettings {
@@ -1821,6 +2072,11 @@ export class SettingsManager {
 		return Array.from(byName.values());
 	}
 
+	/** The raw global-scope MCP server list (before union with project). */
+	getGlobalMcpServers(): McpServerConfig[] {
+		return structuredClone(normalizeMcpServers(this.globalSettings.mcpServers) ?? []);
+	}
+
 	/** The raw project-scope MCP server list (before union with global). */
 	getProjectMcpServers(): McpServerConfig[] {
 		return structuredClone(normalizeMcpServers(this.projectSettings.mcpServers) ?? []);
@@ -1832,6 +2088,13 @@ export class SettingsManager {
 		this.save();
 	}
 
+	/** Replace the project-scope MCP list; refuses an untrusted project. */
+	setProjectMcpServers(servers: McpServerConfig[]): void {
+		this.updateProjectSettings("mcpServers", (settings) => {
+			settings.mcpServers = servers;
+		});
+	}
+
 	getEnableSkillCommands(): boolean {
 		return this.settings.enableSkillCommands ?? true;
 	}
@@ -1839,6 +2102,28 @@ export class SettingsManager {
 	setEnableSkillCommands(enabled: boolean): void {
 		this.globalSettings.enableSkillCommands = enabled;
 		this.markModified("enableSkillCommands");
+		this.save();
+	}
+
+	getDisabledSkills(): string[] {
+		return this.settings.disabledSkills ?? [];
+	}
+
+	addDisabledSkill(filePath: string): void {
+		const current = this.globalSettings.disabledSkills ?? [];
+		if (current.includes(filePath)) return;
+		this.globalSettings.disabledSkills = [...current, filePath];
+		this.markModified("disabledSkills");
+		this.save();
+	}
+
+	removeDisabledSkill(filePath: string): void {
+		const current = this.globalSettings.disabledSkills ?? [];
+		if (!current.includes(filePath)) return;
+		const next = current.filter((entry) => entry !== filePath);
+		if (next.length === 0) delete this.globalSettings.disabledSkills;
+		else this.globalSettings.disabledSkills = next;
+		this.markModified("disabledSkills");
 		this.save();
 	}
 
@@ -1855,6 +2140,48 @@ export class SettingsManager {
 		this.globalSettings.computerUse = enabled;
 		this.markModified("computerUse");
 		this.save();
+	}
+
+	getOpenTerminalSettings(): OpenTerminalSettings {
+		return this.settings.openTerminal ?? {};
+	}
+
+	/** Settings plus the OPEN_TERMINAL_URL override, with `enabled` meaning "usable". */
+	getResolvedOpenTerminalSettings(): ResolvedOpenTerminalSettings {
+		return resolveOpenTerminalSettings(this.getOpenTerminalSettings());
+	}
+
+	/**
+	 * Merge a partial Open Terminal configuration and persist it.
+	 *
+	 * `url` and `workspace` are trimmed; an empty URL clears it (which also
+	 * disables the tools, since a sandbox with no address is not usable).
+	 */
+	setOpenTerminalSettings(patch: OpenTerminalSettings, scope: "global" | "project" = "global"): OpenTerminalSettings {
+		const apply = (settings: Settings): void => {
+			const next: OpenTerminalSettings = { ...settings.openTerminal };
+			if (patch.enabled !== undefined) next.enabled = patch.enabled;
+			if (patch.url !== undefined) {
+				const url = patch.url.trim().replace(/\/+$/, "");
+				if (url) next.url = url;
+				else delete next.url;
+			}
+			if (patch.workspace !== undefined) {
+				const workspace = patch.workspace.trim();
+				if (workspace) next.workspace = workspace;
+				else delete next.workspace;
+			}
+			settings.openTerminal = next;
+		};
+
+		if (scope === "project") {
+			this.updateProjectSettings("openTerminal", apply);
+		} else {
+			apply(this.globalSettings);
+			this.markModified("openTerminal");
+			this.save();
+		}
+		return this.getOpenTerminalSettings();
 	}
 
 	/**
@@ -1921,6 +2248,19 @@ export class SettingsManager {
 
 	getShowTerminalProgress(): boolean {
 		return this.settings.terminal?.showTerminalProgress ?? false;
+	}
+
+	getTurnCompleteBell(): boolean {
+		return this.settings.terminal?.turnCompleteBell ?? true;
+	}
+
+	setTurnCompleteBell(enabled: boolean): void {
+		if (!this.globalSettings.terminal) {
+			this.globalSettings.terminal = {};
+		}
+		this.globalSettings.terminal.turnCompleteBell = enabled;
+		this.markModified("terminal", "turnCompleteBell");
+		this.save();
 	}
 
 	getTerminalCapabilityOverrides(): Partial<TerminalCapabilities> {

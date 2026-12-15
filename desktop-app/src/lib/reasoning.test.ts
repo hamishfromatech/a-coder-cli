@@ -16,21 +16,25 @@ const complete = (startedAt: number, completedAt: number, thinking = "working"):
 });
 
 describe("reasoningLabel", () => {
-	it("counts up while the block is live once it carries timing, plain Thinking without it", () => {
+	it("counts up while the block is live, so a long pass reads as work in progress", () => {
 		expect(reasoningLabel(complete(0, 12_000), true)).toBe("Thinking for 12s");
 		expect(reasoningLabel({ type: "thinking", thinking: "…" }, true)).toBe("Thinking");
 	});
 
-	it("reports the measured duration once complete", () => {
+	it("reports the measured duration once complete, in seconds then minutes", () => {
 		expect(reasoningLabel(complete(0, 12_000), false)).toBe("Thought for 12s");
 		expect(reasoningLabel(complete(5_000, 65_000), false)).toBe("Thought for 1m");
 		expect(reasoningLabel(complete(0, 68_400), false)).toBe("Thought for 1m 8s");
+		expect(reasoningLabel(complete(5_000, 68_000), false)).toBe("Thought for 1m 3s");
 	});
 
-	it("says Thought briefly when the measurement rounds below one whole second", () => {
+	it("says Thought briefly below half a second, then reports whole seconds", () => {
 		expect(reasoningLabel(complete(1_000, 1_000), false)).toBe("Thought briefly");
+		expect(reasoningLabel(complete(1_000, 1_400), false)).toBe("Thought briefly");
 		expect(reasoningLabel(complete(1_000, 1_499), false)).toBe("Thought briefly");
 		expect(reasoningLabel(complete(1_000, 1_500), false)).toBe("Thought for 1s");
+		expect(reasoningLabel(complete(1_000, 1_999), false)).toBe("Thought for 1s");
+		expect(reasoningLabel(complete(1_000, 2_000), false)).toBe("Thought for 1s");
 	});
 
 	it("says plain Thought when timing is absent (older sessions, aborted streams)", () => {
