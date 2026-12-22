@@ -1,5 +1,6 @@
 import { anthropicMessagesApi } from "../api/anthropic-messages.lazy.ts";
 import { openAICompletionsApi } from "../api/openai-completions.lazy.ts";
+import { openrouterImageApi } from "../api/openrouter-images.lazy.ts";
 import { defaultProviderAuthContext } from "../auth/context.ts";
 import { envApiKeyAuth, lazyOAuth } from "../auth/helpers.ts";
 import { loadOpenRouterOAuth } from "../auth/oauth/load.ts";
@@ -171,6 +172,9 @@ export function openrouterProvider(): Provider<OpenRouterApi> {
 		api: {
 			"anthropic-messages": anthropicMessagesApi(),
 			"openai-completions": openAICompletionsApi(),
+		},
+		images: {
+			"openrouter-images": openrouterImageApi(),
 		},
 		fetchModels: async (context) => {
 			const resolved = await auth.apiKey.resolve({

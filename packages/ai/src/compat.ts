@@ -29,6 +29,7 @@ export * from "./images-api-registry.ts";
 export * from "./index.ts";
 export * from "./legacy-api-aliases.ts";
 export { builtinDecisionsModels, builtinDecisionsProviders } from "./providers/all.ts";
+export * from "./providers/classifiers/register-builtins.ts";
 export * from "./providers/decisions/register-builtins.ts";
 export * from "./providers/images/register-builtins.ts";
 export * from "./utils/overflow.ts";

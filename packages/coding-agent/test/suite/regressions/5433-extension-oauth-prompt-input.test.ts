@@ -19,7 +19,10 @@ function createDialog(): LoginDialogComponent {
 }
 
 function renderDialog(dialog: LoginDialogComponent): string[] {
+	// stripAnsi (ansi-regex) does not match APC sequences, so drop the fake-cursor
+	// markers Input.render wraps the cursor char in (and the CURSOR_MARKER).
 	return stripAnsi(dialog.render(120).join("\n"))
+		.replace(/\x1b_pi:(?:fc|\/fc|c)\x07/g, "")
 		.split("\n")
 		.map((line) => line.trimEnd());
 }

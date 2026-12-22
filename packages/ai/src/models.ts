@@ -16,24 +16,47 @@ import type {
 } from "./auth/types.ts";
 import { InMemoryModelsStore, type ModelsStore, type ModelsStoreEntry } from "./models-store.ts";
 import type {
+	AnyModel,
 	Api,
 	ApiStreamOptions,
+	AssistantImages,
 	AssistantMessage,
 	AssistantMessageEventStream,
+	ClassifierApi,
+	ClassifierContext,
+	ClassifierModel,
+	ClassifierOptions,
+	ClassifierResult,
 	Context,
 	DeferredCancelOptions,
 	DeferredFetchOptions,
 	DeferredHandle,
+	ImageApi,
+	ImageModel,
+	ImagesContext,
+	ImagesOptions,
 	Model,
 	ModelCostRates,
 	ModelThinkingLevel,
+	ModelType,
+	ModelTypeMap,
+	ProviderClassifier,
 	ProviderHeaders,
+	ProviderImages,
 	ProviderRequestOptions,
 	ProviderStreams,
 	SimpleStreamOptions,
 	Usage,
 } from "./types.ts";
 import { operationSignal, raceWithAbortSignal } from "./utils/abort.ts";
+import {
+	assertClassifierInputSupported,
+	assertClassifierModel,
+	assertImageModel,
+	classifierErrorResult,
+	imageErrorResult,
+	isModelType,
+} from "./utils/model-operations.ts";
 import { toRequestContext } from "./utils/transcript.ts";
 
 export { ModelsError, type ModelsErrorCode } from "./auth/resolve.ts";
@@ -94,6 +117,8 @@ export type ModelsDeferredCancelOptions = DeferredCancelOptions &
 		/** Parent span attached by the durable harness; providers may ignore it. */
 		telemetry?: unknown;
 	};
+export type ModelsClassifierOptions = ClassifierOptions & ModelsRequestTransforms;
+export type ModelsImagesOptions = ImagesOptions & ModelsRequestTransforms;
 
 /**
  * A provider is the concrete runtime unit. It owns id/name/base metadata,
@@ -104,6 +129,8 @@ export type ModelsDeferredCancelOptions = DeferredCancelOptions &
  * giving typed model lists to direct factory users. Inside a `Models`
  * collection providers are held as `Provider<Api>`.
  */
+type ProviderModel<TApi extends Api> = Model<TApi> | ImageModel<ImageApi> | ClassifierModel<ClassifierApi>;
+
 export interface Provider<TApi extends Api = Api> {
 	readonly id: string;
 	readonly name: string;
@@ -127,6 +154,29 @@ export interface Provider<TApi extends Api = Api> {
 	 * implementation as having no models.
 	 */
 	getModels(): readonly Model<TApi>[];
+
+	/**
+	 * Current known models of every type, sync, with the same contract as
+	 * `getModels()`. Providers with only chat models may omit it; `Models` then
+	 * uses `getModels()`.
+	 */
+	getAllModels?(): readonly ProviderModel<TApi>[];
+
+	/**
+	 * Recommended chat model for the current account, if known. Read synchronously
+	 * from memory, without I/O.
+	 */
+	getDefaultModelId?(): string | undefined;
+
+	/**
+	 * Optional credential-specific availability policy across every model type.
+	 * Without it, `Models.getAllAvailable()` applies `filterModels` to chat models
+	 * and keeps every other model.
+	 */
+	filterAllModels?(
+		models: readonly ProviderModel<TApi>[],
+		credential: Credential | undefined,
+	): readonly ProviderModel<TApi>[];
 
 	/**
 	 * Dynamic providers only: restore `context.stored` and optionally fetch a newer list using
@@ -156,6 +206,20 @@ export interface Provider<TApi extends Api = Api> {
 		options?: DeferredFetchOptions,
 	): AssistantMessageEventStream;
 	cancelDeferred?(model: Model<TApi>, handle: DeferredHandle, options?: DeferredCancelOptions): Promise<void>;
+
+	/** Classify structured state with a classifier model, if the provider supports it. */
+	classify?(
+		model: ClassifierModel<ClassifierApi>,
+		context: ClassifierContext,
+		options?: ClassifierOptions,
+	): Promise<ClassifierResult>;
+
+	/** Generate images with an image model, if the provider supports it. */
+	generateImages?(
+		model: ImageModel<ImageApi>,
+		context: ImagesContext,
+		options?: ImagesOptions,
+	): Promise<AssistantImages>;
 }
 
 /**
@@ -179,6 +243,15 @@ export interface Models {
 	 */
 	getModel(provider: string, id: string): Model<Api> | undefined;
 
+	/** Sync read of last-known models of one type from one provider or all providers. */
+	getModelsOfType<TType extends ModelType>(type: TType, provider?: string): readonly ModelTypeMap[TType][];
+
+	/** Sync runtime lookup of a model of one type against last-known lists. */
+	getModelOfType<TType extends ModelType>(type: TType, provider: string, id: string): ModelTypeMap[TType] | undefined;
+
+	/** Sync read of last-known models of every type from one provider or all providers. */
+	getAllModels(provider?: string): readonly AnyModel[];
+
 	/**
 	 * Refresh selected configured dynamic providers concurrently (all when `providers` is omitted).
 	 * Provider errors and cancellation are returned without rejecting; static, unknown, and
@@ -192,6 +265,16 @@ export interface Models {
 	/** Return models whose providers have complete auth configuration. */
 	getAvailable(providerId?: string, options?: AuthOperationOptions): Promise<readonly Model<Api>[]>;
 
+	/** Return models of one type whose providers have complete auth configuration. */
+	getAvailableOfType<TType extends ModelType>(
+		type: TType,
+		providerId?: string,
+		options?: AuthOperationOptions,
+	): Promise<readonly ModelTypeMap[TType][]>;
+
+	/** Return models of every type whose providers have complete auth configuration. */
+	getAllAvailable(providerId?: string, options?: AuthOperationOptions): Promise<readonly AnyModel[]>;
+
 	/**
 	 * Resolve provider-scoped auth by provider id, or provider auth plus static
 	 * model headers when passed a model. Includes a source label for status UI.
@@ -202,7 +285,7 @@ export interface Models {
 	 * surface rejections as stream errors.
 	 */
 	getAuth(providerId: string, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
-	getAuth(model: Model<Api>, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
+	getAuth(model: AnyModel, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
 
 	/** Run a provider-owned login flow and persist its returned credential. */
 	login(providerId: string, type: AuthType, interaction: AuthInteraction, options?: LoginOptions): Promise<Credential>;
@@ -235,6 +318,24 @@ export interface Models {
 		options?: ModelsDeferredFetchOptions,
 	): Promise<AssistantMessage>;
 	cancelDeferred(model: Model<Api>, handle: DeferredHandle, options?: ModelsDeferredCancelOptions): Promise<void>;
+
+	/** Classify structured state through the owning provider. Never rejects. */
+	classify(
+		model: ClassifierModel<ClassifierApi>,
+		context: ClassifierContext,
+		options?: ModelsClassifierOptions,
+	): Promise<ClassifierResult>;
+
+	/**
+	 * Generate images through the owning provider with auth resolved like
+	 * `stream()`. Never rejects: unknown providers, unconfigured auth, and
+	 * providers without `generateImages` return an error `AssistantImages`.
+	 */
+	generateImages(
+		model: ImageModel<ImageApi>,
+		context: ImagesContext,
+		options?: ModelsImagesOptions,
+	): Promise<AssistantImages>;
 }
 
 export interface MutableModels extends Models {
@@ -330,6 +431,36 @@ class ModelsImpl implements MutableModels {
 
 	getModel(provider: string, id: string): Model<Api> | undefined {
 		return this.getModels(provider).find((model) => model.id === id);
+	}
+
+	getAllModels(provider?: string): readonly AnyModel[] {
+		if (provider !== undefined) {
+			const entry = this.providers.get(provider);
+			if (!entry) return [];
+			try {
+				return entry.getAllModels?.() ?? entry.getModels();
+			} catch {
+				return [];
+			}
+		}
+
+		const models: AnyModel[] = [];
+		for (const entry of this.providers.values()) {
+			try {
+				models.push(...(entry.getAllModels?.() ?? entry.getModels()));
+			} catch {
+				// Best-effort: ill-behaved providers yield no models.
+			}
+		}
+		return models;
+	}
+
+	getModelsOfType<TType extends ModelType>(type: TType, provider?: string): readonly ModelTypeMap[TType][] {
+		return this.getAllModels(provider).filter((model): model is ModelTypeMap[TType] => isModelType(model, type));
+	}
+
+	getModelOfType<TType extends ModelType>(type: TType, provider: string, id: string): ModelTypeMap[TType] | undefined {
+		return this.getModelsOfType(type, provider).find((model) => model.id === id);
 	}
 
 	private supersedeProviderRefresh(providerId: string): number {
@@ -556,10 +687,47 @@ class ModelsImpl implements MutableModels {
 		return raceWithAbortSignal(available, signal);
 	}
 
+	async getAvailableOfType<TType extends ModelType>(
+		type: TType,
+		providerId?: string,
+		options?: AuthOperationOptions,
+	): Promise<readonly ModelTypeMap[TType][]> {
+		return (await this.getAllAvailable(providerId, options)).filter((model): model is ModelTypeMap[TType] =>
+			isModelType(model, type),
+		);
+	}
+
+	getAllAvailable(providerId?: string, options?: AuthOperationOptions): Promise<readonly AnyModel[]> {
+		const signal = operationSignal(options?.signal);
+		const available = (async () => {
+			signal.throwIfAborted();
+			const providers = providerId
+				? [this.providers.get(providerId)].filter((entry) => entry !== undefined)
+				: this.getProviders();
+			const checks = await Promise.all(
+				providers.map(async (provider) => {
+					const credential = await this.readCredential(provider.id, signal);
+					return { provider, credential, auth: await this.checkProviderAuth(provider, credential, signal) };
+				}),
+			);
+			return checks.flatMap(({ provider, credential, auth }) => {
+				if (!auth) return [];
+				const models = provider.getAllModels?.() ?? provider.getModels();
+				if (provider.filterAllModels) return provider.filterAllModels(models, credential);
+				if (!provider.filterModels) return models;
+				const availableChatIds = new Set(
+					provider.filterModels(provider.getModels(), credential).map((model) => model.id),
+				);
+				return models.filter((model) => !isModelType(model, "chat") || availableChatIds.has(model.id));
+			});
+		})();
+		return raceWithAbortSignal(available, signal);
+	}
+
 	getAuth(providerId: string, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
-	getAuth(model: Model<Api>, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
+	getAuth(model: AnyModel, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
 	async getAuth(
-		providerOrModel: string | Model<Api>,
+		providerOrModel: string | AnyModel,
 		overrides?: AuthResolutionOverrides,
 	): Promise<AuthResult | undefined> {
 		const signal = operationSignal(overrides?.signal);
@@ -645,7 +813,7 @@ class ModelsImpl implements MutableModels {
 		}
 	}
 
-	private requireProvider(model: Model<Api>): Provider {
+	private requireProvider(model: AnyModel): Provider {
 		const provider = this.providers.get(model.provider);
 		if (!provider) {
 			throw new ModelsError("provider", `Unknown provider: ${model.provider}`);
@@ -653,12 +821,15 @@ class ModelsImpl implements MutableModels {
 		return provider;
 	}
 
-	private async applyAuth<TOptions extends ProviderRequestOptions & ModelsRequestTransforms>(
-		model: Model<Api>,
+	private async applyAuth<
+		TModel extends AnyModel,
+		TOptions extends ProviderRequestOptions<TModel> & ModelsRequestTransforms,
+	>(
+		model: TModel,
 		options: TOptions | undefined,
 	): Promise<{
-		requestModel: Model<Api>;
-		requestOptions: Omit<TOptions, "transformHeaders"> & ProviderRequestOptions;
+		requestModel: TModel;
+		requestOptions: Omit<TOptions, "transformHeaders"> & ProviderRequestOptions<TModel>;
 	}> {
 		this.requireProvider(model);
 		const resolution = await this.getAuth(model, {
@@ -762,6 +933,43 @@ class ModelsImpl implements MutableModels {
 		const { requestModel, requestOptions } = await this.applyAuth(model, options);
 		await provider.cancelDeferred(requestModel, handle, requestOptions);
 	}
+
+	async classify(
+		model: ClassifierModel<ClassifierApi>,
+		context: ClassifierContext,
+		options?: ModelsClassifierOptions,
+	): Promise<ClassifierResult> {
+		try {
+			assertClassifierModel(model);
+			assertClassifierInputSupported(model, context);
+			const provider = this.requireProvider(model);
+			if (!provider.classify) {
+				throw new ModelsError("provider", `Provider ${model.provider} does not support classification`);
+			}
+			const { requestModel, requestOptions } = await this.applyAuth(model, options);
+			return await provider.classify(requestModel, context, requestOptions);
+		} catch (error) {
+			return classifierErrorResult(model, error, options?.signal?.aborted);
+		}
+	}
+
+	async generateImages(
+		model: ImageModel<ImageApi>,
+		context: ImagesContext,
+		options?: ModelsImagesOptions,
+	): Promise<AssistantImages> {
+		try {
+			assertImageModel(model);
+			const provider = this.requireProvider(model);
+			if (!provider.generateImages) {
+				throw new ModelsError("provider", `Provider ${model.provider} does not support image generation`);
+			}
+			const { requestModel, requestOptions } = await this.applyAuth(model, options);
+			return await provider.generateImages(requestModel, context, requestOptions);
+		} catch (error) {
+			return imageErrorResult(model, error, options?.signal?.aborted);
+		}
+	}
 }
 
 export function createModels(options?: CreateModelsOptions): MutableModels {
@@ -783,6 +991,10 @@ export interface CreateProviderOptions<TApi extends Api = Api> {
 	filterModels?: (models: readonly Model<TApi>[], credential: Credential | undefined) => readonly Model<TApi>[];
 	/** Single implementation, or map keyed by `model.api` for mixed-API providers. */
 	api: ProviderStreams | Partial<Record<TApi, ProviderStreams>>;
+	/** Image-generation implementations keyed by `model.api`. */
+	images?: Partial<Record<ImageApi, ProviderImages>>;
+	/** Classifier implementations keyed by `model.api`. */
+	classifiers?: Partial<Record<ClassifierApi, ProviderClassifier>>;
 }
 
 /**
@@ -887,6 +1099,33 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 				);
 			}
 			await implementation.cancelDeferred(model, handle, options);
+		};
+	}
+	if (input.images && Object.keys(input.images).length > 0) {
+		provider.generateImages = async (model, context, options) => {
+			const implementation = input.images?.[model.api];
+			if (!implementation) {
+				return imageErrorResult(
+					model,
+					new ModelsError(
+						"provider",
+						`Provider ${input.id} has no image generation implementation for "${model.api}"`,
+					),
+				);
+			}
+			return implementation.generateImages(model, context, options);
+		};
+	}
+	if (input.classifiers && Object.keys(input.classifiers).length > 0) {
+		provider.classify = async (model, context, options) => {
+			const implementation = input.classifiers?.[model.api];
+			if (!implementation) {
+				return classifierErrorResult(
+					model,
+					new ModelsError("provider", `Provider ${input.id} has no classifier implementation for "${model.api}"`),
+				);
+			}
+			return implementation.classify(model, context, options);
 		};
 	}
 

@@ -65,7 +65,7 @@ describe("computer TUI rendering", () => {
 		initTheme("dark");
 	});
 
-	function render(component: { render(width: number): string[] } | undefined): string {
+	function render(component: { render(width: number): readonly string[] } | undefined): string {
 		return stripAnsi(component?.render(120).join("\n") ?? "")
 			.replace(/[ \t]+/g, " ")
 			.trim();

@@ -97,6 +97,39 @@
 				"./packages/durable/src/*.ts",
 				"./packages/durable/src/*/index.ts",
 				"./packages/durable/src/*"
+			],
+			"@earendil-works/pi-schema": [
+				"./packages/schema/src/index.ts"
+			],
+			"@earendil-works/pi-schema/formats": [
+				"./packages/schema/src/formats/index.ts"
+			],
+			"@earendil-works/pi-schema/*": [
+				"./packages/schema/src/*.ts"
+			],
+			"@earendil-works/pi-mcp": [
+				"./packages/mcp/src/index.ts"
+			],
+			"@earendil-works/pi-mcp/config-schema": [
+				"./packages/mcp/src/config-schema.ts"
+			],
+			"@earendil-works/pi-mcp/oauth": [
+				"./packages/mcp/src/oauth/index.ts"
+			],
+			"@earendil-works/pi-mcp/testing": [
+				"./packages/mcp/src/testing/index.ts"
+			],
+			"@earendil-works/pi-mcp/*": [
+				"./packages/mcp/src/*.ts"
+			],
+			"@earendil-works/pi-codemode": [
+				"./packages/codemode/src/index.ts"
+			],
+			"@earendil-works/pi-codemode/worker": [
+				"./packages/codemode/src/runtime/worker.ts"
+			],
+			"@earendil-works/pi-codemode/*": [
+				"./packages/codemode/src/*.ts"
 			]
 		}
 	},

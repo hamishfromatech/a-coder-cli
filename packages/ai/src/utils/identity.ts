@@ -11,14 +11,28 @@ import type {
 import type {
 	Models,
 	ModelsApiStreamOptions,
+	ModelsClassifierOptions,
 	ModelsDeferredCancelOptions,
 	ModelsDeferredFetchOptions,
+	ModelsImagesOptions,
 	ModelsRefreshOptions,
 	ModelsSimpleStreamOptions,
 	MutableModels,
 	Provider,
 } from "../models.ts";
-import type { Api, AssistantMessage, DeferredHandle, Model } from "../types.ts";
+import type {
+	Api,
+	AssistantMessage,
+	ClassifierApi,
+	ClassifierContext,
+	ClassifierModel,
+	DeferredHandle,
+	ImageApi,
+	ImageModel,
+	ImagesContext,
+	Model,
+	ModelType,
+} from "../types.ts";
 import { PI_AI_VERSION } from "./version.ts";
 
 /**
@@ -184,6 +198,15 @@ export function withClientIdentity(models: Models, identity: ClientIdentity): Mo
 		refresh: (options?: ModelsRefreshOptions) => models.refresh(options),
 		checkAuth: (providerId: string, options?: AuthOperationOptions) => models.checkAuth(providerId, options),
 		getAvailable: (providerId?: string, options?: AuthOperationOptions) => models.getAvailable(providerId, options),
+		getModelsOfType: <TType extends ModelType>(type: TType, provider?: string) =>
+			models.getModelsOfType(type, provider),
+		getModelOfType: <TType extends ModelType>(type: TType, provider: string, id: string) =>
+			models.getModelOfType(type, provider, id),
+		getAllModels: (provider?: string) => models.getAllModels(provider),
+		getAvailableOfType: <TType extends ModelType>(type: TType, providerId?: string, options?: AuthOperationOptions) =>
+			models.getAvailableOfType(type, providerId, options),
+		getAllAvailable: (providerId?: string, options?: AuthOperationOptions) =>
+			models.getAllAvailable(providerId, options),
 		getAuth: ((providerOrModel: string | Model<Api>, overrides?: AuthResolutionOverrides) =>
 			typeof providerOrModel === "string"
 				? models.getAuth(providerOrModel, overrides)
@@ -217,6 +240,13 @@ export function withClientIdentity(models: Models, identity: ClientIdentity): Mo
 			models.fetchDeferred(model, handle, withIdentity(options)),
 		cancelDeferred: (model: Model<Api>, handle: DeferredHandle, options?: ModelsDeferredCancelOptions) =>
 			models.cancelDeferred(model, handle, withIdentity(options)),
+		classify: (
+			model: ClassifierModel<ClassifierApi>,
+			context: ClassifierContext,
+			options?: ModelsClassifierOptions,
+		) => models.classify(model, context, withIdentity(options)),
+		generateImages: (model: ImageModel<ImageApi>, context: ImagesContext, options?: ModelsImagesOptions) =>
+			models.generateImages(model, context, withIdentity(options)),
 	};
 
 	if (!("setProvider" in models)) return wrapped;

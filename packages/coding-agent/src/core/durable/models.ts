@@ -9,19 +9,39 @@
  */
 
 import type {
+	AnyModel,
 	Api,
+	AssistantImages,
 	AssistantMessage,
 	AssistantMessageEventStream,
+	AuthOperationOptions,
+	ClassifierApi,
+	ClassifierContext,
+	ClassifierModel,
+	ClassifierResult,
 	Context,
+	ImageApi,
+	ImageModel,
+	ImagesContext,
 	Model,
 	Models,
 	ModelsApiStreamOptions,
+	ModelsClassifierOptions,
 	ModelsDeferredCancelOptions,
 	ModelsDeferredFetchOptions,
+	ModelsImagesOptions,
 	ModelsSimpleStreamOptions,
+	ModelType,
+	ModelTypeMap,
 	Provider,
 } from "@earendil-works/pi-ai";
-import { createAssistantMessageEventStream, toRequestContext } from "@earendil-works/pi-ai";
+import {
+	classifierErrorResult,
+	createAssistantMessageEventStream,
+	imageErrorResult,
+	isModelType,
+	toRequestContext,
+} from "@earendil-works/pi-ai";
 import { failedAssistantStream, type ModelRegistry } from "../model-registry.ts";
 
 /**
@@ -72,6 +92,20 @@ class RegistryModels implements Models {
 		return this.registry.find(provider, id);
 	}
 
+	getAllModels(provider?: string): readonly AnyModel[] {
+		return this.getModels(provider);
+	}
+
+	getModelsOfType<TType extends ModelType>(type: TType, provider?: string): readonly ModelTypeMap[TType][] {
+		return (this.getModels(provider) as readonly AnyModel[]).filter((model): model is ModelTypeMap[TType] =>
+			isModelType(model, type),
+		);
+	}
+
+	getModelOfType<TType extends ModelType>(type: TType, provider: string, id: string): ModelTypeMap[TType] | undefined {
+		return this.getModelsOfType(type, provider).find((model) => model.id === id);
+	}
+
 	async refresh(): Promise<{ aborted: boolean; errors: ReadonlyMap<string, Error> }> {
 		const errors = new Map<string, Error>();
 		try {
@@ -94,6 +128,19 @@ class RegistryModels implements Models {
 	async getAvailable(providerId?: string): Promise<readonly Model<Api>[]> {
 		const models = this.registry.getAvailable();
 		return providerId === undefined ? models : models.filter((model) => model.provider === providerId);
+	}
+
+	async getAvailableOfType<TType extends ModelType>(
+		type: TType,
+		providerId?: string,
+		_options?: AuthOperationOptions,
+	): Promise<readonly ModelTypeMap[TType][]> {
+		const available = await this.getAvailable(providerId);
+		return available.filter((model) => isModelType(model, type)) as readonly ModelTypeMap[TType][];
+	}
+
+	async getAllAvailable(providerId?: string, _options?: AuthOperationOptions): Promise<readonly AnyModel[]> {
+		return this.getAvailable(providerId);
 	}
 
 	async getAuth(): Promise<undefined> {
@@ -163,5 +210,29 @@ class RegistryModels implements Models {
 
 	async cancelDeferred(_model: Model<Api>, _handle: unknown, _options?: ModelsDeferredCancelOptions): Promise<void> {
 		throw new Error("Deferred responses are not supported by the engine model registry.");
+	}
+
+	async classify(
+		model: ClassifierModel<ClassifierApi>,
+		_context: ClassifierContext,
+		options?: ModelsClassifierOptions,
+	): Promise<ClassifierResult> {
+		return classifierErrorResult(
+			model,
+			new Error("Classification is not supported by the engine model registry."),
+			options?.signal?.aborted,
+		);
+	}
+
+	async generateImages(
+		model: ImageModel<ImageApi>,
+		_context: ImagesContext,
+		options?: ModelsImagesOptions,
+	): Promise<AssistantImages> {
+		return imageErrorResult(
+			model,
+			new Error("Image generation is not supported by the engine model registry."),
+			options?.signal?.aborted,
+		);
 	}
 }

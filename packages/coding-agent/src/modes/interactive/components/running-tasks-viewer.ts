@@ -346,7 +346,7 @@ export class RunningTasksViewerComponent extends Container {
 		else this.renderView();
 	}
 
-	render(width: number): string[] {
+	render(width: number): readonly string[] {
 		const nextWidth = Math.max(20, width);
 		// The body is built before the first render (constructor), when the
 		// terminal width is not known yet. Reflow it when the real width arrives
