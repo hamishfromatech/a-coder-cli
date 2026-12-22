@@ -119,6 +119,17 @@ export interface RetrySettings {
 	provider?: ProviderRetrySettings;
 }
 
+export interface NoticesSettings {
+	/** Show a notice when a response re-bills a significant part of the prompt cache. Default: false. */
+	cacheMisses?: boolean;
+	/** Show the cost of cache warming requests. Default: false. */
+	cacheWarming?: boolean;
+	/** Show the cost of compactions and branch summaries. Default: false. */
+	compactionCosts?: boolean;
+	/** Show a notice when a provider drops reasoning items from a request. Default: false. */
+	reasoningDrops?: boolean;
+}
+
 export type TuiMode = RendererTuiMode;
 export type FullscreenExitOutput = "transcript" | "resume-hint";
 
@@ -443,7 +454,9 @@ export interface Settings {
 	branchSummary?: BranchSummarySettings;
 	retry?: RetrySettings;
 	hideThinkingBlock?: boolean;
-	showCacheMissNotices?: boolean; // default: false - show cache cost and provider recovery notices
+	/** @deprecated Legacy alias migrated to `notices.cacheMisses`. */
+	showCacheMissNotices?: boolean;
+	notices?: NoticesSettings;
 	diffusionVisuals?: boolean; // default: true - stream Inception/Mercury diffusion refinement steps in place
 	externalEditor?: string; // Command for Ctrl+G external editor; takes precedence over VISUAL/EDITOR
 	statusLine?: string; // Shell command whose first stdout line renders as an extra footer row (JSON context on stdin)
@@ -1612,7 +1625,19 @@ export class SettingsManager {
 	}
 
 	getShowCacheMissNotices(): boolean {
-		return this.settings.showCacheMissNotices ?? false;
+		return this.settings.notices?.cacheMisses ?? this.settings.showCacheMissNotices ?? false;
+	}
+
+	getNoticeCacheWarming(): boolean {
+		return this.settings.notices?.cacheWarming ?? false;
+	}
+
+	getNoticeCompactionCosts(): boolean {
+		return this.settings.notices?.compactionCosts ?? false;
+	}
+
+	getNoticeReasoningDrops(): boolean {
+		return this.settings.notices?.reasoningDrops ?? false;
 	}
 
 	getDiffusionVisuals(): boolean {
@@ -1647,8 +1672,9 @@ export class SettingsManager {
 	}
 
 	setShowCacheMissNotices(show: boolean): void {
-		this.globalSettings.showCacheMissNotices = show;
-		this.markModified("showCacheMissNotices");
+		this.globalSettings.notices = { ...this.globalSettings.notices, cacheMisses: show };
+		delete this.globalSettings.showCacheMissNotices;
+		this.markModified("notices");
 		this.save();
 	}
 
