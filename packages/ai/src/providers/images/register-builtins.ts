@@ -1,5 +1,5 @@
 import type { generateImages as generateImagesOpenRouterFunction } from "../../api/openrouter-images.ts";
-import { registerImageApiProvider } from "../../images-api-registry.ts";
+import { registerImagesApiProvider } from "../../images-api-registry.ts";
 import type { AssistantImages, ImageModel, ImagesContext, ImagesFunction, ImagesOptions } from "../../types.ts";
 
 interface OpenRouterImagesProviderModule {
@@ -41,7 +41,7 @@ export const generateImagesOpenRouter: ImagesFunction<"openrouter-images", Image
 };
 
 export function registerBuiltInImageApiProviders(): void {
-	registerImageApiProvider({
+	registerImagesApiProvider({
 		api: "openrouter-images",
 		generateImages: generateImagesOpenRouter,
 	});

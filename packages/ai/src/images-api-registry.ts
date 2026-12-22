@@ -35,7 +35,7 @@ function wrapGenerateImages<TApi extends ImageApi, TOptions extends ImagesOption
 	};
 }
 
-export function registerImageApiProvider<TApi extends ImageApi, TOptions extends ImagesOptions>(
+export function registerImagesApiProvider<TApi extends ImageApi, TOptions extends ImagesOptions>(
 	provider: ImageApiProvider<TApi, TOptions>,
 	sourceId?: string,
 ): void {
@@ -48,6 +48,6 @@ export function registerImageApiProvider<TApi extends ImageApi, TOptions extends
 	});
 }
 
-export function getImageApiProvider(api: ImageApi): ImageApiProviderInternal | undefined {
+export function getImagesApiProvider(api: ImageApi): ImageApiProviderInternal | undefined {
 	return imagesApiProviderRegistry.get(api)?.provider;
 }

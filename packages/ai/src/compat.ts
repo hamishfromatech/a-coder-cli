@@ -20,6 +20,7 @@ export * from "./api/openai-codex-responses.lazy.ts";
 export * from "./api/openai-completions.lazy.ts";
 export * from "./api/openai-responses.lazy.ts";
 export * from "./api/pi-messages.lazy.ts";
+export * from "./classifier-api-registry.ts";
 export * from "./decisions.ts";
 export * from "./decisions-api-registry.ts";
 export * from "./env-api-keys.ts";

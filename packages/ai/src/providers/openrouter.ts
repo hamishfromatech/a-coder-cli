@@ -8,6 +8,8 @@ import { createProvider, type Provider } from "../models.ts";
 import type { Model, ThinkingLevel, ThinkingLevelMap } from "../types.ts";
 import { OPENROUTER_MODELS } from "./openrouter.models.ts";
 
+export { personalizeOpenRouterCatalog } from "./openrouter-user-models.ts";
+
 interface OpenRouterReasoningMetadata {
 	mandatory?: boolean;
 	default_enabled?: boolean;

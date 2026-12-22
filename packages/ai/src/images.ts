@@ -1,10 +1,10 @@
 import "./providers/images/register-builtins.ts";
 
-import { getImageApiProvider } from "./images-api-registry.ts";
+import { getImagesApiProvider } from "./images-api-registry.ts";
 import type { AssistantImages, ImageApi, ImageModel, ImagesContext, ProviderImagesOptions } from "./types.ts";
 
 function resolveImageApiProvider(api: ImageApi) {
-	const provider = getImageApiProvider(api);
+	const provider = getImagesApiProvider(api);
 	if (!provider) {
 		throw new Error(`No API provider registered for api: ${api}`);
 	}

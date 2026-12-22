@@ -84,6 +84,8 @@ export interface RefreshModelsContext {
 	force?: boolean;
 	/** Always present, including when the public refresh caller omits its optional signal. */
 	signal: AbortSignal;
+	/** Provider's configured base URL, when the refresh is scoped to a configured endpoint. */
+	baseUrl?: string;
 }
 
 export interface ModelsRefreshOptions {
@@ -137,6 +139,16 @@ export interface Provider<TApi extends Api = Api> {
 
 	readonly baseUrl?: string;
 	readonly headers?: ProviderHeaders;
+
+	/** Whether `refreshModels()` requires a credential or just a configured provider. */
+	readonly refreshModelsAuth?: "credential" | "configured";
+
+	/** Chat APIs this provider implements, when known. */
+	readonly chatApis?: readonly Api[];
+	/** Image-generation APIs this provider implements, when known. */
+	readonly imageApis?: readonly ImageApi[];
+	/** Classifier APIs this provider implements, when known. */
+	readonly classifierApis?: readonly ClassifierApi[];
 
 	/**
 	 * Required: at least one of `apiKey`/`oauth`. Every provider has auth
@@ -1035,11 +1047,22 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 		return run(streams);
 	};
 
+	const chatApis = single
+		? undefined
+		: (Object.keys(byApi ?? {}).filter((api) => byApi?.[api] !== undefined) as Api[]);
+	const imageApis = Object.keys(input.images ?? {}).filter((api) => input.images?.[api] !== undefined) as ImageApi[];
+	const classifierApis = Object.keys(input.classifiers ?? {}).filter(
+		(api) => input.classifiers?.[api] !== undefined,
+	) as ClassifierApi[];
+
 	const provider: Provider<TApi> = {
 		id: input.id,
 		name: input.name ?? input.id,
 		baseUrl: input.baseUrl,
 		headers: input.headers,
+		...(chatApis && chatApis.length > 0 ? { chatApis } : {}),
+		...(imageApis.length > 0 ? { imageApis } : {}),
+		...(classifierApis.length > 0 ? { classifierApis } : {}),
 		auth: input.auth,
 		getModels: currentModels,
 		refreshModels: fetchModels
