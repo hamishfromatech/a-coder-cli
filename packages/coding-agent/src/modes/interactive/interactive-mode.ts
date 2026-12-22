@@ -30,6 +30,7 @@ import type {
 	MarkdownTheme,
 	OverlayHandle,
 	OverlayOptions,
+	ProgramResumeCommand,
 	SlashCommand,
 	Terminal,
 } from "@earendil-works/pi-tui";
@@ -133,6 +134,7 @@ import {
 import { type SessionEntry, SessionManager, sessionEntryToContextMessages } from "../../core/session-manager.ts";
 import type { FullscreenExitOutput, TuiMode } from "../../core/settings-manager.ts";
 import { stripAnsi } from "../../utils/ansi.ts";
+import { ProgramResumeReporter } from "./program-resume-reporter.ts";
 import { createInteractiveTui, createInteractiveTuiReference } from "./tui-renderer.ts";
 
 export { createInteractiveTui, createInteractiveTuiReference } from "./tui-renderer.ts";
@@ -374,8 +376,8 @@ function quoteIfNeeded(value: string): string {
 	return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-export function formatResumeCommand(sessionManager: SessionManager): string | undefined {
-	if (!process.stdout.isTTY) return undefined;
+/** Arguments that open the session in a new process, or undefined while the session has no file to open. */
+function getResumeArgs(sessionManager: SessionManager): string[] | undefined {
 	if (!sessionManager.isPersisted()) return undefined;
 
 	const sessionFile = sessionManager.getSessionFile();
@@ -383,10 +385,36 @@ export function formatResumeCommand(sessionManager: SessionManager): string | un
 
 	const args = [APP_NAME];
 	if (!sessionManager.usesDefaultSessionDir()) {
-		args.push("--session-dir", quoteIfNeeded(sessionManager.getSessionDir()));
+		args.push("--session-dir", sessionManager.getSessionDir());
 	}
-	args.push("--session", sessionManager.getSessionId());
-	return args.join(" ");
+	// An ID only finds files in the session directory; a file opened from elsewhere is resumed by its path.
+	const inSessionDir = path.resolve(path.dirname(sessionFile)) === path.resolve(sessionManager.getSessionDir());
+	args.push("--session", inSessionDir ? sessionManager.getSessionId() : sessionFile);
+	return args;
+}
+
+/** The resume command as shell text for the user to copy. */
+export function formatResumeCommand(sessionManager: SessionManager): string | undefined {
+	if (!process.stdout.isTTY) return undefined;
+	return getResumeArgs(sessionManager)?.map(quoteIfNeeded).join(" ");
+}
+
+/**
+ * The command a terminal runs to bring this session back (OSC 7577): the command printed on exit plus the
+ * restriction and resource flags pi was started with, run in the session's directory. Undefined, so the terminal
+ * clears it, when there is no session file, or when flags were typed in another directory than the session's:
+ * a relative path in them would point elsewhere, and a session without its restrictions must not come back.
+ */
+export function getProgramResumeCommand(
+	sessionManager: SessionManager,
+	resumeFlags: readonly string[],
+): ProgramResumeCommand | undefined {
+	const argv = getResumeArgs(sessionManager);
+	if (!argv) return undefined;
+	const cwd = sessionManager.getCwd();
+	// pi never changes its working directory, so it is still the one the flags were typed in.
+	if (resumeFlags.length > 0 && path.resolve(cwd) !== path.resolve(process.cwd())) return undefined;
+	return { argv: [...argv, ...resumeFlags], cwd };
 }
 
 function hasDefaultModelProvider(providerId: string): providerId is keyof typeof defaultModelPerProvider {
@@ -443,12 +471,20 @@ export interface InteractiveModeOptions {
 	tuiMode?: TuiMode;
 	/** Terminal implementation. Defaults to the current process terminal. */
 	terminal?: Terminal;
+	/**
+	 * Token the terminal set in `OSC7577_TOKEN`, taken out of the environment before any child process starts.
+	 * When set, pi tells the terminal how to resume the session after the terminal restarts.
+	 */
+	programResumeToken?: string;
+	/** Restriction and resource flags as typed (`Args.resumeFlags`), repeated in the OSC 7577 resume command. */
+	programResumeFlags?: readonly string[];
 }
 
 export class InteractiveMode {
 	private runtimeHost: AgentSessionRuntime;
 	private renderer: TuiMainScreen | TuiAltScreen;
 	private ui: TUI;
+	private programResume: ProgramResumeReporter | undefined;
 	private mainScreenRenderState: TuiMainScreenRenderState | undefined;
 	private loadedResourcesContainer: Container;
 	private chatContainer: Container;
@@ -947,6 +983,13 @@ export class InteractiveMode {
 		});
 		// Stable reference for components while InteractiveMode replaces the active renderer.
 		this.ui = createInteractiveTuiReference(() => this.renderer as TUI);
+		if (options.programResumeToken) {
+			this.programResume = new ProgramResumeReporter(
+				options.programResumeToken,
+				() => this.ui.terminal,
+				() => getProgramResumeCommand(this.sessionManager, options.programResumeFlags ?? []),
+			);
+		}
 		// Notices auto-expire after a few seconds; re-render when they do.
 		this.notices.onExpire = () => this.ui.requestRender();
 		this.officeTui = new OfficeTui(runtimeHost, (text) => this.printOfficeText(text));
@@ -1470,6 +1513,7 @@ export class InteractiveMode {
 
 		// Start the UI before initializing extensions so session_start handlers can use interactive dialogs
 		this.ui.start();
+		this.programResume?.report();
 		this.cronTui.start();
 		this.isInitialized = true;
 
@@ -2433,6 +2477,7 @@ export class InteractiveMode {
 	private async rebindCurrentSession(options: { renderBeforeBind?: boolean } = {}): Promise<void> {
 		this.unsubscribe?.();
 		this.unsubscribe = undefined;
+		this.programResume?.report();
 		this.applyRuntimeSettings();
 		if (options.renderBeforeBind) {
 			this.renderCurrentSessionState();
@@ -3797,6 +3842,9 @@ export class InteractiveMode {
 		}
 
 		this.footer.invalidate();
+		// The session file, and with it the resume command, appears when the first prompt is written, which
+		// happens after its message_end reaches listeners. The reply's message_start or the run's end sees it.
+		if (event.type === "message_start" || event.type === "agent_end") this.programResume?.reportIfNone();
 
 		switch (event.type) {
 			case "agent_start":
@@ -4628,6 +4676,8 @@ export class InteractiveMode {
 		// This prevents escape sequences from leaking to the parent shell over slow SSH.
 		this.themeController.disableAutoSync();
 		await this.ui.terminal.drainInput(1000);
+		// The user ended pi, so the terminal must not bring it back. Signal shutdowns above keep the command.
+		this.programResume?.clear();
 
 		this.stop();
 		await this.runtimeHost.dispose();
@@ -4761,6 +4811,7 @@ export class InteractiveMode {
 			clearInterval(suspendKeepAlive);
 			process.removeListener("SIGINT", ignoreSigint);
 			this.ui.start();
+			this.programResume?.reportAgain();
 			this.ui.requestRender(true);
 		});
 
