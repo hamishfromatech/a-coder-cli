@@ -254,6 +254,7 @@ async function runLoop(
 			newMessages.push(message);
 
 			if (message.stopReason === "error" || message.stopReason === "aborted") {
+				await config.finishTurn?.({ message, toolResults: [], context: currentContext, newMessages }, signal);
 				await emit({ type: "turn_end", message, toolResults: [], usage: message.usage });
 				await emit({ type: "agent_end", messages: newMessages });
 				return;
@@ -281,7 +282,19 @@ async function runLoop(
 				}
 			}
 
+			const finishDecision = await config.finishTurn?.(
+				{ message, toolResults, context: currentContext, newMessages },
+				signal,
+			);
 			await emit({ type: "turn_end", message, toolResults, usage: message.usage });
+
+			if (finishDecision?.action === "end") {
+				await emit({ type: "agent_end", messages: newMessages });
+				return;
+			}
+			if (finishDecision?.action === "continue") {
+				hasMoreToolCalls = true;
+			}
 
 			// Output-cap recovery: when a tool-less turn was cut off by the model's
 			// max output tokens, commit the truncated output and inject a bounded
