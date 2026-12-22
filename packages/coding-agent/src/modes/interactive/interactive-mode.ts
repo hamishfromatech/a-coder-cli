@@ -387,9 +387,7 @@ function getResumeArgs(sessionManager: SessionManager): string[] | undefined {
 	if (!sessionManager.usesDefaultSessionDir()) {
 		args.push("--session-dir", sessionManager.getSessionDir());
 	}
-	// An ID only finds files in the session directory; a file opened from elsewhere is resumed by its path.
-	const inSessionDir = path.resolve(path.dirname(sessionFile)) === path.resolve(sessionManager.getSessionDir());
-	args.push("--session", inSessionDir ? sessionManager.getSessionId() : sessionFile);
+	args.push("--session", sessionManager.getSessionId());
 	return args;
 }
 
