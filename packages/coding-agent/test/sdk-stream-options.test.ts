@@ -105,7 +105,8 @@ describe("createAgentSession stream options", () => {
 		});
 
 		try {
-			await session.agent.streamFn(model, { messages: [] }, requestOptions);
+			const stream = await session.agent.streamFn(model, { messages: [] }, requestOptions);
+			await stream.result();
 			return capturedOptions;
 		} finally {
 			session.dispose();

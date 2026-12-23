@@ -354,6 +354,20 @@ export class AuthStorage {
 		this.runtimeOverrides.delete(provider);
 	}
 
+	/**
+	 * Read a runtime API key override (not persisted), if one is set.
+	 */
+	getRuntimeApiKey(provider: string): string | undefined {
+		return this.runtimeOverrides.get(provider);
+	}
+
+	/**
+	 * List providers that have a runtime API key override.
+	 */
+	listRuntimeApiKeys(): string[] {
+		return [...this.runtimeOverrides.keys()];
+	}
+
 	private recordError(error: unknown): void {
 		const normalizedError = error instanceof Error ? error : new Error(String(error));
 		this.errors.push(normalizedError);

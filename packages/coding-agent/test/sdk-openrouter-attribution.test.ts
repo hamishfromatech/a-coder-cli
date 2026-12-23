@@ -98,21 +98,18 @@ describe("createAgentSession provider attribution headers", () => {
 		const authStorage = AuthStorage.create(join(agentDir, "auth.json"));
 		authStorage.setRuntimeApiKey(model.provider, "test-api-key");
 		const modelRegistry = ModelRegistry.create(authStorage, join(agentDir, "models.json"));
-		const registeredProviders = ["capture-provider"];
 		let capturedOptions: SimpleStreamOptions | undefined;
 
-		modelRegistry.registerProvider("capture-provider", {
-			api: "openai-completions",
+		// Register the capture stub on the model's own provider so the model runtime composes it
+		// (the runtime prefers the provider's streamSimple over the legacy global api override).
+		modelRegistry.registerProvider(model.provider, {
+			api: model.api,
 			streamSimple: (_model, _context, providerOptions) => {
 				capturedOptions = providerOptions;
 				return createDoneStream();
 			},
+			...(options.providerHeaders ? { headers: options.providerHeaders } : {}),
 		});
-
-		if (options.providerHeaders) {
-			modelRegistry.registerProvider(model.provider, { headers: options.providerHeaders });
-			registeredProviders.push(model.provider);
-		}
 
 		const sessionManager = SessionManager.inMemory(cwd);
 		if (options.sessionId) {
@@ -130,7 +127,7 @@ describe("createAgentSession provider attribution headers", () => {
 		});
 
 		try {
-			await session.agent.streamFn(
+			const stream = await session.agent.streamFn(
 				model,
 				{ messages: [] },
 				{
@@ -138,12 +135,11 @@ describe("createAgentSession provider attribution headers", () => {
 					...(options.requestHeaders ? { headers: options.requestHeaders } : {}),
 				},
 			);
+			await stream.result();
 			return capturedOptions?.headers;
 		} finally {
 			session.dispose();
-			for (const provider of registeredProviders.reverse()) {
-				modelRegistry.unregisterProvider(provider);
-			}
+			modelRegistry.unregisterProvider(model.provider);
 		}
 	}
 

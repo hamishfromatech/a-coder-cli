@@ -323,11 +323,6 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		},
 		convertToLlm: convertToLlmWithBlockImages,
 		streamFn: async (model, context, options) => {
-			const auth = await modelRegistry.getApiKeyAndHeaders(model);
-			if (!auth.ok) {
-				throw new Error(auth.error);
-			}
-			const env = auth.env || options?.env ? { ...(auth.env ?? {}), ...(options?.env ?? {}) } : undefined;
 			const providerRetrySettings = settingsManager.getProviderRetrySettings();
 			const httpIdleTimeoutMs = settingsManager.getHttpIdleTimeoutMs();
 			// SDKs treat timeout=0 as 0ms (immediate timeout), not "no timeout".
@@ -336,14 +331,38 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 			const timeoutMs = options?.timeoutMs ?? providerRetrySettings.timeoutMs ?? effectiveTimeoutMs;
 			const websocketConnectTimeoutMs =
 				options?.websocketConnectTimeoutMs ?? settingsManager.getWebSocketConnectTimeoutMs();
-			return streamSimple(model, context, {
+			const requestOptions = {
 				...options,
-				apiKey: auth.apiKey,
-				env,
 				timeoutMs,
 				websocketConnectTimeoutMs,
 				maxRetries: options?.maxRetries ?? providerRetrySettings.maxRetries,
 				maxRetryDelayMs: options?.maxRetryDelayMs ?? providerRetrySettings.maxRetryDelayMs,
+			};
+			// Route through the model runtime when it knows the provider: it resolves auth
+			// (including OAuth refresh) and applies configured/extension provider headers.
+			if (modelRuntime.getProvider(model.provider)) {
+				return modelRuntime.streamSimple(model, context, {
+					...requestOptions,
+					// Attribution defaults sit below the provider/auth headers and the request's own headers.
+					transformHeaders: (headers) =>
+						mergeProviderAttributionHeaders(
+							model,
+							settingsManager,
+							options?.sessionId,
+							headers,
+							options?.headers,
+						) ?? {},
+				});
+			}
+			const auth = await modelRegistry.getApiKeyAndHeaders(model);
+			if (!auth.ok) {
+				throw new Error(auth.error);
+			}
+			const env = auth.env || options?.env ? { ...(auth.env ?? {}), ...(options?.env ?? {}) } : undefined;
+			return streamSimple(model, context, {
+				...requestOptions,
+				apiKey: auth.apiKey,
+				env,
 				headers: mergeProviderAttributionHeaders(
 					model,
 					settingsManager,
