@@ -1576,6 +1576,13 @@ export class AgentSession {
 		return outcome;
 	}
 
+	/** Resolve a model by provider/id, preferring the runtime's catalog when it knows the provider. */
+	private _findModel(provider: string, modelId: string): Model<any> | undefined {
+		const runtime = this._modelRuntime;
+		const runtimeModel = runtime?.getProvider(provider) ? runtime.getModel(provider, modelId) : undefined;
+		return runtimeModel ?? this._modelRegistry.find(provider, modelId);
+	}
+
 	/** Whether the model's provider has working credentials; the runtime snapshot answers when it knows the provider. */
 	private _hasConfiguredAuth(model: Model<any>): boolean {
 		const runtime = this._modelRuntime;
@@ -3723,7 +3730,7 @@ export class AgentSession {
 	}
 
 	bindTurnModel(provider: string, modelId: string): () => void {
-		const next = this._modelRegistry.find(provider, modelId);
+		const next = this._findModel(provider, modelId);
 		if (!next || !this._hasConfiguredAuth(next)) return () => {};
 		const previous = this.agent.state.model;
 		this.agent.state.model = next;
@@ -4669,7 +4676,7 @@ export class AgentSession {
 			return;
 		}
 
-		const refreshedModel = this._modelRegistry.find(currentModel.provider, currentModel.id);
+		const refreshedModel = this._findModel(currentModel.provider, currentModel.id);
 		if (!refreshedModel || refreshedModel === currentModel) {
 			return;
 		}
@@ -5688,7 +5695,10 @@ export class AgentSession {
 	async getCloudUsage(
 		options: { range?: OllamaCloudUsageRange; groupByModel?: boolean; signal?: AbortSignal } = {},
 	): Promise<{ usage: OllamaCloudUsageResponse; balance?: OllamaCloudBalanceResponse }> {
-		const apiKey = await this._modelRegistry.getApiKeyForProvider("ollama-cloud");
+		const runtime = this._modelRuntime;
+		const apiKey = runtime?.getProvider("ollama-cloud")
+			? (await runtime.getAuth("ollama-cloud"))?.auth.apiKey
+			: await this._modelRegistry.getApiKeyForProvider("ollama-cloud");
 		if (!apiKey) {
 			throw new Error("Ollama Cloud is not signed in. Run /login ollama-cloud or set OLLAMA_API_KEY.");
 		}
