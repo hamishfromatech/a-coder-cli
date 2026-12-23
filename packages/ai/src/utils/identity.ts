@@ -68,6 +68,13 @@ export interface ClientIdentity {
 	attribution?: ClientAttribution | null;
 	/** Version in the detailed `User-Agent`. Default: the pi-ai version. */
 	version?: string;
+	/**
+	 * Trailing product token of `"detailed"` and `"short"` `User-Agent` values in first-party requests (pi.dev and its
+	 * subdomains, such as Radius) and of `formatUserAgent()`: one token without spaces, optionally with a version
+	 * (`my-app`, `my-app/1.2`). Second- and third-party requests never carry it. An empty string appends none.
+	 * Default: `"pi-ai"`.
+	 */
+	client?: string;
 }
 
 /** The provider and endpoint a request goes to. */
@@ -88,6 +95,7 @@ export function mergeClientIdentity(...sources: (ClientIdentity | undefined)[]):
 		if (source.userAgent !== undefined) merged.userAgent = source.userAgent;
 		if (source.attribution !== undefined) merged.attribution = source.attribution;
 		if (source.version !== undefined) merged.version = source.version;
+		if (source.client !== undefined) merged.client = source.client;
 	}
 	return merged;
 }
@@ -105,14 +113,34 @@ function runtimeDescription(): string | undefined {
 	return undefined;
 }
 
-/** The `User-Agent` value of an identity. */
+const DEFAULT_CLIENT = "pi-ai";
+
+/** The `User-Agent` value of an identity, with its client token, for an app's own requests to pi.dev. */
 export function formatUserAgent(identity?: ClientIdentity): string {
+	return formatUserAgentWithClient(identity, identity?.client ?? DEFAULT_CLIENT);
+}
+
+function formatUserAgentWithClient(identity: ClientIdentity | undefined, client: string): string {
 	const mode = identity?.userAgent ?? "detailed";
 	if (typeof mode === "object") return mode.custom;
-	if (mode === "short") return "pi";
+	const suffix = client === "" ? "" : ` ${client}`;
+	if (mode === "short") return `pi${suffix}`;
 	const product = `pi/${getClientVersion(identity)}`;
 	const runtime = runtimeDescription();
-	return runtime ? `${product} (${process.platform}; ${runtime}; ${process.arch})` : `${product} (browser)`;
+	const base = runtime ? `${product} (${process.platform}; ${runtime}; ${process.arch})` : `${product} (browser)`;
+	return `${base}${suffix}`;
+}
+
+const FIRST_PARTY_HOST = "pi.dev";
+
+/** Whether a request goes to pi's own services: pi.dev and its subdomains, such as Radius. */
+function isFirstParty(target: ClientIdentityTarget): boolean {
+	try {
+		const host = new URL(target.baseUrl).hostname;
+		return host === FIRST_PARTY_HOST || host.endsWith(`.${FIRST_PARTY_HOST}`);
+	} catch {
+		return false;
+	}
 }
 
 function matchesHost(baseUrl: string, expectedHost: string): boolean {
@@ -173,7 +201,10 @@ export function getOpenCodeSessionHeaders(
  * provider, and request headers, so configured headers override them and `null` request headers remove them.
  */
 export function getIdentityHeaders(target: ClientIdentityTarget, identity?: ClientIdentity): Record<string, string> {
-	return { "User-Agent": formatUserAgent(identity), ...getAttributionHeaders(target, identity) };
+	// Only pi's own services learn which app built on pi-ai sent a request; second and third parties get pi's version
+	// and platform alone.
+	const client = isFirstParty(target) ? (identity?.client ?? DEFAULT_CLIENT) : "";
+	return { "User-Agent": formatUserAgentWithClient(identity, client), ...getAttributionHeaders(target, identity) };
 }
 
 /**

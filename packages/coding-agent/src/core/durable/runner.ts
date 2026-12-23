@@ -98,9 +98,9 @@ async function openHarness(options: DurableRunOptions): Promise<{ harness: Harne
 			models,
 			registry,
 			env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? options.cwd }),
-			onReport: (error, info) => {
+			onReport: (report) => {
 				// Unattended runs have no UI; surface faults on the run log only.
-				console.error(`[durable:${info.type}]`, error);
+				console.error(`[durable:${report.kind}]`, report.error);
 			},
 		},
 		context,

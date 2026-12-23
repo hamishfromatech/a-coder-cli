@@ -15,6 +15,7 @@ import type {
 	ProviderAuth,
 } from "./auth/types.ts";
 import { InMemoryModelsStore, type ModelsStore, type ModelsStoreEntry } from "./models-store.ts";
+import { observeModelRequest } from "./telemetry.ts";
 import type {
 	AnyModel,
 	Api,
@@ -55,6 +56,7 @@ import {
 	assertClassifierModel,
 	assertImageModel,
 	classifierErrorResult,
+	getModelType,
 	imageErrorResult,
 	isModelType,
 } from "./utils/model-operations.ts";
@@ -133,6 +135,13 @@ export type ModelsImagesOptions = ImagesOptions & ModelsRequestTransforms;
  * collection providers are held as `Provider<Api>`.
  */
 type ProviderModel<TApi extends Api> = Model<TApi> | ImageModel<ImageApi> | ClassifierModel<ClassifierApi>;
+
+const KNOWN_MODEL_TYPES: Record<ModelType, true> = { chat: true, image: true, classifier: true };
+
+/** Models from stores and remote sources may have types that only newer versions know. */
+function hasKnownModelType(model: AnyModel): boolean {
+	return Object.hasOwn(KNOWN_MODEL_TYPES, getModelType(model));
+}
 
 export interface Provider<TApi extends Api = Api> {
 	readonly id: string;
@@ -877,18 +886,23 @@ class ModelsImpl implements MutableModels {
 		context: Context,
 		options?: ModelsApiStreamOptions<TApi>,
 	): AssistantMessageEventStream {
-		return lazyStream(model, async () => {
-			const provider = this.requireProvider(model);
-			const { requestModel, requestOptions } = await this.applyAuth(
-				model,
-				options as ModelsApiStreamOptions<Api> | undefined,
-			);
-			return provider.stream(
-				requestModel as Model<TApi>,
-				normalizeContext(context),
-				requestOptions as ApiStreamOptions<TApi>,
-			);
-		});
+		return lazyStream(
+			model,
+			async () => {
+				const provider = this.requireProvider(model);
+				const { requestModel, requestOptions } = await this.applyAuth(
+					model,
+					options as ModelsApiStreamOptions<Api> | undefined,
+				);
+				return provider.stream(
+					requestModel as Model<TApi>,
+					normalizeContext(context),
+					requestOptions as ApiStreamOptions<TApi>,
+				);
+			},
+			observeModelRequest(model, options, false),
+			options?.signal,
+		);
 	}
 
 	async complete<TApi extends Api>(
@@ -900,11 +914,20 @@ class ModelsImpl implements MutableModels {
 	}
 
 	streamSimple(model: Model<Api>, context: Context, options?: ModelsSimpleStreamOptions): AssistantMessageEventStream {
-		return lazyStream(model, async () => {
-			const provider = this.requireProvider(model);
-			const { requestModel, requestOptions } = await this.applyAuth(model, options);
-			return provider.streamSimple(requestModel, normalizeContext(context), requestOptions as SimpleStreamOptions);
-		});
+		return lazyStream(
+			model,
+			async () => {
+				const provider = this.requireProvider(model);
+				const { requestModel, requestOptions } = await this.applyAuth(model, options);
+				return provider.streamSimple(
+					requestModel,
+					normalizeContext(context),
+					requestOptions as SimpleStreamOptions,
+				);
+			},
+			observeModelRequest(model, options, false),
+			options?.signal,
+		);
 	}
 
 	async completeSimple(
@@ -920,14 +943,19 @@ class ModelsImpl implements MutableModels {
 		handle: DeferredHandle,
 		options?: ModelsDeferredFetchOptions,
 	): AssistantMessageEventStream {
-		return lazyStream(model, async () => {
-			const provider = this.requireProvider(model);
-			if (!provider.fetchDeferred) {
-				throw new ModelsError("provider", `Provider ${model.provider} does not support deferred responses`);
-			}
-			const { requestModel, requestOptions } = await this.applyAuth(model, options);
-			return provider.fetchDeferred(requestModel, handle, requestOptions as DeferredFetchOptions);
-		});
+		return lazyStream(
+			model,
+			async () => {
+				const provider = this.requireProvider(model);
+				if (!provider.fetchDeferred) {
+					throw new ModelsError("provider", `Provider ${model.provider} does not support deferred responses`);
+				}
+				const { requestModel, requestOptions } = await this.applyAuth(model, options);
+				return provider.fetchDeferred(requestModel, handle, requestOptions as DeferredFetchOptions);
+			},
+			observeModelRequest(model, options, true),
+			options?.signal,
+		);
 	}
 
 	async fetchDeferred(
@@ -1001,13 +1029,31 @@ export interface CreateProviderOptions<TApi extends Api = Api> {
 	headers?: ProviderHeaders;
 	/** Required — every provider has auth semantics, even ambient/keyless ones. */
 	auth: ProviderAuth;
-	/** Static baseline model list (empty for purely dynamic providers). */
-	models: readonly Model<TApi>[];
-	/** Fetch a dynamic model overlay. createProvider restores and publishes it transactionally. */
-	fetchModels?: (context: RefreshModelsContext) => Promise<readonly Model<TApi>[]>;
+	/**
+	 * Static baseline models of every type (empty for purely dynamic providers).
+	 * Models without `type` are chat models.
+	 */
+	models: readonly ProviderModel<TApi>[];
+	/**
+	 * Fetch a dynamic model overlay of every type. createProvider restores and
+	 * publishes it transactionally and drops models of unknown types.
+	 */
+	fetchModels?: (context: RefreshModelsContext) => Promise<readonly ProviderModel<TApi>[]>;
+	/** Optional provider-recommended default chat model id. See `Provider.getDefaultModelId`. */
+	getDefaultModelId?: () => string | undefined;
+	/** Credential-specific chat model availability. See `Provider.filterModels`. */
 	filterModels?: (models: readonly Model<TApi>[], credential: Credential | undefined) => readonly Model<TApi>[];
-	/** Single implementation, or map keyed by `model.api` for mixed-API providers. */
-	api: ProviderStreams | Partial<Record<TApi, ProviderStreams>>;
+	/** Credential-specific availability across every model type. See `Provider.filterAllModels`. */
+	filterAllModels?: (
+		models: readonly ProviderModel<TApi>[],
+		credential: Credential | undefined,
+	) => readonly ProviderModel<TApi>[];
+	/**
+	 * Chat implementation: a single one for all chat models, or a map keyed by
+	 * `model.api` for mixed-API providers. Optional when `images` or
+	 * `classifiers` is given.
+	 */
+	api?: ProviderStreams | Partial<Record<TApi, ProviderStreams>>;
 	/** Image-generation implementations keyed by `model.api`. */
 	images?: Partial<Record<ImageApi, ProviderImages>>;
 	/** Classifier implementations keyed by `model.api`. */
@@ -1016,106 +1062,141 @@ export interface CreateProviderOptions<TApi extends Api = Api> {
 
 /**
  * Builds a provider from parts. Built-in provider factories and models.json
- * custom providers both go through this. A single `api` streams all models;
- * an `api` map dispatches on `model.api`, and a model whose api has no entry
- * produces a stream error.
+ * custom providers both go through this. A single `api` streams all chat
+ * models; an `api` map dispatches on `model.api`, and a model whose api has
+ * no entry produces a stream error. One-shot operation maps dispatch on
+ * `model.api` the same way. At least one concrete implementation across
+ * `api`/`images`/`classifiers` is required; empty maps are rejected.
  */
 export function createProvider<TApi extends Api = Api>(input: CreateProviderOptions<TApi>): Provider<TApi> {
-	const baselineModels = input.models;
-	let dynamicModels: readonly Model<TApi>[] = [];
-	const fetchModels = input.fetchModels;
-	const currentModels = (): readonly Model<TApi>[] => {
-		const merged = [...baselineModels];
-		for (const model of dynamicModels) {
-			const index = merged.findIndex((entry) => entry.id === model.id);
-			if (index >= 0) merged[index] = model;
-			else merged.push(model);
-		}
-		return merged;
-	};
 	const single =
-		typeof (input.api as ProviderStreams).stream === "function" ? (input.api as ProviderStreams) : undefined;
-	const byApi = single ? undefined : (input.api as Partial<Record<string, ProviderStreams>>);
+		input.api && typeof (input.api as ProviderStreams).stream === "function"
+			? (input.api as ProviderStreams)
+			: undefined;
+	const byApi = single || !input.api ? undefined : (input.api as Partial<Record<string, ProviderStreams>>);
+	const images = input.images as Partial<Record<string, ProviderImages>> | undefined;
+	const classifiers = input.classifiers as Partial<Record<string, ProviderClassifier>> | undefined;
+	const streams = single ? [single] : Object.values(byApi ?? {}).filter((entry) => entry !== undefined);
+	const imageApis = Object.keys(images ?? {}).filter((api) => images?.[api] !== undefined);
+	const classifierApis = Object.keys(classifiers ?? {}).filter((api) => classifiers?.[api] !== undefined);
+	if (streams.length === 0 && imageApis.length === 0 && classifierApis.length === 0) {
+		throw new Error(`Provider ${input.id}: at least one of "api", "images", or "classifiers" is required.`);
+	}
 
+	const baselineModels = input.models;
+	const fetchModels = input.fetchModels;
+	const chatModelsOf = (models: readonly ProviderModel<TApi>[]): readonly Model<TApi>[] =>
+		models.filter((model): model is Model<TApi> => isModelType(model, "chat"));
+	// A single implementation carries no api name: it serves the apis of the models it was created with.
+	const chatApis = single
+		? [...new Set(chatModelsOf(input.models).map((model) => model.api))]
+		: Object.keys(byApi ?? {}).filter((api) => byApi?.[api] !== undefined);
+	// Merged once per publish, not per read: getModels() is on hot paths such as Models.getModel() (#12311).
+	let allModels: readonly ProviderModel<TApi>[] = baselineModels;
+	let chatModels = chatModelsOf(allModels);
+	const setDynamicModels = (dynamicModels: readonly ProviderModel<TApi>[]): void => {
+		const merged = [...baselineModels];
+		const indexByKey = new Map<string, number>();
+		const keyOf = (model: ProviderModel<TApi>) => `${getModelType(model)}\0${model.id}`;
+		merged.forEach((model, index) => {
+			const key = keyOf(model);
+			if (!indexByKey.has(key)) indexByKey.set(key, index);
+		});
+		for (const model of dynamicModels) {
+			const key = keyOf(model);
+			const index = indexByKey.get(key);
+			if (index !== undefined) {
+				merged[index] = model;
+			} else {
+				indexByKey.set(key, merged.length);
+				merged.push(model);
+			}
+		}
+		allModels = merged;
+		chatModels = chatModelsOf(merged);
+	};
 	const apiFor = (model: Model<Api>): ProviderStreams | undefined => single ?? byApi?.[model.api];
 
 	const dispatch = (
 		model: Model<Api>,
 		run: (streams: ProviderStreams) => AssistantMessageEventStream,
+		signal?: AbortSignal,
 	): AssistantMessageEventStream => {
 		const streams = apiFor(model);
 		if (!streams) {
-			return lazyStream(model, async () => {
-				throw new ModelsError("stream", `Provider ${input.id} has no API implementation for "${model.api}"`);
-			});
+			return lazyStream(
+				model,
+				async () => {
+					throw new ModelsError("stream", `Provider ${input.id} has no API implementation for "${model.api}"`);
+				},
+				undefined,
+				signal,
+			);
 		}
 		return run(streams);
 	};
-
-	const chatApis = single
-		? undefined
-		: (Object.keys(byApi ?? {}).filter((api) => byApi?.[api] !== undefined) as Api[]);
-	const imageApis = Object.keys(input.images ?? {}).filter((api) => input.images?.[api] !== undefined) as ImageApi[];
-	const classifierApis = Object.keys(input.classifiers ?? {}).filter(
-		(api) => input.classifiers?.[api] !== undefined,
-	) as ClassifierApi[];
 
 	const provider: Provider<TApi> = {
 		id: input.id,
 		name: input.name ?? input.id,
 		baseUrl: input.baseUrl,
 		headers: input.headers,
-		...(chatApis && chatApis.length > 0 ? { chatApis } : {}),
-		...(imageApis.length > 0 ? { imageApis } : {}),
-		...(classifierApis.length > 0 ? { classifierApis } : {}),
 		auth: input.auth,
-		getModels: currentModels,
+		getModels: () => chatModels,
+		getAllModels: () => allModels,
+		getDefaultModelId: input.getDefaultModelId,
 		refreshModels: fetchModels
 			? async (context) => {
 					if (context.stored) {
 						const restored = context.stored.models
 							.filter((model) => model.provider === input.id)
-							.map((model) => model as Model<TApi>);
+							.map((model) => model as ProviderModel<TApi>);
 						if (
 							!(await context.publish({
-								update: () => {
-									dynamicModels = restored;
-								},
+								update: () => setDynamicModels(restored),
 							}))
 						) {
 							return;
 						}
 					}
 					if (!context.allowNetwork || context.signal.aborted) return;
-					const refreshed = await fetchModels(context);
+					const fetched = await fetchModels(context);
 					if (context.signal.aborted) return;
+					const refreshed = fetched.filter(hasKnownModelType);
 					await context.publish({
 						persist: { models: refreshed, checkedAt: Date.now() },
-						update: () => {
-							dynamicModels = refreshed;
-						},
+						update: () => setDynamicModels(refreshed),
 					});
 				}
 			: undefined,
 		filterModels: input.filterModels,
-		stream: (model, context, options) => dispatch(model, (streams) => streams.stream(model, context, options)),
+		filterAllModels: input.filterAllModels,
+		...(chatApis.length > 0 && { chatApis }),
+		...(imageApis.length > 0 && { imageApis }),
+		...(classifierApis.length > 0 && { classifierApis }),
+		stream: (model, context, options) =>
+			dispatch(model, (streams) => streams.stream(model, context, options), options?.signal),
 		streamSimple: (model, context, options) =>
-			dispatch(model, (streams) => streams.streamSimple(model, context, options)),
+			dispatch(model, (streams) => streams.streamSimple(model, context, options), options?.signal),
 	};
 
-	const streams = single ? [single] : Object.values(byApi ?? {}).filter((entry) => entry !== undefined);
 	if (streams.some((entry) => entry.fetchDeferred !== undefined)) {
 		provider.fetchDeferred = (model, handle, options) =>
-			lazyStream(model, async () => {
-				const implementation = apiFor(model);
-				if (!implementation?.fetchDeferred) {
-					throw new ModelsError(
-						"provider",
-						`Provider ${input.id} does not support deferred responses for "${model.api}"`,
-					);
-				}
-				return implementation.fetchDeferred(model, handle, options);
-			});
+			lazyStream(
+				model,
+				async () => {
+					const implementation = apiFor(model);
+					if (!implementation?.fetchDeferred) {
+						throw new ModelsError(
+							"provider",
+							`Provider ${input.id} does not support deferred responses for "${model.api}"`,
+						);
+					}
+					return implementation.fetchDeferred(model, handle, options);
+				},
+				undefined,
+				options?.signal,
+			);
 	}
 	if (streams.some((entry) => entry.cancelDeferred !== undefined)) {
 		provider.cancelDeferred = async (model, handle, options) => {
@@ -1129,9 +1210,9 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 			await implementation.cancelDeferred(model, handle, options);
 		};
 	}
-	if (input.images && Object.keys(input.images).length > 0) {
+	if (images && imageApis.length > 0) {
 		provider.generateImages = async (model, context, options) => {
-			const implementation = input.images?.[model.api];
+			const implementation = images[model.api];
 			if (!implementation) {
 				return imageErrorResult(
 					model,
@@ -1144,9 +1225,9 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 			return implementation.generateImages(model, context, options);
 		};
 	}
-	if (input.classifiers && Object.keys(input.classifiers).length > 0) {
+	if (classifiers && classifierApis.length > 0) {
 		provider.classify = async (model, context, options) => {
-			const implementation = input.classifiers?.[model.api];
+			const implementation = classifiers[model.api];
 			if (!implementation) {
 				return classifierErrorResult(
 					model,
@@ -1242,3 +1323,5 @@ export function modelsAreEqual<TApi extends Api>(
 	if (!a || !b) return false;
 	return a.id === b.id && a.provider === b.provider;
 }
+
+export { AI_TELEMETRY_SCHEMA } from "./telemetry.ts";

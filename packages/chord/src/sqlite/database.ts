@@ -1,6 +1,9 @@
 /** Values supported by the portable SQLite drivers. */
 export type SqliteValue = null | number | bigint | string | Uint8Array;
 
+/** Limit clause whose bound parameter is the row count (`LIMIT +?`), as upstream Chord's sqlite layer. */
+export const BOUND_LIMIT = "LIMIT +?";
+
 /**
  * Asynchronous SQL operations shared by a database and its transaction handles.
  *

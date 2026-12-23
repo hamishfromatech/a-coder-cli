@@ -69,6 +69,12 @@
 			"@earendil-works/chord/delta": [
 				"./packages/chord/src/delta/index.ts"
 			],
+			"@earendil-works/chord/json": [
+				"./packages/chord/src/json.ts"
+			],
+			"@earendil-works/chord/watch": [
+				"./packages/chord/src/watch.ts"
+			],
 			"@earendil-works/chord/output": [
 				"./packages/chord/src/output.ts"
 			],
@@ -86,6 +92,9 @@
 			],
 			"@earendil-works/chord/sqlite/cloudflare": [
 				"./packages/chord/src/sqlite/cloudflare.ts"
+			],
+			"@earendil-works/pi-env": [
+				"./packages/env/src/index.ts"
 			],
 			"@earendil-works/pi-durable": [
 				"./packages/durable/src/index.ts"

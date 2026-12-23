@@ -1,4 +1,4 @@
-import type { TelemetryContext } from "@earendil-works/pi-telemetry";
+import type { TelemetryContext, TelemetrySpan } from "@earendil-works/pi-telemetry";
 import type { AnthropicOptions } from "./api/anthropic-messages.ts";
 import type { AzureOpenAIResponsesOptions } from "./api/azure-openai-responses.ts";
 import type { BedrockOptions } from "./api/bedrock-converse-stream.ts";
@@ -143,11 +143,8 @@ export interface ProviderRequestOptions<TModel = Model<Api>> {
 	identity?: ClientIdentity;
 	/** Explicit parent context for telemetry produced by this logical request. */
 	telemetryContext?: TelemetryContext;
-	/**
-	 * Parent span attached by the durable harness (upstream 1.x field name). Providers
-	 * that only understand `telemetryContext` may ignore it.
-	 */
-	telemetry?: unknown;
+	/** Parent span of the `pi.ai.request`/`pi.ai.poll` span `Models` creates around this request. */
+	telemetry?: TelemetrySpan;
 	apiKey?: string;
 	/**
 	 * Optional fetch implementation for provider HTTP requests.

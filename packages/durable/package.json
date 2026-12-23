@@ -24,6 +24,12 @@
 			"import": "./dist/env/node.js",
 			"default": "./dist/env/node.js"
 		},
+		"./codemode": {
+			"source": "./src/codemode/index.ts",
+			"types": "./dist/codemode/index.d.ts",
+			"import": "./dist/codemode/index.js",
+			"default": "./dist/codemode/index.js"
+		},
 		"./tool-search": {
 			"source": "./src/tool-search/index.ts",
 			"types": "./dist/tool-search/index.d.ts",
@@ -42,11 +48,41 @@
 			"import": "./dist/images/index.js",
 			"default": "./dist/images/index.js"
 		},
+		"./images/fit": {
+			"source": "./src/images/fit.ts",
+			"types": "./dist/images/fit.d.ts",
+			"import": "./dist/images/fit.js",
+			"default": "./dist/images/fit.js"
+		},
 		"./images/node": {
 			"source": "./src/images/node.ts",
 			"types": "./dist/images/node.d.ts",
 			"import": "./dist/images/node.js",
 			"default": "./dist/images/node.js"
+		},
+		"./images/cloudflare": {
+			"source": "./src/images/cloudflare.ts",
+			"types": "./dist/images/cloudflare.d.ts",
+			"import": "./dist/images/cloudflare.js",
+			"default": "./dist/images/cloudflare.js"
+		},
+		"./images/pi-images": {
+			"source": "./src/images/pi-images/index.ts",
+			"types": "./dist/images/pi-images/index.d.ts",
+			"import": "./dist/images/pi-images/index.js",
+			"default": "./dist/images/pi-images/index.js"
+		},
+		"./images/pi-images/node": {
+			"source": "./src/images/pi-images/node.ts",
+			"types": "./dist/images/pi-images/node.d.ts",
+			"import": "./dist/images/pi-images/node.js",
+			"default": "./dist/images/pi-images/node.js"
+		},
+		"./images/pi-images/cloudflare": {
+			"source": "./src/images/pi-images/cloudflare.ts",
+			"types": "./dist/images/pi-images/cloudflare.d.ts",
+			"import": "./dist/images/pi-images/cloudflare.js",
+			"default": "./dist/images/pi-images/cloudflare.js"
 		},
 		"./storage/memory": {
 			"source": "./src/storage/memory.ts",
@@ -107,7 +143,7 @@
 	"scripts": {
 		"clean": "shx rm -rf dist",
 		"build": "tsc -p tsconfig.build.json",
-		"test": "vitest --run && PI_DURABLE_DOCUMENT_RETENTION_MS=0 vitest --run && npm run test:workers",
+		"test": "vitest --run --config vitest.config.ts && PI_DURABLE_DOCUMENT_RETENTION_MS=0 vitest --run --config vitest.config.ts && vitest --run --config vitest.isolated.config.ts",
 		"test:workers": "vitest --run --config test-workers/vitest.config.ts",
 		"bench:storage": "vitest bench --config vitest.benchmark.config.ts",
 		"bench:storage:memory": "node --conditions=source --experimental-strip-types test/storage-memory.ts",
@@ -119,6 +155,8 @@
 		"bench:document-cache": "node --conditions=source --experimental-strip-types test/session-document-cache-bench.ts",
 		"bench:document-append": "node --conditions=source --experimental-strip-types test/document-append-bench.ts",
 		"bench:codemode": "node --conditions=source --experimental-strip-types test/codemode-bench.ts",
+		"bench:observer-heap": "node --conditions=source --experimental-strip-types test/observer-heap-bench.ts",
+		"bench:conversation-view": "node --conditions=source --experimental-strip-types --expose-gc test/conversation-view-bench.ts",
 		"prepublishOnly": "npm run clean && npm run build"
 	},
 	"keywords": [
@@ -140,13 +178,16 @@
 	"dependencies": {
 		"@earendil-works/chord": "0.80.234",
 		"@earendil-works/pi-ai": "0.80.234",
+		"@earendil-works/pi-codemode": "0.80.234",
+		"@earendil-works/pi-images": "0.1.1",
+		"@earendil-works/pi-schema": "0.80.234",
 		"@earendil-works/pi-telemetry": "0.80.234",
 		"@silvia-odwyer/photon": "0.3.3",
-		"diff": "8.0.4",
-		"typebox": "1.3.27"
+		"diff": "8.0.4"
 	},
 	"devDependencies": {
 		"@cloudflare/vitest-plugin": "1.4.10",
+		"fake-indexeddb": "6.2.6",
 		"vitest": "4.1.12"
 	}
 }
