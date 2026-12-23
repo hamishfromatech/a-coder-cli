@@ -1,0 +1,611 @@
+/**
+ * Durable project service: create project records from plans, assess whether a
+ * plan needs a long-running durable agent, and run project turns on the durable
+ * harness (harness v2) with checkpointing, supervisor decisions, a permission
+ * gate, human park requests and budget caps.
+ */
+
+import { randomUUID } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
+import type { AssistantMessage, Models, ModelThinkingLevel, ToolResultMessage } from "@earendil-works/pi-ai";
+import {
+	type Conversation,
+	createRegistry,
+	Harness as DurableHarness,
+	type Harness,
+	type Registry,
+	type TaskId,
+} from "@earendil-works/pi-durable";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/node";
+import { createCodingTools } from "@earendil-works/pi-durable/tools";
+import type { DecisionGate } from "../decision-gate.ts";
+import {
+	type AutoContinueDecision,
+	type AutoContinueHistoryEntry,
+	type AutoContinueState,
+	decideAutoContinue,
+	recordAutoContinueDecision,
+} from "../decision-policy.ts";
+import type { PermissionPolicyConfig, ResolvedAutoContinueSettings } from "../settings-manager.ts";
+import { budgetForTier, decideProjectFit, localProjectFit, type ProjectFitInput } from "./fit.ts";
+import { createProjectPermissionGate, ProjectToolApproval } from "./gate.ts";
+import { parsePlanItems, summarizePlanText } from "./plan.ts";
+import { ProjectStore, sanitizeProjectId } from "./store.ts";
+import { createProjectControlTools, ProjectQuestion } from "./tools.ts";
+import type {
+	ProjectBudget,
+	ProjectFitAssessment,
+	ProjectPendingRequest,
+	ProjectRecord,
+	ProjectStatus,
+	ProjectUsage,
+} from "./types.ts";
+
+export interface ProjectServiceOptions {
+	/** Directory holding project folders; typically `<agentDir>/projects`. */
+	readonly projectsDir: string;
+	/** pi-ai models used by the durable run and the project supervisor. */
+	readonly models: Models | (() => Models);
+	/** Decision gate for project-fit, permission checks and supervisor decisions. */
+	readonly decisions?: DecisionGate;
+	/** Static auto-mode permission policy for the durable gate; default `{ softDeny: ["$defaults"] }`. */
+	readonly policies?: PermissionPolicyConfig;
+	/** Default supervisor settings (mode smart, thresholds); merged over the defaults. */
+	readonly autoContinue?: Partial<ResolvedAutoContinueSettings>;
+	readonly context?: Context;
+	readonly now?: () => number;
+}
+
+export interface CreateProjectInput {
+	readonly title?: string;
+	readonly goal: string;
+	readonly plan?: string;
+	readonly planFile?: string;
+	readonly cwd: string;
+	readonly provider: string;
+	readonly modelId: string;
+	readonly thinkingLevel?: ModelThinkingLevel;
+	readonly budget?: ProjectBudget;
+	readonly fit?: ProjectFitAssessment;
+}
+
+export interface StartProjectFromPlanInput {
+	readonly goal: string;
+	readonly plan?: string;
+	readonly planFile?: string;
+	readonly cwd: string;
+	readonly provider: string;
+	readonly modelId: string;
+	readonly thinkingLevel?: ModelThinkingLevel;
+	readonly title?: string;
+	readonly budget?: ProjectBudget;
+}
+
+export interface ProjectRunOptions {
+	/** Input to submit (first run's initial prompt, or a follow-up message). */
+	readonly prompt?: string;
+	/** Max supervisor continuations in this call; defaults to the project budget's maxRounds. */
+	readonly maxRounds?: number;
+	/** Called whenever a new human request (approval or question) is parked. */
+	readonly onPending?: (request: ProjectPendingRequest) => void;
+}
+
+export interface ProjectRunResult {
+	readonly status: ProjectStatus;
+	readonly summary?: string;
+	readonly usage: ProjectUsage;
+	readonly rounds: number;
+	/** True when the agent called `project_finish`. */
+	readonly finished: boolean;
+	readonly pending: readonly ProjectPendingRequest[];
+	readonly error?: unknown;
+}
+
+type OpenHarness = Harness;
+
+export class ProjectService {
+	readonly store: ProjectStore;
+	private readonly options: ProjectServiceOptions;
+	private active:
+		| { readonly id: string; readonly harness: OpenHarness; readonly root: Conversation; readonly context: Context }
+		| undefined;
+	private readonly supervisorHistory = new Map<string, AutoContinueHistoryEntry[]>();
+
+	constructor(options: ProjectServiceOptions) {
+		this.options = options;
+		this.store = new ProjectStore(options.projectsDir);
+	}
+
+	private now(): number {
+		return this.options.now?.() ?? Date.now();
+	}
+
+	/** Whether a plan needs a durable project (decision model when reachable, else local heuristic). */
+	async assessFit(input: ProjectFitInput, signal?: AbortSignal): Promise<ProjectFitAssessment> {
+		if (!this.options.decisions) return localProjectFit(input);
+		return decideProjectFit(this.options.decisions, input, signal);
+	}
+
+	/** Create and persist a project record (does not start a run). */
+	async create(input: CreateProjectInput): Promise<ProjectRecord> {
+		const fit = input.fit ?? (await this.assessFit({ goal: input.goal, plan: input.plan, cwd: input.cwd }));
+		const title = input.title?.trim() || input.goal.trim().slice(0, 80) || "project";
+		const slug = sanitizeProjectId(input.title ?? input.goal).slice(0, 32);
+		const id = `${slug}-${randomUUID().slice(0, 8)}`;
+		const timestamp = this.now();
+		const record: ProjectRecord = {
+			id,
+			title,
+			goal: input.goal,
+			cwd: input.cwd,
+			provider: input.provider,
+			modelId: input.modelId,
+			...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
+			...(input.planFile ? { planFile: input.planFile } : {}),
+			...(input.plan !== undefined ? { plan: input.plan } : {}),
+			createdAt: timestamp,
+			updatedAt: timestamp,
+			status: "idle",
+			budget: input.budget ?? budgetForTier(fit.budgetTier),
+			usage: { rounds: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
+			fit,
+			pending: [],
+		};
+		return this.store.create(record, input.plan);
+	}
+
+	/** Assess a plan (or its file) and create the project record from it. */
+	async startFromPlan(
+		input: StartProjectFromPlanInput,
+		signal?: AbortSignal,
+	): Promise<{ record: ProjectRecord; fit: ProjectFitAssessment }> {
+		let plan = input.plan;
+		if (plan === undefined && input.planFile && existsSync(input.planFile)) {
+			plan = readFileSync(input.planFile, "utf8");
+		}
+		const fit = await this.assessFit({ goal: input.goal, plan, cwd: input.cwd }, signal);
+		const record = await this.create({
+			...(input.title ? { title: input.title } : {}),
+			goal: input.goal,
+			...(plan !== undefined ? { plan } : {}),
+			...(input.planFile ? { planFile: input.planFile } : {}),
+			cwd: input.cwd,
+			provider: input.provider,
+			modelId: input.modelId,
+			...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
+			...(input.budget ? { budget: input.budget } : {}),
+			fit,
+		});
+		return { record, fit };
+	}
+
+	get(id: string): ProjectRecord | undefined {
+		return this.store.get(id);
+	}
+
+	list(): ProjectRecord[] {
+		return this.store.list();
+	}
+
+	remove(id: string): boolean {
+		return this.store.remove(id);
+	}
+
+	/** Recent decision-model decisions from the shared gate, when configured. */
+	getDecisionTrace() {
+		return this.options.decisions?.getTrace() ?? [];
+	}
+
+	private buildRegistry(
+		record: ProjectRecord,
+		onPending: (request: ProjectPendingRequest) => void,
+		onResolved: (key: string) => void,
+	): Registry {
+		const registry = createRegistry();
+		const coding = createCodingTools();
+		registry.install({
+			...coding,
+			tools: (coding.tools ?? []).map((tool) =>
+				tool.name === "read" ? { ...tool, replay: "safe" as const } : tool,
+			),
+		});
+		const control = createProjectControlTools({ onPending, onResolved });
+		registry.install(control.extension);
+		registry.install(
+			createProjectPermissionGate({
+				...(this.options.decisions ? { gate: this.options.decisions } : {}),
+				cwd: record.cwd,
+				...(this.options.policies ? { policies: this.options.policies } : {}),
+				goal: record.goal,
+				...(record.plan ? { plan: record.plan } : {}),
+				onPending,
+				onResolved,
+			}),
+		);
+		return registry;
+	}
+
+	private async openHarness(
+		record: ProjectRecord,
+		context: Context,
+		onPending: (request: ProjectPendingRequest) => void,
+		onResolved: (key: string) => void,
+		reports?: unknown[],
+	): Promise<OpenHarness> {
+		const storage = await openNodeJsonlStorage(this.store.durableDir(record.id), context);
+		const registry = this.buildRegistry(record, onPending, onResolved);
+		return await DurableHarness.open(
+			storage,
+			{
+				models: this.options.models,
+				registry,
+				env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? record.cwd }),
+				...(this.options.now ? { now: this.options.now } : {}),
+				onReport: (report) => {
+					reports?.push(report);
+				},
+			},
+			context,
+		);
+	}
+
+	/**
+	 * Run the project on the durable harness until it finishes, parks for human
+	 * input, hits a budget cap, or the supervisor stops it.
+	 */
+	async run(id: string, options: ProjectRunOptions = {}): Promise<ProjectRunResult> {
+		const record = this.store.get(id);
+		if (!record) throw new Error(`Unknown project "${id}"`);
+		const context = this.options.context ?? BACKGROUND_CONTEXT;
+		const reports: unknown[] = [];
+		const addPending = (request: ProjectPendingRequest): void => {
+			if (record.pending.some((pending) => pending.key === request.key)) return;
+			record.pending = [...record.pending, request];
+			this.store.save(record);
+			options.onPending?.(request);
+		};
+		const removePending = (key: string): void => {
+			const next = record.pending.filter((pending) => pending.key !== key);
+			if (next.length !== record.pending.length) {
+				record.pending = next;
+				this.store.save(record);
+			}
+		};
+
+		const harness = await this.openHarness(record, context, addPending, removePending, reports);
+		let root: Conversation | undefined;
+		let rounds = 0;
+		try {
+			root = await harness.root(context, {
+				agent: {
+					model: { provider: record.provider, modelId: record.modelId },
+					cwd: record.cwd,
+					instructions: buildProjectInstructions(record),
+					...(record.thinkingLevel ? { thinkingLevel: record.thinkingLevel } : {}),
+				},
+			});
+			harness.resume();
+			this.active = { id, harness, root, context };
+			record.status = "running";
+			record.waitingQuestion = undefined;
+			this.store.save(record);
+
+			const entries = await root.entries({}, 1, undefined, context);
+			const started = entries.items.length > 0;
+			const submit = async (content: string) =>
+				(await root!.submit({ type: "input", content }, context)).wait(context);
+			let settled = started
+				? options.prompt !== undefined
+					? await submit(options.prompt)
+					: await (await root.submit({ type: "continue" }, context)).wait(context)
+				: await submit(options.prompt ?? buildInitialPrompt(record));
+
+			const maxRounds = Math.max(1, options.maxRounds ?? record.budget.maxRounds ?? 1);
+			let finished = false;
+			for (;;) {
+				rounds++;
+				const usage = await readUsage(harness, context);
+				record.usage = { rounds: record.usage.rounds + 1, ...usage };
+				this.store.save(record);
+
+				const budgetStop = budgetExceeded(record, this.now());
+				if (budgetStop !== undefined) {
+					record.status = "paused";
+					record.summary = budgetStop;
+					break;
+				}
+
+				const finishSummary = await finishedToolSummary(root, context);
+				if (finishSummary !== undefined) {
+					record.status = "done";
+					record.summary = finishSummary;
+					finished = true;
+					break;
+				}
+
+				const lastText = await lastAssistantText(root, context);
+				if (settled.status !== "done") {
+					record.status = "paused";
+					const reason = (settled as { reason?: string }).reason;
+					record.summary = `run ended ${settled.status}${reason ? `: ${reason}` : ""}`;
+					break;
+				}
+				const decision = await this.supervise(record, lastText, context);
+				if (!decision) {
+					record.status = "done";
+					record.summary = lastText || record.summary;
+					break;
+				}
+				if (decision.action === "continue") {
+					if (rounds >= maxRounds) {
+						record.status = "paused";
+						record.summary = lastText
+							? `round budget reached (${rounds}); last answer: ${lastText}`
+							: `round budget reached (${rounds})`;
+						break;
+					}
+					settled = await submit(buildContinuationPrompt(record));
+					continue;
+				}
+				if (decision.action === "ask_user") {
+					record.status = "waiting";
+					record.waitingQuestion = decision.blocker
+						? `The agent needs input (${decision.blocker.replace(/_/g, " ")}). ${lastText}`.trim()
+						: lastText;
+					record.summary = lastText;
+					break;
+				}
+				record.status = "done";
+				record.summary = lastText;
+				break;
+			}
+			this.store.save(record);
+			return {
+				status: record.status,
+				...(record.summary !== undefined ? { summary: record.summary } : {}),
+				usage: record.usage,
+				rounds,
+				finished,
+				pending: [...record.pending],
+			};
+		} catch (error) {
+			record.status = "failed";
+			record.summary = error instanceof Error ? error.message : String(error);
+			this.store.save(record);
+			return {
+				status: "failed",
+				summary: record.summary,
+				usage: record.usage,
+				rounds,
+				finished: false,
+				pending: [...record.pending],
+				error,
+			};
+		} finally {
+			this.active = undefined;
+			await harness.close(context).catch(() => {});
+		}
+	}
+
+	private async supervise(
+		record: ProjectRecord,
+		lastText: string,
+		context: Context,
+	): Promise<AutoContinueDecision | undefined> {
+		const gate = this.options.decisions;
+		if (!gate) return undefined;
+		const model = await gate.resolve();
+		if (!model) return undefined;
+		const settings: ResolvedAutoContinueSettings = {
+			mode: "smart",
+			minContinueProbability: 0.7,
+			minProgressProbability: 0.55,
+			maxConsecutive: Math.max(1, record.budget.maxRounds ?? 1),
+			...this.options.autoContinue,
+		};
+		const items = parsePlanItems(record.plan);
+		const openItems = items.filter((item) => !item.done);
+		const history = this.supervisorHistory.get(record.id) ?? [];
+		const state: AutoContinueState = {
+			checkpoint: "agent_end",
+			goal: record.goal,
+			lastAssistant: lastText.slice(0, 6000),
+			recent: [],
+			consecutive: 0,
+			...(items.length > 0 ? { plan: { total: items.length, done: items.length - openItems.length } } : {}),
+			...(openItems.length > 0
+				? {
+						openPlanItems: openItems.slice(0, 6).map((item) => item.text.slice(0, 120)),
+						nextPlanItem: openItems[0]?.text,
+					}
+				: {}),
+			...(history.length > 0 ? { history: history.slice(-3) } : {}),
+		};
+		const decision = await decideAutoContinue(gate.models, model, state, settings, context.abortSignal).catch(
+			() => undefined,
+		);
+		if (decision) {
+			recordAutoContinueDecision(history, decision);
+			this.supervisorHistory.set(record.id, history);
+			gate.record({
+				use: "auto-continue",
+				engine: "decision",
+				...(decision.model ? { model: decision.model } : {}),
+				action: decision.action,
+				latencyMs: decision.latencyMs,
+				reason: decision.reason,
+				...(decision.diagnostic !== undefined ? { detail: decision.diagnostic } : {}),
+			});
+		}
+		return decision;
+	}
+
+	/**
+	 * Answer a parked human request (approval or question) for a project. Uses
+	 * the live harness when this service is running the project, otherwise
+	 * reopens the durable storage to deliver the signal.
+	 */
+	async resolvePending(id: string, key: string, answer: { allow?: boolean; text?: string }): Promise<boolean> {
+		const record = this.store.get(id);
+		if (!record) throw new Error(`Unknown project "${id}"`);
+		const request = record.pending.find((pending) => pending.key === key);
+		if (!request) return false;
+		const context = this.options.context ?? BACKGROUND_CONTEXT;
+		const active = this.active;
+		try {
+			if (active && active.id === id) {
+				await deliverSignal(active.harness, request, answer, context);
+			} else {
+				const harness = await this.openHarness(
+					record,
+					context,
+					() => {},
+					() => {},
+				);
+				try {
+					harness.resume();
+					await deliverSignal(harness, request, answer, context);
+					await harness.waitForIdle(context).catch(() => {});
+				} finally {
+					await harness.close(context).catch(() => {});
+				}
+			}
+		} finally {
+			record.pending = record.pending.filter((pending) => pending.key !== key);
+			this.store.save(record);
+		}
+		return true;
+	}
+
+	/** Kill switch: abort a live run and mark the project stopped. */
+	async stop(id: string): Promise<boolean> {
+		const record = this.store.get(id);
+		if (!record) return false;
+		const active = this.active;
+		if (active && active.id === id) {
+			await active.root.abort(active.context).catch(() => {});
+		}
+		record.status = "stopped";
+		record.summary = record.summary ?? "stopped by user";
+		this.store.save(record);
+		return true;
+	}
+}
+
+function buildProjectInstructions(record: ProjectRecord): string {
+	const plan = summarizePlanText(record.plan, 6000);
+	return [
+		"You are executing a multi-step project as a durable agent. Work through the plan step by step, verify your changes, and keep going until it is complete.",
+		`Project goal: ${record.goal}`,
+		plan ? `Approved plan:\n${plan}` : "No written plan was provided; derive a small plan, then execute it.",
+		"Rules:",
+		"- Stay inside the project directory. Prefer small, verified steps; run tests or builds when you change code.",
+		"- When blocked on a decision, missing information, credentials, or approval, call ask_user and wait instead of guessing.",
+		"- When the project is complete, call project_finish with a concise summary.",
+	].join("\n");
+}
+
+function buildInitialPrompt(record: ProjectRecord): string {
+	const open = parsePlanItems(record.plan).filter((item) => !item.done);
+	if (open.length > 0) {
+		const first = open
+			.slice(0, 5)
+			.map((item) => `- ${item.text}`)
+			.join("\n");
+		return `Start working on the project. Begin with these open plan items:\n${first}`;
+	}
+	return "Start working on the project goal.";
+}
+
+function buildContinuationPrompt(record: ProjectRecord): string {
+	const open = parsePlanItems(record.plan).filter((item) => !item.done);
+	const parts = ["Continue working on the project plan. Do not repeat completed work."];
+	if (open[0]) parts.push(`Next open plan item: ${open[0].text}`);
+	return parts.join(" ");
+}
+
+async function readUsage(
+	harness: OpenHarness,
+	context: Context,
+): Promise<{ inputTokens: number; outputTokens: number; costUsd: number }> {
+	let inputTokens = 0;
+	let outputTokens = 0;
+	let costUsd = 0;
+	const state = await harness.usage(context).catch(() => undefined);
+	if (state) {
+		const buckets = [...Object.values(state.models ?? {}), ...Object.values(state.tools ?? {})] as Array<{
+			input?: number;
+			output?: number;
+			cost?: { total?: number };
+		}>;
+		for (const usage of buckets) {
+			inputTokens += Number(usage?.input ?? 0);
+			outputTokens += Number(usage?.output ?? 0);
+			costUsd += Number(usage?.cost?.total ?? 0);
+		}
+	}
+	return { inputTokens, outputTokens, costUsd };
+}
+
+function budgetExceeded(record: ProjectRecord, now: number): string | undefined {
+	const budget = record.budget;
+	const tokens = record.usage.inputTokens + record.usage.outputTokens;
+	if (budget.maxTokens !== undefined && tokens > budget.maxTokens) {
+		return `token budget exceeded (${tokens} > ${budget.maxTokens})`;
+	}
+	if (budget.maxCostUsd !== undefined && record.usage.costUsd > budget.maxCostUsd) {
+		return `cost budget exceeded ($${record.usage.costUsd.toFixed(4)} > $${budget.maxCostUsd})`;
+	}
+	if (budget.deadline !== undefined && now > budget.deadline) {
+		return `deadline passed (${new Date(budget.deadline).toISOString()})`;
+	}
+	return undefined;
+}
+
+async function lastAssistantText(root: Conversation, context: Context): Promise<string> {
+	const page = await root.entries({}, 50, undefined, context);
+	for (const entry of page.items) {
+		if (entry.kind !== "pi.assistant" || !entry.model) continue;
+		const message = entry.model[0] as AssistantMessage | undefined;
+		if (!message || message.role !== "assistant") continue;
+		const text = message.content
+			.flatMap((block) => (block.type === "text" ? [block.text] : []))
+			.join("")
+			.trim();
+		if (text.length > 0) return text;
+	}
+	return "";
+}
+
+/** Summary of a `project_finish` tool result in the current turn, if any. */
+async function finishedToolSummary(root: Conversation, context: Context): Promise<string | undefined> {
+	const page = await root.entries({}, 50, undefined, context);
+	for (const entry of page.items) {
+		if (entry.kind === "pi.user") return undefined;
+		if (entry.kind !== "pi.tool-result" || !entry.model) continue;
+		const message = entry.model[0] as ToolResultMessage | undefined;
+		if (!message || message.role !== "toolResult" || message.toolName !== "project_finish") continue;
+		const text = message.content
+			.flatMap((block) => (block.type === "text" ? [block.text] : []))
+			.join("")
+			.trim();
+		return text.replace(/^Project marked complete:\s*/i, "") || text || "completed";
+	}
+	return undefined;
+}
+
+async function deliverSignal(
+	harness: OpenHarness,
+	request: ProjectPendingRequest,
+	answer: { allow?: boolean; text?: string },
+	context: Context,
+): Promise<void> {
+	const taskId = request.taskId as unknown as TaskId;
+	if (request.kind === "approval") {
+		await harness.signal(taskId, ProjectToolApproval, request.key, { allow: answer.allow === true }, context);
+		return;
+	}
+	await harness.signal(taskId, ProjectQuestion, request.key, { text: answer.text ?? "" }, context);
+}

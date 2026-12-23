@@ -164,6 +164,8 @@ import {
 } from "./open-terminal/client.ts";
 import { applyPersistedOutputStyle, getOutputStylePrompt, loadOutputStyles } from "./output-styles.ts";
 import { classifyToolCall, classifyToolCallWithDecisionModel } from "./permission-classifier.ts";
+import { decideProjectFit } from "./project/fit.ts";
+import type { ProjectFitAssessment } from "./project/types.ts";
 import { gcStaleTaskLists, getTaskListId } from "./tasks/task-store.ts";
 import { COMPUTER_INPUT_ACTIONS } from "./tools/computer-use/computer.ts";
 import { combineUsage } from "./usage-totals.ts";
@@ -332,6 +334,7 @@ export type AgentSessionEvent =
 			reason: string;
 			diagnostic?: string;
 	  }
+	| { type: "project_fit_assessed"; assessment: ProjectFitAssessment }
 	| SessionStartEvent;
 
 /** Listener function for agent session events */
@@ -709,6 +712,8 @@ export class AgentSession {
 	private _autoModeConsecutiveBlocks = 0;
 	/** Unified decision-model layer: resolution cache, invocation, trace. */
 	private _decisionGate?: DecisionGate;
+	/** Project-fit verdict for the last plan saved from plan mode. */
+	private _lastProjectFit?: ProjectFitAssessment;
 
 	/**
 	 * Decisions models wired to the CLI's stored credentials. Without this the
@@ -742,6 +747,23 @@ export class AgentSession {
 	/** Recent decision-model decisions (auto-continue, permission gate), oldest first. */
 	getDecisionTrace(): readonly DecisionTraceEntry[] {
 		return this._decisionGate?.getTrace() ?? [];
+	}
+
+	/** Project-fit verdict for the last plan persisted from plan mode, when assessed. */
+	getLastProjectFit(): ProjectFitAssessment | undefined {
+		return this._lastProjectFit;
+	}
+
+	/** Assess whether a freshly persisted plan needs a long-running durable project. */
+	private async _assessProjectFit(plan: string): Promise<ProjectFitAssessment> {
+		const fit = await decideProjectFit(this._getDecisionGate(), {
+			goal: this._lastUserGoalText() || plan.slice(0, 500),
+			plan,
+			cwd: this._cwd,
+		});
+		this._lastProjectFit = fit;
+		this._emit({ type: "project_fit_assessed", assessment: fit });
+		return fit;
 	}
 
 	/** Replace the decision-model providers (hosts and tests); resolved targets are cleared. */
@@ -5457,6 +5479,7 @@ export class AgentSession {
 									// best-effort: plan persistence must not break exiting
 								}
 							},
+							assessProjectFit: (plan) => this._assessProjectFit(plan),
 							addSessionAllowRules: (rules) => this.addSessionAllowRules(rules),
 						},
 					},

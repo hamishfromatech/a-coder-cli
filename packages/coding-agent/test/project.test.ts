@@ -1,0 +1,500 @@
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { DecisionResult, DecisionsModel } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
+import { createDecisionsModels } from "@earendil-works/pi-ai/compat";
+import { afterEach, describe, expect, it } from "vitest";
+import { DecisionGate } from "../src/core/decision-gate.ts";
+import { decideProjectFit, localProjectFit } from "../src/core/project/fit.ts";
+import { parsePlanItems } from "../src/core/project/plan.ts";
+import { ProjectService } from "../src/core/project/service.ts";
+import { ProjectStore } from "../src/core/project/store.ts";
+import type { ProjectFitAssessment } from "../src/core/project/types.ts";
+import { createPlanModeToolDefinition, type PlanModeToolCallbacks } from "../src/core/tools/plan-mode.ts";
+
+const directories = new Set<string>();
+
+afterEach(() => {
+	for (const directory of directories) {
+		if (existsSync(directory)) rmSync(directory, { recursive: true, force: true });
+	}
+	directories.clear();
+});
+
+function tempDir(prefix: string): string {
+	const directory = mkdtempSync(join(tmpdir(), prefix));
+	directories.add(directory);
+	return directory;
+}
+
+function fauxModels() {
+	const faux = fauxProvider();
+	const models = createModels();
+	models.setProvider(faux.provider);
+	return { faux, models };
+}
+
+function decisionGate(answers: DecisionResult["answers"]): { gate: DecisionGate; calls: { count: number } } {
+	const calls = { count: 0 };
+	const model: DecisionsModel<any> = {
+		id: "fake-model",
+		name: "fake-model",
+		api: "systemone",
+		provider: "fake",
+		baseUrl: "https://fake.invalid/v1",
+		contextWindow: 32_000,
+		input: ["text"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+	};
+	const models = createDecisionsModels();
+	models.setProvider({
+		id: "fake",
+		name: "fake",
+		auth: { apiKey: undefined },
+		getModels: () => [model],
+		postDecisions: async () => {
+			calls.count++;
+			return {
+				api: "systemone",
+				provider: "fake",
+				model: model.id,
+				servedModel: model.id,
+				answers,
+				stopReason: "stop",
+				durationMs: 5,
+				timestamp: Date.now(),
+			};
+		},
+	});
+	const gate = new DecisionGate({ models, getSettings: () => ({ provider: "fake", model: "fake-model" }) });
+	return { gate, calls };
+}
+
+const LONG_PLAN = [
+	"# Migration plan",
+	"",
+	"- [ ] Inventory the modules that import the legacy client",
+	"- [ ] Extract the shared transport interface",
+	"- [ ] Migrate the billing module and its tests",
+	"- [ ] Migrate the search module and its tests",
+	"- [ ] Migrate the notifications module and its tests",
+	"- [ ] Replace the feature flags",
+	"- [ ] Update the deployment docs",
+	"- [ ] Run the full test suite and fix regressions",
+	"- [ ] Deploy to staging and verify",
+	"- [ ] Roll out to production",
+].join("\n");
+
+const TINY_PLAN = "# Fix\n- [ ] Fix the typo in README";
+
+const QUICK_FIT: ProjectFitAssessment = {
+	recommendation: "quick_session",
+	confidence: 0.6,
+	horizon: 0.15,
+	parallelWork: 0.2,
+	needsRemoteEnv: 0.2,
+	checkpointFrequency: 0.2,
+	budgetTier: "small",
+	reasons: ["test fixture"],
+	engine: "local",
+};
+
+describe("project plan + fit", () => {
+	it("parses checklist and numbered plan items", () => {
+		const items = parsePlanItems(`${LONG_PLAN}\n1. Final review\n- [x] Already done`);
+		expect(items).toHaveLength(12);
+		expect(items[0]).toMatchObject({
+			index: 0,
+			text: "Inventory the modules that import the legacy client",
+			done: false,
+		});
+		expect(items[10]).toMatchObject({ text: "Final review", done: false });
+		expect(items[11]).toMatchObject({ text: "Already done", done: true });
+	});
+
+	it("falls back to a local heuristic without a decision model", () => {
+		expect(localProjectFit({ goal: "migrate everything", plan: LONG_PLAN }).recommendation).toBe(
+			"long_running_project",
+		);
+		expect(localProjectFit({ goal: "fix typo", plan: TINY_PLAN }).recommendation).toBe("quick_session");
+		expect(localProjectFit({ goal: "something", plan: "" }).recommendation).toBe("unclear");
+	});
+
+	it("asks the decision model for the project-fit verdict and records a trace", async () => {
+		const { gate, calls } = decisionGate({
+			needs_durable: {
+				type: "choice",
+				choice: "long_running_project",
+				probabilities: { long_running_project: 0.8, quick_session: 0.15, unclear: 0.05 },
+				confidence: 0.8,
+			},
+			horizon: { type: "score", score: 4 },
+			parallel_work: { type: "noul", noul: 0.8 },
+			needs_remote_env: { type: "noul", noul: 0.1 },
+			checkpoint_frequency: { type: "score", score: 2 },
+			budget_tier: { type: "choice", choice: "large", probabilities: { large: 0.7, medium: 0.3 } },
+		});
+		const fit = await decideProjectFit(gate, { goal: "migrate the legacy client", plan: LONG_PLAN });
+		expect(calls.count).toBe(1);
+		expect(fit).toMatchObject({
+			recommendation: "long_running_project",
+			confidence: 0.8,
+			parallelWork: 0.8,
+			budgetTier: "large",
+			engine: "decision",
+			model: "fake-model",
+		});
+		expect(fit.horizon).toBeCloseTo(4 / 5, 5);
+		expect(fit.checkpointFrequency).toBeCloseTo(0.5, 5);
+		const trace = gate.getTrace();
+		expect(trace.some((entry) => entry.use === "project-fit" && entry.action === "long_running_project")).toBe(true);
+	});
+
+	it("uses the local heuristic when the configured decision model is unreachable", async () => {
+		const models = createDecisionsModels();
+		const gate = new DecisionGate({ models, getSettings: () => ({ provider: "missing", model: "missing" }) });
+		const fit = await decideProjectFit(gate, { goal: "migrate the legacy client", plan: LONG_PLAN });
+		expect(fit.engine).toBe("local");
+		expect(fit.recommendation).toBe("long_running_project");
+		expect(gate.getTrace().some((entry) => entry.use === "project-fit" && entry.engine === "local")).toBe(true);
+	});
+});
+
+describe("project store + durable run", () => {
+	it("persists project records and plan files", () => {
+		const root = tempDir("project-store-");
+		const store = new ProjectStore(root);
+		const record = {
+			id: "demo-1",
+			title: "Demo",
+			goal: "do the demo",
+			cwd: root,
+			provider: "faux",
+			modelId: "faux-1",
+			createdAt: 1,
+			updatedAt: 1,
+			status: "idle" as const,
+			budget: { maxRounds: 2 },
+			usage: { rounds: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
+			pending: [],
+		};
+		store.create(record, "# Plan\n- [ ] one");
+		expect(store.get("demo-1")?.goal).toBe("do the demo");
+		expect(readFileSync(store.planPath("demo-1"), "utf8")).toContain("- [ ] one");
+		expect(store.list().map((item) => item.id)).toEqual(["demo-1"]);
+		expect(store.remove("demo-1")).toBe(true);
+		expect(store.get("demo-1")).toBeUndefined();
+	});
+
+	it("runs a project turn on the durable harness with coding tools", async () => {
+		const projectsDir = tempDir("project-run-projects-");
+		const cwd = tempDir("project-run-cwd-");
+		const { faux, models } = fauxModels();
+		// No policy restrictions: writes run without a gate or approval.
+		const service = new ProjectService({
+			projectsDir,
+			models,
+			policies: { softDeny: [], allow: [], hardDeny: [] },
+		});
+		const record = await service.create({
+			title: "Write greeting",
+			goal: "create hello.txt with a greeting",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "hello.txt", content: "hello from durable" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Created hello.txt."),
+		]);
+		const result = await service.run(record.id, { maxRounds: 1 });
+		expect(result.status).toBe("done");
+		expect(result.summary).toContain("Created hello.txt");
+		expect(result.rounds).toBe(1);
+		expect(readFileSync(join(cwd, "hello.txt"), "utf8")).toBe("hello from durable");
+		expect(service.get(record.id)?.status).toBe("done");
+		expect(service.get(record.id)?.usage.rounds).toBe(1);
+		expect(existsSync(service.store.durableDir(record.id))).toBe(true);
+	});
+
+	it("marks the project done when the agent calls project_finish", async () => {
+		const projectsDir = tempDir("project-finish-projects-");
+		const cwd = tempDir("project-finish-cwd-");
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({ projectsDir, models });
+		const record = await service.create({
+			goal: "finish the thing",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("project_finish", { summary: "All plan items are complete." })], {
+				stopReason: "toolUse",
+			}),
+		]);
+		const result = await service.run(record.id, { maxRounds: 3 });
+		expect(result.status).toBe("done");
+		expect(result.finished).toBe(true);
+		expect(result.summary).toContain("All plan items are complete");
+		expect(result.rounds).toBe(1);
+	});
+});
+
+describe("project permission gate", () => {
+	it("allows a session-granted write once the decision model says allow_session", async () => {
+		const projectsDir = tempDir("project-gate-projects-");
+		const cwd = tempDir("project-gate-cwd-");
+		mkdirSync(join(cwd, "src"), { recursive: true });
+		const { faux, models } = fauxModels();
+		const { gate, calls } = decisionGate({
+			verdict: { type: "choice", choice: "allow_session", probabilities: { allow_session: 0.9 }, confidence: 0.9 },
+			risk: { type: "score", score: 0 },
+			reversible: { type: "noul", noul: 0.95 },
+			scope: { type: "choice", choice: "project", probabilities: { project: 0.9 } },
+			matches_plan: { type: "noul", noul: 0.9 },
+		});
+		const service = new ProjectService({ projectsDir, models, decisions: gate });
+		const record = await service.create({
+			goal: "write two project files",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "src/a.txt", content: "one" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage([fauxToolCall("write", { path: "src/b.txt", content: "two" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Both files written."),
+		]);
+		const result = await service.run(record.id, { maxRounds: 1 });
+		expect(result.status).toBe("done");
+		// Only the first write needed the gate: allow_session added write(src/*).
+		const permissionTrace = gate.getTrace().filter((entry) => entry.use === "permission");
+		expect(permissionTrace).toHaveLength(1);
+		expect(permissionTrace[0]?.action).toBe("allow_session");
+		expect(calls.count).toBeGreaterThanOrEqual(1);
+		expect(readFileSync(join(cwd, "src/a.txt"), "utf8")).toBe("one");
+		expect(readFileSync(join(cwd, "src/b.txt"), "utf8")).toBe("two");
+	});
+
+	it("parks a prompt verdict as an approval request and runs after the user allows it", async () => {
+		const projectsDir = tempDir("project-approval-projects-");
+		const cwd = tempDir("project-approval-cwd-");
+		const { faux, models } = fauxModels();
+		// No decision model: the default soft-deny policy parks mutating calls for approval.
+		const service = new ProjectService({ projectsDir, models });
+		const record = await service.create({
+			goal: "create the approved file",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "approved.txt", content: "ok" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Wrote the approved file."),
+		]);
+		const pendingSeen: string[] = [];
+		const runPromise = service.run(record.id, {
+			maxRounds: 1,
+			onPending: (request) => pendingSeen.push(`${request.kind}:${request.tool ?? ""}`),
+		});
+		let pending = service.get(record.id)?.pending[0];
+		for (let i = 0; i < 400 && !pending; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			pending = service.get(record.id)?.pending[0];
+		}
+		expect(pending?.kind).toBe("approval");
+		expect(pending?.tool).toBe("write");
+		expect(existsSync(join(cwd, "approved.txt"))).toBe(false);
+		await service.resolvePending(record.id, pending!.key, { allow: true });
+		const result = await runPromise;
+		expect(result.status).toBe("done");
+		expect(readFileSync(join(cwd, "approved.txt"), "utf8")).toBe("ok");
+		expect(pendingSeen).toContain("approval:write");
+		expect(service.get(record.id)?.pending).toEqual([]);
+	});
+
+	it("blocks the tool call when the user denies a parked approval", async () => {
+		const projectsDir = tempDir("project-deny-projects-");
+		const cwd = tempDir("project-deny-cwd-");
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({ projectsDir, models });
+		const record = await service.create({
+			goal: "create the denied file",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "denied.txt", content: "no" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("The write was denied."),
+		]);
+		const runPromise = service.run(record.id, { maxRounds: 1 });
+		let pending = service.get(record.id)?.pending[0];
+		for (let i = 0; i < 400 && !pending; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			pending = service.get(record.id)?.pending[0];
+		}
+		expect(pending?.kind).toBe("approval");
+		await service.resolvePending(record.id, pending!.key, { allow: false });
+		const result = await runPromise;
+		expect(result.status).toBe("done");
+		expect(existsSync(join(cwd, "denied.txt"))).toBe(false);
+	});
+});
+
+describe("project ask_user + supervisor", () => {
+	it("parks on ask_user and resumes with the user's answer", async () => {
+		const projectsDir = tempDir("project-ask-projects-");
+		const cwd = tempDir("project-ask-cwd-");
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({ projectsDir, models });
+		const record = await service.create({
+			goal: "pick a branch and continue",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("ask_user", { question: "Which branch should I use?" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Using main."),
+		]);
+		const runPromise = service.run(record.id, { maxRounds: 1 });
+		let pending = service.get(record.id)?.pending[0];
+		for (let i = 0; i < 400 && !pending; i++) {
+			await new Promise((resolve) => setTimeout(resolve, 10));
+			pending = service.get(record.id)?.pending[0];
+		}
+		expect(pending?.kind).toBe("question");
+		expect(pending?.question).toBe("Which branch should I use?");
+		await service.resolvePending(record.id, pending!.key, { text: "main" });
+		const result = await runPromise;
+		expect(result.status).toBe("done");
+		expect(result.summary).toContain("Using main");
+	});
+
+	it("lets the decision-model supervisor ask for input with a blocker", async () => {
+		const projectsDir = tempDir("project-supervisor-ask-");
+		const cwd = tempDir("project-supervisor-ask-cwd-");
+		const { faux, models } = fauxModels();
+		const { gate } = decisionGate({
+			next: {
+				type: "choice",
+				choice: "ask_user",
+				probabilities: { continue: 0.15, ask_user: 0.8, done: 0.03, blocked: 0.02 },
+				confidence: 0.8,
+			},
+			progress: { type: "noul", noul: 0.6 },
+			completion: { type: "score", score: 3 },
+			blocker: { type: "choice", choice: "approval", probabilities: { approval: 0.8 }, confidence: 0.8 },
+		});
+		const service = new ProjectService({ projectsDir, models, decisions: gate });
+		const record = await service.create({
+			goal: "ship the feature",
+			plan: TINY_PLAN,
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([fauxAssistantMessage("Ready to deploy; need approval.")]);
+		const result = await service.run(record.id, { maxRounds: 3 });
+		expect(result.status).toBe("waiting");
+		expect(service.get(record.id)?.waitingQuestion).toContain("approval");
+		expect(gate.getTrace().some((entry) => entry.use === "auto-continue" && entry.action === "ask_user")).toBe(true);
+	});
+
+	it("continues on a supervisor continue decision and stops at the round budget", async () => {
+		const projectsDir = tempDir("project-supervisor-continue-");
+		const cwd = tempDir("project-supervisor-continue-cwd-");
+		const { faux, models } = fauxModels();
+		const { gate } = decisionGate({
+			next: {
+				type: "choice",
+				choice: "continue",
+				probabilities: { continue: 0.85, ask_user: 0.05, done: 0.05, blocked: 0.05 },
+				confidence: 0.85,
+			},
+			progress: { type: "noul", noul: 0.8 },
+			completion: { type: "score", score: 3 },
+		});
+		const service = new ProjectService({ projectsDir, models, decisions: gate });
+		const record = await service.create({
+			goal: "do the two-part work",
+			plan: LONG_PLAN,
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([fauxAssistantMessage("Finished part 1."), fauxAssistantMessage("Finished part 2.")]);
+		const result = await service.run(record.id, { maxRounds: 2 });
+		expect(result.rounds).toBe(2);
+		expect(result.status).toBe("paused");
+		expect(result.summary).toContain("Finished part 2");
+		const continueDecisions = gate
+			.getTrace()
+			.filter((entry) => entry.use === "auto-continue" && entry.action === "continue");
+		// Round 1 decided to continue; round 2 decided to continue again, then the round budget stopped it.
+		expect(continueDecisions).toHaveLength(2);
+	});
+});
+
+describe("plan-mode exit project fit", () => {
+	it("includes the project-fit verdict in the plan_mode tool result", async () => {
+		let planMode = false;
+		let savedPlan: string | undefined;
+		const callbacks: PlanModeToolCallbacks = {
+			getPlanMode: () => planMode,
+			setPlanMode: (enabled) => {
+				planMode = enabled;
+			},
+			getPlanFilePath: () => "/tmp/plan.md",
+			persistPlan: (plan) => {
+				savedPlan = plan;
+			},
+			assessProjectFit: async () => ({
+				recommendation: "long_running_project",
+				confidence: 0.82,
+				horizon: 0.8,
+				parallelWork: 0.5,
+				needsRemoteEnv: 0.2,
+				checkpointFrequency: 0.4,
+				budgetTier: "medium",
+				reasons: ["test"],
+				engine: "local",
+			}),
+		};
+		const tool = createPlanModeToolDefinition(callbacks);
+		await tool.execute("t1", { enabled: true }, undefined, undefined, {} as never);
+		const result = await tool.execute("t2", { enabled: false, plan: LONG_PLAN }, undefined, undefined, {} as never);
+		expect(savedPlan).toBe(LONG_PLAN);
+		expect(result.details).toMatchObject({
+			enabled: false,
+			planSaved: true,
+			projectFit: { recommendation: "long_running_project", confidence: 0.82, budgetTier: "medium" },
+		});
+		const text = (result.content[0] as { text: string }).text;
+		expect(text).toContain("Project fit: long_running_project (confidence 0.82, budget medium)");
+		expect(text).toContain("a-coder-cli project start");
+	});
+});

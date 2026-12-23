@@ -1,0 +1,415 @@
+/**
+ * `a-coder-cli project` — durable project runs from plans.
+ *
+ * Subcommands:
+ *   project fit --plan <file> [--goal "..."]
+ *   project start --plan <file> --goal "..." [--run]
+ *   project run <id> [--rounds N] [--prompt "..."] [--yes]
+ *   project list | status <id> | stop <id> | remove <id>
+ *   project approve <id> <key> [--deny]
+ *   project answer <id> <key> <text...>
+ */
+
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import process from "node:process";
+import readline from "node:readline/promises";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
+import { builtinDecisionsModels } from "@earendil-works/pi-ai/compat";
+import { getAgentDir } from "../config.ts";
+import { AuthStorage } from "../core/auth-storage.ts";
+import { AuthStorageCredentialStore } from "../core/auth-storage-credential-store.ts";
+import { DecisionGate } from "../core/decision-gate.ts";
+import { createRegistryModels } from "../core/durable/models.ts";
+import { ModelRegistry } from "../core/model-registry.ts";
+import { ProjectService } from "../core/project/service.ts";
+import type { ProjectFitAssessment, ProjectPendingRequest, ProjectRecord } from "../core/project/types.ts";
+import { SettingsManager } from "../core/settings-manager.ts";
+
+interface ParsedArgs {
+	positionals: string[];
+	flags: Map<string, string | true>;
+}
+
+const BOOLEAN_FLAGS = new Set(["yes", "deny", "run", "json"]);
+
+function parseArgs(args: string[]): ParsedArgs {
+	const positionals: string[] = [];
+	const flags = new Map<string, string | true>();
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i]!;
+		if (arg.startsWith("--")) {
+			const name = arg.slice(2);
+			if (BOOLEAN_FLAGS.has(name)) {
+				flags.set(name, true);
+			} else if (i + 1 < args.length) {
+				flags.set(name, args[++i]!);
+			} else {
+				flags.set(name, true);
+			}
+		} else {
+			positionals.push(arg);
+		}
+	}
+	return { positionals, flags };
+}
+
+function flagString(parsed: ParsedArgs, name: string): string | undefined {
+	const value = parsed.flags.get(name);
+	return typeof value === "string" ? value : undefined;
+}
+
+function printUsage(): void {
+	console.log(`Use \`a-coder-cli project\` with one of:
+
+  a-coder-cli project fit --plan <file> [--goal "..."]      Assess whether a plan needs a durable project
+  a-coder-cli project start --plan <file> --goal "..."      Create a durable project from a plan (and --run it)
+  a-coder-cli project run <id> [--rounds N] [--prompt ...]  Run/continue a project (--yes approves tool calls)
+  a-coder-cli project list                                  List projects
+  a-coder-cli project status <id>                           Show a project, budget, usage and pending requests
+  a-coder-cli project approve <id> <key> [--deny]           Answer a parked tool approval
+  a-coder-cli project answer <id> <key> <text...>           Answer a parked ask_user question
+  a-coder-cli project stop <id>                             Stop a running project (kill switch)
+  a-coder-cli project remove <id>                           Delete a project and its durable storage
+
+Options for start/run: --provider <prov> --model <id> [--thinking <level>] [--rounds N]`);
+}
+
+function printFit(fit: ProjectFitAssessment): void {
+	console.log(
+		`Project fit: ${fit.recommendation} (confidence ${fit.confidence.toFixed(2)}, engine ${fit.engine}${fit.model ? `, model ${fit.model}` : ""}, budget ${fit.budgetTier})`,
+	);
+	console.log(
+		`  horizon ${fit.horizon.toFixed(2)} · parallel ${fit.parallelWork.toFixed(2)} · remote ${fit.needsRemoteEnv.toFixed(2)} · checkpoints ${fit.checkpointFrequency.toFixed(2)}`,
+	);
+	if (fit.reasons.length > 0) console.log(`  reasons: ${fit.reasons.join("; ")}`);
+}
+
+function printProject(record: ProjectRecord): void {
+	console.log(`${record.id}  ${record.title}  [${record.status}]`);
+	console.log(`  goal: ${record.goal}`);
+	console.log(`  cwd: ${record.cwd}`);
+	console.log(
+		`  model: ${record.provider}/${record.modelId}${record.thinkingLevel ? ` (${record.thinkingLevel})` : ""}`,
+	);
+	console.log(
+		`  budget: maxRounds=${record.budget.maxRounds ?? "-"} maxTokens=${record.budget.maxTokens ?? "-"} maxCostUsd=${record.budget.maxCostUsd ?? "-"}`,
+	);
+	console.log(
+		`  usage: rounds=${record.usage.rounds} tokens=${record.usage.inputTokens + record.usage.outputTokens} cost=$${record.usage.costUsd.toFixed(4)}`,
+	);
+	if (record.summary) console.log(`  summary: ${record.summary}`);
+	if (record.waitingQuestion) console.log(`  waiting: ${record.waitingQuestion}`);
+	for (const pending of record.pending) {
+		if (pending.kind === "approval") {
+			console.log(
+				`  pending approval ${pending.key}: ${pending.tool ?? "tool"} ${pending.argsPreview ?? ""}${pending.reason ? ` (${pending.reason})` : ""}`,
+			);
+		} else {
+			console.log(`  pending question ${pending.key}: ${pending.question ?? ""}`);
+		}
+	}
+	if (record.fit) {
+		console.log(`  fit: ${record.fit.recommendation} (confidence ${record.fit.confidence.toFixed(2)})`);
+	}
+}
+
+async function createRuntime(cwd: string): Promise<{
+	agentDir: string;
+	service: ProjectService;
+	registry: ModelRegistry;
+	settings: SettingsManager;
+}> {
+	const agentDir = getAgentDir();
+	const authStorage = AuthStorage.create(join(agentDir, "auth.json"));
+	const registry = ModelRegistry.create(authStorage, join(agentDir, "models.json"));
+	const settings = SettingsManager.create(cwd, agentDir);
+	await registry.refreshDynamicModels().catch(() => undefined);
+	const models = createRegistryModels(registry);
+	const decisions = new DecisionGate({
+		models: builtinDecisionsModels({ credentials: new AuthStorageCredentialStore(authStorage) }),
+		getSettings: () => settings.getDecisionsSettings(),
+	});
+	const service = new ProjectService({
+		projectsDir: join(agentDir, "projects"),
+		models,
+		decisions,
+	});
+	return { agentDir, service, registry, settings };
+}
+
+function resolveModelTarget(
+	parsed: ParsedArgs,
+	registry: ModelRegistry,
+	settings: SettingsManager,
+): { provider: string; modelId: string; thinkingLevel?: ModelThinkingLevel } {
+	const provider = flagString(parsed, "provider") ?? settings.getDefaultProvider();
+	const modelId = flagString(parsed, "model") ?? settings.getDefaultModel();
+	if (!provider || !modelId) {
+		throw new Error(
+			"No model: pass --provider <provider> --model <id>, or set defaultProvider/defaultModel in settings.",
+		);
+	}
+	if (!registry.find(provider, modelId)) {
+		throw new Error(
+			`Model not found: ${provider}/${modelId}. Check auth/available models (a-coder-cli --list-models "${modelId}").`,
+		);
+	}
+	const thinking = flagString(parsed, "thinking");
+	return {
+		provider,
+		modelId,
+		...(thinking ? { thinkingLevel: thinking as ModelThinkingLevel } : {}),
+	};
+}
+
+function readPlanFile(path: string): string {
+	if (!existsSync(path)) throw new Error(`Plan file not found: ${path}`);
+	return readFileSync(path, "utf8");
+}
+
+async function handlePendingInTerminal(
+	service: ProjectService,
+	projectId: string,
+	request: ProjectPendingRequest,
+	options: { yes: boolean; rl?: readline.Interface },
+): Promise<void> {
+	if (request.kind === "approval") {
+		console.log(`\n[project] approval needed: ${request.tool ?? "tool"} ${request.argsPreview ?? ""}`);
+		if (request.reason) console.log(`  reason: ${request.reason}`);
+		if (options.yes) {
+			console.log("  auto-approved (--yes)");
+			await service.resolvePending(projectId, request.key, { allow: true });
+			return;
+		}
+		if (!options.rl) {
+			console.log(`  answer with: a-coder-cli project approve ${projectId} ${request.key} [--deny]`);
+			return;
+		}
+		const answer = (await options.rl.question(`  Allow? [y/N] `)).trim().toLowerCase();
+		await service.resolvePending(projectId, request.key, { allow: answer === "y" || answer === "yes" });
+		return;
+	}
+	console.log(`\n[project] question: ${request.question ?? ""}`);
+	if (!options.rl) {
+		console.log(`  answer with: a-coder-cli project answer ${projectId} ${request.key} <text>`);
+		return;
+	}
+	const answer = await options.rl.question("  Answer: ");
+	await service.resolvePending(projectId, request.key, { text: answer });
+}
+
+async function runProjectInTerminal(
+	service: ProjectService,
+	projectId: string,
+	options: { maxRounds?: number; prompt?: string; yes: boolean },
+): Promise<number> {
+	const usePrompts = !options.yes && process.stdin.isTTY === true;
+	const rl = usePrompts ? readline.createInterface({ input: process.stdin, output: process.stdout }) : undefined;
+	const handled = new Set<string>();
+	const inflight: Promise<void>[] = [];
+	try {
+		const result = await service.run(projectId, {
+			...(options.maxRounds !== undefined ? { maxRounds: options.maxRounds } : {}),
+			...(options.prompt !== undefined ? { prompt: options.prompt } : {}),
+			onPending: (request) => {
+				if (handled.has(request.key)) return;
+				handled.add(request.key);
+				inflight.push(
+					handlePendingInTerminal(service, projectId, request, { yes: options.yes, ...(rl ? { rl } : {}) }),
+				);
+			},
+		});
+		await Promise.allSettled(inflight);
+		console.log(
+			`Project ${projectId}: ${result.status}${result.finished ? " (finished)" : ""} after ${result.rounds} round(s)`,
+		);
+		if (result.summary) console.log(`Summary: ${result.summary}`);
+		if (result.pending.length > 0) {
+			for (const pending of result.pending) {
+				const command = pending.kind === "approval" ? "approve" : "answer";
+				console.log(
+					`Pending ${pending.kind} ${pending.key}: a-coder-cli project ${command} ${projectId} ${pending.key}`,
+				);
+			}
+			return 2;
+		}
+		return result.status === "failed" ? 1 : 0;
+	} catch (error) {
+		console.error(error instanceof Error ? error.message : String(error));
+		return 1;
+	} finally {
+		rl?.close();
+	}
+}
+
+export async function handleProjectCommand(args: string[]): Promise<boolean> {
+	if (args[0] !== "project") return false;
+	const parsed = parseArgs(args.slice(1));
+	const [subcommand, ...rest] = parsed.positionals;
+	const cwd = process.cwd();
+
+	if (!subcommand || subcommand === "help" || subcommand === "--help" || subcommand === "-h") {
+		printUsage();
+		return true;
+	}
+
+	try {
+		switch (subcommand) {
+			case "list": {
+				const { service } = await createRuntime(cwd);
+				const projects = service.list();
+				if (projects.length === 0) {
+					console.log("No projects.");
+					return true;
+				}
+				for (const record of projects) {
+					console.log(
+						`${record.id}\t${record.status}\t${record.title}\t${record.provider}/${record.modelId}\trounds=${record.usage.rounds}`,
+					);
+				}
+				return true;
+			}
+			case "status": {
+				const id = rest[0];
+				if (!id) {
+					console.error("Usage: a-coder-cli project status <id>");
+					return true;
+				}
+				const { service } = await createRuntime(cwd);
+				const record = service.get(id);
+				if (!record) {
+					console.error(`Unknown project "${id}"`);
+					return true;
+				}
+				if (parsed.flags.has("json")) {
+					console.log(JSON.stringify(record, null, 2));
+				} else {
+					printProject(record);
+				}
+				return true;
+			}
+			case "fit": {
+				const planFile = flagString(parsed, "plan");
+				const plan = planFile ? readPlanFile(planFile) : flagString(parsed, "plan-text");
+				const goal = flagString(parsed, "goal") ?? "assess this plan";
+				const { service } = await createRuntime(cwd);
+				const fit = await service.assessFit({ goal, ...(plan !== undefined ? { plan } : {}), cwd });
+				if (parsed.flags.has("json")) {
+					console.log(JSON.stringify(fit, null, 2));
+				} else {
+					printFit(fit);
+				}
+				return true;
+			}
+			case "start": {
+				const planFile = flagString(parsed, "plan");
+				const goal = flagString(parsed, "goal");
+				if (!goal) {
+					console.error('Usage: a-coder-cli project start --plan <file> --goal "..."');
+					return true;
+				}
+				const plan = planFile ? readPlanFile(planFile) : flagString(parsed, "plan-text");
+				const { service, registry, settings } = await createRuntime(cwd);
+				const target = resolveModelTarget(parsed, registry, settings);
+				const { record, fit } = await service.startFromPlan({
+					goal,
+					...(plan !== undefined ? { plan } : {}),
+					...(planFile ? { planFile } : {}),
+					...(flagString(parsed, "title") ? { title: flagString(parsed, "title")! } : {}),
+					cwd,
+					...target,
+				});
+				if (parsed.flags.has("json")) {
+					console.log(JSON.stringify({ record, fit }, null, 2));
+				} else {
+					printFit(fit);
+					console.log(`Started project ${record.id} (${record.title})`);
+					if (fit.recommendation !== "long_running_project") {
+						console.log(
+							"Note: the fit verdict did not recommend a long-running project; you can still run it with `project run`.",
+						);
+					}
+				}
+				if (!parsed.flags.has("run")) return true;
+				return (
+					(await runProjectInTerminal(service, record.id, {
+						yes: parsed.flags.has("yes"),
+						...(flagString(parsed, "rounds") ? { maxRounds: Number(flagString(parsed, "rounds")) } : {}),
+					})) === 0
+				);
+			}
+			case "run": {
+				const id = rest[0];
+				if (!id) {
+					console.error('Usage: a-coder-cli project run <id> [--rounds N] [--prompt "..."] [--yes]');
+					return true;
+				}
+				const { service } = await createRuntime(cwd);
+				if (!service.get(id)) {
+					console.error(`Unknown project "${id}"`);
+					return true;
+				}
+				const rounds = flagString(parsed, "rounds");
+				const ok = await runProjectInTerminal(service, id, {
+					yes: parsed.flags.has("yes"),
+					...(rounds ? { maxRounds: Number(rounds) } : {}),
+					...(flagString(parsed, "prompt") ? { prompt: flagString(parsed, "prompt")! } : {}),
+				});
+				process.exitCode = ok === 2 ? 2 : ok;
+				return true;
+			}
+			case "approve": {
+				const [id, key] = rest;
+				if (!id || !key) {
+					console.error("Usage: a-coder-cli project approve <id> <key> [--deny]");
+					return true;
+				}
+				const { service } = await createRuntime(cwd);
+				const allow = !parsed.flags.has("deny");
+				const resolved = await service.resolvePending(id, key, { allow });
+				console.log(resolved ? `${allow ? "Approved" : "Denied"} ${key}` : `No pending request ${key} on ${id}`);
+				return true;
+			}
+			case "answer": {
+				const [id, key, ...textParts] = rest;
+				if (!id || !key || textParts.length === 0) {
+					console.error("Usage: a-coder-cli project answer <id> <key> <text...>");
+					return true;
+				}
+				const { service } = await createRuntime(cwd);
+				const resolved = await service.resolvePending(id, key, { text: textParts.join(" ") });
+				console.log(resolved ? `Answered ${key}` : `No pending request ${key} on ${id}`);
+				return true;
+			}
+			case "stop": {
+				const id = rest[0];
+				if (!id) {
+					console.error("Usage: a-coder-cli project stop <id>");
+					return true;
+				}
+				const { service } = await createRuntime(cwd);
+				console.log((await service.stop(id)) ? `Stopped ${id}` : `Unknown project "${id}"`);
+				return true;
+			}
+			case "remove": {
+				const id = rest[0];
+				if (!id) {
+					console.error("Usage: a-coder-cli project remove <id>");
+					return true;
+				}
+				const { service } = await createRuntime(cwd);
+				console.log(service.remove(id) ? `Removed ${id}` : `Unknown project "${id}"`);
+				return true;
+			}
+			default:
+				console.error(`Unknown project subcommand "${subcommand}"`);
+				printUsage();
+				return true;
+		}
+	} catch (error) {
+		console.error(error instanceof Error ? error.message : String(error));
+		process.exitCode = 1;
+		return true;
+	}
+}

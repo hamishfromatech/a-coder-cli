@@ -4248,6 +4248,14 @@ export class InteractiveMode {
 				break;
 			}
 
+			case "project_fit_assessed": {
+				const fit = event.assessment;
+				this.showStatus(
+					`Project fit: ${fit.recommendation} (confidence ${fit.confidence.toFixed(2)}, budget ${fit.budgetTier})`,
+				);
+				this.ui.requestRender();
+				break;
+			}
 			case "auto_continue_decision": {
 				const p = event.probabilities.continue;
 				const probability = typeof p === "number" ? ` p=${p.toFixed(2)}` : "";
