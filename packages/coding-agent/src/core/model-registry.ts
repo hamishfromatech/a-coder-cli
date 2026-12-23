@@ -438,6 +438,8 @@ export class ModelRegistry {
 	private registeredProviders: Map<string, ProviderConfigInput> = new Map();
 	/** Model runtime that mirrors extension provider registrations when attached. */
 	private modelRuntime: ModelRuntime | undefined;
+	/** Pending runtime refresh triggered by registry reloads. */
+	private modelRuntimeRefresh: Promise<void> = Promise.resolve();
 	private loadError: string | undefined = undefined;
 	readonly authStorage: AuthStorage;
 	private modelsJsonPath: string | undefined;
@@ -586,6 +588,22 @@ export class ModelRegistry {
 		// Reloading models.json can change baseUrl/model ids, so stale
 		// /api/show lookups no longer apply.
 		this.contextWindowCache.clear();
+		void this.syncModelRuntime();
+	}
+
+	/**
+	 * Ask the attached runtime to rebuild providers and refresh its auth snapshot. The runtime
+	 * answers availability reads when the session uses it, so it must follow registry reloads
+	 * (models.json edits, login/logout).
+	 */
+	private syncModelRuntime(): Promise<void> {
+		const runtime = this.modelRuntime;
+		if (!runtime) return Promise.resolve();
+		this.modelRuntimeRefresh = runtime
+			.refresh({ allowNetwork: false })
+			.then(() => undefined)
+			.catch(() => undefined);
+		return this.modelRuntimeRefresh;
 	}
 
 	/**
@@ -935,6 +953,8 @@ export class ModelRegistry {
 			this.refreshOllamaModels(force),
 		]);
 		const errors = results.filter((error): error is string => typeof error === "string" && error.length > 0);
+		// Keep the runtime's availability snapshot in step with the refreshed catalog and auth.
+		await this.syncModelRuntime();
 		return errors.length > 0 ? errors.join("; ") : undefined;
 	}
 

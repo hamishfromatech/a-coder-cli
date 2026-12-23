@@ -1576,6 +1576,20 @@ export class AgentSession {
 		return outcome;
 	}
 
+	/** Whether the model's provider has working credentials; the runtime snapshot answers when it knows the provider. */
+	private _hasConfiguredAuth(model: Model<any>): boolean {
+		const runtime = this._modelRuntime;
+		if (runtime?.getProvider(model.provider)) return runtime.hasConfiguredAuth(model.provider);
+		return this._modelRegistry.hasConfiguredAuth(model);
+	}
+
+	/** Whether the model's stored credential is OAuth; the runtime snapshot answers when it knows the provider. */
+	private _isUsingOAuth(model: Model<any>): boolean {
+		const runtime = this._modelRuntime;
+		if (runtime?.getProvider(model.provider)) return runtime.isUsingOAuth(model.provider);
+		return this._modelRegistry.isUsingOAuth(model);
+	}
+
 	/**
 	 * Resolve request auth. When the attached model runtime knows the model's provider, use its
 	 * auth resolution (which refreshes expiring OAuth credentials); otherwise fall back to the
@@ -1637,7 +1651,7 @@ export class AgentSession {
 			return { apiKey: result.apiKey, headers, env: result.env };
 		}
 
-		const isOAuth = this._modelRegistry.isUsingOAuth(model);
+		const isOAuth = this._isUsingOAuth(model);
 		if (isOAuth) {
 			throw new Error(
 				`Authentication failed for "${model.provider}". ` +
@@ -3167,8 +3181,8 @@ export class AgentSession {
 				throw new Error(formatNoModelSelectedMessage());
 			}
 
-			if (!this._modelRegistry.hasConfiguredAuth(this.model)) {
-				const isOAuth = this._modelRegistry.isUsingOAuth(this.model);
+			if (!this._hasConfiguredAuth(this.model)) {
+				const isOAuth = this._isUsingOAuth(this.model);
 				if (isOAuth) {
 					throw new Error(
 						`Authentication failed for "${this.model.provider}". ` +
@@ -3710,7 +3724,7 @@ export class AgentSession {
 
 	bindTurnModel(provider: string, modelId: string): () => void {
 		const next = this._modelRegistry.find(provider, modelId);
-		if (!next || !this._modelRegistry.hasConfiguredAuth(next)) return () => {};
+		if (!next || !this._hasConfiguredAuth(next)) return () => {};
 		const previous = this.agent.state.model;
 		this.agent.state.model = next;
 		return () => {
@@ -3724,7 +3738,7 @@ export class AgentSession {
 	 * @throws Error if no auth is configured for the model
 	 */
 	async setModel(model: Model<any>): Promise<void> {
-		if (!this._modelRegistry.hasConfiguredAuth(model)) {
+		if (!this._hasConfiguredAuth(model)) {
 			throw new Error(`No API key for ${model.provider}/${model.id}`);
 		}
 
@@ -3755,7 +3769,7 @@ export class AgentSession {
 	}
 
 	private async _cycleScopedModel(direction: "forward" | "backward"): Promise<ModelCycleResult | undefined> {
-		const scopedModels = this._scopedModels.filter((scoped) => this._modelRegistry.hasConfiguredAuth(scoped.model));
+		const scopedModels = this._scopedModels.filter((scoped) => this._hasConfiguredAuth(scoped.model));
 		if (scopedModels.length <= 1) return undefined;
 
 		const currentModel = this.model;
@@ -4760,7 +4774,7 @@ export class AgentSession {
 				refreshTools: () => this._refreshToolRegistry(),
 				getCommands,
 				setModel: async (model) => {
-					if (!this.modelRegistry.hasConfiguredAuth(model)) return false;
+					if (!this._hasConfiguredAuth(model)) return false;
 					await this.setModel(model);
 					return true;
 				},
