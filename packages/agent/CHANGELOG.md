@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Transcript prompt and tool declarations (upstream v1.x, first stage).** The leading system message of the transcript now carries the prompt and `toolsAdded` declarations: `Agent` seeds it from `initialState.systemPrompt`/`tools`, `state.systemPrompt` reads the replayed prompt from the transcript (the setter updates the leading message's content, keeping its sections and declarations), and before each request the agent loop declares tool loadout changes as `toolsAdded`/`toolsRemoved` system messages (`declareToolChanges`). Requests are built from the transcript (`normalizeContext({ messages })`), `convertToLlm` passes system messages through, and a legacy `AgentContext.systemPrompt` still overrides the replayed prompt for direct loop callers. `Agent.continue()` treats a transcript of only system messages as empty.
+
 - Tool-call pipeline exports for nested calls (upstream v1.x): `runToolCall`/`RunToolCallOptions`/`ToolCallHooks` run one call through argument preparation, validation, `beforeToolCall`, execution and `afterToolCall` with no events; `AgentLoopConfig.missingToolError`/`Agent.missingToolError` customize the unknown-tool error text; `AgentTool.outputSchema`, `AgentToolResult.structuredContent`/`isError`, `AfterToolCallResult.structuredContent`/`usage` and `BeforeToolCallResult.terminate` are carried through results; tool execution results and `tool_execution_end` events carry `durationMs`, and failed executes report `isError` from the result.
 
 - Length-truncated assistant messages can no longer smuggle tool calls (upstream #6285): tool calls parsed from a message whose generation was cut off by the output cap are failed with a structured error instead of executing partially-declared arguments; a test pins the behavior.

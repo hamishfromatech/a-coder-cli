@@ -218,7 +218,8 @@ describe("RPC event ordering contract", () => {
 		const { lineHandler, cleanup } = await startRpcMode({ responseDelayMs: 0 });
 		try {
 			lineHandler(JSON.stringify({ id: "t2", type: "prompt", message: "Hello" }));
-			await vi.waitFor(() => expect(eventTypes().filter((t) => t === "message_end")).toHaveLength(2));
+			// The run declares its tools in a system message, then emits the user and assistant messages.
+			await vi.waitFor(() => expect(eventTypes().filter((t) => t === "message_end")).toHaveLength(3));
 
 			const messages = parseOutputLines().filter(
 				(record) => record.type === "message_start" || record.type === "message_end",

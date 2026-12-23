@@ -1,4 +1,6 @@
 import {
+	createInitialSystemMessage,
+	getCurrentSystemPrompt,
 	type ImageContent,
 	type Message,
 	type Model,
@@ -7,6 +9,7 @@ import {
 	type TextContent,
 	type ThinkingBudgets,
 	type Transport,
+	toToolDeclaration,
 } from "@earendil-works/pi-ai/compat";
 import { runAgentLoop, runAgentLoopContinue } from "./agent-loop.ts";
 import type {
@@ -32,8 +35,22 @@ export type { QueueMode } from "./types.ts";
 
 function defaultConvertToLlm(messages: AgentMessage[]): Message[] {
 	return messages.filter(
-		(message) => message.role === "user" || message.role === "assistant" || message.role === "toolResult",
+		(message) =>
+			message.role === "system" ||
+			message.role === "user" ||
+			message.role === "assistant" ||
+			message.role === "toolResult",
 	);
+}
+
+/** Replace or insert the leading system message's content, keeping its named sections and tool declarations. */
+function setSystemPromptMessage(messages: AgentMessage[], text: string): void {
+	const first = messages[0];
+	if (first?.role === "system") {
+		messages[0] = { ...first, content: text };
+		return;
+	}
+	if (text) messages.unshift({ role: "system", content: text, timestamp: Date.now() });
 }
 
 const EMPTY_USAGE = {
@@ -70,9 +87,17 @@ function createMutableAgentState(
 ): MutableAgentState {
 	let tools = initialState?.tools?.slice() ?? [];
 	let messages = initialState?.messages?.slice() ?? [];
+	// The prompt and tool declarations live in the transcript's leading system message.
+	const initialMessage = createInitialSystemMessage(initialState?.systemPrompt, tools.map(toToolDeclaration));
+	if (messages[0]?.role !== "system" && initialMessage) messages.unshift(initialMessage);
 
 	return {
-		systemPrompt: initialState?.systemPrompt ?? "",
+		get systemPrompt() {
+			return getCurrentSystemPrompt(messages);
+		},
+		set systemPrompt(text: string) {
+			setSystemPromptMessage(messages, text);
+		},
 		model: initialState?.model ?? DEFAULT_MODEL,
 		thinkingLevel: initialState?.thinkingLevel ?? "off",
 		get tools() {
@@ -381,7 +406,7 @@ export class Agent {
 		}
 
 		const lastMessage = this._state.messages[this._state.messages.length - 1];
-		if (!lastMessage) {
+		if (!lastMessage || this._state.messages.every((message) => message.role === "system")) {
 			throw new Error("No messages to continue from");
 		}
 

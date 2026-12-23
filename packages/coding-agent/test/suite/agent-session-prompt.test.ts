@@ -35,8 +35,9 @@ describe("AgentSession prompt characterization", () => {
 
 		await harness.session.prompt("hi");
 
-		expect(harness.session.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
-		expect(getMessageText(harness.session.messages[0]!)).toBe("hi");
+		const messages = harness.session.messages.filter((message) => message.role !== "system");
+		expect(messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+		expect(getMessageText(messages[0]!)).toBe("hi");
 		expect(harness.getPendingResponseCount()).toBe(0);
 	});
 
@@ -67,14 +68,10 @@ describe("AgentSession prompt characterization", () => {
 		await harness.session.prompt("start");
 
 		expect(toolRuns).toEqual(["hello"]);
-		expect(harness.session.messages.map((message) => message.role)).toEqual([
-			"user",
-			"assistant",
-			"toolResult",
-			"assistant",
-		]);
-		expect(harness.session.messages[2]?.role).toBe("toolResult");
-		expect(harness.session.messages[3]?.role).toBe("assistant");
+		const messages = harness.session.messages.filter((message) => message.role !== "system");
+		expect(messages.map((message) => message.role)).toEqual(["user", "assistant", "toolResult", "assistant"]);
+		expect(messages[2]?.role).toBe("toolResult");
+		expect(messages[3]?.role).toBe("assistant");
 	});
 
 	it("executes multiple tool calls from one response and continues with a single follow-up response", async () => {
@@ -244,7 +241,7 @@ describe("AgentSession prompt characterization", () => {
 		await harness.session.prompt("/testcmd hello world");
 
 		expect(commandRuns).toEqual(["hello world"]);
-		expect(harness.session.messages).toEqual([]);
+		expect(harness.session.messages.filter((message) => message.role !== "system")).toEqual([]);
 		expect(harness.getPendingResponseCount()).toBe(1);
 	});
 
@@ -256,8 +253,9 @@ describe("AgentSession prompt characterization", () => {
 
 		await harness.session.sendUserMessage("from extension");
 
-		expect(harness.session.messages.map((message) => message.role)).toEqual(["user", "assistant"]);
-		expect(getMessageText(harness.session.messages[0]!)).toBe("from extension");
+		const messages = harness.session.messages.filter((message) => message.role !== "system");
+		expect(messages.map((message) => message.role)).toEqual(["user", "assistant"]);
+		expect(getMessageText(messages[0]!)).toBe("from extension");
 	});
 
 	it("does not report streamingBehavior to input handlers while idle", async () => {

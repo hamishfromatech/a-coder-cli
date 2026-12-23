@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Transcript prompt and tool declarations (upstream v1.x, first stage).** `convertToLlm` now passes system messages through, so the transcript's leading system message (the prompt) and the agent loop's `toolsAdded`/`toolsRemoved` declaration messages reach providers. Mid-conversation system messages from tools/exchanges are preserved; the fork's string prompt is written into the leading system message, so `session.systemPrompt` and extension prompt overrides keep working. System messages are not persisted to session entries yet (prompt and active tools are rebuilt on resume); prompt sections in the transcript, system-message persistence/restore and forced-prompt projection remain follow-ups.
+
 - **Virtual models from extensions.** `pi.registerVirtualModel()`/`pi.unregisterVirtualModel()` register a selectable model whose requests `route(request, ctx)` maps to a physical model and thinking level per request; routing state is kept on the session branch. Registrations are queued while extensions load and applied to the model runtime when the runner binds; `ModelRegistry.registerVirtualModel`/`unregisterVirtualModel` wrap `ModelRuntime`. Documented in `docs/virtual-models.md`.
 
 - **Replaceable built-in extensions.** A built-in extension registering a tool, command or flag that another extension also registers is left out (with a diagnostic) instead of both registering the same name: a third-party extension registering the `codemode` tool replaces the built-in codemode extension.

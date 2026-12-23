@@ -48,7 +48,13 @@ describe("#8537 custom messages injected during tool execution", () => {
 
 		await harness.session.prompt("hi");
 
-		expect(roles(harness.session.messages)).toEqual(["user", "assistant", "toolResult", "custom", "assistant"]);
+		expect(roles(harness.session.messages.filter((message) => message.role !== "system"))).toEqual([
+			"user",
+			"assistant",
+			"toolResult",
+			"custom",
+			"assistant",
+		]);
 	});
 
 	it("keeps session entries and message events in the same order as agent state", async () => {
@@ -87,9 +93,10 @@ describe("#8537 custom messages injected during tool execution", () => {
 		expect(entryKinds).toEqual(["user", "assistant", "toolResult", "custom", "assistant"]);
 
 		// message events must never describe a message the session tree does not contain yet
-		const messageStarts = harness.events.flatMap((event) =>
-			event.type === "message_start" ? [event.message.role] : [],
-		);
+		// (system messages are transcript state, not session entries, so they are reported without an entry)
+		const messageStarts = harness.events
+			.flatMap((event) => (event.type === "message_start" ? [event.message.role] : []))
+			.filter((role) => role !== "system");
 		expect(messageStarts).toEqual(["user", "assistant", "toolResult", "custom", "assistant"]);
 	});
 

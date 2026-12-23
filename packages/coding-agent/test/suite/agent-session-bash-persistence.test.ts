@@ -169,13 +169,9 @@ describe("AgentSession bash and persistence characterization", () => {
 			"message",
 			"message",
 		]);
-		expect(harness.session.messages.map((message) => message.role)).toEqual([
-			"custom",
-			"user",
-			"assistant",
-			"toolResult",
-			"assistant",
-		]);
+		expect(
+			harness.session.messages.filter((message) => message.role !== "system").map((message) => message.role),
+		).toEqual(["custom", "user", "assistant", "toolResult", "assistant"]);
 	});
 
 	it("does not emit message_end for bash execution messages", async () => {

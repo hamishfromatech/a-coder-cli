@@ -483,8 +483,11 @@ export interface AgentTool<TParameters extends TSchema = TSchema, TDetails = any
 
 /** Context snapshot passed into the low-level agent loop. */
 export interface AgentContext {
-	/** System prompt included with the request. */
-	systemPrompt: string;
+	/**
+	 * Compatibility prompt for callers that still pass one on the context: replaces the transcript's
+	 * replayed prompt for the request. Session transcripts carry the prompt in their leading system message.
+	 */
+	systemPrompt?: string;
 	/** Transcript visible to the model. */
 	messages: AgentMessage[];
 	/** Tools available for this run. */
