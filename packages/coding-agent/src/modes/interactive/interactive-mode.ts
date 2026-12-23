@@ -4258,7 +4258,9 @@ export class InteractiveMode {
 					event.action === "continue"
 						? "Auto-continuing"
 						: event.action === "ask_user"
-							? "Auto-continue paused for input"
+							? event.blocker
+								? `Auto-continue paused for input (${event.blocker.replace(/_/g, " ")})`
+								: "Auto-continue paused for input"
 							: "Auto-continue stopped";
 				this.showStatus(`${label}${probability}${progress}${completion}${model}`);
 				this.ui.requestRender();

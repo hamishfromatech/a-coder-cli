@@ -285,6 +285,110 @@ export function rulesMatch(
 	return anyRuleMatches(rules, toolName, args);
 }
 
+// ─── session grant derivation (allow_session) ───────────────────────
+
+/** Shell metacharacters that make a bash command too broad for a session grant. */
+const SHELL_OPERATOR_PATTERN = /[;|&><`$()\n\r]/;
+
+/** First words of a bash command a session grant may safely cover. */
+const SESSION_GRANT_SAFE_COMMANDS = new Set([
+	"ls",
+	"cat",
+	"pwd",
+	"echo",
+	"head",
+	"tail",
+	"wc",
+	"stat",
+	"rg",
+	"grep",
+	"find",
+	"which",
+	"tree",
+	"node",
+	"npm",
+	"pnpm",
+	"yarn",
+	"bun",
+	"npx",
+	"tsc",
+	"vitest",
+	"jest",
+	"pytest",
+	"cargo",
+	"go",
+	"make",
+	"python",
+	"python3",
+	"deno",
+	"git",
+]);
+
+/** git subcommands a session grant may cover; anything that rewrites history or pushes is excluded. */
+const SESSION_GRANT_SAFE_GIT_SUBCOMMANDS = new Set([
+	"status",
+	"diff",
+	"log",
+	"show",
+	"add",
+	"commit",
+	"branch",
+	"rev-parse",
+	"blame",
+	"grep",
+	"ls-files",
+]);
+
+/** Package-manager commands whose second token `run` takes a script name as the third token. */
+const SESSION_GRANT_SCRIPT_RUNNERS = new Set(["npm", "pnpm", "yarn", "bun"]);
+
+/**
+ * Derive a narrow session-scoped allow rule for a call the auto-mode decision
+ * gate labelled `allow_session`. Returns undefined when no narrow rule exists
+ * (shell operators, destructive verbs, missing path); the caller then allows
+ * the single call without granting a session rule.
+ */
+export function deriveSessionAllowRule(
+	toolName: string,
+	args: Record<string, unknown> | undefined,
+): string | undefined {
+	const tool = toolName.trim();
+	if (!tool) return undefined;
+	if (tool === "bash") {
+		const command = typeof args?.command === "string" ? args.command.trim() : "";
+		if (!command || SHELL_OPERATOR_PATTERN.test(command)) return undefined;
+		const tokens = command.split(/\s+/);
+		const first = tokens[0]!.toLowerCase();
+		if (!SESSION_GRANT_SAFE_COMMANDS.has(first)) return undefined;
+		const second = tokens[1]?.toLowerCase();
+		// Inline code evaluation is too broad to grant for the session.
+		if (second !== undefined && /^-(e|c|p)$/.test(second)) return undefined;
+		if (first === "git") {
+			if (!second || !SESSION_GRANT_SAFE_GIT_SUBCOMMANDS.has(second)) return undefined;
+			return `${tool}(${tokens[0]} ${tokens[1]}*)`;
+		}
+		if (SESSION_GRANT_SCRIPT_RUNNERS.has(first) && second === "run" && tokens[2]) {
+			return `${tool}(${tokens[0]} ${tokens[1]} ${tokens[2]}*)`;
+		}
+		if (second === undefined) return `${tool}(${tokens[0]})`;
+		return `${tool}(${tokens[0]} ${tokens[1]}*)`;
+	}
+	switch (tool) {
+		case "write":
+		case "edit":
+		case "read": {
+			const path = toolCallMatchValue(tool, args);
+			if (!path) return undefined;
+			const slash = path.lastIndexOf("/");
+			if (slash <= 0) return `${tool}(${path})`;
+			return `${tool}(${path.slice(0, slash)}/*)`;
+		}
+		default:
+			// A single named tool (MCP tool, extension tool): grant the tool itself.
+			return /^[A-Za-z0-9_.:-]+$/.test(tool) ? tool : undefined;
+	}
+}
+
 // ─── plan-mode read-only shell detection ────────────────────────────
 
 /** Commands plan mode may auto-approve: read-only listing/inspection forms. */

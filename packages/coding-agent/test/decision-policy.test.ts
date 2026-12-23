@@ -84,6 +84,17 @@ describe("auto-continue decision policy", () => {
 		if (questions.completion?.type === "score") {
 			expect(questions.completion.criteria.length).toBe(7);
 		}
+		expect(questions.blocker?.type).toBe("choice");
+		if (questions.blocker?.type === "choice") {
+			expect(Object.keys(questions.blocker.criteria)).toEqual([
+				"none",
+				"missing_information",
+				"approval",
+				"credentials",
+				"ambiguity",
+				"external_failure",
+			]);
+		}
 		expect(buildAutoContinueQuestions("tool_pause").next?.instructions).toContain("no final response");
 	});
 });
@@ -252,6 +263,30 @@ describe("decision-model round trip", () => {
 		expect(decision?.progressed).toBe(true);
 		expect(decision?.reason).toBe("model detected progress");
 		expect(decision?.diagnostic).toContain("completion=0.50");
+	});
+
+	test("reports what is missing when it asks the user", async () => {
+		const answers: DecisionResult["answers"] = {
+			next: {
+				type: "choice",
+				choice: "ask_user",
+				probabilities: { continue: 0.15, ask_user: 0.8, done: 0.03, blocked: 0.02 },
+				confidence: 0.8,
+			},
+			progress: { type: "noul", noul: 0.6 },
+			blocker: { type: "choice", choice: "approval", probabilities: { approval: 0.82 }, confidence: 0.82 },
+		};
+		const { models, model } = installFake(answers);
+		const decision = await decideAutoContinue(
+			models,
+			model,
+			{ checkpoint: "agent_end", goal: "ship it", lastAssistant: "ready to deploy", recent: [], consecutive: 0 },
+			settings,
+		);
+		expect(decision?.action).toBe("ask_user");
+		expect(decision?.blocker).toBe("approval");
+		expect(decision?.reason).toContain("approval");
+		expect(decision?.diagnostic).toContain("blocker=approval");
 	});
 
 	test("skips the model call when a local guard is decisive", async () => {

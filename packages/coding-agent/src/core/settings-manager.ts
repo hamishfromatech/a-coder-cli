@@ -286,7 +286,11 @@ export interface PermissionPolicyConfig {
  * back to the normal approval flow.
  */
 export interface AutoModeSettings {
-	/** Enable the auto-mode classifier. Default: false. */
+	/**
+	 * Enable the auto-mode classifier. Default: on when an explicit decision
+	 * model is configured (`settings.decisions.provider` or `.model`), off
+	 * otherwise; set false to disable it explicitly.
+	 */
 	enabled?: boolean;
 	/** Consecutive classifier failures before disabling it for the session. Default: 3. */
 	maxConsecutiveFailures?: number;
@@ -1733,8 +1737,12 @@ export class SettingsManager {
 	}
 
 	getAutoModeSettings(): Required<AutoModeSettings> {
+		const explicit = this.settings.autoMode?.enabled;
+		const decisionsConfigured = Boolean(this.settings.decisions?.provider || this.settings.decisions?.model);
 		return {
-			enabled: this.settings.autoMode?.enabled === true,
+			// Default-on when a decision model is explicitly configured; explicit
+			// false always wins so users can keep static auto policy.
+			enabled: explicit === true || (explicit === undefined && decisionsConfigured),
 			maxConsecutiveFailures: positiveIntOr(this.settings.autoMode?.maxConsecutiveFailures, 3),
 			maxConsecutiveBlocks: positiveIntOr(this.settings.autoMode?.maxConsecutiveBlocks, 3),
 		};

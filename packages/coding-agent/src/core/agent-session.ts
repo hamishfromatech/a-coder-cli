@@ -99,6 +99,7 @@ import {
 import type { CronToolService } from "./cron/service.ts";
 import { type CronTriageInput, decideCronRunTriage } from "./cron/triage.ts";
 import type { CronTriageDecision } from "./cron/types.ts";
+import { DecisionGate, type DecisionTraceEntry } from "./decision-gate.ts";
 import {
 	type AutoContinueCheckpoint,
 	type AutoContinueDecision,
@@ -165,7 +166,6 @@ import { applyPersistedOutputStyle, getOutputStylePrompt, loadOutputStyles } fro
 import { classifyToolCall, classifyToolCallWithDecisionModel } from "./permission-classifier.ts";
 import { gcStaleTaskLists, getTaskListId } from "./tasks/task-store.ts";
 import { COMPUTER_INPUT_ACTIONS } from "./tools/computer-use/computer.ts";
-import { resolveDecideModel } from "./tools/decide.ts";
 import { combineUsage } from "./usage-totals.ts";
 
 /** Read the `action` arg off a computer-tool call (empty when absent). */
@@ -186,6 +186,7 @@ import { decideMcpTriage } from "./mcp/triage.ts";
 import {
 	AUTO_MODE_SAFE_TOOL_NAMES,
 	DEFAULT_MUTATING_TOOL_NAMES,
+	deriveSessionAllowRule,
 	isReadOnlyShellCommand,
 	type PermissionDecisionResult,
 	resolvePermissionDecision,
@@ -322,6 +323,8 @@ export type AgentSessionEvent =
 			probabilities: Record<string, number>;
 			progress: number;
 			completion?: number;
+			/** What the decision model says is missing, when it chose `ask_user`. */
+			blocker?: AutoContinueDecision["blocker"];
 			progressed?: boolean;
 			confidence?: number;
 			model?: string;
@@ -704,13 +707,9 @@ export class AgentSession {
 	private _classifierDisabled = false;
 	private _autoModeConsecutiveFailures = 0;
 	private _autoModeConsecutiveBlocks = 0;
-	private _decisionsModels?: DecisionsModels;
-	private _decisionsModel?: DecisionsModel<any> | "unavailable";
+	/** Unified decision-model layer: resolution cache, invocation, trace. */
+	private _decisionGate?: DecisionGate;
 
-	/** The System One decision model backing the auto-mode gate, resolved once
-	 * per session (explicit settings pick first, then live local-server probes,
-	 * then OpenRouter). "unavailable" after the first failed resolution so
-	 * tool calls never pay repeated probe latencies. */
 	/**
 	 * Decisions models wired to the CLI's stored credentials. Without this the
 	 * decisions layer only sees environment keys, so a provider signed in through
@@ -720,29 +719,37 @@ export class AgentSession {
 		return builtinDecisionsModels({ credentials: new AuthStorageCredentialStore(this._modelRegistry.authStorage) });
 	}
 
-	private async _decisionGateModel(): Promise<DecisionsModel<any> | undefined> {
-		if (this._decisionsModel === "unavailable") return undefined;
-		if (this._decisionsModel) return this._decisionsModel;
-		try {
-			this._decisionsModels ??= this._builtinDecisionsModels();
-			// Cheap placeholder input: resolution must not require real state.
-			this._decisionsModel = await resolveDecideModel(
-				this._decisionsModels,
-				{ state: "probe", questions: { probe: { type: "noul", instructions: "probe" } } },
-				{ settings: this.settingsManager.getDecisionsSettings() },
-			);
-			return this._decisionsModel;
-		} catch {
-			this._decisionsModel = "unavailable";
-			return undefined;
-		}
+	private _getDecisionGate(): DecisionGate {
+		this._decisionGate ??= new DecisionGate({
+			models: this._builtinDecisionsModels(),
+			getSettings: () => this.settingsManager.getDecisionsSettings(),
+		});
+		return this._decisionGate;
 	}
 
-	private _decisionModels(): DecisionsModels | undefined {
-		if (!this._decisionsModels) {
-			this._decisionsModels = this._builtinDecisionsModels();
-		}
-		return this._decisionsModels;
+	/** The System One decision model backing the auto-mode gate, resolved once
+	 * per session (explicit settings pick first, then live local-server probes,
+	 * then OpenRouter). Unavailable resolutions are cached so tool calls never
+	 * pay repeated probe latencies. */
+	private async _decisionGateModel(): Promise<DecisionsModel<any> | undefined> {
+		return this._getDecisionGate().resolve();
+	}
+
+	private _decisionModels(): DecisionsModels {
+		return this._getDecisionGate().models;
+	}
+
+	/** Recent decision-model decisions (auto-continue, permission gate), oldest first. */
+	getDecisionTrace(): readonly DecisionTraceEntry[] {
+		return this._decisionGate?.getTrace() ?? [];
+	}
+
+	/** Replace the decision-model providers (hosts and tests); resolved targets are cleared. */
+	setDecisionModels(models: DecisionsModels): void {
+		this._decisionGate = new DecisionGate({
+			models,
+			getSettings: () => this.settingsManager.getDecisionsSettings(),
+		});
 	}
 
 	/** Installed decision models for settings UIs. Refreshes local providers
@@ -769,36 +776,22 @@ export class AgentSession {
 	setAutoContinueSettings(settings: Parameters<SettingsManager["setAutoContinueSettings"]>[0]): void {
 		this.settingsManager.setAutoContinueSettings(settings);
 		// A provider/model change must not keep the previously resolved model.
-		this._autoContinueModel = undefined;
-		this._decisionsModel = undefined;
-		this._cronTriageModel = undefined;
+		this._decisionGate?.reset();
 	}
 
 	/** Resolve a local-first decision model for scheduled-run triage. Unlike the
 	 * auto-mode gate, this does not fall back to a cloud provider unless the
 	 * user explicitly configured one in settings.decisions. */
 	private async _cronTriageDecisionModel(): Promise<DecisionsModel<any> | undefined> {
-		if (this._cronTriageModel === "unavailable") return undefined;
-		if (this._cronTriageModel) return this._cronTriageModel;
+		// Local-first: this gate only falls back to a cloud provider when the
+		// user explicitly configured one in settings.decisions.
 		const configured = this.settingsManager.getDecisionsSettings();
 		const explicit = Boolean(configured.provider || configured.model);
-		try {
-			this._decisionsModels ??= this._builtinDecisionsModels();
-			this._cronTriageModel = await resolveDecideModel(
-				this._decisionsModels,
-				{
-					state: "probe",
-					questions: { probe: { type: "noul", instructions: "probe" } },
-					...(configured.provider ? { provider: configured.provider } : {}),
-					...(configured.model ? { model: configured.model } : {}),
-				},
-				{ settings: configured, allowRemoteFallback: explicit },
-			);
-			return this._cronTriageModel;
-		} catch {
-			this._cronTriageModel = "unavailable";
-			return undefined;
-		}
+		return this._getDecisionGate().resolve({
+			...(configured.provider ? { provider: configured.provider } : {}),
+			...(configured.model ? { model: configured.model } : {}),
+			allowRemoteFallback: explicit,
+		});
 	}
 
 	/** Classify a finished scheduled run with System One. Advisory only: the
@@ -807,9 +800,7 @@ export class AgentSession {
 		if (!this.settingsManager.getCronTriageEnabled()) return undefined;
 		const model = await this._cronTriageDecisionModel();
 		if (!model) return undefined;
-		const models = this._decisionsModels;
-		if (!models) return undefined;
-		return decideCronRunTriage(models, model, input);
+		return decideCronRunTriage(this._decisionModels(), model, input);
 	}
 
 	/** Resolve the decision model used for auto-continue. Uses the explicit
@@ -819,25 +810,10 @@ export class AgentSession {
 		settings: ResolvedAutoContinueSettings,
 	): Promise<DecisionsModel<any> | undefined> {
 		if (!settings.provider && !settings.model) return this._decisionGateModel();
-		if (this._autoContinueModel === "unavailable") return undefined;
-		if (this._autoContinueModel) return this._autoContinueModel;
-		try {
-			this._decisionsModels ??= this._builtinDecisionsModels();
-			this._autoContinueModel = await resolveDecideModel(
-				this._decisionsModels,
-				{
-					state: "probe",
-					questions: { probe: { type: "noul", instructions: "probe" } },
-					...(settings.provider ? { provider: settings.provider } : {}),
-					...(settings.model ? { model: settings.model } : {}),
-				},
-				{ settings: { provider: settings.provider, model: settings.model } },
-			);
-			return this._autoContinueModel;
-		} catch {
-			this._autoContinueModel = "unavailable";
-			return undefined;
-		}
+		return this._getDecisionGate().resolve({
+			...(settings.provider ? { provider: settings.provider } : {}),
+			...(settings.model ? { model: settings.model } : {}),
+		});
 	}
 
 	/** Build the compact state a decision model can judge. Long transcripts are
@@ -848,16 +824,7 @@ export class AgentSession {
 		assistantMessage: AssistantMessage | undefined,
 	): AutoContinueState {
 		const messages = this.agent.state.messages;
-		let goal = "";
-		for (let i = messages.length - 1; i >= 0; i--) {
-			const message = messages[i];
-			if (message.role !== "user") continue;
-			const text = this._getUserMessageText(message as Message).trim();
-			if (text) {
-				goal = text;
-				break;
-			}
-		}
+		const goal = this._lastUserGoalText();
 
 		const recent = messages
 			.slice(-8)
@@ -965,6 +932,37 @@ export class AgentSession {
 		return undefined;
 	}
 
+	/** Latest non-empty user request text; the goal decision gates judge against. */
+	private _lastUserGoalText(): string {
+		const messages = this.agent.state.messages;
+		for (let i = messages.length - 1; i >= 0; i--) {
+			const message = messages[i];
+			if (message.role !== "user") continue;
+			const text = this._getUserMessageText(message as Message).trim();
+			if (text) return text;
+		}
+		return "";
+	}
+
+	/** The session's plan-mode plan file text, bounded, for decision state
+	 * (the permission gate's matches-plan judgment). */
+	private _planFileTextForDecision(): string | undefined {
+		try {
+			const path = this.getPlanFilePath();
+			if (!existsSync(path)) return undefined;
+			const text = readFileSync(path, "utf8").trim();
+			return text.length > 0 ? text.slice(0, 3000) : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
+	/** Remember a classified tool name for the next permission-gate call. */
+	private _recordAutoModeToolCall(toolName: string): void {
+		this._recentAutoModeToolCalls.push(toolName);
+		if (this._recentAutoModeToolCalls.length > 20) this._recentAutoModeToolCalls.shift();
+	}
+
 	private _summarizeMessageForDecision(message: AgentMessage): string {
 		const record = message as {
 			role?: string;
@@ -1031,16 +1029,31 @@ export class AgentSession {
 					: undefined;
 			if (!decision) return undefined;
 			this._recordAutoContinueDecision(decision);
+			this._getDecisionGate().record({
+				use: "auto-continue",
+				engine: "local",
+				action: decision.action,
+				latencyMs: 0,
+				reason: decision.reason,
+			});
 			this._emit({ type: "auto_continue_decision", ...decision });
 			return decision;
 		}
 		const decisions = this._decisionModels();
-		if (!decisions) return undefined;
 
 		const decision = await decideAutoContinue(decisions, model, state, settings).catch(() => undefined);
 		if (!decision) return undefined;
 
 		this._recordAutoContinueDecision(decision);
+		this._getDecisionGate().record({
+			use: "auto-continue",
+			engine: "decision",
+			...(decision.model ? { model: decision.model } : {}),
+			action: decision.action,
+			latencyMs: decision.latencyMs,
+			reason: decision.reason,
+			...(decision.diagnostic !== undefined ? { detail: decision.diagnostic } : {}),
+		});
 		this._emit({
 			type: "auto_continue_decision",
 			checkpoint: decision.checkpoint,
@@ -1048,6 +1061,7 @@ export class AgentSession {
 			probabilities: decision.probabilities,
 			progress: decision.progress,
 			...(decision.completion !== undefined ? { completion: decision.completion } : {}),
+			...(decision.blocker !== undefined ? { blocker: decision.blocker } : {}),
 			...(decision.progressed !== undefined ? { progressed: decision.progressed } : {}),
 			...(decision.confidence !== undefined ? { confidence: decision.confidence } : {}),
 			...(decision.model ? { model: decision.model } : {}),
@@ -1115,8 +1129,6 @@ export class AgentSession {
 	private _autoContinueHistory: AutoContinueHistoryEntry[] = [];
 	/** Bound unattended runs (scheduled tasks): ask_user cannot wait for input. */
 	private _unattendedRuns = 0;
-	private _autoContinueModel: DecisionsModel<any> | "unavailable" | undefined;
-	private _cronTriageModel: DecisionsModel<any> | "unavailable" | undefined;
 
 	// Bash execution state
 	private _bashAbortController: AbortController | undefined = undefined;
@@ -1442,18 +1454,20 @@ export class AgentSession {
 		if (AUTO_MODE_SAFE_TOOL_NAMES.has(toolName)) {
 			return undefined;
 		}
+		const gate = this._getDecisionGate();
 
 		// Prefer a System One decision model (cheap, fast, private on local
 		// servers); fall back to the LLM classifier when none is reachable.
 		const decisionModel = await this._decisionGateModel();
 		if (decisionModel) {
-			const outcome = await classifyToolCallWithDecisionModel(this._decisionModels()!, decisionModel, {
+			const outcome = await classifyToolCallWithDecisionModel(gate.models, decisionModel, {
 				toolName,
 				args,
 				recentToolCalls: this._recentAutoModeToolCalls,
+				goal: this._lastUserGoalText(),
+				plan: this._planFileTextForDecision(),
 			});
-			this._recentAutoModeToolCalls.push(toolName);
-			if (this._recentAutoModeToolCalls.length > 20) this._recentAutoModeToolCalls.shift();
+			this._recordAutoModeToolCall(toolName);
 			if (!outcome.ok) {
 				this._autoModeConsecutiveFailures++;
 				if (this._autoModeConsecutiveFailures >= settings.maxConsecutiveFailures) {
@@ -1462,8 +1476,26 @@ export class AgentSession {
 				// Degrade to the LLM classifier for this call instead of
 				// dropping the gate entirely.
 			} else {
+				const verdict = outcome.verdict;
+				const action = verdict.action ?? (verdict.shouldBlock ? "prompt" : "allow");
 				this._autoModeConsecutiveFailures = 0;
-				if (!outcome.verdict.shouldBlock) {
+				gate.record({
+					use: "permission",
+					...(verdict.model !== undefined ? { model: verdict.model } : {}),
+					engine: "decision",
+					action,
+					reason: verdict.reason,
+					detail: `tool=${toolName}${verdict.risk !== undefined ? ` risk=${verdict.risk.toFixed(1)}` : ""}${
+						verdict.reversible !== undefined ? ` reversible=${verdict.reversible.toFixed(2)}` : ""
+					}${verdict.scope !== undefined ? ` scope=${verdict.scope}` : ""}${
+						typeof verdict.topProbability === "number" ? ` p=${verdict.topProbability.toFixed(2)}` : ""
+					}`,
+				});
+				if (action === "allow" || action === "allow_session") {
+					if (action === "allow_session") {
+						const rule = deriveSessionAllowRule(toolName, args);
+						if (rule !== undefined) this.addSessionAllowRules([rule]);
+					}
 					this._autoModeConsecutiveBlocks = 0;
 					return undefined;
 				}
@@ -1471,9 +1503,11 @@ export class AgentSession {
 				if (this._autoModeConsecutiveBlocks >= settings.maxConsecutiveBlocks) {
 					this._classifierDisabled = true;
 				}
+				// `prompt` and `deny` both ask an interactive user and deny headless sessions:
+				// a hard deny never silently bypasses the user's ability to approve it here.
 				return {
 					decision: this._permissionPromptHandler ? "prompt" : "deny",
-					reason: `Auto-mode classifier (${outcome.verdict.model ?? "decision model"} p=${outcome.verdict.topProbability ?? "?"}${outcome.verdict.risk !== undefined ? ` risk=${outcome.verdict.risk.toFixed(1)}` : ""}): ${outcome.verdict.reason}`,
+					reason: `Auto-mode classifier (${verdict.model ?? "decision model"} p=${verdict.topProbability ?? "?"}${verdict.risk !== undefined ? ` risk=${verdict.risk.toFixed(1)}` : ""}): ${verdict.reason}`,
 				};
 			}
 		}
@@ -1487,8 +1521,7 @@ export class AgentSession {
 			args,
 			recentToolCalls: this._recentAutoModeToolCalls,
 		});
-		this._recentAutoModeToolCalls.push(toolName);
-		if (this._recentAutoModeToolCalls.length > 20) this._recentAutoModeToolCalls.shift();
+		this._recordAutoModeToolCall(toolName);
 		if (!outcome.ok) {
 			this._autoModeConsecutiveFailures++;
 			if (this._autoModeConsecutiveFailures >= settings.maxConsecutiveFailures) {
@@ -1497,6 +1530,14 @@ export class AgentSession {
 			return undefined;
 		}
 		this._autoModeConsecutiveFailures = 0;
+		gate.record({
+			use: "permission",
+			model: model.id,
+			engine: "llm",
+			action: outcome.verdict.shouldBlock ? "prompt" : "allow",
+			reason: outcome.verdict.reason,
+			detail: `tool=${toolName}`,
+		});
 		if (!outcome.verdict.shouldBlock) {
 			this._autoModeConsecutiveBlocks = 0;
 			return undefined;
@@ -2968,8 +3009,7 @@ export class AgentSession {
 			// An empty server list is a real verdict ("this work needs no MCP"), so
 			// only classify when nothing is cached at all.
 			if (selectedNames === undefined) {
-				if (!this._decisionsModels) this._decisionsModels = this._builtinDecisionsModels();
-				const models = this._decisionsModels;
+				const models = this._decisionModels();
 				const model = await this._decisionGateModel();
 				if (!model) {
 					selectAllMcpServers(gate);
@@ -3094,8 +3134,7 @@ export class AgentSession {
 		let result = rankSkillSelection(candidates, requestText, triage.skills.inject);
 		if (triage.skills.mode === "decision") {
 			try {
-				if (!this._decisionsModels) this._decisionsModels = this._builtinDecisionsModels();
-				const models = this._decisionsModels;
+				const models = this._decisionModels();
 				const model = await this._decisionGateModel();
 				if (model) {
 					result = await decideSkillTriage(
