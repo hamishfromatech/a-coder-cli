@@ -29,7 +29,7 @@ interface ParsedArgs {
 	flags: Map<string, string | true>;
 }
 
-const BOOLEAN_FLAGS = new Set(["yes", "deny", "run", "json"]);
+const BOOLEAN_FLAGS = new Set(["yes", "deny", "run", "json", "once", "worktree"]);
 
 function parseArgs(args: string[]): ParsedArgs {
 	const positionals: string[] = [];
