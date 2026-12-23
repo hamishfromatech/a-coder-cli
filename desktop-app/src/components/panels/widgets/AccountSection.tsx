@@ -790,7 +790,7 @@ function HostedModelsCard() {
 					<button
 						type="button"
 						onClick={() => openExternalLink(COMMUNITY_URL, { forceDefault: true })}
-						className="inline-flex h-8 items-center gap-2 rounded-full bg-pi-accent px-3.5 text-xs font-medium text-pi-accent-foreground transition-hover hover:brightness-110 focus-visible:shadow-focus focus-visible:outline-none"
+						className="inline-flex h-8 items-center gap-2 rounded-full bg-pi-accent px-3.5 text-xs font-medium text-pi-accent-foreground hover-paint hover:bg-pi-accent-hover focus-visible:shadow-focus focus-visible:outline-none"
 					>
 						Join the community — $9 / month
 					</button>

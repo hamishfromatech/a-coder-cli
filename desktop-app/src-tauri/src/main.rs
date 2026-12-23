@@ -152,6 +152,7 @@ fn main() {
 			rpc_commands::send_ui_response,
 			git::git_status,
 			git::git_diff,
+			git::git_branch_diff,
 			git::git_file_content,
 			git::git_stage,
 			git::git_unstage,

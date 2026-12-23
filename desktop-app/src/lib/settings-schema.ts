@@ -63,7 +63,7 @@ export interface CliSettingsFieldSpec {
 	/** Number-only: step */
 	step?: number;
 	/** Custom-widget name; the desktop keeps this union in sync with renderCustom(). */
-	widget?: "theme" | "thinking" | "models" | "defaultModel" | "subagents" | "cronModel" | "mcpServers" | "permissionPolicies" | "packages" | "resources" | "completionSound" | "benchRunner" | "onboardingTour" | "computerUse" | "browserSettings" | "chatTextSize" | "interfaceMode" | "keepAwake" | "autoContinue" | "llamaCpp" | "dependencyCheck" | "fimModel" | "ideEditor";
+	widget?: "theme" | "thinking" | "models" | "defaultModel" | "subagents" | "cronModel" | "mcpServers" | "permissionPolicies" | "packages" | "resources" | "completionSound" | "benchRunner" | "onboardingTour" | "computerUse" | "browserSettings" | "chatTextSize" | "interfaceMode" | "chatBackdrop" | "keepAwake" | "autoContinue" | "llamaCpp" | "dependencyCheck" | "fimModel" | "ideEditor";
 	/** If true, change is also pushed to the engine at runtime (not just persisted) */
 	runtimeSync?:
 		| "thinkingLevel"
@@ -393,6 +393,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 				hint: "A chime and an optional trackpad tap when a turn starts and finishes.",
 				kind: "custom",
 				widget: "completionSound",
+			},
+			{
+				path: "chatBackdrop",
+				label: "Chat backdrop",
+				hint: "The wallpaper image behind the conversation — on/off and opacity.",
+				kind: "custom",
+				widget: "chatBackdrop",
 			},
 			{
 				path: "terminal.showImages",

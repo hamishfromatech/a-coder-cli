@@ -1,5 +1,16 @@
 import { useEffect } from "react";
-import { AlarmClock, CalendarClock, FileText, GitBranch, Globe, GraduationCap, Inbox, PhoneCall } from "lucide-react";
+import {
+	AlarmClock,
+	CalendarClock,
+	FileDiff,
+	FileText,
+	GitBranch,
+	Globe,
+	GraduationCap,
+	Inbox,
+	ListTodo,
+	PhoneCall,
+} from "lucide-react";
 import { useUiStore, type RightSidebarTab } from "../stores/ui-store";
 import { useActivityAttentionCount } from "../stores/activity-store";
 import { useVoiceCallStore } from "../lib/voice-call";
@@ -7,13 +18,14 @@ import { useHuddleCallStore } from "../lib/huddle-call";
 import { triggerHaptic } from "../lib/haptics";
 import { ArtifactViewer } from "./panels/ArtifactViewer";
 import { FileExplorer } from "./panels/FileExplorer";
-import { GitPanel } from "./panels/GitPanel";
 import { OfficePanel } from "./office/OfficePanel";
 import { VoicePanel } from "./voice/VoicePanel";
 import { CronPanel } from "./cron/CronPanel";
 import { ActivityPanel } from "./activity/ActivityPanel";
 import { BrowserPanel } from "./browser/BrowserPanel";
 import { LearnPanel } from "./learn/LearnPanel";
+import { ReviewPanel } from "./review/ReviewPanel";
+import { TasksPanel } from "./TasksPanel";
 
 interface Props {
 	projectPath: string | null;
@@ -21,12 +33,13 @@ interface Props {
 
 /** Panels that render their own header; avoid stacking two titles. */
 const PANELS_WITH_OWN_HEADER = new Set<RightSidebarTab>([
+	"review",
 	"files",
-	"git",
 	"office",
 	"cron",
 	"activity",
 	"learn",
+	"tasks",
 ]);
 
 const TABS: {
@@ -35,8 +48,9 @@ const TABS: {
 	short: string;
 	icon: typeof GitBranch;
 }[] = [
+	{ id: "review", label: "Review changes", short: "Review", icon: FileDiff },
 	{ id: "files", label: "Files", short: "Files", icon: FileText },
-	{ id: "git", label: "Git changes", short: "Git", icon: GitBranch },
+	{ id: "tasks", label: "Running tasks", short: "Tasks", icon: ListTodo },
 	{ id: "browser", label: "Browser", short: "Web", icon: Globe },
 	{ id: "office", label: "Office", short: "Office", icon: CalendarClock },
 	{ id: "voice", label: "Voice call", short: "Voice", icon: PhoneCall },
@@ -53,27 +67,29 @@ export function RightSidebar({ projectPath }: Props) {
 	const officeCallActive = useHuddleCallStore((s) => s.active);
 	const activeLabel = TABS.find(({ id }) => id === rightSidebarTab)?.label ?? "";
 
-	// The browser needs more than the default 320px to be usable beside the
-	// chat; widen once when the tab opens (the user can always resize back).
+	// The review needs room for a change tree beside a diff; the browser needs
+	// room for a page. Widen once when either tab opens (the user can always
+	// resize back).
 	useEffect(() => {
 		if (rightSidebarTab === "browser" && rightSidebarWidth < 420) {
 			setRightSidebarWidth(480);
+		}
+		if (rightSidebarTab === "review" && rightSidebarWidth < 440) {
+			setRightSidebarWidth(472);
 		}
 	}, [rightSidebarTab, rightSidebarWidth, setRightSidebarWidth]);
 
 	return (
 		<div
-			className={`flex h-full w-full flex-row shadow-card ${
+			className={`flex h-full w-full flex-col shadow-card ${
 				rightSidebarTab === "browser" ? "bg-transparent" : "bg-pi-surface"
 			}`}
 		>
-			{/* Vertical text rail: the sidebar's inner edge, mirroring the left
-			    rail so both edges of the app read the same. */}
+			{/* Horizontal tab strip: Review leads, the rest are a quiet row. */}
 			<div
 				role="tablist"
 				aria-label="Right sidebar panels"
-				aria-orientation="vertical"
-				className="flex w-6 shrink-0 flex-col items-center gap-2 border-l border-pi-border bg-pi-surface py-3"
+				className="flex shrink-0 items-center gap-0.5 overflow-x-auto border-b border-pi-border bg-pi-surface px-2 pt-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
 			>
 				{TABS.map(({ id, label, short, icon: Icon }) => {
 					const active = rightSidebarTab === id;
@@ -87,42 +103,35 @@ export function RightSidebar({ projectPath }: Props) {
 								triggerHaptic("selection");
 								setRightSidebarTab(id);
 							}}
-							className={`relative flex w-full cursor-pointer items-center justify-center px-1 py-1.5 transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
-								active ? "text-pi-text" : "text-pi-text-faint hover:text-pi-text-muted"
+							className={`relative flex shrink-0 cursor-pointer items-center gap-1 border-b-[1.5px] px-1.5 pb-1.5 pt-0.5 text-2xs transition-hover focus-visible:outline-none ${
+								active
+									? "border-pi-accent text-pi-text"
+									: "border-transparent text-pi-text-muted hover:text-pi-text-secondary"
 							}`}
 						>
-							<span
-								className="font-mono text-3xs uppercase tracking-[0.2em] [writing-mode:vertical-rl] rotate-180"
-								aria-hidden
-							>
-								{short}
-							</span>
-							<Icon className="sr-only" aria-hidden />
+							<Icon className="h-3 w-3" aria-hidden />
+							{short}
 							{id === "voice" && callActive && !active && (
-								<span className="absolute right-0.5 top-1 h-1.5 w-1.5 animate-pulse rounded-full bg-rose-400" />
+								<span className="absolute right-0.5 top-0 h-1 w-1 animate-pulse rounded-full bg-rose-400" />
 							)}
 							{id === "office" && officeCallActive && !active && (
-								<span className="absolute right-0.5 top-1 h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
+								<span className="absolute right-0.5 top-0 h-1 w-1 animate-pulse rounded-full bg-emerald-400" />
 							)}
 							{id === "activity" && attention > 0 && (
 								<span
-									className="absolute right-0 top-0.5 flex h-3 min-w-3 items-center justify-center rounded-full bg-pi-accent px-0.5 text-[8px] font-semibold leading-none text-pi-accent-foreground"
+									className="flex h-3 min-w-3 items-center justify-center rounded-full bg-pi-accent px-0.5 font-mono text-4xs font-semibold leading-none text-pi-accent-foreground"
 									aria-label={`${attention} items need attention`}
 								>
 									{attention > 9 ? "9+" : attention}
 								</span>
-							)}
-							{active && (
-								<span className="absolute inset-y-1 right-0 w-px bg-pi-accent" />
 							)}
 						</button>
 					);
 				})}
 			</div>
 
-			{/* Content: a slim active-panel header (the browser brings its own
-			    chrome), then the panel itself. */}
-			<div className="flex min-w-0 flex-1 flex-col">
+			{/* Content: a slim active-panel header where the panel brings none. */}
+			<div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
 				{rightSidebarTab !== "browser" && !PANELS_WITH_OWN_HEADER.has(rightSidebarTab) && (
 					<div className="flex h-9 shrink-0 items-center border-b border-pi-border px-3">
 						<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
@@ -131,21 +140,22 @@ export function RightSidebar({ projectPath }: Props) {
 					</div>
 				)}
 				<div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
+					{rightSidebarTab === "review" && <ReviewPanel projectPath={projectPath} />}
 					{rightSidebarTab === "files" &&
 						(selectedArtifactPath ? (
 							<ArtifactViewer projectPath={projectPath} path={selectedArtifactPath} />
 						) : (
 							<FileExplorer projectPath={projectPath} />
 						))}
-					{rightSidebarTab === "git" && <GitPanel projectPath={projectPath} />}
 					{rightSidebarTab === "office" && <OfficePanel />}
 					{rightSidebarTab === "voice" && <VoicePanel />}
 					{rightSidebarTab === "cron" && <CronPanel />}
+					{rightSidebarTab === "tasks" && <TasksPanel />}
 					{rightSidebarTab === "activity" && <ActivityPanel />}
 					{rightSidebarTab === "learn" && <LearnPanel />}
-				{rightSidebarTab === "browser" && (
-					<BrowserPanel onClose={() => setRightSidebarTab("files")} />
-				)}
+					{rightSidebarTab === "browser" && (
+						<BrowserPanel onClose={() => setRightSidebarTab("files")} />
+					)}
 				</div>
 			</div>
 		</div>

@@ -6,13 +6,16 @@ import {
 	GitBranch,
 	Globe,
 	MoreHorizontal,
+	PictureInPicture2,
 	Plus,
 	SlidersHorizontal,
 	Sparkles,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import * as rpc from "../lib/rpc";
+import { startNewSession } from "../lib/new-session";
 import { triggerHaptic } from "../lib/haptics";
+import { openHud } from "../lib/hud";
 import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../lib/escape-layers";
 import { useSessionStore } from "../stores/session-store";
 import { useUiStore } from "../stores/ui-store";
@@ -85,7 +88,7 @@ export function Toolbar({ onShowMemory, onToggleBrowser, browserOpen, compact = 
 	const handleNewSession = async () => {
 		triggerHaptic("crisp");
 		try {
-			await rpc.sendCommand({ type: "new_session" });
+			await startNewSession();
 		} catch (e) {
 			console.error(e);
 		}
@@ -156,6 +159,16 @@ export function Toolbar({ onShowMemory, onToggleBrowser, browserOpen, compact = 
 						onSelect: () => void handleCompact(),
 						disabled: isCompacting || isStreaming,
 					},
+					...(onToggleBrowser
+						? [
+								{
+									label: browserOpen ? "Close browser panel" : "Open browser panel",
+									icon: Globe,
+									onSelect: onToggleBrowser,
+								},
+							]
+						: []),
+					{ label: "Floating chat", icon: PictureInPicture2, onSelect: () => void openHud() },
 				]),
 		{ label: "Copy last reply", icon: Copy, onSelect: () => void handleCopyLastReply(), separatorBefore: !simple },
 		{ label: "Clone session", icon: Copy, onSelect: () => void handleClone() },
@@ -179,22 +192,6 @@ export function Toolbar({ onShowMemory, onToggleBrowser, browserOpen, compact = 
 						icon={Plus}
 						onClick={() => void handleNewSession()}
 						aria-label="New session"
-					/>
-				</Tip>
-			)}
-
-			{onToggleBrowser && !simple && (
-				<Tip content={browserOpen ? "Close browser panel" : "Open browser panel"} placement="toolbar">
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						icon={Globe}
-						className={browserOpen ? "bg-pi-accent-soft text-pi-accent hover:text-pi-accent" : ""}
-						onClick={() => {
-							triggerHaptic("selection");
-							onToggleBrowser();
-						}}
-						aria-label={browserOpen ? "Close browser panel" : "Open browser panel"}
 					/>
 				</Tip>
 			)}
@@ -228,7 +225,7 @@ export function Toolbar({ onShowMemory, onToggleBrowser, browserOpen, compact = 
 									role="menuitem"
 									disabled={item.disabled}
 									onClick={() => run(item.onSelect)}
-									className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-2xs text-pi-text-secondary transition-hover hover:bg-pi-text/[0.07] hover:text-pi-text hover:shadow-[inset_2px_0_0_var(--pi-accent)] focus-visible:bg-pi-text/[0.07] focus-visible:text-pi-text focus-visible:outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:shadow-none"
+									className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-2xs text-pi-text-secondary hover-paint hover:bg-pi-surface-raised hover:text-pi-text hover:shadow-[inset_2px_0_0_var(--pi-accent)] focus-visible:bg-pi-surface-raised focus-visible:text-pi-text focus-visible:outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:shadow-none"
 								>
 									<item.icon className="h-3.5 w-3.5 shrink-0 text-pi-text-muted" />
 									<span className="truncate">{item.label}</span>
@@ -313,7 +310,7 @@ function ActionButton({
 		<Tip content={label} placement="control">
 			<button
 				onClick={() => void onClick()}
-				className="group flex h-6 w-6 items-center justify-center rounded-pi-sm text-pi-text-faint transition-hover active-press hover:bg-pi-text/[0.07] hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+				className="group flex h-6 w-6 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 				aria-label={label}
 			>
 				<Icon className="h-3.5 w-3.5 transition-smooth" />

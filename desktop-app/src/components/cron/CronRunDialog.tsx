@@ -6,7 +6,6 @@
 import { useState } from "react";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
-import { ModalBackdrop, ModalPanel } from "../ui/Modal";
 import { cronRunNow, type CronJob } from "../../lib/rpc";
 
 export function CronRunDialog({ job, onClose, onRan }: { job: CronJob; onClose: () => void; onRan?: () => void }) {
@@ -32,37 +31,41 @@ export function CronRunDialog({ job, onClose, onRan }: { job: CronJob; onClose: 
 	};
 
 	return (
-		<ModalBackdrop onClick={onClose}>
-			<ModalPanel className="w-full max-w-md" onClick={(event) => event.stopPropagation()}>
-				<div className="flex items-center justify-between border-b border-pi-border px-4 py-3">
-					<span className="text-sm font-semibold text-pi-text">Run “{job.name}” now</span>
-					<Button variant="ghost" size="xs" onClick={onClose}>
-						Cancel
-					</Button>
+		<div className="rounded-pi-lg bg-pi-surface-raised/80 px-3 py-2.5 shadow-ring">
+			<div className="flex items-start justify-between gap-3">
+				<div className="min-w-0">
+					<div className="pi-eyebrow text-pi-text-faint">Run values</div>
+					<div className="mt-1 truncate text-xs font-medium text-pi-text">{job.name}</div>
 				</div>
-				<div className="space-y-2 px-4 py-3">
-					<p className="text-2xs leading-relaxed text-pi-text-muted">
-						Values below override the routine's stored defaults for this run only.
-					</p>
-					{(job.variables ?? []).map((variable) => (
-						<label key={variable.name} className="block space-y-1">
-							<span className="text-2xs font-medium text-pi-text-muted">{variable.name}</span>
-							<Input
-								value={values[variable.name] ?? ""}
-								onChange={(event) =>
-									setValues((current) => ({ ...current, [variable.name]: event.target.value }))
-								}
-							/>
-						</label>
-					))}
-					{error && <div className="text-2xs text-pi-error">{error}</div>}
-				</div>
-				<div className="flex justify-end gap-2 border-t border-pi-border px-4 py-3">
-					<Button variant="primary" size="sm" loading={busy} onClick={() => void run()}>
-						Run now
-					</Button>
-				</div>
-			</ModalPanel>
-		</ModalBackdrop>
+				<Button variant="ghost" size="xs" onClick={onClose}>
+					Cancel
+				</Button>
+			</div>
+			<p className="mt-1.5 text-2xs leading-relaxed text-pi-text-muted">
+				Override the stored defaults for this run only.
+			</p>
+			<div className="mt-2 space-y-2">
+				{(job.variables ?? []).map((variable) => (
+					<label key={variable.name} className="block space-y-1">
+						<span className="font-mono text-4xs uppercase tracking-[0.14em] text-pi-text-faint">
+							{variable.name}
+						</span>
+						<Input
+							scale="sm"
+							value={values[variable.name] ?? ""}
+							onChange={(event) =>
+								setValues((current) => ({ ...current, [variable.name]: event.target.value }))
+							}
+						/>
+					</label>
+				))}
+				{error && <div className="text-2xs text-pi-error">{error}</div>}
+			</div>
+			<div className="mt-2.5 flex justify-end">
+				<Button variant="primary" size="sm" loading={busy} onClick={() => void run()}>
+					Run now
+				</Button>
+			</div>
+		</div>
 	);
 }

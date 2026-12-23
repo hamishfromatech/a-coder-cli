@@ -12,7 +12,6 @@ import { Copy, FileText, History, X } from "lucide-react";
 import { openSessionFile } from "../../lib/open-session";
 import type { CronRun } from "../../lib/rpc";
 import { Button } from "../ui/Button";
-import { ModalBackdrop, ModalPanel } from "../ui/Modal";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -221,18 +220,20 @@ export function CronRunDetails({ run, onClose }: { run: CronRun; onClose: () => 
 	);
 
 	return (
-		<ModalBackdrop onClick={onClose}>
-			<ModalPanel className="w-full max-w-lg" onClick={(event) => event.stopPropagation()}>
-				<div className="flex items-center gap-2 border-b border-pi-border px-4 py-3">
-					<span className="min-w-0 flex-1 truncate text-sm font-semibold text-pi-text">
-						{run.jobName || "Run"}
-					</span>
+		<div className="border-t border-pi-border bg-pi-surface">
+				<div className="flex items-center gap-2 border-b border-pi-border px-3 py-2">
+					<div className="min-w-0 flex-1">
+						<div className="pi-eyebrow text-pi-text-faint">Run details</div>
+						<div className="truncate text-xs font-medium text-pi-text">
+							{run.jobName || "Run"}
+						</div>
+					</div>
 					<span className={`font-mono text-3xs uppercase tracking-wide ${statusClass(run.status)}`}>
 						{STATUS_LABEL[run.status] ?? run.status}
 					</span>
-					<Button variant="ghost" size="icon-sm" icon={X} aria-label="Close" onClick={onClose} />
+					<Button variant="ghost" size="icon-sm" icon={X} aria-label="Close run details" onClick={onClose} />
 				</div>
-				<div className="max-h-[70vh] overflow-y-auto px-4 py-3">
+				<div className="max-h-80 overflow-y-auto px-3 py-2.5">
 					{row("Started", absoluteTime(run.startedAt))}
 					{row("Finished", run.finishedAt ? absoluteTime(run.finishedAt) : "—")}
 					{row("Duration", runDuration(run))}
@@ -308,7 +309,6 @@ export function CronRunDetails({ run, onClose }: { run: CronRun; onClose: () => 
 						Close
 					</Button>
 				</div>
-			</ModalPanel>
-		</ModalBackdrop>
+		</div>
 	);
 }

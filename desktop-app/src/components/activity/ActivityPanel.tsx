@@ -287,7 +287,7 @@ export function ActivityPanel() {
 function ActivitySection({ label, children }: { label: string; children: ReactNode }) {
 	return (
 		<div className="mb-1">
-			<div className="px-1.5 pb-1 pt-2 text-2xs font-medium uppercase tracking-wide text-pi-text-faint">
+			<div className="px-1.5 pb-1 pt-2.5 font-mono text-4xs uppercase tracking-[0.18em] text-pi-text-faint">
 				{label}
 			</div>
 			<div className="flex flex-col gap-0.5">{children}</div>
@@ -323,11 +323,13 @@ function ActivityRow({
 	return (
 		<div
 			data-decision-index={index >= 0 ? index : undefined}
-			className={`group flex w-full items-start gap-2 rounded-md px-1.5 py-1.5 transition-hover ${
-				attention ? "bg-pi-surface-raised/60" : ""
-			} ${selected ? "ring-1 ring-pi-accent/40" : ""} ${
-				item.sessionFile ? "cursor-pointer hover:bg-pi-surface-raised" : "hover:bg-pi-surface-raised/50"
-			}`}
+			className={`group flex w-full items-start gap-2 rounded-pi-md px-1.5 py-1.5 hover-paint ${
+				selected
+					? "bg-pi-surface-raised"
+					: attention
+						? "bg-pi-surface-raised/50"
+						: ""
+			} ${item.sessionFile ? "cursor-pointer" : ""}`}
 			role={item.sessionFile ? "button" : undefined}
 			tabIndex={item.sessionFile ? 0 : undefined}
 			onMouseEnter={onSelect}
@@ -371,7 +373,7 @@ function ActivityRow({
 				{onRestore ? (
 					<button
 						type="button"
-						className="flex h-5 w-5 items-center justify-center rounded text-pi-text-faint hover:bg-pi-surface-raised hover:text-pi-text"
+						className="flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 						aria-label="Restore decision"
 						onClick={(event) => {
 							event.stopPropagation();
@@ -385,7 +387,7 @@ function ActivityRow({
 						{onSnooze && (
 							<button
 								type="button"
-								className="flex h-5 w-5 items-center justify-center rounded text-pi-text-faint hover:bg-pi-surface-raised hover:text-pi-text"
+								className="flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 								aria-label="Snooze for one hour"
 								onClick={(event) => {
 									event.stopPropagation();
@@ -398,7 +400,7 @@ function ActivityRow({
 						{onResolve && (
 							<button
 								type="button"
-								className="flex h-5 w-5 items-center justify-center rounded text-pi-text-faint hover:bg-pi-surface-raised hover:text-pi-text"
+								className="flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 								aria-label="Mark decision resolved"
 								onClick={(event) => {
 									event.stopPropagation();
@@ -411,7 +413,7 @@ function ActivityRow({
 						{onDismiss && (
 							<button
 								type="button"
-								className="flex h-5 w-5 items-center justify-center rounded text-pi-text-faint hover:bg-pi-surface-raised hover:text-pi-text"
+								className="flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 								aria-label="Dismiss decision"
 								onClick={(event) => {
 									event.stopPropagation();

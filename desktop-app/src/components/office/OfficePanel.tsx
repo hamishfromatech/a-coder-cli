@@ -36,7 +36,6 @@ import { Button } from "../ui/Button";
 import { officeDeleteErrand, officeRunErrand, officeSearch } from "../../lib/rpc";
 import { toast } from "../../stores/toast-store";
 import { useOfficeStore } from "../../stores/office-store";
-import { useConfirmStore } from "../../stores/confirm-store";
 import { isHuddleUnread, useOfficeReadStore } from "../../stores/office-read-store";
 import { cn } from "../../lib/cn";
 import type { OfficeAttachment, OfficeCoworker, OfficeHuddleSummary, OfficeMessage, OfficePrompt, OfficeSearchHit } from "../../lib/rpc";
@@ -217,12 +216,18 @@ const MessageBubble = memo(function MessageBubble({
 	compact = false,
 	onReply,
 	onDelete,
+	confirmingDelete = false,
+	onConfirmDelete,
+	onCancelDelete,
 }: {
 	message: OfficeMessage;
 	coworker?: OfficeCoworker;
 	compact?: boolean;
 	onReply?: (message: OfficeMessage) => void;
 	onDelete?: (message: OfficeMessage) => void;
+	confirmingDelete?: boolean;
+	onConfirmDelete?: (message: OfficeMessage) => void;
+	onCancelDelete?: (message: OfficeMessage) => void;
 }) {
 	const [expanded, setExpanded] = useState(false);
 	if (message.from.kind === "system") {
@@ -314,16 +319,34 @@ const MessageBubble = memo(function MessageBubble({
 							onClick={() => onReply(message)}
 						/>
 					)}
-					{onDelete && (
-						<Button
-							variant="ghost"
-							size="icon-sm"
-							icon={Trash2}
-							aria-label="Delete message"
-							title="Delete message"
-							onClick={() => onDelete(message)}
-						/>
-					)}
+					{onDelete &&
+						(confirmingDelete ? (
+							<span className="flex items-center gap-0.5">
+								<Button
+									variant="ghost"
+									size="xs"
+									onClick={() => onCancelDelete?.(message)}
+								>
+									Keep
+								</Button>
+								<Button
+									variant="ghost-danger"
+									size="xs"
+									onClick={() => onConfirmDelete?.(message)}
+								>
+									Delete
+								</Button>
+							</span>
+						) : (
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								icon={Trash2}
+								aria-label="Delete message"
+								title="Delete message"
+								onClick={() => onDelete(message)}
+							/>
+						))}
 				</div>
 			</div>
 		</div>
@@ -423,7 +446,7 @@ function HuddleChat({ huddleId, onEdit }: { huddleId: string; onEdit?: () => voi
 	const focusMessageId = useOfficeStore((s) => s.focusMessageId);
 	const clearFocusMessage = useOfficeStore((s) => s.clearFocusMessage);
 	const deleteMessage = useOfficeStore((s) => s.deleteMessage);
-	const confirm = useConfirmStore((s) => s.ask);
+	const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 	const [draft, setDraft] = useState(() => loadOfficeDraft(huddleId));
 	const [attachments, setAttachments] = useState<OfficeAttachment[]>([]);
 	const [sending, setSending] = useState(false);
@@ -589,22 +612,20 @@ function HuddleChat({ huddleId, onEdit }: { huddleId: string; onEdit?: () => voi
 		requestAnimationFrame(() => textareaRef.current?.focus());
 	}, []);
 
-	const requestDelete = useCallback(
+	const requestDelete = useCallback((message: OfficeMessage) => {
+		setPendingDeleteId(message.id);
+	}, []);
+
+	const confirmDelete = useCallback(
 		async (message: OfficeMessage) => {
-			const confirmed = await confirm({
-				title: "Delete this message?",
-				message: "The message is removed from the room log. This cannot be undone.",
-				confirmLabel: "Delete",
-				danger: true,
-			});
-			if (!confirmed) return;
+			setPendingDeleteId(null);
 			try {
 				await deleteMessage(message.id);
 			} catch (error) {
 				toast.error("Could not delete message", error instanceof Error ? error.message : String(error));
 			}
 		},
-		[confirm, deleteMessage],
+		[deleteMessage],
 	);
 
 	const submit = async () => {
@@ -691,6 +712,9 @@ function HuddleChat({ huddleId, onEdit }: { huddleId: string; onEdit?: () => voi
 					compact={compact}
 					onReply={quote}
 					onDelete={message.from.kind === "user" ? requestDelete : undefined}
+					confirmingDelete={pendingDeleteId === message.id}
+					onConfirmDelete={(msg) => void confirmDelete(msg)}
+					onCancelDelete={() => setPendingDeleteId(null)}
 				/>
 			</div>,
 		);
@@ -1092,6 +1116,32 @@ export function OfficePanel() {
 		};
 	}, [query]);
 
+	if (coworkerEditor.open) {
+		return (
+			<CoworkerEditor
+				editing={coworkerEditor.editing}
+				onClose={() => setCoworkerEditor({ open: false })}
+			/>
+		);
+	}
+
+	if (huddleEditor.open) {
+		return (
+			<HuddleEditor
+				editing={huddleEditor.editing}
+				onClose={() => setHuddleEditor({ open: false })}
+			/>
+		);
+	}
+
+	if (errandEditor) {
+		return <ErrandEditor onClose={() => setErrandEditor(false)} />;
+	}
+
+	if (detailsCoworker) {
+		return <CoworkerDetails coworker={detailsCoworker} onClose={() => setDetailsCoworker(null)} />;
+	}
+
 	if (openHuddleId) {
 		return (
 			<div className="flex h-full flex-col">
@@ -1421,19 +1471,7 @@ export function OfficePanel() {
 			</div>
 			)}
 
-			{coworkerEditor.open && (
-				<CoworkerEditor
-					editing={coworkerEditor.editing}
-					onClose={() => setCoworkerEditor({ open: false })}
-				/>
-			)}
-			{huddleEditor.open && (
-				<HuddleEditor editing={huddleEditor.editing} onClose={() => setHuddleEditor({ open: false })} />
-			)}
-			{errandEditor && <ErrandEditor onClose={() => setErrandEditor(false)} />}
-			{detailsCoworker && (
-				<CoworkerDetails coworker={detailsCoworker} onClose={() => setDetailsCoworker(null)} />
-			)}
+
 		</div>
 	);
 }

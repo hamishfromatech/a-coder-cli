@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, Loader2, Plus, X } from "lucide-react";
-import * as rpc from "../lib/rpc";
+import { startNewSession } from "../lib/new-session";
 import { useTabsStore } from "../stores/tabs-store";
 import { useSessionStore } from "../stores/session-store";
 import { performSessionSwitch } from "../lib/session-switch";
@@ -71,7 +71,7 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 
 	const startNew = async () => {
 		try {
-			await rpc.sendCommand({ type: "new_session" });
+			await startNewSession();
 		} catch (e) {
 			toast.error("Failed to start new session", e instanceof Error ? e.message : String(e));
 		}
@@ -95,7 +95,7 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 	return (
 		<div className="relative flex h-full min-w-0 flex-1 items-center" aria-busy={busy}>
 			<div className="flex h-full min-w-0 flex-1 items-stretch gap-0.5">
-				<div role="tablist" aria-label="Open sessions" className="flex min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto">
+				<div role="tablist" aria-label="Open sessions" className="flex min-w-0 shrink items-stretch gap-0.5 overflow-x-auto">
 					{tabs.map((tab) => {
 						const active = tab.path === activePath;
 						const busyTab = active && isStreaming;
@@ -191,6 +191,18 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 						);
 					})}
 				</div>
+				{/* New session sits right after the last tab, not at the far end of
+				    the titlebar; the live-count chip follows it. */}
+				<button
+					type="button"
+					onClick={() => void startNew()}
+					disabled={busy}
+					className="my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-pi-text-muted hover-paint hover:bg-pi-surface-raised hover:text-pi-text disabled:cursor-default disabled:opacity-40 focus-visible:shadow-focus focus-visible:outline-none"
+					aria-label="New session"
+					title="New session"
+				>
+					<Plus className="h-3.5 w-3.5" />
+				</button>
 				{bgRuntimeCount > 0 && (
 					<span
 						className="my-1 flex h-7 shrink-0 items-center rounded-md px-2 font-mono text-3xs text-pi-text-faint"
@@ -199,15 +211,6 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 						{bgRuntimeCount} live
 					</span>
 				)}
-				<button
-					type="button"
-					onClick={() => void startNew()}
-					disabled={busy}
-					className="my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text disabled:cursor-default disabled:opacity-40 focus-visible:shadow-focus focus-visible:outline-none"
-					aria-label="New session"
-				>
-					<Plus className="h-3.5 w-3.5" />
-				</button>
 			</div>
 			{pending && (
 				<div className="absolute inset-x-0 -bottom-px h-0.5 overflow-hidden" aria-hidden>

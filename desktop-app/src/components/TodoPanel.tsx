@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ListTodo } from "lucide-react";
+import { Check, ChevronDown } from "lucide-react";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { useSessionStore } from "../stores/session-store";
 import { cn } from "../lib/cn";
@@ -65,43 +65,50 @@ export function TodoPanel() {
 	return (
 		<div className="chat-composer shrink-0 pb-1 pt-2">
 			<div className="chat-column">
+				{/* Ledger block, not a card: one hairline above, one under the header,
+				    rows divided by hairlines — same grammar as RuntimePanel / QueuePanel. */}
 				<div
 					className={cn(
-						"rounded-xl border border-pi-border bg-pi-surface/70 backdrop-blur transition-smooth",
-						highlight && "ring-2 ring-pi-accent",
+						"border-t border-pi-border transition-smooth",
+						highlight && "border-pi-accent",
 					)}
 				>
 					<button
 						type="button"
 						onClick={() => setCollapsed((v) => !v)}
-						className="flex w-full items-center gap-2 px-3 py-2 text-left transition-hover hover:bg-pi-surface-raised/50"
+						aria-expanded={!collapsed}
+						className="group flex w-full items-center gap-2.5 py-1.5 text-left hover-paint"
 					>
-						<ListTodo className="h-3.5 w-3.5 shrink-0 text-pi-accent" />
-						<span className="min-w-0 flex-1 truncate text-2xs font-semibold uppercase tracking-wide text-pi-text-secondary">
+						<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
 							Tasks
 						</span>
-						<span className="font-mono pi-tabular text-3xs text-pi-text-faint">
+						<span className="font-mono pi-tabular text-3xs text-pi-text-muted">
 							{done}/{todos.length}
 						</span>
-						{running && collapsed && (
-							<span className="pi-dot h-1 w-1 rounded-full bg-pi-accent" />
+						{running && (
+							<span className="flex items-center gap-1 font-mono text-3xs text-pi-accent">
+								<span className="pi-dot h-1 w-1 animate-pulse rounded-full bg-pi-accent" />
+								live
+							</span>
 						)}
-						<div className="ml-1 h-1 w-16 overflow-hidden rounded-full border border-pi-border bg-pi-surface-raised">
-							<div
-								className="h-full bg-pi-accent transition-all"
-								style={{ width: `${Math.min(100, percent)}%` }}
+						<span className="ml-auto flex items-center gap-2">
+							<span className="h-1 w-16 overflow-hidden rounded-full bg-pi-surface-raised">
+								<span
+									className="block h-full rounded-full bg-pi-accent transition-all"
+									style={{ width: `${Math.min(100, percent)}%` }}
+								/>
+							</span>
+							<ChevronDown
+								className={cn(
+									"h-3 w-3 shrink-0 text-pi-text-faint opacity-0 transition-smooth group-hover:opacity-100",
+									collapsed && "-rotate-90",
+								)}
 							/>
-						</div>
-						<ChevronDown
-							className={cn(
-								"h-3 w-3 shrink-0 text-pi-text-faint transition-smooth",
-								collapsed && "-rotate-90",
-							)}
-						/>
+						</span>
 					</button>
 
 					{!collapsed && (
-						<ul className="flex flex-col gap-0.5 px-3 pb-2">
+						<ul className="divide-y divide-pi-border/60 border-t border-pi-border">
 							{todos.map((t, i) => (
 								<TodoRow key={i} item={t} />
 							))}
@@ -115,8 +122,8 @@ export function TodoPanel() {
 
 function TodoRow({ item }: { item: TodoItem }) {
 	return (
-		<li className="group flex min-h-6 items-center gap-2 rounded-md px-1.5 py-1 transition-hover hover:bg-pi-surface-raised/50">
-			<span className="flex size-3.5 shrink-0 items-center justify-center">
+		<li className="group flex min-h-7 items-center gap-2.5 py-1 hover-paint">
+			<span className="flex size-3.5 shrink-0 items-center justify-center" aria-hidden>
 				{item.status === "completed" ? (
 					<Check className="h-3 w-3 text-pi-success" />
 				) : item.status === "in_progress" ? (

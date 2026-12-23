@@ -1,7 +1,6 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { useConfirmStore } from "../../../stores/confirm-store";
 import { useWorkspaceStore } from "../../../stores/workspace-store";
 import {
 	STOPPED_SNAPSHOT,
@@ -137,12 +136,6 @@ beforeEach(() => {
 		name: "A-Coder on mac",
 		id: "abcd1234",
 	});
-	// Run the confirmation action like the real confirm store would.
-	const ask = vi.fn(async (options: { onConfirm?: () => Promise<void> | void }) => {
-		await options.onConfirm?.();
-		return true;
-	});
-	useConfirmStore.setState({ ask });
 });
 
 afterEach(async () => {
@@ -208,6 +201,7 @@ describe("MobileAccessSection", () => {
 		expect(container.textContent).toContain("Last seen just now");
 
 		await click(buttonByLabel("Remove iPhone"));
+		await click(buttonByText("Remove"));
 
 		expect(mocked.serveRemoveDevice).toHaveBeenCalledWith("d1");
 		expect(container.textContent).not.toContain("iPhone");
@@ -219,6 +213,7 @@ describe("MobileAccessSection", () => {
 
 		await renderCard();
 		await click(buttonByText("Rotate token"));
+		await click(buttonByText("Confirm rotate"));
 
 		expect(mocked.serveStop).toHaveBeenCalledTimes(1);
 		expect(mocked.serveStart).toHaveBeenCalledWith("/tmp/ws", undefined, true);

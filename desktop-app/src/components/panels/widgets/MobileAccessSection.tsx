@@ -40,7 +40,6 @@ import {
 	type ServeRegistry,
 	type ServeSnapshot,
 } from "../../../lib/serve";
-import { useConfirmStore } from "../../../stores/confirm-store";
 import { useToastStore } from "../../../stores/toast-store";
 import { useWorkspaceStore } from "../../../stores/workspace-store";
 import { Badge, StatusDot } from "../../ui/Badge";
@@ -72,11 +71,17 @@ function Stat({ label, children }: { label: string; children: React.ReactNode })
 function DeviceRow({
 	device,
 	busy,
+	confirming,
 	onRemove,
+	onAskRemove,
+	onCancelRemove,
 }: {
 	device: ServeDevice;
 	busy: Busy;
+	confirming: boolean;
 	onRemove: (device: ServeDevice) => void;
+	onAskRemove: () => void;
+	onCancelRemove: () => void;
 }) {
 	const lastSeen = relativeTime(device.lastSeen);
 	const added = relativeTime(device.addedAt);
@@ -101,16 +106,37 @@ function DeviceRow({
 					{added ? ` · Added ${added}` : ""}
 				</div>
 			</div>
-			<Button
-				variant="ghost-danger"
-				size="icon-sm"
-				icon={removing ? Loader2 : Trash2}
-				loading={removing}
-				onClick={() => onRemove(device)}
-				disabled={busy !== null}
-				aria-label={`Remove ${device.name}`}
-				title={`Remove ${device.name}`}
-			/>
+			{confirming ? (
+				<div className="flex shrink-0 items-center gap-1.5">
+					<Button
+						variant="ghost"
+						size="xs"
+						onClick={onCancelRemove}
+						disabled={removing}
+					>
+						Keep
+					</Button>
+					<Button
+						variant="ghost-danger"
+						size="xs"
+						loading={removing}
+						onClick={() => onRemove(device)}
+						disabled={busy !== null && !removing}
+					>
+						Remove
+					</Button>
+				</div>
+			) : (
+				<Button
+					variant="ghost-danger"
+					size="icon-sm"
+					icon={Trash2}
+					onClick={onAskRemove}
+					disabled={busy !== null}
+					aria-label={`Remove ${device.name}`}
+					title={`Remove ${device.name}`}
+				/>
+			)}
 		</div>
 	);
 }
@@ -126,7 +152,8 @@ function DeviceRow({
  */
 export function MobileAccessSection() {
 	const workspace = useWorkspaceStore((w) => w.current);
-	const ask = useConfirmStore((s) => s.ask);
+	const [confirmRotate, setConfirmRotate] = useState(false);
+	const [confirmRemoveId, setConfirmRemoveId] = useState<string | null>(null);
 	const pushToast = useToastStore((s) => s.push);
 
 	const [info, setInfo] = useState<ServeSnapshot>(STOPPED_SNAPSHOT);
@@ -270,50 +297,36 @@ export function MobileAccessSection() {
 
 	async function handleRotate(): Promise<void> {
 		if (!workspace) return;
+		setConfirmRotate(false);
 		setError(null);
-		const done = await ask({
-			title: "Rotate the pairing token?",
-			message:
-				"Every paired device loses access. The bridge restarts with a new token, so the QR and manual code change and old clients are rejected with 401 on reconnect.",
-			confirmLabel: "Rotate token",
-			danger: true,
-			onConfirm: async () => {
-				setBusy("rotate");
-				try {
-					if (running) await serveStop();
-					await serveStart(workspace, undefined, true);
-					await refreshInfo();
-				} finally {
-					setBusy(null);
-				}
-			},
-		});
-		if (done) {
+		setBusy("rotate");
+		try {
+			if (running) await serveStop();
+			await serveStart(workspace, undefined, true);
+			await refreshInfo();
 			setRevealed(false);
 			setQrDataUrl(null);
 			void refreshDevices();
 			pushToast({ kind: "success", title: "Pairing token rotated", message: "Old clients must pair again." });
+		} catch (e) {
+			setError(e instanceof Error ? e.message : String(e));
+		} finally {
+			setBusy(null);
 		}
 	}
 
 	async function handleRemove(device: ServeDevice): Promise<void> {
+		setConfirmRemoveId(null);
 		setError(null);
-		const done = await ask({
-			title: `Remove ${device.name}?`,
-			message:
-				"This clears the device's record from the pairing registry. To revoke a credential that is already paired, rotate the pairing token.",
-			confirmLabel: "Remove device",
-			danger: true,
-			onConfirm: async () => {
-				setBusy(`remove:${device.id}`);
-				try {
-					setRegistry(await serveRemoveDevice(device.id));
-				} finally {
-					setBusy(null);
-				}
-			},
-		});
-		if (done) pushToast({ kind: "success", title: "Device removed", message: device.name });
+		setBusy(`remove:${device.id}`);
+		try {
+			setRegistry(await serveRemoveDevice(device.id));
+			pushToast({ kind: "success", title: "Device removed", message: device.name });
+		} catch (e) {
+			setError(e instanceof Error ? e.message : String(e));
+		} finally {
+			setBusy(null);
+		}
 	}
 
 	function copyText(value: string, kind: "token" | "pin"): void {
@@ -417,13 +430,37 @@ export function MobileAccessSection() {
 										size="sm"
 										icon={busy === "rotate" ? Loader2 : KeyRound}
 										loading={busy === "rotate"}
-										onClick={() => void handleRotate()}
-										disabled={busy !== null}
+										onClick={() => setConfirmRotate(true)}
+										disabled={busy !== null || confirmRotate}
 									>
 										Rotate token
 									</Button>
 								)}
 							</div>
+							{confirmRotate && (
+								<div className="flex flex-wrap items-center gap-2 rounded-pi-lg bg-pi-surface-raised px-3 py-2 text-2xs">
+									<span className="min-w-0 flex-1 leading-relaxed text-pi-text-muted">
+										Rotate the pairing token? Every paired device loses access; the bridge
+										restarts with a new token and old clients are rejected.
+									</span>
+									<Button
+										variant="ghost"
+										size="xs"
+										onClick={() => setConfirmRotate(false)}
+										disabled={busy === "rotate"}
+									>
+										Cancel
+									</Button>
+									<Button
+										variant="ghost-danger"
+										size="xs"
+										loading={busy === "rotate"}
+										onClick={() => void handleRotate()}
+									>
+										Confirm rotate
+									</Button>
+								</div>
+							)}
 						</>
 					)}
 
@@ -542,7 +579,15 @@ export function MobileAccessSection() {
 					{deviceCount > 0 && (
 						<div className="divide-y divide-pi-border">
 							{devices.map((device) => (
-								<DeviceRow key={device.id} device={device} busy={busy} onRemove={(d) => void handleRemove(d)} />
+								<DeviceRow
+									key={device.id}
+									device={device}
+									busy={busy}
+									confirming={confirmRemoveId === device.id}
+									onRemove={(d) => void handleRemove(d)}
+									onAskRemove={() => setConfirmRemoveId(device.id)}
+									onCancelRemove={() => setConfirmRemoveId(null)}
+								/>
 							))}
 						</div>
 					)}

@@ -1997,6 +1997,17 @@ export async function gitDiff(
 	return await invoke<string>("git_diff", { cwd, path, staged });
 }
 
+export interface GitBranchDiff {
+	/** Resolved base ref (e.g. origin/main); null when the repo has none and HEAD was used. */
+	base: string | null;
+	diff: string;
+}
+
+/** Diff from the branch merge-base with its base ref to the working tree. */
+export async function gitBranchDiff(cwd: string): Promise<GitBranchDiff> {
+	return await invoke<GitBranchDiff>("git_branch_diff", { cwd });
+}
+
 export async function readTextFile(path: string): Promise<string> {
 	return await invoke<string>("read_text_file", { path });
 }

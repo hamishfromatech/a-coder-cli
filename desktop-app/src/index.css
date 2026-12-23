@@ -3,6 +3,45 @@
 @tailwind utilities;
 
 /* ============================================================
+   Bundled typefaces (OFL) — shipped with the app so every platform
+   renders the same professional type system, offline:
+   Inter Variable (UI), Newsreader Variable (display), JetBrains Mono
+   Variable (code, numerals, signal text).
+   ============================================================ */
+@font-face {
+	font-family: "Inter Variable";
+	font-style: normal;
+	font-weight: 100 900;
+	font-display: swap;
+	src: url("./assets/fonts/inter-latin-wght-normal.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Newsreader Variable";
+	font-style: normal;
+	font-weight: 200 800;
+	font-display: swap;
+	src: url("./assets/fonts/newsreader-latin-wght-normal.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "Newsreader Variable";
+	font-style: italic;
+	font-weight: 200 800;
+	font-display: swap;
+	src: url("./assets/fonts/newsreader-latin-wght-italic.woff2") format("woff2");
+}
+
+@font-face {
+	font-family: "JetBrains Mono Variable";
+	font-style: normal;
+	font-weight: 100 800;
+	font-display: swap;
+	src: url("./assets/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+}
+
+
+/* ============================================================
    A-Coder Desktop · Hermes-inspired design tokens
    Neutral glass chrome · hairline borders · Nous-blue accent
    Flat, not boxed — surfaces float on layered soft shadows and
@@ -11,20 +50,23 @@
    ============================================================ */
 
 :root {
-	/* Typography — native UI face first, JetBrains Mono for code/numerals */
-	--font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
-		"Segoe WPC", system-ui, "Geist", "Geist Variable", sans-serif,
-		"Apple Color Emoji", "Segoe UI Emoji";
-	--font-mono: "JetBrains Mono", "SF Mono", "Geist Mono", ui-monospace,
-		SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+	/* Typography — bundled variable faces, offline and identical on every platform:
+	   Inter for UI, Newsreader for display, JetBrains Mono for code/numerals. */
+	--font-sans: "Inter Variable", "Inter", -apple-system, BlinkMacSystemFont,
+		"Segoe UI", system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+	--font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono",
+		ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 	/* Display face: page titles and names only. Editorial serif on purpose —
 	   it separates "a place in the app" from "a line of UI" without adding
 	   another UI weight. Themes may override the stack. */
-	--font-display: ui-serif, "New York", "Iowan Old Style", "Charter",
-		"Palatino", Georgia, "Times New Roman", serif;
+	--font-display: "Newsreader Variable", "Newsreader", ui-serif, "New York",
+		"Iowan Old Style", "Charter", Georgia, serif;
 
 	font-family: var(--font-sans);
-	font-feature-settings: "cv11", "ss01", "tnum";
+	font-optical-sizing: auto;
+	font-kerning: normal;
+	font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+	font-variant-numeric: proportional-nums;
 	-webkit-font-smoothing: antialiased;
 	-moz-osx-font-smoothing: grayscale;
 
@@ -320,8 +362,9 @@ html.has-page body::after {
 	background-image: var(--chat-backdrop-image);
 	background-position: center;
 	background-size: cover;
-	opacity: 0.025;
+	opacity: var(--chat-backdrop-opacity, 0.025);
 	filter: invert(var(--backdrop-invert-mul, 1)) saturate(1) brightness(1);
+	transition: opacity var(--pi-motion-fast, 120ms) ease;
 }
 
 .chat-surface {
@@ -377,6 +420,7 @@ html.has-page body::after {
 .pi-display {
 	font-family: var(--font-display);
 	font-weight: 400;
+	font-optical-sizing: auto;
 	letter-spacing: -0.02em;
 	line-height: 1.02;
 	font-variant-numeric: lining-nums;

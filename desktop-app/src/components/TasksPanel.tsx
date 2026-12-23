@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { open as openPath } from "@tauri-apps/plugin-shell";
 import {
 	AlertCircle,
@@ -13,17 +13,10 @@ import {
 	Terminal,
 	X,
 } from "lucide-react";
-import { useModalA11y } from "../hooks/useModalA11y";
 import { useSessionStore } from "../stores/session-store";
 import { killSubagent, removeSubagent, rerunSubagent, stopWorkflowRun } from "../lib/rpc";
 import type { BackgroundProcessRecord, SubAgentRecord, SubAgentTimelineEvent, WorkflowRunSummary } from "../lib/rpc";
 import { Button, IconButton } from "./ui/Button";
-import { ModalBackdrop, ModalPanel } from "./ui/Modal";
-
-export interface SubagentPanelProps {
-	open: boolean;
-	onClose: () => void;
-}
 
 /** Escalating duration: ms -> seconds -> 1m -> 1h -> 1d (whole units). */
 function formatDuration(ms: number): string {
@@ -461,9 +454,7 @@ function BgProcessRow({ record, now }: { record: BackgroundProcessRecord; now: n
 	);
 }
 
-export function SubagentPanel({ open, onClose }: SubagentPanelProps) {
-	const modalRef = useRef<HTMLDivElement>(null);
-	useModalA11y(modalRef, open, onClose);
+export function TasksPanel() {
 	const subAgents = useSessionStore((s) => s.subAgents);
 	const backgroundProcesses = useSessionStore((s) => s.backgroundProcesses);
 	const workflowRuns = useSessionStore((s) => s.workflowRuns);
@@ -472,7 +463,6 @@ export function SubagentPanel({ open, onClose }: SubagentPanelProps) {
 	const [filter, setFilter] = useState<"active" | "all">("all");
 	const [clearing, setClearing] = useState(false);
 	useEffect(() => {
-		if (!open) return;
 		const anyRunning =
 			subAgents.some((a) => a.status === "running") ||
 			backgroundProcesses.some((p) => p.status === "running") ||
@@ -480,7 +470,7 @@ export function SubagentPanel({ open, onClose }: SubagentPanelProps) {
 		if (!anyRunning) return;
 		const id = window.setInterval(() => setNow(Date.now()), 1000);
 		return () => window.clearInterval(id);
-	}, [open, subAgents, backgroundProcesses, workflowRuns]);
+	}, [subAgents, backgroundProcesses, workflowRuns]);
 
 	const sortedAgents = useMemo(
 		() =>
@@ -539,12 +529,9 @@ export function SubagentPanel({ open, onClose }: SubagentPanelProps) {
 		}
 	};
 
-	if (!open) return null;
-
 	return (
-		<ModalBackdrop ref={modalRef} aria-label="Running tasks" onClick={onClose}>
-			<ModalPanel className="max-w-xl" centered={false} onClick={(e) => e.stopPropagation()}>
-				<div className="flex items-start justify-between px-5 pt-5 pb-4">
+		<div className="flex h-full min-h-0 flex-col">
+				<div className="flex shrink-0 items-start justify-between gap-3 border-b border-pi-border px-3 pb-3 pt-4">
 					<div>
 						<div className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
 							Tasks
@@ -560,10 +547,9 @@ export function SubagentPanel({ open, onClose }: SubagentPanelProps) {
 							</span>
 						</div>
 					</div>
-					<IconButton variant="ghost" size="sm" icon={X} onClick={onClose} aria-label="Close" />
 				</div>
 
-				<div className="flex items-center gap-4 border-b border-pi-border px-5 pb-1.5">
+				<div className="flex shrink-0 items-center gap-4 border-b border-pi-border px-3 pb-1.5">
 					<button
 						type="button"
 						aria-pressed={filter === "active"}
@@ -602,7 +588,7 @@ export function SubagentPanel({ open, onClose }: SubagentPanelProps) {
 					)}
 				</div>
 
-				<div className="flex-1 overflow-auto px-5 pt-1 pb-4">
+				<div className="min-h-0 flex-1 overflow-auto">
 					{visibleTotal === 0 ? (
 						<div className="py-10 text-center">
 							<p className="text-[13px] font-medium text-pi-text-secondary">{filter === "active" ? "No active tasks" : "No tasks"}</p>
@@ -632,7 +618,6 @@ export function SubagentPanel({ open, onClose }: SubagentPanelProps) {
 						</div>
 					)}
 				</div>
-			</ModalPanel>
-		</ModalBackdrop>
+		</div>
 	);
 }

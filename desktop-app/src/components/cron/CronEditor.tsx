@@ -7,7 +7,6 @@
 
 import { useState } from "react";
 import { X } from "lucide-react";
-import { ModalBackdrop, ModalPanel } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { useCronStore } from "../../stores/cron-store";
@@ -112,16 +111,22 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 	};
 
 	return (
-		<ModalBackdrop onClick={onClose}>
-			<ModalPanel className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
-				<div className="flex items-center justify-between border-b border-pi-border px-4 py-3">
-					<span className="text-sm font-semibold text-pi-text">{job ? "Edit scheduled task" : "New scheduled task"}</span>
+		<div className="flex h-full min-h-0 flex-col">
+				<header className="flex shrink-0 items-start justify-between gap-3 border-b border-pi-border px-4 pb-3 pt-4">
+					<div className="min-w-0">
+						<div className="pi-eyebrow text-pi-text-faint">
+							{job ? "Edit routine" : "New routine"}
+						</div>
+						<h2 className="mt-1 font-serif text-[22px] leading-tight tracking-tight text-pi-text">
+							{job ? "Edit scheduled task" : "New scheduled task"}
+						</h2>
+					</div>
 					<Button variant="ghost" size="xs" onClick={onClose}>
-						Cancel
+						Back
 					</Button>
-				</div>
+				</header>
 
-				<div className="max-h-[70vh] space-y-3 overflow-y-auto px-4 py-3">
+				<div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
 					<Input
 						placeholder="Task name (e.g. Morning CI triage)"
 						value={name}
@@ -338,7 +343,7 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 					{error && <div className="text-2xs text-pi-error">{error}</div>}
 				</div>
 
-				<div className="flex justify-end gap-2 border-t border-pi-border px-4 py-3">
+				<div className="flex shrink-0 justify-end gap-2 border-t border-pi-border px-4 py-3">
 					<Button
 						variant="primary"
 						size="sm"
@@ -349,7 +354,6 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 						{job ? "Save task" : "Schedule task"}
 					</Button>
 				</div>
-			</ModalPanel>
-		</ModalBackdrop>
+		</div>
 	);
 }

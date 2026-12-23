@@ -108,7 +108,7 @@ export function RuntimePanel() {
 					<button
 						type="button"
 						onClick={() => setCollapsed((v) => !v)}
-						className="group flex w-full items-center gap-2.5 py-1.5 text-left"
+						className="group flex w-full items-center gap-2.5 py-1.5 text-left hover-paint"
 					>
 						<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
 							Agents
@@ -122,8 +122,10 @@ export function RuntimePanel() {
 								{activeCount} live
 							</span>
 						)}
-						<span className="ml-auto flex items-center gap-1 font-mono text-3xs text-pi-text-faint opacity-0 transition-smooth group-hover:opacity-100">
-							{collapsed ? "open" : "close"}
+						<span className="ml-auto flex items-center gap-1.5 font-mono text-3xs text-pi-text-faint">
+							<span className="opacity-0 transition-smooth group-hover:opacity-100">
+								{collapsed ? "open" : "close"}
+							</span>
 							<ChevronDown
 								className={cn(
 									"h-3 w-3 shrink-0 transition-smooth",
@@ -191,7 +193,7 @@ function SubAgentRow({ sub, onOpen }: { sub: SubAgentRecord; onOpen: () => void 
 		<button
 			type="button"
 			onClick={onOpen}
-			className="group flex min-h-6 w-full items-center gap-2 py-1 text-left transition-hover hover:bg-pi-surface/50"
+			className="group flex min-h-7 w-full items-center gap-2 py-1 text-left hover-paint"
 		>
 			<StatusGlyph status={sub.status} />
 			<span className="flex size-3.5 shrink-0 items-center justify-center text-pi-text-faint" aria-hidden>
@@ -225,7 +227,7 @@ function BackgroundRow({ proc, onOpen }: { proc: BackgroundProcessRecord; onOpen
 		<button
 			type="button"
 			onClick={onOpen}
-			className="group flex min-h-6 w-full items-center gap-2 py-1 text-left transition-hover hover:bg-pi-surface/50"
+			className="group flex min-h-7 w-full items-center gap-2 py-1 text-left hover-paint"
 		>
 			<StatusGlyph status={proc.status} />
 			<span className="flex size-3.5 shrink-0 items-center justify-center text-pi-text-faint" aria-hidden>

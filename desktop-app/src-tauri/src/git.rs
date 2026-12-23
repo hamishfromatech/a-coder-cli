@@ -130,6 +130,89 @@ pub fn git_diff(cwd: String, path: String, staged: bool) -> Result<String, Strin
 	Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
+/// Result of a branch-scope diff: the resolved base ref (None when the repo
+/// has no upstream/base to compare against and HEAD was used) plus the
+/// unified diff from that base's merge-base to the working tree.
+#[derive(Debug, Clone, Serialize)]
+pub struct GitBranchDiff {
+	pub base: Option<String>,
+	pub diff: String,
+}
+
+fn git_output(cwd: &Path, args: &[&str]) -> Result<std::process::Output, String> {
+	crate::deps::command_for(crate::deps::TOOL_GIT)
+		.map_err(|e| e.to_string())?
+		.args(args)
+		.current_dir(cwd)
+		.output()
+		.map_err(|e| format!("Git could not be started: {e}"))
+}
+
+/// Prefer the branch upstream; otherwise fall back to a local main/master or
+/// its origin ref. Returns (rev to diff from, human label).
+fn git_branch_base(cwd: &Path) -> Option<(String, String)> {
+	if let Ok(out) = git_output(
+		cwd,
+		&["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
+	) {
+		if out.status.success() {
+			let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
+			if !name.is_empty() {
+				return Some((name.clone(), name));
+			}
+		}
+	}
+	for candidate in ["origin/HEAD", "origin/main", "origin/master", "main", "master"] {
+		if let Ok(out) = git_output(cwd, &["rev-parse", "--verify", "--quiet", candidate]) {
+			if out.status.success() {
+				// origin/HEAD is a symbolic ref; show what it points at.
+				let label = git_output(cwd, &["rev-parse", "--abbrev-ref", candidate])
+					.ok()
+					.filter(|o| o.status.success())
+					.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+					.filter(|s| !s.is_empty())
+					.unwrap_or_else(|| candidate.to_string());
+				return Some((candidate.to_string(), label));
+			}
+		}
+	}
+	None
+}
+
+/// Diff the branch from its merge-base with the base ref to the working tree
+/// (committed branch changes plus tracked uncommitted edits).
+#[tauri::command]
+pub fn git_branch_diff(cwd: String) -> Result<GitBranchDiff, String> {
+	let cwd_path = Path::new(&cwd);
+	if !cwd_path.exists() {
+		return Err(format!("Directory does not exist: {cwd}"));
+	}
+
+	let (base_ref, base_label) = match git_branch_base(cwd_path) {
+		Some((reference, label)) => (reference, Some(label)),
+		None => ("HEAD".to_string(), None),
+	};
+
+	let merge_base = git_output(cwd_path, &["merge-base", &base_ref, "HEAD"])
+		.ok()
+		.filter(|o| o.status.success())
+		.map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+		.filter(|s| !s.is_empty())
+		.unwrap_or_else(|| base_ref.clone());
+
+	let output = git_output(cwd_path, &["diff", "--no-color", "--no-ext-diff", &merge_base])?;
+	if !output.status.success() {
+		let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
+		if !stderr.is_empty() {
+			return Err(stderr);
+		}
+	}
+	Ok(GitBranchDiff {
+		base: base_label,
+		diff: String::from_utf8_lossy(&output.stdout).into_owned(),
+	})
+}
+
 fn parse_git_status(raw: &str) -> Result<GitStatus, String> {
 	let mut branch: Option<GitBranch> = None;
 	let mut staged: Vec<GitFileChange> = Vec::new();
