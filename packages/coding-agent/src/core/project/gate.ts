@@ -180,6 +180,7 @@ export function createProjectPermissionGate(options: ProjectGateOptions): Extens
 							key,
 							taskId: Number(api.taskId),
 							createdAt: api.now(),
+							expiresAt: until,
 							tool: toolName,
 							argsPreview: previewArgs(args),
 							reason,

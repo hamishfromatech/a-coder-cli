@@ -9,6 +9,7 @@ import { localDaemon } from "@earendil-works/pi-env";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentSession } from "../src/core/agent-session.ts";
 import { DecisionGate } from "../src/core/decision-gate.ts";
+import { scanProjectDaemon } from "../src/core/project/daemon.ts";
 import { decideProjectFit, localProjectFit } from "../src/core/project/fit.ts";
 import { parsePlanItems } from "../src/core/project/plan.ts";
 import { ProjectService } from "../src/core/project/service.ts";
@@ -673,5 +674,138 @@ describe("project execution env + opt-in tools", () => {
 		const result = await service.run(record.id, { maxRounds: 1 });
 		expect(result.status).toBe("done");
 		expect(readFileSync(join(cwd, "from-codemode.txt"), "utf8")).toBe("made by script");
+	});
+});
+
+describe("project stopWhenParked, deadlines, and daemon resume", () => {
+	it("returns at a parked approval (stopWhenParked) and resolves to done when answered later", async () => {
+		const projectsDir = tempDir("project-park-projects-");
+		const cwd = tempDir("project-park-cwd-");
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({ projectsDir, models });
+		const record = await service.create({
+			goal: "parked write",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "parked.txt", content: "parks ok" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Wrote parked.txt after approval."),
+		]);
+		const parked = await service.run(record.id, { maxRounds: 1, stopWhenParked: true });
+		expect(parked.status).toBe("waiting");
+		expect(parked.pending).toHaveLength(1);
+		expect(parked.pending[0]?.kind).toBe("approval");
+		expect(parked.pending[0]?.expiresAt).toBeGreaterThan(Date.now());
+		expect(existsSync(join(cwd, "parked.txt"))).toBe(false);
+		expect(service.get(record.id)?.status).toBe("waiting");
+
+		// Answered later without a live harness: reopens storage, signals, settles and finalizes.
+		await service.resolvePending(record.id, parked.pending[0]!.key, { allow: true });
+		expect(readFileSync(join(cwd, "parked.txt"), "utf8")).toBe("parks ok");
+		expect(service.get(record.id)?.pending).toEqual([]);
+		expect(service.get(record.id)?.status).toBe("done");
+		expect(service.get(record.id)?.summary).toContain("after approval");
+	});
+
+	it("expires a parked approval past its deadline and lets the run continue", async () => {
+		let clock = Date.UTC(2026, 11, 24, 0, 0, 0);
+		const projectsDir = tempDir("project-expire-projects-");
+		const cwd = tempDir("project-expire-cwd-");
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({ projectsDir, models, now: () => clock });
+		const record = await service.create({
+			goal: "expired approval",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "expired.txt", content: "no" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("The write was blocked because approval expired; continuing."),
+		]);
+		const parked = await service.run(record.id, { maxRounds: 1, stopWhenParked: true });
+		expect(parked.status).toBe("waiting");
+		expect(parked.pending[0]?.expiresAt).toBe(clock + 24 * 60 * 60 * 1000);
+
+		clock += 25 * 60 * 60 * 1000;
+		const resumed = await service.run(record.id, {
+			maxRounds: 1,
+			stopWhenParked: true,
+			announcePending: false,
+		});
+		expect(resumed.pending).toEqual([]);
+		expect(existsSync(join(cwd, "expired.txt"))).toBe(false);
+		expect(resumed.status).toBe("done");
+		expect(resumed.summary).toContain("blocked");
+	});
+
+	it("daemon scan resumes a crash-left running project", async () => {
+		const projectsDir = tempDir("project-daemon-crash-projects-");
+		const cwd = tempDir("project-daemon-crash-cwd-");
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({
+			projectsDir,
+			models,
+			policies: { softDeny: [], allow: [], hardDeny: [] },
+		});
+		const record = await service.create({
+			goal: "recover after crash",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		// Simulate a process that died leaving the project `running`.
+		record.status = "running";
+		service.store.save(record);
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "recovered.txt", content: "resumed" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Recovered and wrote the file."),
+		]);
+		const lines: string[] = [];
+		const scan = await scanProjectDaemon({ service, maxRounds: 1, log: (line) => lines.push(line) });
+		expect(scan.resumed).toEqual([record.id]);
+		expect(service.get(record.id)?.status).toBe("done");
+		expect(readFileSync(join(cwd, "recovered.txt"), "utf8")).toBe("resumed");
+		expect(lines.join("\n")).toContain("interrupted run");
+	});
+
+	it("daemon autoApprove answers a parked approval and finishes the run", async () => {
+		const projectsDir = tempDir("project-daemon-auto-projects-");
+		const cwd = tempDir("project-daemon-auto-cwd-");
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({ projectsDir, models });
+		const record = await service.create({
+			goal: "auto approved write",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "auto.txt", content: "auto ok" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Auto approved and wrote auto.txt."),
+		]);
+		const parked = await service.run(record.id, { maxRounds: 1, stopWhenParked: true });
+		expect(parked.status).toBe("waiting");
+		expect(parked.pending).toHaveLength(1);
+
+		const scan = await scanProjectDaemon({ service, maxRounds: 1, autoApprove: true });
+		expect(scan.resumed).toEqual([record.id]);
+		expect(readFileSync(join(cwd, "auto.txt"), "utf8")).toBe("auto ok");
+		expect(service.get(record.id)?.pending).toEqual([]);
+		expect(service.get(record.id)?.status).toBe("done");
 	});
 });

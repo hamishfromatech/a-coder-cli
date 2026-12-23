@@ -69,6 +69,8 @@ export interface ProjectPendingRequest {
 	/** Durable task waiting for the answer. */
 	readonly taskId: number;
 	readonly createdAt: number;
+	/** Deadline after which the parked call expires without an answer (epoch ms). */
+	readonly expiresAt?: number;
 	/** Tool name, for an approval. */
 	readonly tool?: string;
 	/** Compact tool arguments, for an approval. */

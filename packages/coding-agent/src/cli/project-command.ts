@@ -18,6 +18,7 @@ import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { getAgentDir } from "../config.ts";
 import { AuthStorage } from "../core/auth-storage.ts";
 import { ModelRegistry } from "../core/model-registry.ts";
+import { scanProjectDaemon } from "../core/project/daemon.ts";
 import { agentProjectsDir, createProjectService } from "../core/project/runtime.ts";
 import type { ProjectService } from "../core/project/service.ts";
 import type { ProjectEnv, ProjectFitAssessment, ProjectPendingRequest, ProjectRecord } from "../core/project/types.ts";
@@ -67,6 +68,7 @@ function printUsage(): void {
   a-coder-cli project approve <id> <key> [--deny]           Answer a parked tool approval
   a-coder-cli project answer <id> <key> <text...>           Answer a parked ask_user question
   a-coder-cli project resume [<id>...]                      Resume parked/running projects (approvals & questions)
+  a-coder-cli project daemon [--once] [--interval 30]       Watch for interrupted/expired projects and resume them
   a-coder-cli project stop <id>                             Stop a running project (kill switch)
   a-coder-cli project remove <id>                           Delete a project and its durable storage
 
@@ -428,6 +430,28 @@ export async function handleProjectCommand(args: string[]): Promise<boolean> {
 				const resolved = await service.resolvePending(id, key, { text: textParts.join(" ") });
 				console.log(resolved ? `Answered ${key}` : `No pending request ${key} on ${id}`);
 				return true;
+			}
+			case "daemon": {
+				const { service } = await createRuntime(cwd);
+				const intervalSec = Math.max(5, Number(flagString(parsed, "interval") ?? "30") || 30);
+				const maxRounds = flagString(parsed, "max-rounds") ? Number(flagString(parsed, "max-rounds")) : 1;
+				const scan = async (): Promise<void> => {
+					await scanProjectDaemon({
+						service,
+						maxRounds,
+						autoApprove: parsed.flags.has("yes"),
+						log: (line) => console.log(line),
+					});
+				};
+				if (parsed.flags.has("once")) {
+					await scan();
+					return true;
+				}
+				console.log(`[daemon] watching projects every ${intervalSec}s (Ctrl+C to stop)`);
+				for (;;) {
+					await scan();
+					await new Promise((resolve) => setTimeout(resolve, intervalSec * 1000));
+				}
 			}
 			case "resume": {
 				const { service } = await createRuntime(cwd);

@@ -113,6 +113,13 @@ export interface ProjectRunOptions {
 	readonly maxRounds?: number;
 	/** Called whenever a new human request (approval or question) is parked. */
 	readonly onPending?: (request: ProjectPendingRequest) => void;
+	/**
+	 * Return as soon as a tool call parks for human input instead of waiting for
+	 * the answer (daemon / resume-on-boot). The parked state stays durable.
+	 */
+	readonly stopWhenParked?: boolean;
+	/** Re-announce pending requests from a previous process to onPending. Default true. */
+	readonly announcePending?: boolean;
 }
 
 export interface ProjectRunResult {
@@ -332,11 +339,16 @@ export class ProjectService {
 		if (!record) throw new Error(`Unknown project "${id}"`);
 		const context = this.options.context ?? BACKGROUND_CONTEXT;
 		const reports: unknown[] = [];
+		let releaseParked: (() => void) | undefined;
+		const parkedPromise = new Promise<"parked">((resolve) => {
+			releaseParked = () => resolve("parked");
+		});
 		const addPending = (request: ProjectPendingRequest): void => {
 			if (record.pending.some((pending) => pending.key === request.key)) return;
 			record.pending = [...record.pending, request];
 			this.store.save(record);
 			options.onPending?.(request);
+			releaseParked?.();
 		};
 		const removePending = (key: string): void => {
 			const next = record.pending.filter((pending) => pending.key !== key);
@@ -366,26 +378,52 @@ export class ProjectService {
 
 			const entries = await root.entries({}, 1, undefined, context);
 			const started = entries.items.length > 0;
-			const submit = async (content: string) =>
-				(await root!.submit({ type: "input", content }, context)).wait(context);
+			const submit = async (content: string) => root!.submit({ type: "input", content }, context);
+			type Submission = Awaited<ReturnType<typeof submit>>;
+			type Settled = Awaited<ReturnType<Submission["wait"]>>;
+			let stoppedForPark = false;
+			const waitSettled = async (submission: Submission): Promise<Settled | undefined> => {
+				const wait = submission.wait(context);
+				if (!options.stopWhenParked) return await wait;
+				const outcome = await Promise.race([
+					wait.then((value) => ({ kind: "settled" as const, value })),
+					parkedPromise.then(() => ({ kind: "parked" as const })),
+				]);
+				if (outcome.kind === "parked") {
+					void wait.catch(() => {});
+					stoppedForPark = true;
+					return undefined;
+				}
+				return outcome.value;
+			};
 			// Re-announce human requests a previous process parked on (approvals/questions).
-			for (const pending of record.pending) options.onPending?.(pending);
-			let settled: Awaited<ReturnType<typeof submit>> | undefined;
+			if (options.announcePending !== false) {
+				for (const pending of record.pending) options.onPending?.(pending);
+			}
+			let settled: Settled | undefined;
 			try {
 				if (!started) {
-					settled = await submit(options.prompt ?? buildInitialPrompt(record));
+					settled = await waitSettled(await submit(options.prompt ?? buildInitialPrompt(record)));
 				} else if (options.prompt !== undefined) {
-					settled = await submit(options.prompt);
+					settled = await waitSettled(await submit(options.prompt));
 				} else if (record.pending.length === 0) {
-					settled = await (await root.submit({ type: "continue" }, context)).wait(context);
+					settled = await waitSettled(await root.submit({ type: "continue" }, context));
 				}
 				// With pending requests (or a busy run) do not submit: the run is still live
 				// or parked. Answers arrive through resolvePending and the run settles when idle.
 			} catch (error) {
 				if (!(error instanceof ConversationBusy)) throw error;
 			}
-			if (settled === undefined) {
-				await harness.waitForIdle(context);
+			if (settled === undefined && !stoppedForPark) {
+				if (options.stopWhenParked) {
+					const outcome = await Promise.race([
+						harness.waitForIdle(context).then(() => "idle" as const),
+						parkedPromise.then(() => "parked" as const),
+					]);
+					if (outcome === "parked") stoppedForPark = true;
+				} else {
+					await harness.waitForIdle(context);
+				}
 			}
 
 			const maxRounds = Math.max(1, options.maxRounds ?? record.budget.maxRounds ?? 1);
@@ -412,6 +450,11 @@ export class ProjectService {
 				}
 
 				const lastText = await lastAssistantText(root, context);
+				if (stoppedForPark) {
+					record.status = "waiting";
+					record.summary = lastText || record.summary;
+					break;
+				}
 				if (settled !== undefined && settled.status !== "done") {
 					record.status = "paused";
 					const reason = (settled as { reason?: string }).reason;
@@ -432,7 +475,7 @@ export class ProjectService {
 							: `round budget reached (${rounds})`;
 						break;
 					}
-					settled = await submit(buildContinuationPrompt(record));
+					settled = await waitSettled(await submit(buildContinuationPrompt(record)));
 					continue;
 				}
 				if (decision.action === "ask_user") {
@@ -541,10 +584,14 @@ export class ProjectService {
 		if (!request) return false;
 		const context = this.options.context ?? BACKGROUND_CONTEXT;
 		const active = this.active;
+		let finalized: { status: ProjectStatus; summary?: string } | undefined;
 		try {
 			if (active && active.id === id) {
 				await deliverSignal(active.harness, request, answer, context);
 			} else {
+				// No harness is open for this project (another process parked it or answered
+				// after a restart): reopen the durable storage, deliver the signal and let the
+				// resumed run settle, then record where it ended.
 				const { harness, closeEnv } = await this.openHarness(
 					record,
 					context,
@@ -555,6 +602,15 @@ export class ProjectService {
 					harness.resume();
 					await deliverSignal(harness, request, answer, context);
 					await harness.waitForIdle(context).catch(() => {});
+					const root = await harness.root(context).catch(() => undefined);
+					if (root) {
+						const usage = await readUsage(harness, context);
+						record.usage = { rounds: record.usage.rounds + 1, ...usage };
+						const finishSummary = await finishedToolSummary(root, context);
+						const lastText = await lastAssistantText(root, context);
+						if (finishSummary !== undefined) finalized = { status: "done", summary: finishSummary };
+						else if (lastText.length > 0) finalized = { status: "done", summary: lastText };
+					}
 				} finally {
 					await harness.close(context).catch(() => {});
 					await closeEnv();
@@ -562,6 +618,11 @@ export class ProjectService {
 			}
 		} finally {
 			record.pending = record.pending.filter((pending) => pending.key !== key);
+			if (finalized && record.pending.length === 0 && record.status === "waiting") {
+				record.status = finalized.status;
+				record.waitingQuestion = undefined;
+				if (finalized.summary !== undefined) record.summary = finalized.summary;
+			}
 			this.store.save(record);
 		}
 		return true;

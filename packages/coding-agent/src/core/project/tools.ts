@@ -52,14 +52,16 @@ export function createProjectControlTools(options: ProjectControlToolOptions = {
 					isError: true,
 				};
 			}
+			const until = api.now() + timeoutMs;
 			options.onPending?.({
 				kind: "question",
 				key,
 				taskId: Number(api.taskId),
 				createdAt: api.now(),
+				expiresAt: until,
 				question,
 			});
-			return { kind: "sleep", signals: [ProjectQuestion.key(key)], until: api.now() + timeoutMs };
+			return { kind: "sleep", signals: [ProjectQuestion.key(key)], until };
 		},
 	});
 
