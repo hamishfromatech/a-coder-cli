@@ -82,15 +82,15 @@ export class ProjectTui {
 		this.options = options;
 	}
 
-	private getService(): ProjectService {
+	private async getService(): Promise<ProjectService> {
 		if (!this.service) {
 			this.service =
 				this.options.createService?.() ??
-				createProjectService({
+				(await createProjectService({
 					projectsDir: this.options.projectsDir ?? agentProjectsDir(getAgentDir()),
 					registry: this.options.session.modelRegistry,
 					settings: this.options.settingsManager,
-				});
+				}));
 		}
 		return this.service;
 	}
@@ -114,8 +114,7 @@ export class ProjectTui {
 		);
 	}
 
-	private attach(projectId: string, rounds?: number): void {
-		const service = this.getService();
+	private attach(service: ProjectService, projectId: string, rounds?: number): void {
 		const existing = this.running.get(projectId);
 		if (existing) {
 			this.options.print(dim(`Project ${projectId} is already running in this session.`));
@@ -157,7 +156,7 @@ export class ProjectTui {
 	async handle(arg: string | undefined): Promise<void> {
 		const trimmed = (arg ?? "").trim();
 		const [verb, ...rest] = trimmed.split(/\s+/).filter(Boolean);
-		const service = this.getService();
+		const service = await this.getService();
 		const cwd = this.options.session.cwd;
 
 		if (!verb || verb === "list") {
@@ -278,14 +277,14 @@ export class ProjectTui {
 					this.options.print(errorText(`Unknown project "${id}"`));
 					continue;
 				}
-				this.attach(id);
+				this.attach(service, id);
 			}
 			return;
 		}
 
 		if (verb === "approve" || verb === "deny") {
 			const allow = verb === "approve";
-			const resolved = await this.resolveKey(rest, (id, key) => service.resolvePending(id, key, { allow }));
+			const resolved = await this.resolveKey(service, rest, (id, key) => service.resolvePending(id, key, { allow }));
 			if (resolved) this.options.print(`${allow ? "Approved" : "Denied"} ${resolved}`);
 			return;
 		}
@@ -303,7 +302,7 @@ export class ProjectTui {
 				this.options.print(ok ? `Answered ${second}` : errorText(`No pending request ${second} on ${first}`));
 				return;
 			}
-			const resolved = await this.resolveKey([first], (id, key) =>
+			const resolved = await this.resolveKey(service, [first], (id, key) =>
 				service.resolvePending(id, key, { text: `${second} ${textParts.join(" ")}` }),
 			);
 			if (resolved) this.options.print(`Answered ${resolved}`);
@@ -340,10 +339,10 @@ export class ProjectTui {
 
 	/** Resolve a pending key with or without an explicit project id. */
 	private async resolveKey(
+		service: ProjectService,
 		rest: string[],
 		resolve: (id: string, key: string) => Promise<boolean>,
 	): Promise<string | undefined> {
-		const service = this.getService();
 		const [first, second] = rest;
 		if (second) {
 			if (!(await resolve(first!, second))) return undefined;

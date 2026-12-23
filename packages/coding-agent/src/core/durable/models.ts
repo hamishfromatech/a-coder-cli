@@ -89,7 +89,12 @@ class RegistryModels implements Models {
 	}
 
 	getModel(provider: string, id: string): Model<Api> | undefined {
-		return this.registry.find(provider, id);
+		// `find` reads the static catalog; a session's runtime snapshot also carries
+		// dynamically discovered models (e.g. ollama-cloud / local servers).
+		return (
+			this.registry.find(provider, id) ??
+			this.registry.getAvailable().find((model) => model.provider === provider && model.id === id)
+		);
 	}
 
 	getAllModels(provider?: string): readonly AnyModel[] {

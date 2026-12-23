@@ -123,7 +123,7 @@ async function createRuntime(cwd: string): Promise<{
 	const registry = ModelRegistry.create(authStorage, join(agentDir, "models.json"));
 	const settings = SettingsManager.create(cwd, agentDir);
 	await registry.refreshDynamicModels().catch(() => undefined);
-	const service = createProjectService({
+	const service = await createProjectService({
 		projectsDir: agentProjectsDir(agentDir),
 		registry,
 		settings,
