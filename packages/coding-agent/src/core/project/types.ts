@@ -78,15 +78,36 @@ export interface ProjectPendingRequest {
 	readonly question?: string;
 }
 
+/** Remote SSH execution target for `ProjectEnv.kind === "ssh"`. */
+export interface ProjectSshEnv {
+	readonly host: string;
+	readonly user?: string;
+	readonly port?: number;
+	/** Directory on the remote machine (defaults to the project cwd path). */
+	readonly remoteCwd?: string;
+	/** Application known-hosts file for strict host-key checking (defaults under the agent dir). */
+	readonly knownHostsFile?: string;
+	/** ssh config alias for the host key (defaults to `pi-env-<project id>`). */
+	readonly hostKeyAlias?: string;
+}
+
 /** Where a project's tools execute. */
 export interface ProjectEnv {
-	readonly kind: "local" | "worktree";
+	/**
+	 * - `local`: the checkout at the project's cwd.
+	 * - `worktree`: an isolated git worktree created by the project.
+	 * - `daemon`: the local pi-env daemon (`LocalExecutionEnv`/`RemoteExecutionEnv` over a pipe).
+	 * - `ssh`: the pi-env daemon on another machine, started over SSH (`RemoteExecutionEnv`).
+	 */
+	readonly kind: "local" | "worktree" | "daemon" | "ssh";
 	/** Worktree path when kind === "worktree". */
 	readonly path?: string;
 	/** Git branch of the worktree. */
 	readonly branch?: string;
 	/** Base revision the worktree was created from. */
 	readonly base?: string;
+	/** SSH target when kind === "ssh". */
+	readonly ssh?: ProjectSshEnv;
 }
 
 /** On-disk project state (`<agentDir>/projects/<id>/meta.json`). */
@@ -116,4 +137,6 @@ export interface ProjectRecord {
 	fit?: ProjectFitAssessment;
 	/** Human input a parked run is waiting on. */
 	pending: ProjectPendingRequest[];
+	/** Extra opt-in tool packs enabled for this project (e.g. "codemode"). */
+	tools?: string[];
 }

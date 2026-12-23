@@ -47,7 +47,9 @@ function formatRecord(record: ProjectRecord): string {
 	const lines = [
 		`${bold(record.id)} ${record.title} [${record.status}]`,
 		dim(`  goal: ${record.goal}`),
-		dim(`  cwd: ${record.cwd}${record.env?.kind === "worktree" ? ` (worktree ${record.env.path})` : ""}`),
+		dim(
+			`  cwd: ${record.cwd}${record.env && record.env.kind !== "local" ? ` (${record.env.kind}${record.env.kind === "ssh" && record.env.ssh ? ` ${record.env.ssh.host}` : record.env.kind === "worktree" && record.env.path ? ` ${record.env.path}` : ""})` : ""}${record.tools && record.tools.length > 0 ? ` · tools: ${record.tools.join(", ")}` : ""}`,
+		),
 		dim(
 			`  model: ${record.provider}/${record.modelId}${record.thinkingLevel ? ` (${record.thinkingLevel})` : ""} · usage: rounds=${record.usage.rounds} tokens=${record.usage.inputTokens + record.usage.outputTokens}`,
 		),

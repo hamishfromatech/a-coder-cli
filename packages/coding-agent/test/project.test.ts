@@ -5,6 +5,7 @@ import { join } from "node:path";
 import type { DecisionResult, DecisionsModel } from "@earendil-works/pi-ai";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { createDecisionsModels } from "@earendil-works/pi-ai/compat";
+import { localDaemon } from "@earendil-works/pi-env";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentSession } from "../src/core/agent-session.ts";
 import { DecisionGate } from "../src/core/decision-gate.ts";
@@ -605,5 +606,72 @@ describe("project TUI (/project)", () => {
 		expect(all).toContain("done");
 		expect(readFileSync(join(cwd, "tui.txt"), "utf8")).toBe("from tui");
 		expect(service.get(record.id)?.pending).toEqual([]);
+	});
+});
+
+describe("project execution env + opt-in tools", () => {
+	it("runs tools through the local pi-env daemon when env.kind is daemon", async () => {
+		const daemonBinary = localDaemon();
+		if (!existsSync(daemonBinary)) return; // daemon not built on this machine; packages/env covers the daemon itself
+		const projectsDir = tempDir("project-daemon-projects-");
+		const cwd = tempDir("project-daemon-cwd-");
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({
+			projectsDir,
+			models,
+			policies: { softDeny: [], allow: [], hardDeny: [] },
+		});
+		const record = await service.create({
+			goal: "write a file through the daemon",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			env: { kind: "daemon" },
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		expect(record.env?.kind).toBe("daemon");
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "daemon.txt", content: "via daemon" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Wrote daemon.txt."),
+		]);
+		const result = await service.run(record.id, { maxRounds: 1 });
+		expect(result.status).toBe("done");
+		expect(readFileSync(join(cwd, "daemon.txt"), "utf8")).toBe("via daemon");
+	});
+
+	it("installs the durable codemode extension when tools includes codemode", async () => {
+		const projectsDir = tempDir("project-codemode-projects-");
+		const cwd = tempDir("project-codemode-cwd-");
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({
+			projectsDir,
+			models,
+			policies: { softDeny: [], allow: [], hardDeny: [] },
+		});
+		const record = await service.create({
+			goal: "write a file from a codemode script",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			tools: ["codemode"],
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		expect(record.tools).toEqual(["codemode"]);
+		faux.setResponses([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("codemode", {
+						code: 'await tools.write({ path: "from-codemode.txt", content: "made by script" }); return 1;',
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage("Script wrote the file."),
+		]);
+		const result = await service.run(record.id, { maxRounds: 1 });
+		expect(result.status).toBe("done");
+		expect(readFileSync(join(cwd, "from-codemode.txt"), "utf8")).toBe("made by script");
 	});
 });

@@ -20,7 +20,7 @@ import { AuthStorage } from "../core/auth-storage.ts";
 import { ModelRegistry } from "../core/model-registry.ts";
 import { agentProjectsDir, createProjectService } from "../core/project/runtime.ts";
 import type { ProjectService } from "../core/project/service.ts";
-import type { ProjectFitAssessment, ProjectPendingRequest, ProjectRecord } from "../core/project/types.ts";
+import type { ProjectEnv, ProjectFitAssessment, ProjectPendingRequest, ProjectRecord } from "../core/project/types.ts";
 import { SettingsManager } from "../core/settings-manager.ts";
 
 interface ParsedArgs {
@@ -70,7 +70,11 @@ function printUsage(): void {
   a-coder-cli project stop <id>                             Stop a running project (kill switch)
   a-coder-cli project remove <id>                           Delete a project and its durable storage
 
-Options for start/run: --provider <prov> --model <id> [--thinking <level>] [--rounds N] [--worktree] [--yes]`);
+Options for start/run: --provider <prov> --model <id> [--thinking <level>] [--rounds N] [--yes]
+  --worktree               Run tools in an isolated git worktree
+  --env daemon             Run tools through the local pi-env daemon
+  --ssh <host>             Run tools on another machine over SSH ([--ssh-user] [--ssh-port] [--ssh-cwd] [--ssh-known-hosts])
+  --tools codemode         Enable opt-in tool packs (comma-separated)`);
 }
 
 function printFit(fit: ProjectFitAssessment): void {
@@ -90,6 +94,16 @@ function printProject(record: ProjectRecord): void {
 	console.log(
 		`  model: ${record.provider}/${record.modelId}${record.thinkingLevel ? ` (${record.thinkingLevel})` : ""}`,
 	);
+	if (record.env && record.env.kind !== "local") {
+		const detail =
+			record.env.kind === "ssh"
+				? ` (${record.env.ssh?.host}${record.env.ssh?.remoteCwd ? `:${record.env.ssh.remoteCwd}` : ""})`
+				: record.env.kind === "worktree"
+					? ` (${record.env.path})`
+					: "";
+		console.log(`  env: ${record.env.kind}${detail}`);
+	}
+	if (record.tools && record.tools.length > 0) console.log(`  tools: ${record.tools.join(", ")}`);
 	console.log(
 		`  budget: maxRounds=${record.budget.maxRounds ?? "-"} maxTokens=${record.budget.maxTokens ?? "-"} maxCostUsd=${record.budget.maxCostUsd ?? "-"}`,
 	);
@@ -154,6 +168,42 @@ function resolveModelTarget(
 		modelId,
 		...(thinking ? { thinkingLevel: thinking as ModelThinkingLevel } : {}),
 	};
+}
+
+function parseToolsFlag(parsed: ParsedArgs): string[] | undefined {
+	const raw = flagString(parsed, "tools");
+	if (!raw) return undefined;
+	const tools = raw
+		.split(",")
+		.map((tool) => tool.trim())
+		.filter((tool) => tool.length > 0);
+	return tools.length > 0 ? tools : undefined;
+}
+
+/** Build the execution environment spec from --worktree / --env / --ssh flags. */
+function parseEnvFlags(parsed: ParsedArgs): ProjectEnv | undefined {
+	if (parsed.flags.has("worktree")) return { kind: "worktree" };
+	const sshHost = flagString(parsed, "ssh");
+	if (sshHost) {
+		const portRaw = flagString(parsed, "ssh-port");
+		const port = portRaw ? Number(portRaw) : undefined;
+		return {
+			kind: "ssh",
+			ssh: {
+				host: sshHost,
+				...(flagString(parsed, "ssh-user") ? { user: flagString(parsed, "ssh-user")! } : {}),
+				...(port !== undefined && Number.isFinite(port) ? { port } : {}),
+				...(flagString(parsed, "ssh-cwd") ? { remoteCwd: flagString(parsed, "ssh-cwd")! } : {}),
+				...(flagString(parsed, "ssh-known-hosts")
+					? { knownHostsFile: flagString(parsed, "ssh-known-hosts")! }
+					: {}),
+			},
+		};
+	}
+	const env = flagString(parsed, "env");
+	if (env === "daemon") return { kind: "daemon" };
+	if (env === "local") return { kind: "local" };
+	return undefined;
 }
 
 function readPlanFile(path: string): string {
@@ -305,12 +355,15 @@ export async function handleProjectCommand(args: string[]): Promise<boolean> {
 				const plan = planFile ? readPlanFile(planFile) : flagString(parsed, "plan-text");
 				const { service, registry, settings } = await createRuntime(cwd);
 				const target = resolveModelTarget(parsed, registry, settings);
+				const envSpec = parseEnvFlags(parsed);
+				const tools = parseToolsFlag(parsed);
 				const { record, fit } = await service.startFromPlan({
 					goal,
 					...(plan !== undefined ? { plan } : {}),
 					...(planFile ? { planFile } : {}),
 					...(flagString(parsed, "title") ? { title: flagString(parsed, "title")! } : {}),
-					...(parsed.flags.has("worktree") ? { worktree: true } : {}),
+					...(envSpec ? { env: envSpec } : {}),
+					...(tools ? { tools } : {}),
 					cwd,
 					...target,
 				});

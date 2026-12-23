@@ -11,15 +11,18 @@ import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { AssistantMessage, Models, ModelThinkingLevel, ToolResultMessage } from "@earendil-works/pi-ai";
+import { CodemodeSandbox } from "@earendil-works/pi-codemode";
 import {
 	type Conversation,
 	ConversationBusy,
 	createRegistry,
 	Harness as DurableHarness,
+	type Extension,
 	type Harness,
 	type Registry,
 	type TaskId,
 } from "@earendil-works/pi-durable";
+import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/node";
@@ -33,6 +36,7 @@ import {
 	recordAutoContinueDecision,
 } from "../decision-policy.ts";
 import type { PermissionPolicyConfig, ResolvedAutoContinueSettings } from "../settings-manager.ts";
+import { createProjectExecutionEnv } from "./env.ts";
 import { budgetForTier, decideProjectFit, localProjectFit, type ProjectFitInput } from "./fit.ts";
 import { createProjectPermissionGate, ProjectToolApproval } from "./gate.ts";
 import { parsePlanItems, summarizePlanText } from "./plan.ts";
@@ -59,8 +63,10 @@ export interface ProjectServiceOptions {
 	readonly policies?: PermissionPolicyConfig;
 	/** Default supervisor settings (mode smart, thresholds); merged over the defaults. */
 	readonly autoContinue?: Partial<ResolvedAutoContinueSettings>;
-	/** Build the durable run's ExecutionEnv; defaults to a local NodeExecutionEnv at the project's effective cwd. */
+	/** Build the durable run's ExecutionEnv; defaults to NodeExecutionEnv (or pi-env daemon/ssh for remote envs). */
 	readonly createExecutionEnv?: (record: ProjectRecord) => ExecutionEnv | Promise<ExecutionEnv>;
+	/** Extra durable extensions installed for a project (host hook for opt-in tools such as MCP servers). */
+	readonly extraExtensions?: (record: ProjectRecord) => readonly Extension[];
 	readonly context?: Context;
 	readonly now?: () => number;
 }
@@ -76,8 +82,10 @@ export interface CreateProjectInput {
 	readonly thinkingLevel?: ModelThinkingLevel;
 	readonly budget?: ProjectBudget;
 	readonly fit?: ProjectFitAssessment;
-	/** Run tools in an isolated git worktree instead of the checkout (`{ kind: "worktree", base? }`). */
+	/** Execution environment: local checkout, isolated git worktree, local pi-env daemon, or SSH remote env. */
 	readonly env?: ProjectEnv | { readonly kind: "worktree"; readonly base?: string };
+	/** Extra opt-in tool packs (e.g. "codemode"). */
+	readonly tools?: readonly string[];
 }
 
 export interface StartProjectFromPlanInput {
@@ -92,6 +100,10 @@ export interface StartProjectFromPlanInput {
 	readonly budget?: ProjectBudget;
 	/** Run tools in an isolated git worktree instead of the checkout. */
 	readonly worktree?: boolean;
+	/** Run tools through a remote execution env: the local pi-env daemon, or SSH. */
+	readonly env?: ProjectEnv;
+	/** Extra opt-in tool packs (e.g. "codemode"). */
+	readonly tools?: readonly string[];
 }
 
 export interface ProjectRunOptions {
@@ -149,8 +161,8 @@ export class ProjectService {
 		let env: ProjectEnv | undefined;
 		if (input.env?.kind === "worktree") {
 			env = this.createWorktree({ id, cwd: input.cwd, base: input.env.base });
-		} else if (input.env?.kind === "local") {
-			env = { kind: "local" };
+		} else if (input.env !== undefined) {
+			env = input.env;
 		}
 		const record: ProjectRecord = {
 			id,
@@ -168,6 +180,7 @@ export class ProjectService {
 			budget: input.budget ?? budgetForTier(fit.budgetTier),
 			usage: { rounds: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
 			...(env ? { env } : {}),
+			...(input.tools && input.tools.length > 0 ? { tools: [...new Set(input.tools)] } : {}),
 			fit,
 			pending: [],
 		};
@@ -212,6 +225,8 @@ export class ProjectService {
 			...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
 			...(input.budget ? { budget: input.budget } : {}),
 			...(input.worktree ? { env: { kind: "worktree" as const } } : {}),
+			...(input.env ? { env: input.env } : {}),
+			...(input.tools && input.tools.length > 0 ? { tools: input.tools } : {}),
 			fit,
 		});
 		return { record, fit };
@@ -249,6 +264,10 @@ export class ProjectService {
 		});
 		const control = createProjectControlTools({ onPending, onResolved });
 		registry.install(control.extension);
+		if (record.tools?.includes("codemode")) {
+			registry.install(createCodemodeExtension({ sandbox: new CodemodeSandbox() }));
+		}
+		for (const extension of this.options.extraExtensions?.(record) ?? []) registry.install(extension);
 		registry.install(
 			createProjectPermissionGate({
 				...(this.options.decisions ? { gate: this.options.decisions } : {}),
@@ -269,17 +288,26 @@ export class ProjectService {
 		onPending: (request: ProjectPendingRequest) => void,
 		onResolved: (key: string) => void,
 		reports?: unknown[],
-	): Promise<OpenHarness> {
+	): Promise<{ harness: OpenHarness; closeEnv: () => Promise<void> }> {
 		const storage = await openNodeJsonlStorage(this.store.durableDir(record.id), context);
 		const registry = this.buildRegistry(record, onPending, onResolved);
-		return await DurableHarness.open(
+		// Remote execution envs (daemon / ssh) are created lazily on first use and closed with the harness.
+		let remoteEnv: ReturnType<typeof createProjectExecutionEnv>;
+		const env = this.options.createExecutionEnv
+			? () => this.options.createExecutionEnv!(record)
+			: record.env?.kind === "daemon" || record.env?.kind === "ssh"
+				? () => {
+						remoteEnv ??= createProjectExecutionEnv(record);
+						if (!remoteEnv) throw new Error(`No remote execution environment for project "${record.id}"`);
+						return remoteEnv.env;
+					}
+				: (target: { readonly cwd?: string }) => new NodeExecutionEnv({ cwd: target.cwd ?? effectiveCwd(record) });
+		const harness = await DurableHarness.open(
 			storage,
 			{
 				models: this.options.models,
 				registry,
-				env: this.options.createExecutionEnv
-					? () => this.options.createExecutionEnv!(record)
-					: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? effectiveCwd(record) }),
+				env,
 				...(this.options.now ? { now: this.options.now } : {}),
 				onReport: (report) => {
 					reports?.push(report);
@@ -287,6 +315,12 @@ export class ProjectService {
 			},
 			context,
 		);
+		return {
+			harness,
+			closeEnv: async () => {
+				await remoteEnv?.close().catch(() => {});
+			},
+		};
 	}
 
 	/**
@@ -312,7 +346,7 @@ export class ProjectService {
 			}
 		};
 
-		const harness = await this.openHarness(record, context, addPending, removePending, reports);
+		const { harness, closeEnv } = await this.openHarness(record, context, addPending, removePending, reports);
 		let root: Conversation | undefined;
 		let rounds = 0;
 		try {
@@ -438,6 +472,7 @@ export class ProjectService {
 		} finally {
 			this.active = undefined;
 			await harness.close(context).catch(() => {});
+			await closeEnv();
 		}
 	}
 
@@ -510,7 +545,7 @@ export class ProjectService {
 			if (active && active.id === id) {
 				await deliverSignal(active.harness, request, answer, context);
 			} else {
-				const harness = await this.openHarness(
+				const { harness, closeEnv } = await this.openHarness(
 					record,
 					context,
 					() => {},
@@ -522,6 +557,7 @@ export class ProjectService {
 					await harness.waitForIdle(context).catch(() => {});
 				} finally {
 					await harness.close(context).catch(() => {});
+					await closeEnv();
 				}
 			}
 		} finally {
