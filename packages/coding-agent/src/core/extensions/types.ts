@@ -2098,6 +2098,8 @@ export interface Extension {
 	commands: Map<string, RegisteredCommand>;
 	flags: Map<string, ExtensionFlag>;
 	shortcuts: Map<KeyId, ExtensionShortcut>;
+	/** A built-in extension another extension may replace by registering one of its tool, command or flag names. */
+	replaceable?: boolean;
 }
 
 /** Result of loading extensions. */

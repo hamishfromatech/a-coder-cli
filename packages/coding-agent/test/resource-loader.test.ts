@@ -813,5 +813,36 @@ export default function(pi: ExtensionAPI) {
 			expect(runner.getCommand("deploy:2")?.description).toBe("global command");
 			expect(runner.getToolDefinition("duplicate-tool")?.description).toBe("explicit tool");
 		});
+
+		it("lets a user extension replace the built-in codemode extension by registering its tool", async () => {
+			const userExtDir = join(agentDir, "extensions");
+			mkdirSync(userExtDir, { recursive: true });
+			writeFileSync(
+				join(userExtDir, "custom-codemode.ts"),
+				`export default function(pi) {
+	pi.registerTool({
+		name: "codemode",
+		label: "codemode",
+		description: "Custom codemode",
+		parameters: { type: "object", properties: {} },
+		execute: async () => ({ content: [], details: {} }),
+	});
+}`,
+			);
+
+			const loader = new DefaultResourceLoader({ cwd, agentDir });
+			await loader.reload();
+
+			const extensionsResult = loader.getExtensions();
+			// subagent <inline:1>, workflow <inline:2>, built-in codemode <inline:3> replaced by the user extension.
+			expect(extensionsResult.extensions.map((extension) => extension.path)).not.toContain("<inline:3>");
+			expect(
+				extensionsResult.errors.some(
+					(error) => error.path === "<inline:3>" && error.error.includes("built-in extension was not loaded"),
+				),
+			).toBe(true);
+			const tools = extensionsResult.extensions.flatMap((extension) => [...extension.tools.keys()]);
+			expect(tools.filter((name) => name === "codemode")).toHaveLength(1);
+		});
 	});
 });
