@@ -45,8 +45,8 @@ describe("getSupportedThinkingLevels", () => {
 		expect(getSupportedThinkingLevels(model!)).not.toContain("off");
 	});
 
-	it("does not include xhigh or max for Claude Sonnet 4.5", () => {
-		const model = getModel("anthropic", "claude-sonnet-4-5");
+	it("does not include xhigh or max for Claude Haiku 4.5", () => {
+		const model = getModel("anthropic", "claude-haiku-4-5");
 		expect(model).toBeDefined();
 		expect(getSupportedThinkingLevels(model!)).not.toContain("xhigh");
 		expect(getSupportedThinkingLevels(model!)).not.toContain("max");
@@ -138,16 +138,16 @@ describe("getSupportedThinkingLevels", () => {
 		expect(getSupportedThinkingLevels(model!)).toEqual(["off", "low", "high", "max"]);
 	});
 
-	it("includes low/high/max plus off for DeepSeek V4 Flash on opencode-go", () => {
-		const model = getModel("opencode-go", "deepseek-v4-flash");
+	it("includes high/max plus off for DeepSeek V4.1 Flash on opencode-go", () => {
+		const model = getModel("opencode-go", "deepseek-v4.1-flash");
 		expect(model).toBeDefined();
-		expect(getSupportedThinkingLevels(model!)).toEqual(["off", "low", "high", "max"]);
+		expect(getSupportedThinkingLevels(model!)).toEqual(["off", "high", "max"]);
 	});
 
-	it("includes the default ladder for OpenCode Go Kimi K2.7 Code (no metadata limit)", () => {
-		const model = getModel("opencode-go", "kimi-k2.7-code");
+	it("exposes OpenCode Go Kimi K3.1 Pro thinking as an off/high toggle", () => {
+		const model = getModel("opencode-go", "kimi-k3.1-pro");
 		expect(model).toBeDefined();
-		expect(getSupportedThinkingLevels(model!)).toEqual(["off", "minimal", "low", "medium", "high"]);
+		expect(getSupportedThinkingLevels(model!)).toEqual(["off", "high"]);
 	});
 
 	it("excludes thinking off for Moonshot Kimi K2.7 Code models", () => {

@@ -14,30 +14,28 @@ afterEach(() => {
 });
 
 describe("Baseten models", () => {
-	it("keeps both GLM 5.2 endpoints text-only", () => {
+	it("keeps the GLM 5.2 endpoint text-only", () => {
 		expect(getModel("baseten", "zai-org/GLM-5.2").input).toEqual(["text"]);
-		expect(getModel("baseten", "zai-org/GLM-5.2-Fast").input).toEqual(["text"]);
 	});
 
-	it("models Kimi K2.6 reasoning as an explicit off/on toggle", async () => {
-		const model = getModel("baseten", "moonshotai/Kimi-K2.6");
+	it("models Kimi K3.1 Pro reasoning with explicit effort tiers", async () => {
+		const model = getModel("baseten", "moonshotai/Kimi-K3.1-Pro");
 		let payload: Record<string, unknown> | undefined;
 
 		expect(model.thinkingLevelMap).toEqual({
-			off: "off",
+			off: "none",
 			minimal: null,
-			low: null,
-			medium: null,
+			low: "low",
+			medium: "medium",
 			high: "high",
 			xhigh: null,
-			max: null,
+			max: "max",
 		});
 		expect(model.compat).toMatchObject({
-			supportsReasoningEffort: false,
-			thinkingFormat: "baseten",
-			chatTemplateArgs: { enable_thinking: { $var: "thinking.enabled" } },
+			supportsReasoningEffort: true,
+			thinkingFormat: "openai",
 		});
-		expect(getSupportedThinkingLevels(model)).toEqual(["off", "high"]);
+		expect(getSupportedThinkingLevels(model)).toEqual(["off", "low", "medium", "high", "max"]);
 
 		await streamSimple(
 			model,
@@ -52,8 +50,8 @@ describe("Baseten models", () => {
 			},
 		).result();
 
-		expect(payload?.chat_template_args).toEqual({ enable_thinking: true });
-		expect(payload?.reasoning_effort).toBeUndefined();
+		expect(payload?.reasoning_effort).toBe("high");
+		expect(payload?.chat_template_args).toBeUndefined();
 	});
 
 	it("sends Baseten chat_template_args with reasoning effort", async () => {

@@ -75,6 +75,8 @@
 
 ### Changed
 
+- **Model catalog refreshed from current models.dev data.** Curated provider overrides moved to the current model IDs: GitHub Copilot Claude extended-context and thinking-level overrides for Opus 4.8/5.5/5.6, Sonnet 4.6/5/5.5/5.6 and Fable 5.1/5.2; Groq's `reasoning_effort: "default"` mapping on `qwen/qwen3.8-27b`; OpenCode and OpenCode Go Kimi K3 thinking objects (`thinkingFormat: "deepseek"`, Go exposes off/high only); Moonshot Kimi K3 official USD pricing pinned on both `moonshotai` and `moonshotai-cn`; Kimi Coding K3 stays always-thinking (no `off`); Together Kimi K3 keeps its 131072 output cap; the OpenCode long-cache-retention exclusions list only the models that still exist. The OpenRouter generated entries now trust OpenRouter's per-model `supported_efforts` for DeepSeek V4 variants instead of overwriting the map.
+
 - Local Ollama models now discover their real context window at model-list refresh time (via the native /api/tags model_info.context_length, falling back to /api/show), matching Ollama Cloud, instead of hardcoding 128000 until the model is first activated.
 - Ollama Cloud vision support is now detected from `/api/show` per model (`capabilities` includes `"vision"`), not `/api/tags`. Ollama Cloud's `/api/tags` omits `capabilities`, so vision models were previously treated as text-only and images were silently dropped. The refresh now probes `/api/show` for every model (in parallel) and sets `input: ["text","image"]` when the server reports `"vision"`.
 

@@ -94,7 +94,7 @@ function createRuntimeHost(options: { responseDelayMs: number; model?: Model<any
 	const tempDir = join(tmpdir(), `pi-rpc-order-${Date.now()}-${Math.random().toString(36).slice(2)}`);
 	mkdirSync(tempDir, { recursive: true });
 
-	const model = options.model ?? getModel("anthropic", "claude-sonnet-4-5");
+	const model = options.model ?? getModel("anthropic", "claude-sonnet-4-6");
 	if (!model) throw new Error("Test model not found");
 
 	const agent = new Agent({

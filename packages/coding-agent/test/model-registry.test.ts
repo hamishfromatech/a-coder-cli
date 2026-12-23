@@ -285,14 +285,14 @@ describe("ModelRegistry", () => {
 			writeModelsJson({
 				openrouter: providerConfig(
 					"https://my-proxy.example.com/v1",
-					[{ id: "anthropic/claude-sonnet-4" }],
+					[{ id: "anthropic/claude-sonnet-4.6" }],
 					"openai-completions",
 				),
 			});
 
 			const registry = ModelRegistry.create(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
-			const sonnetModels = models.filter((m) => m.id === "anthropic/claude-sonnet-4");
+			const sonnetModels = models.filter((m) => m.id === "anthropic/claude-sonnet-4.6");
 
 			expect(sonnetModels).toHaveLength(1);
 			expect(sonnetModels[0].baseUrl).toBe("https://my-proxy.example.com/v1");
@@ -594,7 +594,7 @@ describe("ModelRegistry", () => {
 						},
 					],
 					modelOverrides: {
-						"anthropic/claude-sonnet-4": {
+						"anthropic/claude-sonnet-4.6": {
 							name: "Overridden Built-in Sonnet",
 						},
 					},
@@ -606,7 +606,7 @@ describe("ModelRegistry", () => {
 
 			expect(models.some((m) => m.id === "custom/openrouter-model")).toBe(true);
 			expect(
-				models.some((m) => m.id === "anthropic/claude-sonnet-4" && m.name === "Overridden Built-in Sonnet"),
+				models.some((m) => m.id === "anthropic/claude-sonnet-4.6" && m.name === "Overridden Built-in Sonnet"),
 			).toBe(true);
 		});
 
@@ -651,7 +651,7 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4": {
+						"anthropic/claude-sonnet-4.6": {
 							name: "Custom Sonnet Name",
 						},
 					},
@@ -661,11 +661,11 @@ describe("ModelRegistry", () => {
 			const registry = ModelRegistry.create(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
 
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4");
+			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.6");
 			expect(sonnet?.name).toBe("Custom Sonnet Name");
 
 			// Other models should be unchanged
-			const opus = models.find((m) => m.id === "anthropic/claude-opus-4");
+			const opus = models.find((m) => m.id === "anthropic/claude-opus-4.6");
 			expect(opus?.name).not.toBe("Custom Sonnet Name");
 		});
 
@@ -673,7 +673,7 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4": {
+						"anthropic/claude-sonnet-4.6": {
 							compat: {
 								openRouterRouting: { only: ["amazon-bedrock"] },
 							},
@@ -685,7 +685,7 @@ describe("ModelRegistry", () => {
 			const registry = ModelRegistry.create(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
 
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4");
+			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.6");
 			const compat = sonnet?.compat as OpenAICompletionsCompat | undefined;
 			expect(compat?.openRouterRouting).toEqual({ only: ["amazon-bedrock"] });
 		});
@@ -694,7 +694,7 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4": {
+						"anthropic/claude-sonnet-4.6": {
 							compat: {
 								openRouterRouting: { order: ["anthropic", "together"] },
 							},
@@ -705,7 +705,7 @@ describe("ModelRegistry", () => {
 
 			const registry = ModelRegistry.create(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4");
+			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.6");
 
 			// Should have both the new routing AND preserve other compat settings
 			const compat = sonnet?.compat as OpenAICompletionsCompat | undefined;
@@ -803,7 +803,7 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4": {
+						"anthropic/claude-sonnet-4.6": {
 							cost: { input: 99 },
 						},
 					},
@@ -812,7 +812,7 @@ describe("ModelRegistry", () => {
 
 			const registry = ModelRegistry.create(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4");
+			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.6");
 
 			// Input cost should be overridden
 			expect(sonnet?.cost.input).toBe(99);
@@ -824,7 +824,7 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4": {
+						"anthropic/claude-sonnet-4.6": {
 							headers: { "X-Custom-Model-Header": "value" },
 						},
 					},
@@ -833,7 +833,7 @@ describe("ModelRegistry", () => {
 
 			const registry = ModelRegistry.create(authStorage, modelsJsonPath);
 			const models = getModelsForProvider(registry, "openrouter");
-			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4");
+			const sonnet = models.find((m) => m.id === "anthropic/claude-sonnet-4.6");
 			expect(sonnet).toBeDefined();
 
 			const auth = await registry.getApiKeyAndHeaders(sonnet!);
@@ -847,7 +847,7 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4": {
+						"anthropic/claude-sonnet-4.6": {
 							name: "First Name",
 						},
 					},
@@ -856,14 +856,14 @@ describe("ModelRegistry", () => {
 
 			const registry = ModelRegistry.create(authStorage, modelsJsonPath);
 			expect(
-				getModelsForProvider(registry, "openrouter").find((m) => m.id === "anthropic/claude-sonnet-4")?.name,
+				getModelsForProvider(registry, "openrouter").find((m) => m.id === "anthropic/claude-sonnet-4.6")?.name,
 			).toBe("First Name");
 
 			// Update and refresh
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4": {
+						"anthropic/claude-sonnet-4.6": {
 							name: "Second Name",
 						},
 					},
@@ -872,7 +872,7 @@ describe("ModelRegistry", () => {
 			registry.refresh();
 
 			expect(
-				getModelsForProvider(registry, "openrouter").find((m) => m.id === "anthropic/claude-sonnet-4")?.name,
+				getModelsForProvider(registry, "openrouter").find((m) => m.id === "anthropic/claude-sonnet-4.6")?.name,
 			).toBe("Second Name");
 		});
 
@@ -880,7 +880,7 @@ describe("ModelRegistry", () => {
 			writeRawModelsJson({
 				openrouter: {
 					modelOverrides: {
-						"anthropic/claude-sonnet-4": {
+						"anthropic/claude-sonnet-4.6": {
 							name: "Custom Name",
 						},
 					},
@@ -889,7 +889,7 @@ describe("ModelRegistry", () => {
 
 			const registry = ModelRegistry.create(authStorage, modelsJsonPath);
 			const customName = getModelsForProvider(registry, "openrouter").find(
-				(m) => m.id === "anthropic/claude-sonnet-4",
+				(m) => m.id === "anthropic/claude-sonnet-4.6",
 			)?.name;
 			expect(customName).toBe("Custom Name");
 
@@ -898,7 +898,7 @@ describe("ModelRegistry", () => {
 			registry.refresh();
 
 			const restoredName = getModelsForProvider(registry, "openrouter").find(
-				(m) => m.id === "anthropic/claude-sonnet-4",
+				(m) => m.id === "anthropic/claude-sonnet-4.6",
 			)?.name;
 			expect(restoredName).not.toBe("Custom Name");
 		});
@@ -1744,7 +1744,7 @@ describe("ModelRegistry", () => {
 					refresh: "github-access-token",
 					access: "tid=test;exp=9999999999;proxy-ep=proxy.individual.githubcopilot.com;",
 					expires: Date.now() + 60_000,
-					availableModelIds: ["gpt-5.4"],
+					availableModelIds: ["gpt-5.4-nano"],
 				});
 
 				const registry = ModelRegistry.create(authStorage, modelsJsonPath);
@@ -1754,7 +1754,7 @@ describe("ModelRegistry", () => {
 						.getAvailable()
 						.filter((m) => m.provider === "github-copilot")
 						.map((m) => m.id),
-				).toEqual(["gpt-5.4"]);
+				).toEqual(["gpt-5.4-nano"]);
 			});
 
 			test("getApiKeyAndHeaders resolves authHeader on every request", async () => {
@@ -2067,7 +2067,7 @@ describe("ModelRegistry openrouter refresh", () => {
 						JSON.stringify({
 							data: [
 								{
-									id: "deepseek/deepseek-v4.1-flash-1017",
+									id: "deepseek/deepseek-v4.1-flash-2027",
 									name: "DeepSeek: DeepSeek V4.1 Flash 1017",
 									supported_parameters: ["tools", "reasoning"],
 									architecture: { input_modalities: ["text", "image"] },
@@ -2091,15 +2091,15 @@ describe("ModelRegistry openrouter refresh", () => {
 		const registry = ModelRegistry.create(authStorage, join(tempDir, "models.json"));
 
 		await expect(registry.refreshDynamicModels(true)).resolves.toBeUndefined();
-		const model = registry.find("openrouter", "deepseek/deepseek-v4.1-flash-1017");
+		const model = registry.find("openrouter", "deepseek/deepseek-v4.1-flash-2027");
 		expect(model).toBeDefined();
 		expect(model?.api).toBe("openai-completions");
 		expect(model?.contextWindow).toBe(1048576);
-		expect(registry.getAvailable().some((entry) => entry.id === "deepseek/deepseek-v4.1-flash-1017")).toBe(true);
+		expect(registry.getAvailable().some((entry) => entry.id === "deepseek/deepseek-v4.1-flash-2027")).toBe(true);
 
 		// Repeated refreshes must not duplicate the overlay.
 		await registry.refreshDynamicModels(true);
-		expect(registry.getAll().filter((entry) => entry.id === "deepseek/deepseek-v4.1-flash-1017")).toHaveLength(1);
+		expect(registry.getAll().filter((entry) => entry.id === "deepseek/deepseek-v4.1-flash-2027")).toHaveLength(1);
 	});
 
 	test("does not overwrite a models.json entry for the same id", async () => {
@@ -2112,7 +2112,7 @@ describe("ModelRegistry openrouter refresh", () => {
 					openrouter: {
 						models: [
 							{
-								id: "deepseek/deepseek-v4.1-flash-1017",
+								id: "deepseek/deepseek-v4.1-flash-2027",
 								name: "Pinned DeepSeek",
 								api: "openai-completions",
 								contextWindow: 64000,
@@ -2126,7 +2126,7 @@ describe("ModelRegistry openrouter refresh", () => {
 		const registry = ModelRegistry.create(authStorage, join(tempDir, "models.json"));
 
 		await registry.refreshDynamicModels(true);
-		const matches = registry.getAll().filter((entry) => entry.id === "deepseek/deepseek-v4.1-flash-1017");
+		const matches = registry.getAll().filter((entry) => entry.id === "deepseek/deepseek-v4.1-flash-2027");
 		expect(matches).toHaveLength(1);
 		expect(matches[0]?.name).toBe("Pinned DeepSeek");
 		expect(matches[0]?.contextWindow).toBe(64000);

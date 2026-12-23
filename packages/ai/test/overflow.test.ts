@@ -148,7 +148,7 @@ describe("isContextOverflow", () => {
 			content: [],
 			api: "openai-completions",
 			provider: "xiaomi",
-			model: "mimo-v2.5-pro",
+			model: "mimo-v2.6-pro",
 			usage: {
 				input,
 				output,

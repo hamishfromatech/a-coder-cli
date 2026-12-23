@@ -5,7 +5,7 @@ import type { FetchFunction, TranscriptContext } from "../src/types.ts";
 import { isRetryableAssistantError } from "../src/utils/retry.ts";
 import { normalizeContext } from "../src/utils/transcript.ts";
 
-const model = getModel("mistral", "devstral-medium-latest");
+const model = getModel("mistral", "mistral-medium-latest");
 const context: TranscriptContext = normalizeContext({
 	messages: [{ role: "user", content: "hello", timestamp: Date.now() }],
 });
