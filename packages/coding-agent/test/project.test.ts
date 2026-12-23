@@ -11,7 +11,7 @@ import type { AgentSession } from "../src/core/agent-session.ts";
 import { DecisionGate } from "../src/core/decision-gate.ts";
 import { scanProjectDaemon } from "../src/core/project/daemon.ts";
 import { decideProjectFit, localProjectFit } from "../src/core/project/fit.ts";
-import { parsePlanItems } from "../src/core/project/plan.ts";
+import { markPlanItem, parsePlanItems, resolvePlanItemIndex, rewritePlanItems } from "../src/core/project/plan.ts";
 import { ProjectService } from "../src/core/project/service.ts";
 import { ProjectStore } from "../src/core/project/store.ts";
 import type { ProjectFitAssessment } from "../src/core/project/types.ts";
@@ -807,5 +807,66 @@ describe("project stopWhenParked, deadlines, and daemon resume", () => {
 		expect(readFileSync(join(cwd, "auto.txt"), "utf8")).toBe("auto ok");
 		expect(service.get(record.id)?.pending).toEqual([]);
 		expect(service.get(record.id)?.status).toBe("done");
+	});
+});
+
+describe("project plan checkbox sync", () => {
+	it("rewrites checkboxes by index and text snippet", () => {
+		const plan = "# Plan\n\n- [ ] first\n- second\n3. [x] third";
+		expect(rewritePlanItems(plan, new Map([[0, true]]))).toBe("# Plan\n\n- [x] first\n- second\n3. [x] third");
+		expect(rewritePlanItems(plan, new Map([[1, true]]))).toContain("- [x] second");
+		expect(markPlanItem(plan, "first")).toMatchObject({ index: 0, text: "first", done: true });
+		expect(markPlanItem(plan, "first")?.plan).toContain("- [x] first");
+		const reopened = markPlanItem(plan, "2", false);
+		expect(reopened).toMatchObject({ index: 2, text: "third", done: false });
+		expect(reopened?.plan).toContain("3. [ ] third");
+		expect(markPlanItem(plan, "missing")).toBeUndefined();
+		expect(resolvePlanItemIndex(plan, "SEC")).toBe(1);
+	});
+
+	it("checks off plan items via project_update_plan, syncs the plan file, and completes the rest on finish", async () => {
+		const projectsDir = tempDir("project-plan-projects-");
+		const cwd = tempDir("project-plan-cwd-");
+		const planFile = join(cwd, "plan.md");
+		writeFileSync(planFile, "# Work\n- [ ] step one\n- [ ] step two\n1. [ ] step three", "utf8");
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({
+			projectsDir,
+			models,
+			policies: { softDeny: [], allow: [], hardDeny: [] },
+		});
+		const { record } = await service.startFromPlan({
+			goal: "sync plan checkboxes",
+			planFile,
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("project_update_plan", { item: "step two" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Step two is done."),
+		]);
+		const first = await service.run(record.id, { maxRounds: 1 });
+		expect(first.finished).toBe(false);
+		const midway = service.get(record.id)!;
+		expect(midway.plan).toBe("# Work\n- [ ] step one\n- [x] step two\n1. [ ] step three");
+		expect(readFileSync(planFile, "utf8")).toBe(midway.plan);
+		expect(readFileSync(join(projectsDir, record.id, "plan.md"), "utf8")).toBe(midway.plan);
+		expect(parsePlanItems(midway.plan).map((item) => item.done)).toEqual([false, true, false]);
+
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("project_finish", { summary: "All plan steps completed." })], {
+				stopReason: "toolUse",
+			}),
+		]);
+		const second = await service.run(record.id, { maxRounds: 1, prompt: "Finish the remaining plan items." });
+		expect(second.status).toBe("done");
+		expect(second.finished).toBe(true);
+		const final = service.get(record.id)!;
+		expect(final.plan).toBe("# Work\n- [x] step one\n- [x] step two\n1. [x] step three");
+		expect(readFileSync(planFile, "utf8")).toBe(final.plan);
+		expect(readFileSync(join(projectsDir, record.id, "plan.md"), "utf8")).toBe(final.plan);
 	});
 });

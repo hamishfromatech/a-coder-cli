@@ -7,7 +7,7 @@
 
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { AssistantMessage, Models, ModelThinkingLevel, ToolResultMessage } from "@earendil-works/pi-ai";
@@ -39,9 +39,9 @@ import type { PermissionPolicyConfig, ResolvedAutoContinueSettings } from "../se
 import { createProjectExecutionEnv } from "./env.ts";
 import { budgetForTier, decideProjectFit, localProjectFit, type ProjectFitInput } from "./fit.ts";
 import { createProjectPermissionGate, ProjectToolApproval } from "./gate.ts";
-import { parsePlanItems, summarizePlanText } from "./plan.ts";
+import { markPlanItem, parsePlanItems, rewritePlanItems, summarizePlanText } from "./plan.ts";
 import { ProjectStore, sanitizeProjectId } from "./store.ts";
-import { createProjectControlTools, ProjectQuestion } from "./tools.ts";
+import { createProjectControlTools, type ProjectPlanItemUpdate, ProjectQuestion } from "./tools.ts";
 import type {
 	ProjectBudget,
 	ProjectEnv,
@@ -104,6 +104,8 @@ export interface StartProjectFromPlanInput {
 	readonly env?: ProjectEnv;
 	/** Extra opt-in tool packs (e.g. "codemode"). */
 	readonly tools?: readonly string[];
+	/** Precomputed fit assessment; otherwise assessed from the plan. */
+	readonly fit?: ProjectFitAssessment;
 }
 
 export interface ProjectRunOptions {
@@ -220,7 +222,7 @@ export class ProjectService {
 		if (plan === undefined && input.planFile && existsSync(input.planFile)) {
 			plan = readFileSync(input.planFile, "utf8");
 		}
-		const fit = await this.assessFit({ goal: input.goal, plan, cwd: input.cwd }, signal);
+		const fit = input.fit ?? (await this.assessFit({ goal: input.goal, plan, cwd: input.cwd }, signal));
 		const record = await this.create({
 			...(input.title ? { title: input.title } : {}),
 			goal: input.goal,
@@ -269,7 +271,11 @@ export class ProjectService {
 				tool.name === "read" ? { ...tool, replay: "safe" as const } : tool,
 			),
 		});
-		const control = createProjectControlTools({ onPending, onResolved });
+		const control = createProjectControlTools({
+			onPending,
+			onResolved,
+			onPlanItemUpdate: (change) => this.updatePlanItem(record, change),
+		});
 		registry.install(control.extension);
 		if (record.tools?.includes("codemode")) {
 			registry.install(createCodemodeExtension({ sandbox: new CodemodeSandbox() }));
@@ -443,6 +449,7 @@ export class ProjectService {
 
 				const finishSummary = await finishedToolSummary(root, context);
 				if (finishSummary !== undefined) {
+					this.completePlan(record);
 					record.status = "done";
 					record.summary = finishSummary;
 					finished = true;
@@ -516,6 +523,41 @@ export class ProjectService {
 			this.active = undefined;
 			await harness.close(context).catch(() => {});
 			await closeEnv();
+		}
+	}
+
+	/** Sync a plan checkbox change into the record and plan files. */
+	private updatePlanItem(
+		record: ProjectRecord,
+		change: { readonly item: string; readonly done: boolean },
+	): ProjectPlanItemUpdate | undefined {
+		const updated = markPlanItem(record.plan, change.item, change.done);
+		if (!updated) return undefined;
+		record.plan = updated.plan;
+		this.store.save(record);
+		this.writePlanFile(record, updated.plan);
+		return { index: updated.index, text: updated.text, done: updated.done };
+	}
+
+	/** Called when the project finishes: check off every remaining plan item. */
+	private completePlan(record: ProjectRecord): void {
+		const plan = record.plan;
+		if (!plan) return;
+		const open = parsePlanItems(plan).filter((item) => !item.done);
+		if (open.length === 0) return;
+		const next = rewritePlanItems(plan, new Map(open.map((item) => [item.index, true])));
+		record.plan = next;
+		this.store.save(record);
+		this.writePlanFile(record, next);
+	}
+
+	/** Write an updated plan to the project's plan.md and to the source plan file, when it still exists. */
+	private writePlanFile(record: ProjectRecord, plan: string): void {
+		try {
+			writeFileSync(this.store.planPath(record.id), plan, "utf8");
+			if (record.planFile && existsSync(record.planFile)) writeFileSync(record.planFile, plan, "utf8");
+		} catch {
+			// A read-only plan file must not fail the run; the record's plan text still has the change.
 		}
 	}
 
@@ -608,8 +650,10 @@ export class ProjectService {
 						record.usage = { rounds: record.usage.rounds + 1, ...usage };
 						const finishSummary = await finishedToolSummary(root, context);
 						const lastText = await lastAssistantText(root, context);
-						if (finishSummary !== undefined) finalized = { status: "done", summary: finishSummary };
-						else if (lastText.length > 0) finalized = { status: "done", summary: lastText };
+						if (finishSummary !== undefined) {
+							this.completePlan(record);
+							finalized = { status: "done", summary: finishSummary };
+						} else if (lastText.length > 0) finalized = { status: "done", summary: lastText };
 					}
 				} finally {
 					await harness.close(context).catch(() => {});
@@ -649,6 +693,8 @@ export function effectiveCwd(record: ProjectRecord): string {
 }
 
 function buildProjectInstructions(record: ProjectRecord): string {
+	const items = parsePlanItems(record.plan);
+	const openItems = items.filter((item) => !item.done);
 	const plan = summarizePlanText(record.plan, 6000);
 	const isolated =
 		record.env?.kind === "worktree" && record.env.path
@@ -657,10 +703,13 @@ function buildProjectInstructions(record: ProjectRecord): string {
 	return [
 		"You are executing a multi-step project as a durable agent. Work through the plan step by step, verify your changes, and keep going until it is complete.",
 		`Project goal: ${record.goal}`,
-		plan ? `Approved plan:\n${plan}` : "No written plan was provided; derive a small plan, then execute it.",
+		plan
+			? `Approved plan${items.length > 0 ? ` (${items.length - openItems.length}/${items.length} items done)` : ""}:\n${plan}`
+			: "No written plan was provided; derive a small plan, then execute it.",
 		"Rules:",
 		`- Stay inside the project directory.${isolated} Prefer small, verified steps; run tests or builds when you change code.`,
 		"- When blocked on a decision, missing information, credentials, or approval, call ask_user and wait instead of guessing.",
+		"- As you complete each plan item, call project_update_plan with its item index or a distinctive phrase from its text so the plan checkboxes stay in sync.",
 		"- When the project is complete, call project_finish with a concise summary.",
 	].join("\n");
 }

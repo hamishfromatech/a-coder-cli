@@ -54,6 +54,15 @@ function formatRecord(record: ProjectRecord): string {
 			`  model: ${record.provider}/${record.modelId}${record.thinkingLevel ? ` (${record.thinkingLevel})` : ""} · usage: rounds=${record.usage.rounds} tokens=${record.usage.inputTokens + record.usage.outputTokens}`,
 		),
 	];
+	const planItems = parsePlanItems(record.plan);
+	if (planItems.length > 0) {
+		const open = planItems.filter((item) => !item.done);
+		lines.push(
+			dim(
+				`  plan: ${planItems.length - open.length}/${planItems.length} items done${open[0] ? ` · next: ${open[0].text}` : ""}`,
+			),
+		);
+	}
 	if (record.summary) lines.push(`  summary: ${record.summary}`);
 	if (record.waitingQuestion) lines.push(`  waiting: ${record.waitingQuestion}`);
 	if (record.fit) lines.push(dim(`  fit: ${record.fit.recommendation} (${record.fit.confidence.toFixed(2)})`));

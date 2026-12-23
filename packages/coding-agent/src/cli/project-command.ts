@@ -19,6 +19,7 @@ import { getAgentDir } from "../config.ts";
 import { AuthStorage } from "../core/auth-storage.ts";
 import { ModelRegistry } from "../core/model-registry.ts";
 import { scanProjectDaemon } from "../core/project/daemon.ts";
+import { parsePlanItems } from "../core/project/plan.ts";
 import { agentProjectsDir, createProjectService } from "../core/project/runtime.ts";
 import type { ProjectService } from "../core/project/service.ts";
 import type { ProjectEnv, ProjectFitAssessment, ProjectPendingRequest, ProjectRecord } from "../core/project/types.ts";
@@ -112,6 +113,12 @@ function printProject(record: ProjectRecord): void {
 	console.log(
 		`  usage: rounds=${record.usage.rounds} tokens=${record.usage.inputTokens + record.usage.outputTokens} cost=$${record.usage.costUsd.toFixed(4)}`,
 	);
+	const planItems = parsePlanItems(record.plan);
+	if (planItems.length > 0) {
+		const open = planItems.filter((item) => !item.done);
+		console.log(`  plan: ${planItems.length - open.length}/${planItems.length} items done`);
+		if (open.length > 0) console.log(`  next: ${open[0]!.text}`);
+	}
 	if (record.summary) console.log(`  summary: ${record.summary}`);
 	if (record.waitingQuestion) console.log(`  waiting: ${record.waitingQuestion}`);
 	for (const pending of record.pending) {

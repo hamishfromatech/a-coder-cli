@@ -5,7 +5,7 @@
 
 import { createHash } from "node:crypto";
 import { defineExtension, defineSignal, defineTool } from "@earendil-works/pi-durable";
-import { obj as schemaObj, str } from "@earendil-works/pi-schema";
+import { bool, opt, obj as schemaObj, str } from "@earendil-works/pi-schema";
 import type { ProjectPendingRequest } from "./types.ts";
 
 /** Signal a parked `ask_user` question is answered on: `{ text: string }`. */
@@ -22,9 +22,20 @@ export function projectQuestionKey(question: string): string {
 
 const DEFAULT_QUESTION_TIMEOUT_MS = 24 * 60 * 60 * 1000;
 
+export interface ProjectPlanItemUpdate {
+	readonly index: number;
+	readonly text: string;
+	readonly done: boolean;
+}
+
 export interface ProjectControlToolOptions {
 	readonly onPending?: (request: ProjectPendingRequest) => void;
 	readonly onResolved?: (key: string) => void;
+	/** Called by `project_update_plan`: persist the checkbox change; undefined when no item matches. */
+	readonly onPlanItemUpdate?: (change: {
+		readonly item: string;
+		readonly done: boolean;
+	}) => ProjectPlanItemUpdate | undefined;
 	readonly questionTimeoutMs?: number;
 }
 
@@ -65,6 +76,30 @@ export function createProjectControlTools(options: ProjectControlToolOptions = {
 		},
 	});
 
+	const updatePlan = defineTool({
+		name: "project_update_plan",
+		description:
+			"Check off (or reopen) a plan item so the plan checkboxes stay in sync. `item` is the 0-based item index or a distinctive phrase from the item text. Call it as soon as you finish each plan item.",
+		parameters: schemaObj({ item: str(), done: opt(bool()) }),
+		async execute({ item, done }) {
+			const updated = options.onPlanItemUpdate?.({ item, done: done ?? true });
+			if (!updated) {
+				return {
+					output: [{ type: "text", text: `No plan item matches "${item}".` }],
+					isError: true,
+				};
+			}
+			return {
+				output: [
+					{
+						type: "text",
+						text: `${updated.done ? "Completed" : "Reopened"} plan item ${updated.index + 1}: ${updated.text}`,
+					},
+				],
+			};
+		},
+	});
+
 	const finish = defineTool({
 		name: "project_finish",
 		description: "Mark the project complete. Give a concise summary of what was done and anything left over.",
@@ -80,7 +115,8 @@ export function createProjectControlTools(options: ProjectControlToolOptions = {
 
 	return {
 		askUser,
+		updatePlan,
 		finish,
-		extension: defineExtension({ name: "project-control", tools: [askUser, finish] }),
+		extension: defineExtension({ name: "project-control", tools: [askUser, updatePlan, finish] }),
 	};
 }
