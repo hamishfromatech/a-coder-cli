@@ -5,18 +5,22 @@
  * gate, human park requests and budget caps.
  */
 
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { AssistantMessage, Models, ModelThinkingLevel, ToolResultMessage } from "@earendil-works/pi-ai";
 import {
 	type Conversation,
+	ConversationBusy,
 	createRegistry,
 	Harness as DurableHarness,
 	type Harness,
 	type Registry,
 	type TaskId,
 } from "@earendil-works/pi-durable";
+import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/node";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
@@ -36,6 +40,7 @@ import { ProjectStore, sanitizeProjectId } from "./store.ts";
 import { createProjectControlTools, ProjectQuestion } from "./tools.ts";
 import type {
 	ProjectBudget,
+	ProjectEnv,
 	ProjectFitAssessment,
 	ProjectPendingRequest,
 	ProjectRecord,
@@ -54,6 +59,8 @@ export interface ProjectServiceOptions {
 	readonly policies?: PermissionPolicyConfig;
 	/** Default supervisor settings (mode smart, thresholds); merged over the defaults. */
 	readonly autoContinue?: Partial<ResolvedAutoContinueSettings>;
+	/** Build the durable run's ExecutionEnv; defaults to a local NodeExecutionEnv at the project's effective cwd. */
+	readonly createExecutionEnv?: (record: ProjectRecord) => ExecutionEnv | Promise<ExecutionEnv>;
 	readonly context?: Context;
 	readonly now?: () => number;
 }
@@ -69,6 +76,8 @@ export interface CreateProjectInput {
 	readonly thinkingLevel?: ModelThinkingLevel;
 	readonly budget?: ProjectBudget;
 	readonly fit?: ProjectFitAssessment;
+	/** Run tools in an isolated git worktree instead of the checkout (`{ kind: "worktree", base? }`). */
+	readonly env?: ProjectEnv | { readonly kind: "worktree"; readonly base?: string };
 }
 
 export interface StartProjectFromPlanInput {
@@ -81,6 +90,8 @@ export interface StartProjectFromPlanInput {
 	readonly thinkingLevel?: ModelThinkingLevel;
 	readonly title?: string;
 	readonly budget?: ProjectBudget;
+	/** Run tools in an isolated git worktree instead of the checkout. */
+	readonly worktree?: boolean;
 }
 
 export interface ProjectRunOptions {
@@ -135,6 +146,12 @@ export class ProjectService {
 		const slug = sanitizeProjectId(input.title ?? input.goal).slice(0, 32);
 		const id = `${slug}-${randomUUID().slice(0, 8)}`;
 		const timestamp = this.now();
+		let env: ProjectEnv | undefined;
+		if (input.env?.kind === "worktree") {
+			env = this.createWorktree({ id, cwd: input.cwd, base: input.env.base });
+		} else if (input.env?.kind === "local") {
+			env = { kind: "local" };
+		}
 		const record: ProjectRecord = {
 			id,
 			title,
@@ -150,10 +167,28 @@ export class ProjectService {
 			status: "idle",
 			budget: input.budget ?? budgetForTier(fit.budgetTier),
 			usage: { rounds: 0, inputTokens: 0, outputTokens: 0, costUsd: 0 },
+			...(env ? { env } : {}),
 			fit,
 			pending: [],
 		};
 		return this.store.create(record, input.plan);
+	}
+
+	/** Create the project's isolated git worktree under the project directory. */
+	private createWorktree(input: { id: string; cwd: string; base?: string }): ProjectEnv {
+		const path = join(this.store.projectDir(input.id), "worktree");
+		const branch = `acoder/project-${input.id}`;
+		mkdirSync(this.store.projectDir(input.id), { recursive: true });
+		try {
+			const args = ["worktree", "add", "-b", branch, path, ...(input.base ? [input.base] : [])];
+			execFileSync("git", args, { cwd: input.cwd, stdio: "pipe" });
+		} catch (error) {
+			const detail = error instanceof Error ? error.message : String(error);
+			throw new Error(
+				`Could not create a git worktree for project "${input.id}" in ${input.cwd}: ${detail}. Start projects with --worktree only inside a git repository.`,
+			);
+		}
+		return { kind: "worktree", path, branch, ...(input.base ? { base: input.base } : {}) };
 	}
 
 	/** Assess a plan (or its file) and create the project record from it. */
@@ -176,6 +211,7 @@ export class ProjectService {
 			modelId: input.modelId,
 			...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}),
 			...(input.budget ? { budget: input.budget } : {}),
+			...(input.worktree ? { env: { kind: "worktree" as const } } : {}),
 			fit,
 		});
 		return { record, fit };
@@ -241,7 +277,9 @@ export class ProjectService {
 			{
 				models: this.options.models,
 				registry,
-				env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? record.cwd }),
+				env: this.options.createExecutionEnv
+					? () => this.options.createExecutionEnv!(record)
+					: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? effectiveCwd(record) }),
 				...(this.options.now ? { now: this.options.now } : {}),
 				onReport: (report) => {
 					reports?.push(report);
@@ -281,7 +319,7 @@ export class ProjectService {
 			root = await harness.root(context, {
 				agent: {
 					model: { provider: record.provider, modelId: record.modelId },
-					cwd: record.cwd,
+					cwd: effectiveCwd(record),
 					instructions: buildProjectInstructions(record),
 					...(record.thinkingLevel ? { thinkingLevel: record.thinkingLevel } : {}),
 				},
@@ -296,11 +334,25 @@ export class ProjectService {
 			const started = entries.items.length > 0;
 			const submit = async (content: string) =>
 				(await root!.submit({ type: "input", content }, context)).wait(context);
-			let settled = started
-				? options.prompt !== undefined
-					? await submit(options.prompt)
-					: await (await root.submit({ type: "continue" }, context)).wait(context)
-				: await submit(options.prompt ?? buildInitialPrompt(record));
+			// Re-announce human requests a previous process parked on (approvals/questions).
+			for (const pending of record.pending) options.onPending?.(pending);
+			let settled: Awaited<ReturnType<typeof submit>> | undefined;
+			try {
+				if (!started) {
+					settled = await submit(options.prompt ?? buildInitialPrompt(record));
+				} else if (options.prompt !== undefined) {
+					settled = await submit(options.prompt);
+				} else if (record.pending.length === 0) {
+					settled = await (await root.submit({ type: "continue" }, context)).wait(context);
+				}
+				// With pending requests (or a busy run) do not submit: the run is still live
+				// or parked. Answers arrive through resolvePending and the run settles when idle.
+			} catch (error) {
+				if (!(error instanceof ConversationBusy)) throw error;
+			}
+			if (settled === undefined) {
+				await harness.waitForIdle(context);
+			}
 
 			const maxRounds = Math.max(1, options.maxRounds ?? record.budget.maxRounds ?? 1);
 			let finished = false;
@@ -326,7 +378,7 @@ export class ProjectService {
 				}
 
 				const lastText = await lastAssistantText(root, context);
-				if (settled.status !== "done") {
+				if (settled !== undefined && settled.status !== "done") {
 					record.status = "paused";
 					const reason = (settled as { reason?: string }).reason;
 					record.summary = `run ended ${settled.status}${reason ? `: ${reason}` : ""}`;
@@ -494,14 +546,23 @@ export class ProjectService {
 	}
 }
 
+/** Directory the project's tools execute in: the worktree when isolated, else its cwd. */
+export function effectiveCwd(record: ProjectRecord): string {
+	return record.env?.kind === "worktree" && record.env.path ? record.env.path : record.cwd;
+}
+
 function buildProjectInstructions(record: ProjectRecord): string {
 	const plan = summarizePlanText(record.plan, 6000);
+	const isolated =
+		record.env?.kind === "worktree" && record.env.path
+			? ` Execution is isolated in a git worktree at ${record.env.path}${record.env.branch ? ` (branch ${record.env.branch})` : ""}.`
+			: "";
 	return [
 		"You are executing a multi-step project as a durable agent. Work through the plan step by step, verify your changes, and keep going until it is complete.",
 		`Project goal: ${record.goal}`,
 		plan ? `Approved plan:\n${plan}` : "No written plan was provided; derive a small plan, then execute it.",
 		"Rules:",
-		"- Stay inside the project directory. Prefer small, verified steps; run tests or builds when you change code.",
+		`- Stay inside the project directory.${isolated} Prefer small, verified steps; run tests or builds when you change code.`,
 		"- When blocked on a decision, missing information, credentials, or approval, call ask_user and wait instead of guessing.",
 		"- When the project is complete, call project_finish with a concise summary.",
 	].join("\n");

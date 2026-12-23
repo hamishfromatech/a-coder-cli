@@ -78,6 +78,17 @@ export interface ProjectPendingRequest {
 	readonly question?: string;
 }
 
+/** Where a project's tools execute. */
+export interface ProjectEnv {
+	readonly kind: "local" | "worktree";
+	/** Worktree path when kind === "worktree". */
+	readonly path?: string;
+	/** Git branch of the worktree. */
+	readonly branch?: string;
+	/** Base revision the worktree was created from. */
+	readonly base?: string;
+}
+
 /** On-disk project state (`<agentDir>/projects/<id>/meta.json`). */
 export interface ProjectRecord {
 	id: string;
@@ -100,6 +111,8 @@ export interface ProjectRecord {
 	waitingQuestion?: string;
 	budget: ProjectBudget;
 	usage: ProjectUsage;
+	/** Execution environment (defaults to the local checkout at cwd). */
+	env?: ProjectEnv;
 	fit?: ProjectFitAssessment;
 	/** Human input a parked run is waiting on. */
 	pending: ProjectPendingRequest[];

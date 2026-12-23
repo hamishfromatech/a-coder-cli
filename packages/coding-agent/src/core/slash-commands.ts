@@ -51,6 +51,7 @@ export const SLASH_COMMAND_HANDLER_NAMES = [
 	"diff",
 	"office",
 	"cron",
+	"project",
 	"schedule",
 	"changelog",
 	"hotkeys",
@@ -197,6 +198,12 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDefinition> = [
 		args: "optional",
 		handler: "cron",
 		description: "Scheduled tasks — ask naturally, or /cron add <name> every:30m <prompt>",
+	},
+	{
+		name: "project",
+		args: "optional",
+		handler: "project",
+		description: "Durable projects — /project start <goal>, run <id>, status, approve <key>",
 	},
 	{
 		name: "schedule",

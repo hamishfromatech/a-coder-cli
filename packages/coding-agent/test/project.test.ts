@@ -1,17 +1,22 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DecisionResult, DecisionsModel } from "@earendil-works/pi-ai";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { createDecisionsModels } from "@earendil-works/pi-ai/compat";
 import { afterEach, describe, expect, it } from "vitest";
+import type { AgentSession } from "../src/core/agent-session.ts";
 import { DecisionGate } from "../src/core/decision-gate.ts";
 import { decideProjectFit, localProjectFit } from "../src/core/project/fit.ts";
 import { parsePlanItems } from "../src/core/project/plan.ts";
 import { ProjectService } from "../src/core/project/service.ts";
 import { ProjectStore } from "../src/core/project/store.ts";
 import type { ProjectFitAssessment } from "../src/core/project/types.ts";
+import type { SettingsManager } from "../src/core/settings-manager.ts";
 import { createPlanModeToolDefinition, type PlanModeToolCallbacks } from "../src/core/tools/plan-mode.ts";
+import { ProjectTui } from "../src/modes/interactive/project-commands.ts";
+import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 
 const directories = new Set<string>();
 
@@ -496,5 +501,109 @@ describe("plan-mode exit project fit", () => {
 		const text = (result.content[0] as { text: string }).text;
 		expect(text).toContain("Project fit: long_running_project (confidence 0.82, budget medium)");
 		expect(text).toContain("a-coder-cli project start");
+	});
+});
+
+describe("project worktree isolation", () => {
+	it("runs a worktree project in its own git worktree", async () => {
+		const projectsDir = tempDir("project-wt-projects-");
+		const cwd = tempDir("project-wt-repo-");
+		execFileSync("git", ["init", "-q"], { cwd });
+		writeFileSync(join(cwd, "README.md"), "base\n");
+		execFileSync("git", ["add", "README.md"], { cwd });
+		execFileSync("git", ["-c", "user.email=e2e@example.com", "-c", "user.name=E2E", "commit", "-q", "-m", "init"], {
+			cwd,
+		});
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({
+			projectsDir,
+			models,
+			policies: { softDeny: [], allow: [], hardDeny: [] },
+		});
+		const record = await service.create({
+			goal: "add a file in an isolated worktree",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			env: { kind: "worktree" },
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		expect(record.env?.kind).toBe("worktree");
+		expect(record.env?.path).toBeTruthy();
+		expect(record.env?.branch).toContain("acoder/project-");
+		expect(existsSync(record.env!.path!)).toBe(true);
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "worktree.txt", content: "isolated" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Wrote worktree.txt."),
+		]);
+		const result = await service.run(record.id, { maxRounds: 1 });
+		expect(result.status).toBe("done");
+		expect(readFileSync(join(record.env!.path!, "worktree.txt"), "utf8")).toBe("isolated");
+		expect(existsSync(join(cwd, "worktree.txt"))).toBe(false);
+	});
+});
+
+describe("project TUI (/project)", () => {
+	function waitFor(check: () => boolean, timeoutMs = 3000): Promise<void> {
+		const started = Date.now();
+		return new Promise((resolve, reject) => {
+			const tick = () => {
+				if (check()) return resolve();
+				if (Date.now() - started > timeoutMs) return reject(new Error("timed out waiting for condition"));
+				setTimeout(tick, 10);
+			};
+			tick();
+		});
+	}
+
+	it("starts from the session plan, attaches in the background, and approves a parked call", async () => {
+		initTheme("dark");
+		const projectsDir = tempDir("project-tui-projects-");
+		const cwd = tempDir("project-tui-cwd-");
+		const planPath = join(tempDir("project-tui-plan-"), "plan.md");
+		writeFileSync(planPath, TINY_PLAN);
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({ projectsDir, models });
+		const output: string[] = [];
+		const session = {
+			cwd,
+			model: { provider: "faux", id: "faux-1" },
+			thinkingLevel: "high",
+			getPlanFilePath: () => planPath,
+		} as unknown as AgentSession;
+		const tui = new ProjectTui({
+			session,
+			settingsManager: {} as SettingsManager,
+			print: (text) => output.push(text),
+			createService: () => service,
+		});
+
+		await tui.handle("start create the tui file");
+		const started = output.join("\n");
+		expect(started).toContain("Started project");
+		const record = service.list()[0]!;
+		expect(record.plan).toContain("Fix the typo");
+		expect(record.modelId).toBe("faux-1");
+
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "tui.txt", content: "from tui" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("Wrote tui.txt."),
+		]);
+		await tui.handle(`run ${record.id}`);
+		await waitFor(() => output.some((text) => text.includes("/project approve")));
+		expect(tui.getRunningIds()).toContain(record.id);
+		expect(existsSync(join(cwd, "tui.txt"))).toBe(false);
+
+		await tui.handle(`approve ${record.id} ${service.get(record.id)!.pending[0]!.key}`);
+		await waitFor(() => tui.getRunningIds().length === 0);
+		const all = output.join("\n");
+		expect(all).toContain("Approved");
+		expect(all).toContain("done");
+		expect(readFileSync(join(cwd, "tui.txt"), "utf8")).toBe("from tui");
+		expect(service.get(record.id)?.pending).toEqual([]);
 	});
 });

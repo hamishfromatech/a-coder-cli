@@ -268,6 +268,7 @@ import { CronTui } from "./cron-commands.ts";
 import { runDiffCommand } from "./diff-command.ts";
 import { getModelSearchText } from "./model-search.ts";
 import { OfficeTui } from "./office-commands.ts";
+import { ProjectTui } from "./project-commands.ts";
 import { suggestSlashCommandName } from "./slash-command-suggestions.ts";
 import {
 	getAvailableThemes,
@@ -705,6 +706,7 @@ export class InteractiveMode {
 	private themeController: InteractiveThemeController;
 	private readonly officeTui: OfficeTui;
 	private readonly cronTui: CronTui;
+	private readonly projectTui: ProjectTui;
 
 	/**
 	 * Dispatch table: one implementation per handler id. Typed as a Record over
@@ -816,6 +818,11 @@ export class InteractiveMode {
 			this.editor.setText("");
 			this.editor.addToHistory?.(rawText);
 			await this.cronTui.handle(arg?.trim() || undefined);
+		},
+		project: async ({ arg, rawText }) => {
+			this.editor.setText("");
+			this.editor.addToHistory?.(rawText);
+			await this.projectTui.handle(arg?.trim() || undefined);
 		},
 		schedule: async ({ arg, rawText }) => {
 			this.editor.setText("");
@@ -1003,6 +1010,11 @@ export class InteractiveMode {
 				}
 			},
 		);
+		this.projectTui = new ProjectTui({
+			session: runtimeHost.session,
+			settingsManager: this.settingsManager,
+			print: (text) => this.printCronText(text),
+		});
 		this.ui.setClearOnShrink(this.settingsManager.getClearOnShrink());
 		setReducedMotion(this.settingsManager.getReducedMotion());
 		this.headerContainer = new Container();
@@ -1191,6 +1203,34 @@ export class InteractiveMode {
 			officeCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null => {
 				const prefixLower = prefix.toLowerCase();
 				const filtered = officeVerbs.filter((v) => v.value.startsWith(prefixLower));
+				if (filtered.length === 0) return null;
+				return filtered.map((v) => ({ value: v.value, label: v.value, description: v.description }));
+			};
+		}
+
+		const projectCommand = slashCommands.find((command) => command.name === "project");
+		if (projectCommand) {
+			const projectVerbs: Array<{ value: string; description: string }> = [
+				{
+					value: "start",
+					description: "Create a durable project from this session's plan file (/project start <goal>)",
+				},
+				{ value: "run", description: "Run or attach to a project (/project run <id>)" },
+				{
+					value: "status",
+					description: "Show a project, budget, usage, and pending requests (/project status <id>)",
+				},
+				{ value: "list", description: "List durable projects" },
+				{ value: "pending", description: "List pending approvals and questions" },
+				{ value: "approve", description: "Approve a parked tool call (/project approve <key>)" },
+				{ value: "deny", description: "Deny a parked tool call (/project deny <key>)" },
+				{ value: "answer", description: "Answer a parked ask_user question (/project answer <key> <text>)" },
+				{ value: "resume", description: "Resume parked or running projects" },
+				{ value: "stop", description: "Stop a project (/project stop <id>)" },
+			];
+			projectCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null => {
+				const prefixLower = prefix.toLowerCase();
+				const filtered = projectVerbs.filter((v) => v.value.startsWith(prefixLower));
 				if (filtered.length === 0) return null;
 				return filtered.map((v) => ({ value: v.value, label: v.value, description: v.description }));
 			};

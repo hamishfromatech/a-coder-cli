@@ -15,14 +15,11 @@ import { join } from "node:path";
 import process from "node:process";
 import readline from "node:readline/promises";
 import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
-import { builtinDecisionsModels } from "@earendil-works/pi-ai/compat";
 import { getAgentDir } from "../config.ts";
 import { AuthStorage } from "../core/auth-storage.ts";
-import { AuthStorageCredentialStore } from "../core/auth-storage-credential-store.ts";
-import { DecisionGate } from "../core/decision-gate.ts";
-import { createRegistryModels } from "../core/durable/models.ts";
 import { ModelRegistry } from "../core/model-registry.ts";
-import { ProjectService } from "../core/project/service.ts";
+import { agentProjectsDir, createProjectService } from "../core/project/runtime.ts";
+import type { ProjectService } from "../core/project/service.ts";
 import type { ProjectFitAssessment, ProjectPendingRequest, ProjectRecord } from "../core/project/types.ts";
 import { SettingsManager } from "../core/settings-manager.ts";
 
@@ -69,10 +66,11 @@ function printUsage(): void {
   a-coder-cli project status <id>                           Show a project, budget, usage and pending requests
   a-coder-cli project approve <id> <key> [--deny]           Answer a parked tool approval
   a-coder-cli project answer <id> <key> <text...>           Answer a parked ask_user question
+  a-coder-cli project resume [<id>...]                      Resume parked/running projects (approvals & questions)
   a-coder-cli project stop <id>                             Stop a running project (kill switch)
   a-coder-cli project remove <id>                           Delete a project and its durable storage
 
-Options for start/run: --provider <prov> --model <id> [--thinking <level>] [--rounds N]`);
+Options for start/run: --provider <prov> --model <id> [--thinking <level>] [--rounds N] [--worktree] [--yes]`);
 }
 
 function printFit(fit: ProjectFitAssessment): void {
@@ -125,15 +123,10 @@ async function createRuntime(cwd: string): Promise<{
 	const registry = ModelRegistry.create(authStorage, join(agentDir, "models.json"));
 	const settings = SettingsManager.create(cwd, agentDir);
 	await registry.refreshDynamicModels().catch(() => undefined);
-	const models = createRegistryModels(registry);
-	const decisions = new DecisionGate({
-		models: builtinDecisionsModels({ credentials: new AuthStorageCredentialStore(authStorage) }),
-		getSettings: () => settings.getDecisionsSettings(),
-	});
-	const service = new ProjectService({
-		projectsDir: join(agentDir, "projects"),
-		models,
-		decisions,
+	const service = createProjectService({
+		projectsDir: agentProjectsDir(agentDir),
+		registry,
+		settings,
 	});
 	return { agentDir, service, registry, settings };
 }
@@ -317,6 +310,7 @@ export async function handleProjectCommand(args: string[]): Promise<boolean> {
 					...(plan !== undefined ? { plan } : {}),
 					...(planFile ? { planFile } : {}),
 					...(flagString(parsed, "title") ? { title: flagString(parsed, "title")! } : {}),
+					...(parsed.flags.has("worktree") ? { worktree: true } : {}),
 					cwd,
 					...target,
 				});
@@ -380,6 +374,40 @@ export async function handleProjectCommand(args: string[]): Promise<boolean> {
 				const { service } = await createRuntime(cwd);
 				const resolved = await service.resolvePending(id, key, { text: textParts.join(" ") });
 				console.log(resolved ? `Answered ${key}` : `No pending request ${key} on ${id}`);
+				return true;
+			}
+			case "resume": {
+				const { service } = await createRuntime(cwd);
+				const all = service.list();
+				const ids =
+					rest.length > 0
+						? rest
+						: all
+								.filter(
+									(record) =>
+										record.status === "running" || record.status === "waiting" || record.pending.length > 0,
+								)
+								.map((record) => record.id);
+				if (ids.length === 0) {
+					console.log("No parked or running projects to resume.");
+					return true;
+				}
+				const rounds = flagString(parsed, "rounds");
+				let failed = false;
+				for (const id of ids) {
+					if (!service.get(id)) {
+						console.error(`Unknown project "${id}"`);
+						failed = true;
+						continue;
+					}
+					console.log(`Resuming ${id}…`);
+					const code = await runProjectInTerminal(service, id, {
+						yes: parsed.flags.has("yes"),
+						...(rounds ? { maxRounds: Number(rounds) } : {}),
+					});
+					if (code !== 0) failed = true;
+				}
+				process.exitCode = failed ? 1 : 0;
 				return true;
 			}
 			case "stop": {
