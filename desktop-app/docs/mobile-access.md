@@ -12,8 +12,8 @@ the engine protocol.
 | **Bridge** | `Running` / `Starting…` / `Stopped`, actual port, endpoint, announced name, and `TLS` / `TLS · pinned` with the SHA-256 certificate pin when `serve --tls-cert/--tls-key` is active. |
 | **Start / Stop** | Spawns or stops `a-coder-cli serve --cwd <workspace>`. Stop sends `SIGTERM` first and escalates to `SIGKILL` after 3 seconds, so the bridge can stop its engine cleanly. |
 | **Pair a phone** | QR built from the live banner (`v:1`, `kind:acoder`, host, port, TLS + pin, token, name, machine id). The manual token is masked by default; **Reveal** shows the 4×8 manual groups and **Copy** always copies the real token. |
-| **Devices** | Reads `serve/clients.json` from the bridge state directory. Each row shows name, platform, last seen, and added date; **Remove** deletes that record. The registry is polled every 5 seconds while the card is open. |
-| **Rotate token** | Confirms, stops the bridge, restarts it with `serve --rotate`, and updates the QR/token. Existing sockets are closed by the restart; the old token gets **401** on reconnect. |
+| **Devices** | Reads `serve/clients.json` from the bridge state directory. Each row shows name, platform, last seen, and added date; **Remove** revokes that device (see the revocation contract below). The registry is polled every 5 seconds while the card is open. |
+| **Rotate token** | Confirms, stops the bridge, restarts it with `serve --rotate`, and updates the QR/token. Existing sockets are closed by the restart; the old token gets **401** on reconnect. This is the revoke-everything path. |
 
 The banner is parsed in Rust and cached in `ServeState`, so closing and
 reopening Settings does not lose the QR while the bridge is still running.
@@ -83,7 +83,8 @@ Run against a workspace with the CLI available:
 7. Click **Stop bridge**. Confirm the status returns to `Stopped` and the QR is
    cleared. Restart and confirm the persisted token is reused (no rotate).
 8. If `clients.json` exists with records, confirm the list renders and **Remove**
-   deletes only the selected record.
+   revokes only the selected record: its next connection is rejected with 401,
+   and it stays rejected after a bridge restart.
 
 ### Recorded result
 
