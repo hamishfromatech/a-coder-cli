@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Stored credentials reach dynamic model refresh.** `fetchModels` for ollama-cloud, amaara, openadapter, openrouter and orcarouter now passes the credential the models refresh resolved (`context.credential`), so live catalogs refresh in sessions with a stored key instead of only in `--list-models` / env-var setups.
 - **Session resource cleanup (upstream v1.x).** `@earendil-works/pi-ai/session-resources` exports `registerSessionResourceCleanup()` and `cleanupSessionResources()`, the hook Durable's harness calls when a session closes.
 - **First-party `User-Agent` client token (upstream v1.x).** `ClientIdentity.client` names the app in `User-Agent` for first-party (pi.dev) requests and `formatUserAgent()`; second- and third-party requests keep pi's default. Merged field by field by `mergeClientIdentity()`.
 - **Ollama Cloud usage and balance clients.** `fetchOllamaCloudUsage()` and `fetchOllamaCloudBalance()` wrap `GET /api/usage` (24h/7d/30d, optional per-model groups) and `GET /api/balance` (legacy session/weekly percentages or included-credit periods), sharing the normal `OLLAMA_API_KEY`.
