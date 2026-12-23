@@ -2,6 +2,47 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Upgraded to upstream v1.11: the fullscreen renderer family, `@` plain-path completion, clickable Markdown file links, and the v1.6 readonly `render(): readonly string[]` contract (details in the `[1.11.0]`–`[1.0.0]` sections below).
+- Fullscreen double-click selection treats `_`, `~`, `.`, `\` and `+` as word characters, matching iTerm2's defaults, so paths and tokens are selected whole (#10980).
+- `Text.setText()` keeps its wrapped lines when the text is unchanged, so components that set the same text on every update no longer re-wrap every frame.
+
+### Added
+
+- Main-screen SGR click dispatch: the main (scrollback) TUI can now decode mouse press/release reports into synthesized left-click events and hit-dispatch them through the component tree (viewport rows map into the rendered content tail; drags, middle/right buttons, and orphan releases are ignored, and wheel behavior is unchanged). Mouse tracking is refcounted — overlays acquire/release, host apps can hold it for the process lifetime via `enableMouseReportTracking()` — and `stop()` always clears tracking before the shell takes over.
+- Ported upstream's alternate-screen (fullscreen) TUI family. The terminal TUI now ships two renderers built on a shared core: `TuiMainScreen` (the previous linear, scrollback-based view) and `TuiAltScreen` (a full-screen viewport where the editor and status dock stay fixed and the transcript scrolls). `--tui-mode <regular|fullscreen>` overrides it per invocation; fullscreen is the default and the mode is switchable live from `/settings`.
+	- Fullscreen transcript: wheel scrolling with a configurable line count and auto-acceleration (`fullscreenWheelScrollLines`, 1-100 or "auto"), page/half-page/line scrolling actions, prompt-to-prompt navigation, `/`-style transcript search with match styling and hit counter, a click-to-jump "jump to latest message" indicator, and configurable scrollbars (`fullscreenScrollbar`: auto / always / hidden) with transient draggable bars.
+	- Selection and clipboard: mouse text selection with `fullscreenCopyOnSelect` (settable, can be disabled so ctrl+x copies the active selection or the last assistant message — flashed or status-line confirmation), selection copy routed through a native host-clipboard module (prebuilt per-platform darwin/linux/win32 helpers under `native/`, gracefully optional), Windows right-click paste and generic SGR mouse release/motion handling.
+	- Rendering: viewport layout primitives (`ScrollView`, `VStack`) with stacked alt-screen flashes, ANSI-order-safe slice boundaries, WezTerm/Kitty image preservation while scrolling, linear-scaling search, no idle repaints on focus loss, focused overlays accepting wheel/viewport keys, and empty-footer collapsing.
+	- Terminal integration: Apple Terminal ctrl+shift+<letter> chords disambiguated via the native Shift probe; the raw-mode watchdog ported to upstream's terminal (stdin re-asserted every 100 ms while the TUI owns the terminal, bracketed paste restored); Windows-friendly keybinding defaults (ctrl+z undo, alt+q editor exit, ctrl+f find) applied via `useWindowsKeybindings()`.
+- Markdown rendering caches a stable prefix while streaming: text up to the last paragraph break or open code fence renders once and the live tail repaints per token (upstream parity for our streaming-caching work, now shared via `splitStablePrefix`).
+- LaTeX math rendering: `$...$` inline and `$$...$$` block math tokenize in Markdown and render as terminal-friendly Unicode — stacked fractions in display math, matrix/case layouts with drawn delimiters, Greek letters and common symbol macros; unsupported or malformed expressions fall back to the raw source. Shipped unannounced with the alternate-screen port; covers `renderLatex` plus its Markdown tokenizers.
+- `readClipboardText` / `readClipboardFilePaths` clipboard helpers, host-clipboard paste of copied files (macOS Finder paths) in the editor, and a `getNativeClipboard` bridge exported from pi-tui.
+
+### Fixed
+
+- `fuzzyMatch()` no longer ranks a query scattered over an earlier part of the text above a contiguous match later in it; it also scores each contiguous occurrence and keeps the best alignment (#11220).
+- Wheel scrolling during streaming no longer types mouse-report fragments into the prompt (`<65;65;20M` appearing in the editor). When stdin chunks split an SGR mouse report mid-sequence (which happens under render load), `StdinBuffer`'s 50ms flush fired and the tail arrived as individual printable chars — the fragment plus tail reached the editor as text. Plausible mouse-report prefixes (SGR `ESC[<…` and old-style `ESC[M…`) are now held up to 1s (configurable via `fragmentHoldMs`) until the tail completes them; other input keeps the short timeouts. Mouse reports arriving without tracking enabled (stale terminal state from a crashed session) are also swallowed at the TUI level instead of leaking into the editor.
+- Fixed ctrl+shift+<letter> keybindings (e.g. `app.tools.expand` on ctrl+shift+o, `app.transcript.toggle` on ctrl+shift+t) never firing on Apple Terminal: it supports neither the kitty keyboard protocol nor xterm modifyOtherKeys, so ctrl+shift+<letter> arrived as the same legacy byte as ctrl+<letter> and the shift was unrecoverable from the input stream. The existing native-modifier bridge (previously only used to synthesize Shift+Enter) now probes the physical Shift key for every input sequence and rewrites ctrl+letter bytes to their kitty CSI-u ctrl+shift encoding when Shift is held, so the whole ctrl+shift+<letter> class is distinguishable again. Tab, LF and CR are excluded from the rewrite (Enter keeps its dedicated Shift+Enter path).
+
+### Added
+
+- Added environment and programmatic overrides for OSC 8 hyperlinks, inline image protocols, and truecolor terminal capabilities ([#8665](https://github.com/earendil-works/pi/issues/8665)).
+
+### Added
+
+- Mouse wheel scrolling: `Terminal.enableMouseTracking()/disableMouseTracking()` (DEC 1000 + SGR 1006) and `TUI.setMouseEnabled()`. The transcript overlay enables tracking while open — wheel up/down scroll the transcript 3 lines per tick (arrow-key dispatch to the focused component), clicks/motion are swallowed, multiple reports coalesced in one stdin chunk are each honored, X10 (`ESC [ M`) fallback supported, and `stop()` disables tracking as an exit safety net. Covered by `test/mouse-wheel.test.ts`.
+- Reduced-motion support: module-level `setReducedMotion()/isReducedMotion()` (easy-agent motionPrefs parity). The `Loader` renders a calm static frame (no interval churn) when enabled.
+
+### Changed
+
+- Fixed a full-screen flash (visible flicker + scrollback wipe) when only lines above the viewport changed while the buffer was taller than the screen: footer-area panels such as the inline agents panel and the running-tasks viewer update on every background-process output chunk, and each update repainted the entire screen because the differential renderer treated any change above the viewport top as unrenderable. The renderer now skips the repaint when the line count is unchanged and every changed line sits above the viewport — the visible screen is provably identical — so per-chunk panel updates no longer trigger full clears (measured 29 full renders in 10s before, 0 after).
+- `PI_DEBUG_REDRAW=1` no longer crashes the TUI when the debug-log directory does not exist: the redraw logger creates `~/.pi/agent/` on demand and never lets logging errors escape.
+
+- Added `SelectList.setItems()` to replace the item list in place (used by the searchable `/apps` selector to live-filter the gallery).
+- Replaced the time-boxed `Terminal.guardRawModeOnInput()` guard with a raw-mode watchdog that runs for the lifetime of the TUI (`start()` to `stop()`). The TTY line-discipline resets that follow a session replacement can land 10-30s later — long after the previous 5-second guard expired — leaving Enter arriving as "\n" and the editor inserting newlines instead of submitting messages and slash commands. The watchdog re-asserts raw mode on a 100ms interval and toggles through cooked mode first, because libuv caches the mode and short-circuits repeated `setRawMode(true)` calls (`uv_tty_set_mode` returns early when the cached mode already matches), which made re-asserting alone ineffective after an external reset. `stop()` clears the watchdog so suspend (external editor, Ctrl+Z) can restore cooked mode.
+
 ## [1.11.0] - 2026-12-21
 
 ### Breaking Changes

@@ -9,6 +9,10 @@
 - **Mercury reasoning efforts.** Inception models now declare `reasoning_effort` support and map the agent's levels onto Mercury's `instant | low | medium | high` (the two smallest levels both send `instant`, since Mercury has no full "off"). Previously the setting was inert: the picker moved but the request carried no effort field.
 - **Mercury 3 in the Inception catalog.** The generated catalog now carries `mercury-3` (1,000,000-token context, 131,072 output tokens, $0.10 / $0.35 per million with $0.01 cache reads), so it appears in `/model` and the desktop picker without waiting for a live `/v1/models` refresh.
 
+- **Transcript-shaped provider boundary (upstream v1.x).** `StreamFunction` and `ProviderStreams.stream`/`streamSimple` now take the branded `TranscriptContext`; the built-in APIs read the prompt and tools from the transcript's system messages (`getCurrentSystemPrompt`, `getCurrentTools`, `resolveTranscript`, `resolveTranscriptTools`, `getDeclaredTools`) instead of `Context.systemPrompt`/`Context.tools`. `Models` and the compat `stream()`/`streamSimple()` helpers normalize a `Context` at the entry, so existing callers are unchanged.
+- **Model-type infrastructure (upstream v1.x).** `Model` gained a `BaseModel` base with `ImageModel`/`ClassifierModel`, `ModelTypeMap`/`AnyModel`/`getModelType`, and `Provider.getAllModels`/`getDefaultModelId`/`filterAllModels`. Image models generate through `Models.generateImages`/`Provider.generateImages` (`openrouter-images` registered), and llama.cpp classifier models through `Models.classify`/`Provider.classify` (HTTP `llama-server`, `llama-cpp-classify`).
+- **`JsonObject`, nested tool-call records (`NestedToolCallRecord`/`NestedToolCalls`) and `Usage.imageOutput`** types for the new transcript model.
+
 ### Fixed
 
 - Fixed responses that end with `finish_reason: "error"` not being retried: `openai-completions` streams ([#12206](https://github.com/earendil-works/pi/issues/12206)) and Mistral streams ([#10487](https://github.com/earendil-works/pi/issues/10487)) now report the stop as `(server error)`, which the retry classifier treats as transient.
@@ -73,6 +77,8 @@
 
 - Local Ollama models now discover their real context window at model-list refresh time (via the native /api/tags model_info.context_length, falling back to /api/show), matching Ollama Cloud, instead of hardcoding 128000 until the model is first activated.
 - Ollama Cloud vision support is now detected from `/api/show` per model (`capabilities` includes `"vision"`), not `/api/tags`. Ollama Cloud's `/api/tags` omits `capabilities`, so vision models were previously treated as text-only and images were silently dropped. The refresh now probes `/api/show` for every model (in parallel) and sets `input: ["text","image"]` when the server reports `"vision"`.
+
+- `openai-completions` no longer sends an empty `tools: []` for tool history unconditionally: the fallback is gated on the new `compat.requiresToolsWithToolHistory` (default off). Compat gained the upstream `supportsMidConvoSystemMessages`/`supportsMidConvoToolAdditions` flags, and a `Model` may carry `promptCache`/`samplingParamsByThinkingLevel`/`cost.imageOutput`.
 
 
 ### Fixed
