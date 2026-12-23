@@ -37,7 +37,10 @@ if (missing.length === 0) {
 
 console.error(`bootstrap-virtual-office-ui: installing virtual-office-ui pinned deps (${missing.join(", ")} missing)`);
 
-const result = spawnSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], {
+// Windows ships npm as npm.cmd; spawn without a shell cannot resolve the bare name.
+const npm = process.platform === "win32" ? "npm.cmd" : "npm";
+
+const result = spawnSync(npm, ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], {
 	cwd: voDir,
 	stdio: "inherit",
 });
