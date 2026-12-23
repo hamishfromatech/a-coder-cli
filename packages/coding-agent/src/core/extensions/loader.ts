@@ -38,6 +38,7 @@ import type {
 	LoadExtensionsResult,
 	MarkdownTransformer,
 	MessageRenderer,
+	PendingNamespace,
 	ProviderConfig,
 	RegisteredCommand,
 	ToolDefinition,
@@ -178,6 +179,7 @@ export function createExtensionRuntime(): ExtensionRuntime {
 		setLabel: notInitialized,
 		getActiveTools: notInitialized,
 		getAllTools: notInitialized,
+		getSettings: notInitialized,
 		setActiveTools: notInitialized,
 		// registerTool() is valid during extension load; refresh is only needed post-bind.
 		refreshTools: () => {},
@@ -186,6 +188,7 @@ export function createExtensionRuntime(): ExtensionRuntime {
 		getThinkingLevel: notInitialized,
 		setThinkingLevel: notInitialized,
 		flagValues: new Map(),
+		pendingNamespaces: new Map(),
 		pendingProviderRegistrations: [],
 		assertActive,
 		invalidate: (message) => {
@@ -333,6 +336,32 @@ function createExtensionAPI(
 		getAllTools() {
 			runtime.assertActive();
 			return runtime.getAllTools();
+		},
+
+		registerPendingNamespace(namespace, ready) {
+			const entry: PendingNamespace = { namespace, ready: Promise.resolve(ready).then(() => undefined) };
+			runtime.pendingNamespaces.set(namespace.name, entry);
+			// Drop the declaration once its tools arrived (or it failed), so only pending ones are listed.
+			entry.ready.then(
+				() => {
+					if (runtime.pendingNamespaces.get(namespace.name) === entry)
+						runtime.pendingNamespaces.delete(namespace.name);
+				},
+				() => {
+					if (runtime.pendingNamespaces.get(namespace.name) === entry)
+						runtime.pendingNamespaces.delete(namespace.name);
+				},
+			);
+		},
+
+		getPendingNamespaces() {
+			runtime.assertActive();
+			return [...runtime.pendingNamespaces.values()];
+		},
+
+		getSettings() {
+			runtime.assertActive();
+			return runtime.getSettings();
 		},
 
 		setActiveTools(toolNames: string[]): void {

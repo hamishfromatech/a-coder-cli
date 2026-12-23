@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import type { ExtensionContext } from "../src/core/extensions/types.ts";
 import type { Skill } from "../src/core/skills.ts";
 
-const emptyCtx = {} as ExtensionContext;
+const emptyCtx = {} as never;
 
 import { createSkillToolDefinition, prepareSkillBody } from "../src/core/tools/skill.ts";
 

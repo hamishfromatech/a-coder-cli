@@ -2,7 +2,6 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { ExtensionContext } from "../src/core/extensions/types.ts";
 import { createMemoryTool, createMemoryToolDefinition } from "../src/core/tools/memory.ts";
 
 describe("memory tool", () => {
@@ -59,14 +58,14 @@ describe("memory tool", () => {
 			{ action: "write", scope: "workspace", content: "definition note" },
 			undefined,
 			undefined,
-			undefined as unknown as ExtensionContext,
+			undefined as never,
 		);
 		const result = await definition.execute(
 			"2",
 			{ action: "read", scope: "workspace" },
 			undefined,
 			undefined,
-			undefined as unknown as ExtensionContext,
+			undefined as never,
 		);
 		const text = result.content.find((c) => c.type === "text")?.text ?? "";
 		expect(text).toContain("definition note");
@@ -75,13 +74,7 @@ describe("memory tool", () => {
 	it("bare definition still throws for workspace scope without any context", async () => {
 		const definition = createMemoryToolDefinition();
 		await expect(
-			definition.execute(
-				"1",
-				{ action: "read", scope: "workspace" },
-				undefined,
-				undefined,
-				undefined as unknown as ExtensionContext,
-			),
+			definition.execute("1", { action: "read", scope: "workspace" }, undefined, undefined, undefined as never),
 		).rejects.toThrow("memory workspace scope requires a session directory");
 	});
 

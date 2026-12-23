@@ -5,13 +5,26 @@
 import {
 	type AnthropicMessagesCompat,
 	type Api,
+	type AssistantImages,
 	type AssistantMessageEventStream,
+	type AuthOperationOptions,
 	builtinProviders,
+	type ClassifierApi,
+	type ClassifierContext,
+	type ClassifierModel,
+	type ClassifierResult,
 	type Context,
 	createAssistantMessageEventStream,
 	getModels,
 	getProviders,
+	type ImageApi,
+	type ImageModel,
+	type ImagesContext,
 	type Model,
+	type ModelsClassifierOptions,
+	type ModelsImagesOptions,
+	type ModelType,
+	type ModelTypeMap,
 	type OAuthProviderInterface,
 	type OpenAICompletionsCompat,
 	type OpenAIResponsesCompat,
@@ -1856,6 +1869,76 @@ export class ModelRegistry {
 	 * Attach the model runtime that mirrors extension provider registrations, and
 	 * replay providers registered before the runtime existed.
 	 */
+	/** Every known model of a type (chat, image, classifier), optionally for one provider. */
+	getModelsOfType<TType extends ModelType>(type: TType, provider?: string): readonly ModelTypeMap[TType][] {
+		const runtime = this.modelRuntime;
+		if (runtime) return runtime.getModelsOfType(type, provider);
+		if (type !== "chat") return [];
+		const models = (provider
+			? this.getAll().filter((model) => model.provider === provider)
+			: this.getAll()) as unknown as readonly ModelTypeMap[TType][];
+		return models;
+	}
+
+	/** Models of a type whose provider has working credentials. */
+	getAvailableOfType<TType extends ModelType>(
+		type: TType,
+		provider?: string,
+		options?: AuthOperationOptions,
+	): Promise<readonly ModelTypeMap[TType][]> {
+		const runtime = this.modelRuntime;
+		if (runtime) return runtime.getAvailableOfType(type, provider, options);
+		if (type !== "chat") return Promise.resolve([]);
+		const available = provider
+			? this.getAvailable().filter((model) => model.provider === provider)
+			: this.getAvailable();
+		return Promise.resolve(available as unknown as readonly ModelTypeMap[TType][]);
+	}
+
+	getModelOfType<TType extends ModelType>(
+		type: TType,
+		provider: string,
+		modelId: string,
+	): ModelTypeMap[TType] | undefined {
+		const runtime = this.modelRuntime;
+		if (runtime) return runtime.getModelOfType(type, provider, modelId);
+		if (type !== "chat") return undefined;
+		return this.find(provider, modelId) as unknown as ModelTypeMap[TType] | undefined;
+	}
+
+	/** Classify structured state with request-time authentication. Never rejects. */
+	classify(
+		model: ClassifierModel<ClassifierApi>,
+		context: ClassifierContext,
+		options?: ModelsClassifierOptions,
+	): Promise<ClassifierResult> {
+		const runtime = this.modelRuntime;
+		if (!runtime) {
+			return Promise.resolve({
+				stopReason: "error",
+				errorMessage: "Model runtime is not configured for classification",
+			} as ClassifierResult);
+		}
+		return runtime.classify(model, context, options);
+	}
+
+	/** Generate images with request-time authentication. Never rejects. */
+	generateImages(
+		model: ImageModel<ImageApi>,
+		context: ImagesContext,
+		options?: ModelsImagesOptions,
+	): Promise<AssistantImages> {
+		const runtime = this.modelRuntime;
+		if (!runtime) {
+			return Promise.resolve({
+				output: [],
+				stopReason: "error",
+				errorMessage: "Model runtime is not configured for image generation",
+			} as unknown as AssistantImages);
+		}
+		return runtime.generateImages(model, context, options);
+	}
+
 	setModelRuntime(runtime: ModelRuntime): void {
 		this.modelRuntime = runtime;
 		for (const [providerName, config] of this.registeredProviders) {

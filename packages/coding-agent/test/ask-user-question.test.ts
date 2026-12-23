@@ -35,7 +35,7 @@ describe("ask_user_question tool", () => {
 			calls.push(payload);
 			return { answers: { "Which library?": "React" } };
 		});
-		const wrapped = wrapToolDefinition(createAskUserQuestionToolDefinition(), () => ctx);
+		const wrapped = wrapToolDefinition(createAskUserQuestionToolDefinition(), () => ctx as never);
 		const result = await wrapped.execute("t1", validInput as never);
 		expect((result.content[0] as { text?: string }).text).toContain('"Which library?" = "React"');
 		expect(calls).toHaveLength(1);
@@ -43,7 +43,7 @@ describe("ask_user_question tool", () => {
 
 	it("reports a declined answer without erroring", async () => {
 		const ctx = contextWithQuestions(async () => undefined);
-		const wrapped = wrapToolDefinition(createAskUserQuestionToolDefinition(), () => ctx);
+		const wrapped = wrapToolDefinition(createAskUserQuestionToolDefinition(), () => ctx as never);
 		const result = await wrapped.execute("t1", validInput as never);
 		expect((result.content[0] as { text?: string }).text).toContain("declined");
 	});

@@ -45,6 +45,7 @@
 		"@earendil-works/pi-agent-core": "0.80.234",
 		"@earendil-works/pi-ai": "0.80.234",
 		"@earendil-works/pi-cloud": "0.80.234",
+		"@earendil-works/pi-codemode": "0.80.234",
 		"@earendil-works/pi-tui": "0.80.234",
 		"@modelcontextprotocol/sdk": "1.32.2",
 		"@silvia-odwyer/photon-node": "0.3.4",

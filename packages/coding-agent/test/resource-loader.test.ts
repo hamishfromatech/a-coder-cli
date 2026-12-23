@@ -223,9 +223,9 @@ Project skill`,
 			await loader.reload();
 
 			const extensionsResult = loader.getExtensions();
-			// 2 file/inline extensions under test + the built-in workflow extension
-			// (<inline:2>, after the subagent factory's <inline:1>).
-			expect(extensionsResult.extensions).toHaveLength(3);
+			// 2 file/inline extensions under test + the built-in inline extensions
+			// (subagent <inline:1>, workflow <inline:2>, codemode <inline:3>).
+			expect(extensionsResult.extensions).toHaveLength(4);
 			expect(extensionsResult.errors).toEqual([]);
 			expect(extensionsResult.errors).toEqual([]);
 
@@ -271,6 +271,7 @@ export default function(pi) {
 						join(userExtDir, "user.ts"),
 						"<inline:1>",
 						"<inline:2>",
+						"<inline:3>",
 					]);
 					return true;
 				},
@@ -282,6 +283,7 @@ export default function(pi) {
 				join(userExtDir, "user.ts"),
 				"<inline:1>",
 				"<inline:2>",
+				"<inline:3>",
 			]);
 			expect(globalState[loadCountKey]).toBe(1);
 		});
@@ -324,9 +326,9 @@ export default function(pi) {
 			await loader.reload();
 
 			const extensionsResult = loader.getExtensions();
-			// 2 file extensions under test + the two built-in inline extensions
-			// (subagent <inline:1>, workflow <inline:2>).
-			expect(extensionsResult.extensions).toHaveLength(4);
+			// 2 file extensions under test + the three built-in inline extensions
+			// (subagent <inline:1>, workflow <inline:2>, codemode <inline:3>).
+			expect(extensionsResult.extensions).toHaveLength(5);
 			expect(extensionsResult.errors.some((e) => e.error.includes('Command "/deploy" conflicts'))).toBe(false);
 
 			const sessionManager = SessionManager.inMemory();
@@ -492,7 +494,7 @@ Project skill content`,
 				true,
 			);
 			expect(loader.getAgentsFiles().agentsFiles.some((file) => file.path === join(cwd, "AGENTS.md"))).toBe(true);
-			expect(loader.getExtensions().extensions).toHaveLength(2);
+			expect(loader.getExtensions().extensions).toHaveLength(3);
 			expect(loader.getExtensions().errors).toEqual([]);
 			expect(loader.getSkills().skills.some((skill) => skill.name === "project-skill")).toBe(false);
 			expect(loader.getPrompts().prompts.some((prompt) => prompt.name === "project")).toBe(false);

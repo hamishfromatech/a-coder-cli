@@ -54,6 +54,10 @@
 				{
 					"title": "Compaction",
 					"path": "compaction.md"
+				},
+				{
+					"title": "Codemode",
+					"path": "codemode.md"
 				}
 			]
 		},

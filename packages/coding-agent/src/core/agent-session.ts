@@ -17,17 +17,20 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type {
 	AfterToolCallContext,
+	AfterToolCallResult,
 	AgentContext,
 	AgentEvent,
 	AgentMessage,
 	AgentState,
 	AgentTool,
+	AgentToolCall,
+	AgentToolCallOutcome,
 	BeforeToolCallContext,
 	BeforeToolCallResult,
 	PrepareNextTurnContext,
 	ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
-import { Agent } from "@earendil-works/pi-agent-core";
+import { Agent, runToolCall } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ImageContent, Message, Model, TextContent } from "@earendil-works/pi-ai/compat";
 import {
 	builtinDecisionsModels,
@@ -103,6 +106,7 @@ import { exportSessionToHtml, type ToolHtmlRenderer } from "./export-html/index.
 import { createToolHtmlRenderer } from "./export-html/tool-renderer.ts";
 import {
 	type ContextUsage,
+	type ExecuteToolOptions,
 	type ExtensionCommandContextActions,
 	type ExtensionErrorListener,
 	type ExtensionMode,
@@ -121,7 +125,9 @@ import {
 	type ToolExecutionEndEvent,
 	type ToolExecutionStartEvent,
 	type ToolExecutionUpdateEvent,
+	type ToolExposure,
 	type ToolInfo,
+	type ToolLoadout,
 	type TreePreparation,
 	type TurnEndEvent,
 	type TurnStartEvent,
@@ -141,6 +147,7 @@ import { buildHookInput, type HookRunOutcome, runConfiguredHooks } from "./hooks
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
 import type { ModelRegistry, ResolvedRequestAuth } from "./model-registry.ts";
 import type { ModelRuntime } from "./model-runtime.ts";
+import { NestedToolCallRunner } from "./nested-tool-calls.ts";
 import {
 	createOpenTerminalClient,
 	type OpenTerminalClient,
@@ -151,6 +158,7 @@ import { classifyToolCall, classifyToolCallWithDecisionModel } from "./permissio
 import { gcStaleTaskLists, getTaskListId } from "./tasks/task-store.ts";
 import { COMPUTER_INPUT_ACTIONS } from "./tools/computer-use/computer.ts";
 import { resolveDecideModel } from "./tools/decide.ts";
+import { combineUsage } from "./usage-totals.ts";
 
 /** Read the `action` arg off a computer-tool call (empty when absent). */
 function getComputerActionArg(args: Record<string, unknown> | undefined): string {
@@ -205,7 +213,12 @@ import {
 	previewToolResult,
 	truncateSubagentResult,
 } from "./subagents/task-output.ts";
-import { type AgentSurface, type BuildSystemPromptOptions, buildSystemPrompt } from "./system-prompt.ts";
+import {
+	type AgentSurface,
+	type BuildSystemPromptOptions,
+	buildSystemPrompt,
+	normalizeBuildSystemPromptOptions,
+} from "./system-prompt.ts";
 import { drainUnreadMessages, formatMailboxAttachment } from "./teams/mailbox.ts";
 import { addTeamMember, formatAgentId, setMemberActive } from "./teams/team-file.ts";
 import { type BashOperations, createLocalBashOperations } from "./tools/bash.ts";
@@ -1173,6 +1186,14 @@ export class AgentSession {
 	private _toolPromptSnippets: Map<string, string> = new Map();
 	private _toolPromptGuidelines: Map<string, string[]> = new Map();
 	private _scheduleService?: CronToolService;
+	/** Declared tools whose declarations `prepareLoadout` hooks hide from requests. */
+	private _hiddenDeclarations = new Set<string>();
+	/** Active tool names, including ones whose declarations are hidden from requests. */
+	private _activeToolNames: string[] = [];
+	/** Prompt sections contributed by extensions (for example `codemode`), kept across prompt rebuilds. */
+	private _promptSections: Record<string, string> = {};
+	/** Created on the first `ctx.executeTool()` call. */
+	private _nestedToolCalls: NestedToolCallRunner | undefined;
 
 	// Base system prompt (without extension appends) - used to apply fresh appends each turn
 	private _baseSystemPrompt = "";
@@ -1707,107 +1728,170 @@ export class AgentSession {
 	 */
 	private _installAgentToolHooks(): void {
 		this.agent.beforeToolCall = async (context) => await this._beforeToolCallHook(context);
+		this.agent.afterToolCall = async (context) => await this._afterToolCallHook(context);
+		this.agent.missingToolError = (toolCall: AgentToolCall) => this._directCallError(toolCall.name);
+	}
 
-		this.agent.afterToolCall = async ({ toolCall, args, result, isError }) => {
-			// easy-agent `paths` frontmatter: touch files that match a conditional
-			// skill's patterns and it joins the visible skill listing, sticky for
-			// the session.
+	/**
+	 * The error text of the model's call of `name`, a tool the turn does not have: the first answer of
+	 * the active tools' `directCallError`, with the loadout as it is now. Undefined: the loop's
+	 * `Tool <name> not found`.
+	 */
+	private _directCallError(name: string): string | undefined {
+		// The registered tools: the agent's carry the descriptions `prepareLoadout` replaced.
+		const tools = this.getActiveToolNames().flatMap((active) => this._toolRegistry.get(active) ?? []);
+		let loadout: ToolLoadout | undefined;
+		for (const tool of tools) {
+			const entry = this._toolDefinitions.get(tool.name);
+			if (!entry?.definition.directCallError) continue;
+			loadout ??= this._toolLoadout(tools);
 			try {
-				this._maybeActivateConditionalSkills(toolCall.name, args as Record<string, unknown> | undefined);
-			} catch {
-				// Activation must never break tool result handling.
-			}
-			// PostToolUse hooks: shell hooks may flag the result (isError + reason
-			// fed back to the model) and/or append additional context to it.
-			const hookContentSuffix: string[] = [];
-			let hookIsError = isError;
-			let hookReason: string | undefined;
-			try {
-				const hookOutcome = await this._runHooks("PostToolUse", toolCall.name, {
-					tool_name: toolCall.name,
-					tool_input: args as Record<string, unknown> | null,
-					tool_response: result.content
-						.map((c) => (typeof c === "string" || !("text" in c) ? "" : ((c as { text?: string }).text ?? "")))
-						.join("\n")
-						.trim()
-						.slice(0, 4000),
+				const error = entry.definition.directCallError(name, loadout);
+				if (error !== undefined) return error;
+			} catch (error) {
+				this._extensionRunner.emitError({
+					extensionPath: entry.sourceInfo.path,
+					event: "direct_call_error",
+					error: error instanceof Error ? error.message : String(error),
+					stack: error instanceof Error ? error.stack : undefined,
 				});
-				if (hookOutcome.block) {
-					hookIsError = true;
-					hookReason = hookOutcome.reason ?? "Tool result blocked by hook";
-					hookContentSuffix.push(`<tool-result-hook>${hookReason}</tool-result-hook>`);
-				}
-				if (hookOutcome.additionalContext.length > 0) {
-					hookContentSuffix.push(...hookOutcome.additionalContext);
-				}
-			} catch {
-				// Hooks must never turn a successful tool result into a crash.
 			}
+		}
+		return undefined;
+	}
 
-			const effectiveResult =
-				hookContentSuffix.length > 0 || hookIsError !== isError
-					? {
-							...result,
-							content: [
-								...result.content,
-								...hookContentSuffix.map((text) => ({ type: "text" as const, text })),
-							],
-						}
-					: result;
-
-			// Normalize tool-result images (auto-resize) after all transformations,
-			// so extension-injected images are handled too.
-			const normalizedContent = await normalizeToolResultImages(effectiveResult.content, {
-				autoResizeImages: this.settingsManager.getImageAutoResize(),
+	/**
+	 * After-tool-call pipeline: conditional skills, PostToolUse shell hooks, image normalization,
+	 * and extension `tool_result` handlers. `parentToolCallId` is set for calls another tool made
+	 * through `ctx.executeTool()`.
+	 */
+	private async _afterToolCallHook(
+		context: AfterToolCallContext,
+		parentToolCallId?: string,
+	): Promise<AfterToolCallResult | undefined> {
+		const { toolCall, args, result, isError } = context;
+		// easy-agent `paths` frontmatter: touch files that match a conditional
+		// skill's patterns and it joins the visible skill listing, sticky for
+		// the session.
+		try {
+			this._maybeActivateConditionalSkills(toolCall.name, args as Record<string, unknown> | undefined);
+		} catch {
+			// Activation must never break tool result handling.
+		}
+		// PostToolUse hooks: shell hooks may flag the result (isError + reason
+		// fed back to the model) and/or append additional context to it.
+		const hookContentSuffix: string[] = [];
+		let hookIsError = isError;
+		let hookReason: string | undefined;
+		try {
+			const hookOutcome = await this._runHooks("PostToolUse", toolCall.name, {
+				tool_name: toolCall.name,
+				tool_input: args as Record<string, unknown> | null,
+				tool_response: result.content
+					.map((c) => (typeof c === "string" || !("text" in c) ? "" : ((c as { text?: string }).text ?? "")))
+					.join("\n")
+					.trim()
+					.slice(0, 4000),
 			});
-			const normalizedResult = { ...effectiveResult, content: normalizedContent };
-
-			const runner = this._extensionRunner;
-			if (!runner.hasHandlers("tool_result")) {
-				if (normalizedResult === result) {
-					return undefined;
-				}
-				return { content: normalizedResult.content, details: normalizedResult.details, isError: hookIsError };
+			if (hookOutcome.block) {
+				hookIsError = true;
+				hookReason = hookOutcome.reason ?? "Tool result blocked by hook";
+				hookContentSuffix.push(`<tool-result-hook>${hookReason}</tool-result-hook>`);
 			}
+			if (hookOutcome.additionalContext.length > 0) {
+				hookContentSuffix.push(...hookOutcome.additionalContext);
+			}
+		} catch {
+			// Hooks must never turn a successful tool result into a crash.
+		}
 
-			try {
-				const hookResult = await runner.emitToolResult({
-					type: "tool_result",
-					toolName: toolCall.name,
-					toolCallId: toolCall.id,
-					input: args as Record<string, unknown>,
-					content: normalizedResult.content,
-					details: normalizedResult.details,
-					isError: hookIsError,
-				});
+		const effectiveResult =
+			hookContentSuffix.length > 0 || hookIsError !== isError
+				? {
+						...result,
+						content: [...result.content, ...hookContentSuffix.map((text) => ({ type: "text" as const, text }))],
+					}
+				: result;
 
-				if (!hookResult) {
-					return normalizedResult === result && hookIsError === isError
-						? undefined
-						: { content: normalizedResult.content, details: normalizedResult.details, isError: hookIsError };
-				}
+		// Normalize tool-result images (auto-resize) after all transformations,
+		// so extension-injected images are handled too.
+		const normalizedContent = await normalizeToolResultImages(effectiveResult.content, {
+			autoResizeImages: this.settingsManager.getImageAutoResize(),
+		});
+		const normalizedResult = { ...effectiveResult, content: normalizedContent };
 
-				// Extensions may replace or inject images; normalize again on their output.
-				const finalContent = await normalizeToolResultImages(hookResult.content ?? [], {
-					autoResizeImages: this.settingsManager.getImageAutoResize(),
-				});
-				return {
-					content: finalContent,
-					details: hookResult.details,
-					isError: hookResult.isError ?? hookIsError,
-				};
-			} catch (err) {
-				// A throwing tool_result handler must not turn a successful tool
-				// result into an error: the engine contract is that afterToolCall
-				// must not throw. Log the failure and preserve the original result.
-				runner.emitError({
-					extensionPath: `tool_result:${toolCall.name}`,
-					event: "tool_result",
-					error: err instanceof Error ? err.message : String(err),
-				});
+		const runner = this._extensionRunner;
+		if (!runner.hasHandlers("tool_result")) {
+			if (normalizedResult === result && hookIsError === isError) {
 				return undefined;
 			}
-		};
+			return {
+				content: normalizedResult.content,
+				details: normalizedResult.details,
+				...(normalizedResult.structuredContent === undefined
+					? {}
+					: { structuredContent: normalizedResult.structuredContent }),
+				usage: normalizedResult.usage,
+				isError: hookIsError,
+			};
+		}
+
+		try {
+			const hookResult = await runner.emitToolResult({
+				type: "tool_result",
+				toolName: toolCall.name,
+				toolCallId: toolCall.id,
+				...(parentToolCallId ? { parentToolCallId } : {}),
+				input: args as Record<string, unknown>,
+				content: normalizedResult.content,
+				details: normalizedResult.details,
+				...(normalizedResult.structuredContent === undefined
+					? {}
+					: { structuredContent: normalizedResult.structuredContent }),
+				isError: hookIsError,
+				usage: normalizedResult.usage,
+			});
+
+			if (!hookResult) {
+				return normalizedResult === result && hookIsError === isError
+					? undefined
+					: {
+							content: normalizedResult.content,
+							details: normalizedResult.details,
+							...(normalizedResult.structuredContent === undefined
+								? {}
+								: { structuredContent: normalizedResult.structuredContent }),
+							usage: normalizedResult.usage,
+							isError: hookIsError,
+						};
+			}
+
+			// Extensions may replace or inject images; normalize again on their output.
+			const finalContent = await normalizeToolResultImages(hookResult.content ?? [], {
+				autoResizeImages: this.settingsManager.getImageAutoResize(),
+			});
+			// A hook that replaces the content without supplying structured content may leave a value
+			// that no longer matches it; keep the original structured content only when content was kept.
+			const structuredContent =
+				hookResult.structuredContent ?? (hookResult.content ? undefined : normalizedResult.structuredContent);
+			return {
+				content: finalContent,
+				details: hookResult.details,
+				...(structuredContent === undefined ? {} : { structuredContent }),
+				usage: hookResult.usage ?? normalizedResult.usage,
+				isError: hookResult.isError ?? hookIsError,
+			};
+		} catch (err) {
+			// A throwing tool_result handler must not turn a successful tool
+			// result into an error: the engine contract is that afterToolCall
+			// must not throw. Log the failure and preserve the original result.
+			runner.emitError({
+				extensionPath: `tool_result:${toolCall.name}`,
+				event: "tool_result",
+				error: err instanceof Error ? err.message : String(err),
+			});
+			return undefined;
+		}
 	}
 
 	/**
@@ -1819,6 +1903,7 @@ export class AgentSession {
 	private async _beforeToolCallHook(
 		context: BeforeToolCallContext,
 		permissionModeOverride?: PermissionMode,
+		parentToolCallId?: string,
 	): Promise<BeforeToolCallResult | undefined> {
 		const { toolCall, args } = context;
 		// PreToolUse hooks: shell hooks from settings.json may deny, force a
@@ -1897,6 +1982,7 @@ export class AgentSession {
 				type: "tool_call",
 				toolName: toolCall.name,
 				toolCallId: toolCall.id,
+				...(parentToolCallId ? { parentToolCallId } : {}),
 				input: args as Record<string, unknown>,
 			});
 		} catch (err) {
@@ -1930,6 +2016,50 @@ export class AgentSession {
 		const override = this._subAgentPermissionModeOverride(mode);
 		if (!override) return undefined;
 		return async (context) => await this._beforeToolCallHook(context, override);
+	}
+
+	/**
+	 * Run a call that the tool call `parentToolCallId` made through `ctx.executeTool()`. It goes
+	 * through the agent's tool pipeline with the session's hooks, against the callable tools.
+	 */
+	private async _executeNestedToolCall(
+		parentToolCallId: string,
+		name: string,
+		args: unknown,
+		options: ExecuteToolOptions,
+	): Promise<AgentToolCallOutcome> {
+		this._nestedToolCalls ??= new NestedToolCallRunner({
+			getTools: () => this._getCallableTools(),
+			isSequential: () => this.agent.toolExecution === "sequential",
+			runToolCall: (toolCall, parentId, signal, onUpdate) => {
+				const assistantMessage = this._findLastAssistantMessage();
+				if (!assistantMessage) {
+					return Promise.resolve({
+						toolCall,
+						result: { content: [{ type: "text", text: "No assistant message issued this call" }], details: {} },
+						isError: true,
+					});
+				}
+				return runToolCall(toolCall, {
+					tools: this._getCallableTools(),
+					assistantMessage,
+					context: {
+						systemPrompt: this.agent.state.systemPrompt,
+						messages: this.agent.state.messages,
+						tools: this.agent.state.tools,
+					},
+					beforeToolCall: (hookContext) => this._beforeToolCallHook(hookContext, undefined, parentId),
+					afterToolCall: (hookContext) => this._afterToolCallHook(hookContext, parentId),
+					signal,
+					onUpdate,
+				});
+			},
+			emit: async (event) => {
+				await this._extensionRunner.emit(event as never);
+				this._emit(event as never);
+			},
+		});
+		return this._nestedToolCalls.execute(parentToolCallId, name, args, options);
 	}
 
 	private async _compactBeforeNextAssistantResponse(context: AgentContext): Promise<AgentContext> {
@@ -2014,6 +2144,19 @@ export class AgentSession {
 
 	/** Internal handler for agent events - shared by subscribe and reconnect */
 	private _handleAgentEvent = async (event: AgentEvent): Promise<void> => {
+		// Record the calls a tool made through ctx.executeTool() and their usage on its result message.
+		if (this._nestedToolCalls) {
+			if (event.type === "message_start" && event.message.role === "toolResult") {
+				const message = event.message;
+				const summary = this._nestedToolCalls.takeRecord(message.toolCallId);
+				if (summary?.calls) message.nestedCalls = summary.calls;
+				if (summary?.usage) {
+					message.usage = message.usage ? combineUsage(message.usage, summary.usage) : summary.usage;
+				}
+			} else if (event.type === "agent_end") {
+				this._nestedToolCalls.clear();
+			}
+		}
 		// When a user message starts, check if it's from either queue and remove it BEFORE emitting
 		// This ensures the UI sees the updated queue state
 		if (event.type === "message_start" && event.message.role === "user") {
@@ -2459,20 +2602,109 @@ export class AgentSession {
 	 * Returns the names of tools currently set on the agent.
 	 */
 	getActiveToolNames(): string[] {
-		return this.agent.state.tools.map((t) => t.name);
+		return this._activeToolNames;
 	}
 
 	/**
-	 * Get all configured tools with name, description, parameter schema, prompt guidelines, and source metadata.
+	 * Get all configured tools with name, description, parameter and output schemas, prompt guidelines, exposure,
+	 * namespace, and source metadata.
 	 */
 	getAllTools(): ToolInfo[] {
 		return Array.from(this._toolDefinitions.values()).map(({ definition, sourceInfo }) => ({
 			name: definition.name,
 			description: definition.description,
 			parameters: definition.parameters,
+			outputSchema: definition.outputSchema,
 			promptGuidelines: definition.promptGuidelines,
+			exposure: this._getToolExposure(definition.name),
+			...(definition.namespace ? { namespace: definition.namespace } : {}),
+			...(definition.annotations ? { annotations: { ...definition.annotations } } : {}),
+			...(definition.reachesTools ? { reachesTools: definition.reachesTools } : {}),
 			sourceInfo,
 		}));
+	}
+
+	/** Get the names of the tools that tools can call through `ctx.executeTool()`. */
+	getCallableToolNames(): string[] {
+		return this._getCallableTools().map((tool) => tool.name);
+	}
+
+	private _getToolExposure(name: string): ToolExposure {
+		return this._toolDefinitions.get(name)?.definition.exposure ?? "direct";
+	}
+
+	/**
+	 * Tools callable through `ctx.executeTool()`: the active `direct` tools and every registered
+	 * `codemode` or `deferred` tool.
+	 */
+	private _getCallableTools(active: ReadonlySet<string> = new Set(this.getActiveToolNames())): AgentTool[] {
+		return [...this._toolRegistry.values()].filter((tool) => {
+			const exposure = this._getToolExposure(tool.name);
+			return exposure === "codemode" || exposure === "deferred" || (exposure === "direct" && active.has(tool.name));
+		});
+	}
+
+	/** The session's tools as `prepareLoadout` and `directCallError` see them, with `declared` the active tools. */
+	private _toolLoadout(declared: AgentTool[]): ToolLoadout {
+		return {
+			declared,
+			callable: this._getCallableTools(new Set(declared.map((tool) => tool.name))),
+			registered: [...this._toolRegistry.values()],
+			getExposure: (name) => this._getToolExposure(name),
+			getNamespace: (name) => this._toolDefinitions.get(name)?.definition.namespace,
+			getPromptGuidelines: (name) => this._toolPromptGuidelines.get(name) ?? [],
+		};
+	}
+
+	/**
+	 * Set the agent's tools for the given active tool names and return them. The active tools are
+	 * the registered, non-hidden ones; they are declared to the model. Active tools with a
+	 * `prepareLoadout` hook can change the declared descriptions and hide declarations from requests.
+	 * Tools that stay active keep their current order and newly active ones are appended.
+	 */
+	private _applyToolLoadout(toolNames: string[]): AgentTool[] {
+		const requested = new Set(toolNames);
+		const kept = this._activeToolNames.filter((name) => requested.has(name));
+		const tools = [...new Set([...kept, ...requested])].flatMap((name) => {
+			const tool = this._toolRegistry.get(name);
+			return tool && this._getToolExposure(name) !== "hidden" ? [tool] : [];
+		});
+		this._activeToolNames = tools.map((tool) => tool.name);
+		const hooks = tools.flatMap((tool) => {
+			const entry = this._toolDefinitions.get(tool.name);
+			return entry?.definition.prepareLoadout ? [entry] : [];
+		});
+		const hidden = new Set<string>();
+		let declared = tools;
+		if (hooks.length > 0) {
+			const loadout = this._toolLoadout(tools);
+			const descriptions = new Map<string, string>();
+			for (const { definition, sourceInfo } of hooks) {
+				try {
+					const changes = definition.prepareLoadout?.(loadout);
+					for (const [name, description] of Object.entries(changes?.descriptions ?? {})) {
+						descriptions.set(name, description);
+					}
+					for (const name of changes?.hiddenDeclarations ?? []) hidden.add(name);
+				} catch (error) {
+					this._extensionRunner.emitError({
+						extensionPath: sourceInfo.path,
+						event: "prepare_loadout",
+						error: error instanceof Error ? error.message : String(error),
+						stack: error instanceof Error ? error.stack : undefined,
+					});
+				}
+			}
+			declared = tools.map((tool) => {
+				const description = descriptions.get(tool.name);
+				return description === undefined ? tool : { ...tool, description };
+			});
+		}
+		this._hiddenDeclarations = hidden;
+		// Hidden declarations stay active and callable, but requests leave them out.
+		const visible = declared.filter((tool) => !hidden.has(tool.name));
+		this.agent.state.tools = visible;
+		return visible;
 	}
 
 	getToolDefinition(name: string): ToolDefinition | undefined {
@@ -2495,19 +2727,12 @@ export class AgentSession {
 	 * Changes take effect on the next agent turn.
 	 */
 	setActiveToolsByName(toolNames: string[]): void {
-		const tools: AgentTool[] = [];
-		const validToolNames: string[] = [];
-		for (const name of toolNames) {
-			const tool = this._toolRegistry.get(name);
-			if (tool) {
-				tools.push(tool);
-				validToolNames.push(name);
-			}
-		}
-		this.agent.state.tools = tools;
+		const validToolNames = toolNames.filter((name) => this._toolRegistry.has(name));
+		this._applyToolLoadout(validToolNames);
 
-		// Rebuild base system prompt with new tool set
-		this._baseSystemPrompt = this._rebuildSystemPrompt(validToolNames);
+		// Rebuild base system prompt with new tool set (hidden declarations stay listed to build the prompt
+		// options; `buildSystemPrompt` leaves them out of the prompt text).
+		this._baseSystemPrompt = this._rebuildSystemPrompt([...this._activeToolNames]);
 		this.agent.state.systemPrompt = this._systemPromptOverride ?? this._baseSystemPrompt;
 	}
 
@@ -2918,9 +3143,11 @@ export class AgentSession {
 
 	private _rebuildSystemPrompt(toolNames: string[]): string {
 		const validToolNames = toolNames.filter((name) => this._toolRegistry.has(name));
+		const hiddenNames = new Set(this._hiddenDeclarations);
 		const toolSnippets: Record<string, string> = {};
 		const promptGuidelines: string[] = [];
 		for (const name of validToolNames) {
+			if (hiddenNames.has(name)) continue;
 			const snippet = this._toolPromptSnippets.get(name);
 			if (snippet) {
 				toolSnippets[name] = snippet;
@@ -2950,7 +3177,7 @@ export class AgentSession {
 		const loadedAgents = this._resourceLoader.getSubAgents();
 		const loadedContextFiles = this._resourceLoader.getAgentsFiles().agentsFiles;
 
-		this._baseSystemPromptOptions = {
+		this._baseSystemPromptOptions = normalizeBuildSystemPromptOptions({
 			cwd: this._cwd,
 			skills: this._skillsTriage ?? this._filterVisibleSkills(loadedSkills),
 			...(this._skillsTriageNote ? { skillsNote: this._skillsTriageNote } : {}),
@@ -2960,6 +3187,8 @@ export class AgentSession {
 			customPrompt: loaderSystemPrompt,
 			appendSystemPrompt,
 			selectedTools: validToolNames,
+			hiddenTools: [...this._hiddenDeclarations],
+			sections: { ...this._promptSections },
 			// Names only: the prompt lists what is connected so tool_search has something to find.
 			mcpServers: (this.resourceLoader.getMcpToolGate?.()?.servers ?? [])
 				.filter((server) => !server.disabled)
@@ -2970,7 +3199,7 @@ export class AgentSession {
 			toolSnippets,
 			promptGuidelines,
 			surface: this._surface,
-		};
+		});
 		return buildSystemPrompt(this._baseSystemPromptOptions);
 	}
 
@@ -3262,6 +3491,13 @@ export class AgentSession {
 					});
 				}
 			}
+			// Handlers may have edited event.systemPromptOptions (tools and prompt sections): re-apply the
+			// loadout (exposure, prepareLoadout hooks) and rebuild the prompt from the edited options.
+			this._promptSections = { ...(this._baseSystemPromptOptions.sections ?? {}) };
+			const selectedTools = this._baseSystemPromptOptions.selectedTools ?? this.getActiveToolNames();
+			this._applyToolLoadout(selectedTools);
+			this._baseSystemPromptOptions.hiddenTools = [...this._hiddenDeclarations];
+			this._baseSystemPrompt = buildSystemPrompt(this._baseSystemPromptOptions);
 			// Apply extension-modified system prompt, or reset to base
 			if (result?.systemPrompt !== undefined) {
 				this._systemPromptOverride = result.systemPrompt;
@@ -4791,6 +5027,7 @@ export class AgentSession {
 				},
 				getActiveTools: () => this.getActiveToolNames(),
 				getAllTools: () => this.getAllTools(),
+				getSettings: () => this.settingsManager.getSettings(),
 				setActiveTools: (toolNames) => this.setActiveToolsByName(toolNames),
 				refreshTools: () => this._refreshToolRegistry(),
 				getCommands,
@@ -4832,6 +5069,8 @@ export class AgentSession {
 				},
 				getSystemPrompt: () => this.systemPrompt,
 				getSystemPromptOptions: () => this._baseSystemPromptOptions,
+				executeTool: (callerId, name, args, options) => this._executeNestedToolCall(callerId, name, args, options),
+				getCallableTools: () => this._getCallableTools(),
 				runSubAgent: (params) => this.runSubAgent(params),
 				runSubAgentBackground: (params) => this.runSubAgentBackground(params),
 				getSubAgent: (id) => this.getSubAgent(id),
@@ -4895,6 +5134,14 @@ export class AgentSession {
 		if (next.length !== current.length || next.some((name, index) => name !== current[index])) {
 			this.setActiveToolsByName(next);
 		}
+	}
+
+	/** Whether a tool activated by its registration: `defaultActive` is not false and its exposure is direct or model-only. */
+	private _isActivatedOnRegistration(name: string): boolean {
+		const definition = this._toolDefinitions.get(name)?.definition;
+		if (!definition || definition.defaultActive === false) return false;
+		const exposure = this._getToolExposure(name);
+		return exposure === "direct" || exposure === "model-only";
 	}
 
 	private _refreshToolRegistry(options?: {
@@ -5000,13 +5247,17 @@ export class AgentSession {
 			}
 		} else if (allowedToolNames) {
 			for (const toolName of this._toolRegistry.keys()) {
-				if (allowedToolNames.has(toolName)) {
+				if (allowedToolNames.has(toolName) && this._getToolExposure(toolName) !== "hidden") {
 					nextActiveToolNames.push(toolName);
 				}
 			}
 		} else if (options?.includeAllExtensionTools) {
 			for (const tool of wrappedExtensionTools) {
-				nextActiveToolNames.push(tool.name);
+				// Only tools activated by their registration; `codemode`/`deferred`/`hidden` exposures and
+				// `defaultActive: false` wait for `--tools`, the `defaultTools` setting, or `setActiveTools()`.
+				if (this._isActivatedOnRegistration(tool.name)) {
+					nextActiveToolNames.push(tool.name);
+				}
 			}
 		} else if (this._toolsBeforeMode !== undefined && !options?.activeToolNames) {
 			// Leaving a mode: restore the set that was active before it took over rather than
@@ -5025,7 +5276,8 @@ export class AgentSession {
 				if (
 					!before.has(tool.name) &&
 					!previousRegistryNames.has(tool.name) &&
-					options?.autoEnableExtensionTools !== false
+					options?.autoEnableExtensionTools !== false &&
+					this._isActivatedOnRegistration(tool.name)
 				) {
 					nextActiveToolNames.push(tool.name);
 				}
@@ -5039,7 +5291,7 @@ export class AgentSession {
 			// Built-in defaults are only auto-enabled when noTools is not "builtin".
 			for (const toolName of this._toolRegistry.keys()) {
 				if (!previousRegistryNames.has(toolName)) {
-					if (options?.autoEnableExtensionTools !== false) {
+					if (options?.autoEnableExtensionTools !== false && this._isActivatedOnRegistration(toolName)) {
 						nextActiveToolNames.push(toolName);
 					}
 				} else if (previousActiveToolNames.includes(toolName) || isAutoEnabledBuiltIn(toolName)) {
@@ -5751,6 +6003,13 @@ export class AgentSession {
 				totalCacheRead += assistantMsg.usage.cacheRead;
 				totalCacheWrite += assistantMsg.usage.cacheWrite;
 				totalCost += assistantMsg.usage.cost.total;
+			} else if (message.role === "toolResult" && message.usage) {
+				// Usage of nested calls, such as a codemode script's model calls, is recorded on the tool result.
+				totalInput += message.usage.input;
+				totalOutput += message.usage.output;
+				totalCacheRead += message.usage.cacheRead;
+				totalCacheWrite += message.usage.cacheWrite;
+				totalCost += message.usage.cost.total;
 			}
 		}
 

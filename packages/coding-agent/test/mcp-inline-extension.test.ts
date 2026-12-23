@@ -8,7 +8,7 @@ import {
 	ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ExtensionContext, ToolDefinition } from "../src/core/extensions/types.ts";
+import type { ToolDefinition } from "../src/core/extensions/types.ts";
 import { McpClient } from "../src/core/mcp/client.ts";
 import { createMcpExtensionFactory, MAX_FIRST_CLASS_TOOLS } from "../src/core/mcp/inline-extension.ts";
 import type { McpServerConfig } from "../src/core/mcp/types.ts";
@@ -65,7 +65,7 @@ async function setupFactory(toolCount: number): Promise<FactoryFixture> {
 	return { registered, toolCalls, clientTransport };
 }
 
-const emptyCtx = {} as ExtensionContext;
+const emptyCtx = {} as never;
 
 function callStub(stub: ToolDefinition, params: unknown): Promise<unknown> {
 	return stub.execute("id", params as never, undefined, undefined, emptyCtx);

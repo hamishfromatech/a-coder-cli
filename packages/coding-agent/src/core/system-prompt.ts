@@ -16,6 +16,13 @@ export interface BuildSystemPromptOptions {
 	customPrompt?: string;
 	/** Tools to include in prompt. Default: [read, bash, edit, write] */
 	selectedTools?: string[];
+	/**
+	 * Selected tools whose declarations requests leave out (`prepareLoadout` hidden declarations).
+	 * They are reachable only through another tool, so the tool list and rules leave them out too.
+	 */
+	hiddenTools?: string[];
+	/** Additional XML-wrapped prompt sections keyed by tag name (for example `codemode`). */
+	sections?: Record<string, string>;
 	/** Optional one-line tool snippets keyed by tool name. */
 	toolSnippets?: Record<string, string>;
 	/** Additional guideline bullets appended to the default system prompt guidelines. */
@@ -38,6 +45,54 @@ export interface BuildSystemPromptOptions {
 	agents?: AgentDefinition[];
 }
 
+export type NormalizedBuildSystemPromptOptions = BuildSystemPromptOptions & {
+	selectedTools: string[];
+	hiddenTools: string[];
+	toolSnippets: Record<string, string>;
+	promptGuidelines: string[];
+	appendSystemPrompt: string;
+	sections: Record<string, string>;
+	contextFiles: Array<{ path: string; content: string }>;
+	skills: Skill[];
+};
+
+const SYSTEM_PROMPT_SECTION_NAME = /^[a-z][a-z0-9_-]*$/;
+
+/** Normalize prompt input into the mutable, collection-complete shape exposed to extensions. */
+export function normalizeBuildSystemPromptOptions(input: BuildSystemPromptOptions): NormalizedBuildSystemPromptOptions {
+	for (const name of Object.keys(input.sections ?? {})) {
+		if (!SYSTEM_PROMPT_SECTION_NAME.test(name) || name === "preamble") {
+			throw new Error(`Invalid system prompt section name: ${name}`);
+		}
+	}
+	return {
+		customPrompt: input.customPrompt,
+		surface: input.surface,
+		selectedTools: [...(input.selectedTools ?? ["read", "bash", "edit", "write"])],
+		hiddenTools: [...(input.hiddenTools ?? [])],
+		toolSnippets: { ...(input.toolSnippets ?? {}) },
+		promptGuidelines: [...(input.promptGuidelines ?? [])],
+		appendSystemPrompt: input.appendSystemPrompt ?? "",
+		sections: { ...(input.sections ?? {}) },
+		cwd: input.cwd,
+		contextFiles: (input.contextFiles ?? []).map((file) => ({ ...file })),
+		memory: input.memory ? input.memory.map((entry) => ({ ...entry })) : undefined,
+		skills: (input.skills ?? []).map((skill) => ({ ...skill })),
+		skillsNote: input.skillsNote,
+		mcpServers: input.mcpServers ? input.mcpServers.map((server) => ({ ...server })) : undefined,
+		agents: input.agents ? [...input.agents] : undefined,
+	};
+}
+
+/** Render extra tagged sections contributed by options or extensions (`<name>\ncontent\n</name>`). */
+function renderCustomSections(sections: Record<string, string> | undefined): string {
+	let rendered = "";
+	for (const [name, content] of Object.entries(sections ?? {})) {
+		if (content) rendered += `\n\n<${name}>\n${content}\n</${name}>`;
+	}
+	return rendered;
+}
+
 /**
  * Every connected server, one line each.
  *
@@ -57,11 +112,14 @@ function renderMcpServers(servers: Array<{ name: string; description?: string }>
 }
 
 /** Build the system prompt with tools, guidelines, and context */
-export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
+export function buildSystemPrompt(input: BuildSystemPromptOptions): string {
+	const options = normalizeBuildSystemPromptOptions(input);
 	const {
 		surface = "cli",
 		customPrompt,
-		selectedTools,
+		selectedTools: providedSelectedTools,
+		hiddenTools,
+		sections,
 		toolSnippets,
 		promptGuidelines,
 		appendSystemPrompt,
@@ -88,7 +146,8 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
 	const skills = providedSkills ?? [];
 	const mcpServers = providedMcpServers ?? [];
 	const agents = providedAgents ?? [];
-	const tools = selectedTools || ["read", "bash", "edit", "write"];
+	const hidden = new Set(hiddenTools);
+	const tools = (providedSelectedTools || ["read", "bash", "edit", "write"]).filter((name) => !hidden.has(name));
 	const skillFileReadTool = (["read", "bash"] as const).find((tool) => tools.includes(tool));
 
 	if (customPrompt) {
@@ -111,7 +170,7 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
 		prompt += formatMemorySection(memory);
 
 		// Append sub-agents section (available whenever the spawn_subagent tool is present)
-		const customPromptHasSubagent = !selectedTools || selectedTools.includes("spawn_subagent");
+		const customPromptHasSubagent = tools.includes("spawn_subagent");
 		if (customPromptHasSubagent && agents.length > 0) {
 			prompt += formatAgentsSystemReminder(agents);
 		}
@@ -127,6 +186,8 @@ export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
 		if (surface === "desktop") {
 			prompt += formatDesktopSection();
 		}
+
+		prompt += renderCustomSections(sections);
 
 		// Add date and working directory last
 		prompt += `\nCurrent date: ${date}`;
@@ -280,6 +341,8 @@ A-Coder documentation (read only when the user asks about A-Coder itself, its SD
 	if (surface === "desktop") {
 		prompt += formatDesktopSection();
 	}
+
+	prompt += renderCustomSections(sections);
 
 	// Add date and working directory last
 	prompt += `\nCurrent date: ${date}`;

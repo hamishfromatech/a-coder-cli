@@ -539,9 +539,10 @@ describe("Coding Agent Tools", () => {
 		});
 
 		it("should handle command errors", async () => {
-			await expect(bashTool.execute("test-call-9", { command: "exit 1" })).rejects.toThrow(
-				/(Command failed|code 1)/,
-			);
+			const result = await bashTool.execute("test-call-9", { command: "exit 1" });
+			expect(result.isError).toBe(true);
+			expect(result.content[0]).toMatchObject({ type: "text", text: expect.stringMatching(/code 1/) });
+			expect(result.structuredContent).toMatchObject({ exit_code: 1 });
 		});
 
 		it("should respect timeout", async () => {

@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import chalk from "chalk";
 import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
+import { builtInExtensions } from "../extensions/index.ts";
 import { loadThemeFromPath, type Theme } from "../modes/interactive/theme/theme.ts";
 import type { ResourceDiagnostic } from "./diagnostics.ts";
 
@@ -415,6 +416,8 @@ export class DefaultResourceLoader implements ResourceLoader {
 				getPackageWorkflowPaths: () => this.packageWorkflowPaths,
 			}),
 			...this.injectedExtensionFactories,
+			// Built-in extensions last so the inline numbering of the existing factories is unchanged.
+			...builtInExtensions.map((extension) => extension.factory),
 		];
 	}
 

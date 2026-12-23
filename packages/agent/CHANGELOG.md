@@ -4,6 +4,8 @@
 
 ### Added
 
+- Tool-call pipeline exports for nested calls (upstream v1.x): `runToolCall`/`RunToolCallOptions`/`ToolCallHooks` run one call through argument preparation, validation, `beforeToolCall`, execution and `afterToolCall` with no events; `AgentLoopConfig.missingToolError`/`Agent.missingToolError` customize the unknown-tool error text; `AgentTool.outputSchema`, `AgentToolResult.structuredContent`/`isError`, `AfterToolCallResult.structuredContent`/`usage` and `BeforeToolCallResult.terminate` are carried through results; tool execution results and `tool_execution_end` events carry `durationMs`, and failed executes report `isError` from the result.
+
 - Length-truncated assistant messages can no longer smuggle tool calls (upstream #6285): tool calls parsed from a message whose generation was cut off by the output cap are failed with a structured error instead of executing partially-declared arguments; a test pins the behavior.
 - Proxy and adapter streams initialize with `stopReason: "pending"` (upstream #7151) and surface a stream that ends without any terminal event as an error (upstream #8997) — neither masquerades as a clean "stop" anymore.
 - Output-cap recovery ladder in the agent loop: when a tool-less turn ends with `stopReason: "length"` and the output saturated the model's `maxTokens` cap, the truncated output is committed and a bounded continuation prompt ("Resume directly — no apology, no recap …", max 3 per run) is injected so long answers are not silently cut off. Clamped request caps (output below the model cap) remain handled upstream by overflow/compaction recovery.

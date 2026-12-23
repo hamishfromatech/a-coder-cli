@@ -674,6 +674,8 @@ export interface ToolResultMessage<TDetails = any> {
 	details?: TDetails;
 	/** Usage from the tool execution itself, if available. Not part of main LLM context accounting. */
 	usage?: Usage;
+	/** Calls this tool made to other tools. Kept for the session record; not sent to the model. */
+	nestedCalls?: NestedToolCalls;
 	/**
 	 * Names from `Context.tools` that became available after this result.
 	 * Providers with native deferred tool loading use this as the load point;
@@ -682,6 +684,8 @@ export interface ToolResultMessage<TDetails = any> {
 	addedToolNames?: string[];
 	isError: boolean;
 	timestamp: number; // Unix timestamp in milliseconds
+	/** Milliseconds the tool's execution took, measured with a monotonic clock. Absent for legacy results. */
+	durationMs?: number;
 }
 
 export type Message = SystemMessage | UserMessage | AssistantMessage | ToolResultMessage;
