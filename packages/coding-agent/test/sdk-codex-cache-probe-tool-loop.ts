@@ -18,6 +18,7 @@ import {
 	type Context,
 	getModel,
 	type Model,
+	normalizeContext,
 	type SimpleStreamOptions,
 	Type,
 } from "@earendil-works/pi-ai/compat";
@@ -288,7 +289,11 @@ async function main(): Promise<void> {
 		context: Context,
 		options?: SimpleStreamOptions,
 	): AssistantMessageEventStream =>
-		streamSimpleOpenAICodexResponses(registryModel as Model<"openai-codex-responses">, context, options);
+		streamSimpleOpenAICodexResponses(
+			registryModel as Model<"openai-codex-responses">,
+			normalizeContext(context),
+			options,
+		);
 	modelRegistry.registerProvider("openai-codex", {
 		api: "openai-codex-responses",
 		baseUrl: baseModel.baseUrl,

@@ -1,4 +1,4 @@
-import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxToolCall, getCurrentSystemPrompt, getCurrentTools } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import type { ExtensionFactory } from "../../../src/index.ts";
@@ -46,11 +46,19 @@ describe("extension active tools next-turn refresh", () => {
 			const providerToolNames: string[][] = [];
 			harness.setResponses([
 				(context) => {
-					providerToolNames.push((context.tools ?? []).map((tool) => tool.name).sort());
+					providerToolNames.push(
+						getCurrentTools(context.messages)
+							.map((tool) => tool.name)
+							.sort(),
+					);
 					return fauxAssistantMessage(fauxToolCall("switch_tools", {}), { stopReason: "toolUse" });
 				},
 				(context) => {
-					providerToolNames.push((context.tools ?? []).map((tool) => tool.name).sort());
+					providerToolNames.push(
+						getCurrentTools(context.messages)
+							.map((tool) => tool.name)
+							.sort(),
+					);
 					return fauxAssistantMessage("done");
 				},
 			]);
@@ -112,13 +120,21 @@ describe("extension active tools next-turn refresh", () => {
 			const providerToolNames: string[][] = [];
 			harness.setResponses([
 				(context) => {
-					providerSystemPrompts.push(context.systemPrompt ?? "");
-					providerToolNames.push((context.tools ?? []).map((tool) => tool.name).sort());
+					providerSystemPrompts.push(getCurrentSystemPrompt(context.messages));
+					providerToolNames.push(
+						getCurrentTools(context.messages)
+							.map((tool) => tool.name)
+							.sort(),
+					);
 					return fauxAssistantMessage(fauxToolCall("switch_tools", {}), { stopReason: "toolUse" });
 				},
 				(context) => {
-					providerSystemPrompts.push(context.systemPrompt ?? "");
-					providerToolNames.push((context.tools ?? []).map((tool) => tool.name).sort());
+					providerSystemPrompts.push(getCurrentSystemPrompt(context.messages));
+					providerToolNames.push(
+						getCurrentTools(context.messages)
+							.map((tool) => tool.name)
+							.sort(),
+					);
 					return fauxAssistantMessage("done");
 				},
 			]);

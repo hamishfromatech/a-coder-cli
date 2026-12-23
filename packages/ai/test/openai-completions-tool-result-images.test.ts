@@ -3,12 +3,13 @@ import { convertMessages } from "../src/api/openai-completions.ts";
 import { getModel } from "../src/compat.ts";
 import type {
 	AssistantMessage,
-	Context,
 	Model,
 	OpenAICompletionsCompat,
 	ToolResultMessage,
+	TranscriptContext,
 	Usage,
 } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 const emptyUsage: Usage = {
 	input: 0,
@@ -36,6 +37,8 @@ const compat: Omit<
 	requiresToolResultName: false,
 	requiresAssistantAfterToolResult: false,
 	requiresToolsWithToolHistory: false,
+	supportsMidConvoSystemMessages: false,
+	supportsMidConvoToolAdditions: false,
 	requiresThinkingAsText: false,
 	requiresReasoningContentOnAssistantMessages: false,
 	thinkingFormat: "openai",
@@ -103,14 +106,14 @@ describe("openai-completions convertMessages", () => {
 			timestamp: now,
 		};
 
-		const context: Context = {
+		const context: TranscriptContext = normalizeContext({
 			messages: [
 				{ role: "user", content: "Read the images", timestamp: now - 2 },
 				assistantMessage,
 				buildToolResult("tool-1", now + 1),
 				buildToolResult("tool-2", now + 2),
 			],
-		};
+		});
 
 		const messages = convertMessages(model, context, compat);
 		const roles = messages.map((message) => message.role);
@@ -146,13 +149,13 @@ describe("openai-completions convertMessages", () => {
 			timestamp: now,
 		};
 
-		const context: Context = {
+		const context: TranscriptContext = normalizeContext({
 			messages: [
 				{ role: "user", content: "Run the command", timestamp: now - 1 },
 				assistantMessage,
 				buildEmptyToolResult("tool-1", now + 1),
 			],
-		};
+		});
 
 		const messages = convertMessages(model, context, compat);
 		const toolMessage = messages.find((m) => m.role === "tool") as { role: "tool"; content: string } | undefined;

@@ -19,6 +19,7 @@ import {
 	resetApiProviders,
 	type SimpleStreamOptions,
 	streamSimple,
+	type TranscriptContext,
 } from "@earendil-works/pi-ai/compat";
 import { registerOAuthProvider, resetOAuthProviders } from "@earendil-works/pi-ai/oauth";
 import { fetchAmaaraModels } from "@earendil-works/pi-ai/providers/amaara";
@@ -1905,7 +1906,11 @@ export interface ProviderConfigInput {
 	baseUrl?: string;
 	apiKey?: string;
 	api?: Api;
-	streamSimple?: (model: Model<Api>, context: Context, options?: SimpleStreamOptions) => AssistantMessageEventStream;
+	streamSimple?: (
+		model: Model<Api>,
+		context: TranscriptContext,
+		options?: SimpleStreamOptions,
+	) => AssistantMessageEventStream;
 	headers?: Record<string, string>;
 	authHeader?: boolean;
 	samplingParams?: Record<string, unknown>;

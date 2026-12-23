@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { stream as streamOpenAICompletions } from "../src/api/openai-completions.ts";
-import type { Context, Model, TextContent } from "../src/types.ts";
+import type { Model, TextContent, TranscriptContext } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 // Inception's diffusion models stream intermediate denoising steps: every
 // chunk carries the full text so far, so the provider must emit a rewrite
@@ -23,9 +24,9 @@ const model: Model<"openai-completions"> = {
 	compat: { supportsDiffusion: true },
 };
 
-const context: Context = {
+const context: TranscriptContext = normalizeContext({
 	messages: [{ role: "user", content: "What is two plus two?", timestamp: 0 }],
-};
+});
 
 const chatChunk = (content: string | null, finishReason: string | null = null) =>
 	`data: ${JSON.stringify({

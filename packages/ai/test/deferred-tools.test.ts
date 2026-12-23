@@ -2,8 +2,18 @@ import { Type } from "typebox";
 import { describe, expect, it } from "vitest";
 import { convertMessages } from "../src/api/openai-completions.ts";
 import { getModel, streamSimple } from "../src/compat.ts";
-import type { Api, AssistantMessage, Context, Model, Tool, ToolResultMessage, UserMessage } from "../src/types.ts";
+import type {
+	Api,
+	AssistantMessage,
+	Context,
+	Model,
+	Tool,
+	ToolResultMessage,
+	TranscriptContext,
+	UserMessage,
+} from "../src/types.ts";
 import { estimateContextTokens } from "../src/utils/estimate.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 interface AnthropicToolPayload {
 	name: string;
@@ -293,10 +303,10 @@ describe("deferred tools", () => {
 	});
 
 	it("deduplicates active tools after OAuth canonicalization", async () => {
-		const context: Context = {
+		const context: TranscriptContext = normalizeContext({
 			messages: [makeUserMessage(1)],
 			tools: [makeTool("read"), { ...makeTool("Read"), description: "Canonical definition" }],
-		};
+		});
 		const payload = await capturePayload<AnthropicPayload>(
 			getModel("anthropic", "claude-opus-4-6"),
 			context,
@@ -361,7 +371,7 @@ describe("deferred tools", () => {
 			toolCallId: "call_2",
 		});
 
-		const messages = convertMessages(makeKimiModel("kimi"), context, {
+		const messages = convertMessages(makeKimiModel("kimi"), normalizeContext(context), {
 			supportsStore: false,
 			supportsDeveloperRole: false,
 			supportsReasoningEffort: false,
@@ -371,6 +381,8 @@ describe("deferred tools", () => {
 			requiresToolResultName: false,
 			requiresAssistantAfterToolResult: false,
 			requiresToolsWithToolHistory: false,
+			supportsMidConvoSystemMessages: false,
+			supportsMidConvoToolAdditions: false,
 			requiresThinkingAsText: false,
 			requiresReasoningContentOnAssistantMessages: false,
 			thinkingFormat: "openai",

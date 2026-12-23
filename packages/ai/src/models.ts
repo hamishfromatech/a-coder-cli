@@ -46,6 +46,7 @@ import type {
 	ProviderRequestOptions,
 	ProviderStreams,
 	SimpleStreamOptions,
+	TranscriptContext,
 	Usage,
 } from "./types.ts";
 import { operationSignal, raceWithAbortSignal } from "./utils/abort.ts";
@@ -57,7 +58,7 @@ import {
 	imageErrorResult,
 	isModelType,
 } from "./utils/model-operations.ts";
-import { toRequestContext } from "./utils/transcript.ts";
+import { normalizeContext } from "./utils/transcript.ts";
 
 export { ModelsError, type ModelsErrorCode } from "./auth/resolve.ts";
 
@@ -207,11 +208,15 @@ export interface Provider<TApi extends Api = Api> {
 
 	stream<T extends TApi>(
 		model: Model<T>,
-		context: Context,
+		context: TranscriptContext,
 		options?: ApiStreamOptions<T>,
 	): AssistantMessageEventStream;
 
-	streamSimple(model: Model<TApi>, context: Context, options?: SimpleStreamOptions): AssistantMessageEventStream;
+	streamSimple(
+		model: Model<TApi>,
+		context: TranscriptContext,
+		options?: SimpleStreamOptions,
+	): AssistantMessageEventStream;
 	fetchDeferred?(
 		model: Model<TApi>,
 		handle: DeferredHandle,
@@ -880,7 +885,7 @@ class ModelsImpl implements MutableModels {
 			);
 			return provider.stream(
 				requestModel as Model<TApi>,
-				toRequestContext(context),
+				normalizeContext(context),
 				requestOptions as ApiStreamOptions<TApi>,
 			);
 		});
@@ -898,7 +903,7 @@ class ModelsImpl implements MutableModels {
 		return lazyStream(model, async () => {
 			const provider = this.requireProvider(model);
 			const { requestModel, requestOptions } = await this.applyAuth(model, options);
-			return provider.streamSimple(requestModel, toRequestContext(context), requestOptions as SimpleStreamOptions);
+			return provider.streamSimple(requestModel, normalizeContext(context), requestOptions as SimpleStreamOptions);
 		});
 	}
 

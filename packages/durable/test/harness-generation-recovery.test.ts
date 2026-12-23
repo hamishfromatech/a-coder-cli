@@ -112,10 +112,8 @@ describe("generation recovery", () => {
 		});
 		opened.harness.resume();
 		expect((await (await opened.harness.submission(id, context))!.wait(context)).status).toBe("done");
-		// Fork divergence: our pi-ai Models normalize system messages into
-		// `Context.systemPrompt` before dispatch, so providers see only the
-		// request messages here (upstream passes system entries inline).
-		expect(sent).toEqual([["user"]]);
+		// Providers see the transcript form: system entries travel inline as messages.
+		expect(sent).toEqual([["system", "user"]]);
 		expect(timeouts).toEqual([1234]);
 		expect((await allEntries(opened.root)).map((entry) => entry.kind)).toEqual([
 			"pi.user",

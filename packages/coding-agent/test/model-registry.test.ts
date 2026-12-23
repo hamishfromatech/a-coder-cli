@@ -8,7 +8,7 @@ import type {
 	Model,
 	OpenAICompletionsCompat,
 } from "@earendil-works/pi-ai/compat";
-import { getApiProvider } from "@earendil-works/pi-ai/compat";
+import { getApiProvider, normalizeContext } from "@earendil-works/pi-ai/compat";
 import { getOAuthProvider } from "@earendil-works/pi-ai/oauth";
 import { createLlamaCppModel } from "@earendil-works/pi-ai/providers/llama-cpp";
 import { createLMStudioModel } from "@earendil-works/pi-ai/providers/lm-studio";
@@ -1141,7 +1141,7 @@ describe("ModelRegistry", () => {
 
 			let threwCustomOverride = false;
 			try {
-				getApiProvider("openai-completions")?.streamSimple(openAiModel, emptyContext);
+				getApiProvider("openai-completions")?.streamSimple(openAiModel, normalizeContext(emptyContext));
 			} catch (error) {
 				threwCustomOverride = error instanceof Error && error.message === "custom streamSimple override";
 			}
@@ -1151,7 +1151,7 @@ describe("ModelRegistry", () => {
 
 			let threwCustomOverrideAfterUnregister = false;
 			try {
-				getApiProvider("openai-completions")?.streamSimple(openAiModel, emptyContext);
+				getApiProvider("openai-completions")?.streamSimple(openAiModel, normalizeContext(emptyContext));
 			} catch (error) {
 				threwCustomOverrideAfterUnregister =
 					error instanceof Error && error.message === "custom streamSimple override";

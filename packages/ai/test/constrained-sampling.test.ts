@@ -9,6 +9,7 @@ import {
 } from "../src/api/openai-responses-shared.ts";
 import type { AssistantMessage, Context, Model, Tool, ToolCall } from "../src/types.ts";
 import { AssistantMessageEventStream } from "../src/utils/event-stream.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 function makeModel(): Model<"openai-responses"> {
 	return {
@@ -146,14 +147,14 @@ describe("constrained tool sampling", () => {
 		for (const invalidArguments of [{}, { payload: 42 }]) {
 			replayedToolCall.arguments = invalidArguments;
 			expect(() =>
-				convertResponsesMessages(makeModel(), context, new Set(["openai"]), {
+				convertResponsesMessages(makeModel(), normalizeContext(context), new Set(["openai"]), {
 					grammarToolInputProperties: new Map([["sample_tool", "payload"]]),
 				}),
 			).toThrow('Grammar tool call "sample_tool" requires argument "payload" to be a string');
 		}
 
 		replayedToolCall.arguments = { payload: "abc" };
-		const messages = convertResponsesMessages(makeModel(), context, new Set(["openai"]), {
+		const messages = convertResponsesMessages(makeModel(), normalizeContext(context), new Set(["openai"]), {
 			grammarToolInputProperties: new Map([["sample_tool", "payload"]]),
 		});
 

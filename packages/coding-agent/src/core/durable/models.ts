@@ -40,7 +40,7 @@ import {
 	createAssistantMessageEventStream,
 	imageErrorResult,
 	isModelType,
-	toRequestContext,
+	normalizeContext,
 } from "@earendil-works/pi-ai";
 import { failedAssistantStream, type ModelRegistry } from "../model-registry.ts";
 
@@ -163,7 +163,7 @@ class RegistryModels implements Models {
 	): AssistantMessageEventStream {
 		return pipeStream(
 			model,
-			this.registry.stream(model, toRequestContext(context), options as ModelsSimpleStreamOptions),
+			this.registry.stream(model, normalizeContext(context), options as ModelsSimpleStreamOptions),
 		);
 	}
 
@@ -173,14 +173,14 @@ class RegistryModels implements Models {
 		options?: ModelsApiStreamOptions<TApi>,
 	): Promise<AssistantMessage> {
 		return (
-			await this.registry.stream(model, toRequestContext(context), options as ModelsSimpleStreamOptions)
+			await this.registry.stream(model, normalizeContext(context), options as ModelsSimpleStreamOptions)
 		).result();
 	}
 
 	streamSimple(model: Model<Api>, context: Context, options?: ModelsSimpleStreamOptions): AssistantMessageEventStream {
 		return pipeStream(
 			model,
-			this.registry.streamSimple(model, toRequestContext(context), options as ModelsSimpleStreamOptions),
+			this.registry.streamSimple(model, normalizeContext(context), options as ModelsSimpleStreamOptions),
 		);
 	}
 
@@ -189,7 +189,7 @@ class RegistryModels implements Models {
 		context: Context,
 		options?: ModelsSimpleStreamOptions,
 	): Promise<AssistantMessage> {
-		return (await this.registry.streamSimple(model, toRequestContext(context), options)).result();
+		return (await this.registry.streamSimple(model, normalizeContext(context), options)).result();
 	}
 
 	streamDeferred(

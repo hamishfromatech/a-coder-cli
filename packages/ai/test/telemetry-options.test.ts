@@ -14,6 +14,7 @@ import type {
 	ProviderRequestOptions,
 } from "../src/types.ts";
 import { AssistantMessageEventStream } from "../src/utils/event-stream.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 const telemetryContext: TelemetryContext = NOOP_TELEMETRY_CONTEXT;
 const context: Context = { messages: [] };
@@ -110,8 +111,8 @@ describe("ProviderRequestOptions.telemetryContext", () => {
 			},
 		});
 
-		await provider.stream(model, context, { telemetryContext }).result();
-		await provider.streamSimple(model, context, { telemetryContext }).result();
+		await provider.stream(model, normalizeContext(context), { telemetryContext }).result();
+		await provider.streamSimple(model, normalizeContext(context), { telemetryContext }).result();
 		await provider.fetchDeferred!(model, handle, { telemetryContext }).result();
 		await provider.cancelDeferred!(model, handle, { telemetryContext });
 

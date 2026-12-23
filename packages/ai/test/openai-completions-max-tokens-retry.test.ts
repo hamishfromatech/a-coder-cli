@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { streamSimple as streamOpenAICompletions } from "../src/api/openai-completions.ts";
-import type { Context, Model } from "../src/types.ts";
+import type { Model, TranscriptContext } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 type FakeError = Error & { status: number; error: { message: string; type: string } };
 
@@ -61,11 +62,11 @@ const model: Model<"openai-completions"> = {
 	maxTokens: 131072,
 };
 
-const context: Context = {
+const context: TranscriptContext = normalizeContext({
 	systemPrompt: "",
 	messages: [{ role: "user", content: [{ type: "text", text: "hi" }], timestamp: 0 }],
 	tools: [],
-};
+});
 
 const maxTokensError: FakeError = Object.assign(new Error("400 max_tokens exceeds model's maximum output tokens"), {
 	status: 400,
