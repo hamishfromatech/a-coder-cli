@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- `packagedDaemon` also looks for `bin/pi-env-<platform>-<arch>/` next to the running executable, so a compiled engine (desktop app) finds its bundled pi-env daemon.
+
+
 ### Added
 
 - Vendored from upstream Pi v1.11.0 (`packages/env`): remote execution environments for Durable. `RemoteExecutionEnv` plus `connectSsh`/`sshConnection`/`scanHostKey`/`acceptHostKey` run an agent's tools on another machine over SSH with the `pi-env` daemon deployed and SHA-256 verified on first use; `LocalExecutionEnv`/`DaemonCommandsExecutionEnv` run commands locally through the daemon (process-tree cleanup, kept terminals), `openTerminal`/`listTerminals`/`attachTerminal` provide PTY and kept terminals, and `pi-env http` (`connectionFetch`/`openHttp`) makes HTTP requests from the remote machine. The Rust daemon is built by `npm run build:daemon` (cargo) into `daemon/target/`; `bin/` and `daemon/target/` are gitignored. Package version stays in lockstep with this fork (0.80.234).

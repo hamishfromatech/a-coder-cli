@@ -468,10 +468,27 @@ export async function detectPlatform(target: SshTarget, signal?: AbortSignal): P
 	throw new Error(`Unsupported remote system: ${system}`);
 }
 
+/**
+ * Roots that may carry the shipped `bin/pi-env-<platform>-<arch>/` daemons: the package itself, and the
+ * directory of the running executable. A compiled engine (the desktop app's bundled CLI) has no package
+ * directory, so its daemons are staged next to the executable.
+ */
+function daemonRoots(): string[] {
+	const roots = [packageRoot];
+	const exeDir = dirname(process.execPath);
+	if (exeDir !== packageRoot) roots.push(exeDir);
+	return roots;
+}
+
 /** The daemon binary this package ships for a remote system. */
 export function packagedDaemon(remote: Pick<RemotePlatform, "platform" | "arch">): string {
 	const name = `pi-env-${remote.platform}-${remote.arch}`;
-	return join(packageRoot, "bin", name, remote.platform === "windows" ? "pi-env.exe" : "pi-env");
+	const relative = join("bin", name, remote.platform === "windows" ? "pi-env.exe" : "pi-env");
+	for (const root of daemonRoots()) {
+		const candidate = join(root, relative);
+		if (existsSync(candidate)) return candidate;
+	}
+	return join(packageRoot, relative);
 }
 
 /**
