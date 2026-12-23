@@ -31,13 +31,21 @@ import type {
 	ThinkingLevel,
 } from "@earendil-works/pi-agent-core";
 import { Agent, runToolCall } from "@earendil-works/pi-agent-core";
-import type { AssistantMessage, ImageContent, Message, Model, TextContent } from "@earendil-works/pi-ai/compat";
+import type {
+	AssistantMessage,
+	ImageContent,
+	Message,
+	Model,
+	SystemMessage,
+	TextContent,
+} from "@earendil-works/pi-ai/compat";
 import {
 	builtinDecisionsModels,
 	clampThinkingLevel,
 	cleanupSessionResources,
 	type DecisionsModel,
 	type DecisionsModels,
+	getCurrentSystemMessage,
 	getSupportedThinkingLevels,
 	isCodexWebSocketConnectionLimitError,
 	isContextOverflow,
@@ -215,8 +223,10 @@ import {
 } from "./subagents/task-output.ts";
 import {
 	type AgentSurface,
-	type BuildSystemPromptOptions,
 	buildSystemPrompt,
+	buildSystemPromptSections,
+	diffSystemPromptSections,
+	type NormalizedBuildSystemPromptOptions,
 	normalizeBuildSystemPromptOptions,
 } from "./system-prompt.ts";
 import { drainUnreadMessages, formatMailboxAttachment } from "./teams/mailbox.ts";
@@ -1197,8 +1207,11 @@ export class AgentSession {
 
 	// Base system prompt (without extension appends) - used to apply fresh appends each turn
 	private _baseSystemPrompt = "";
-	private _baseSystemPromptOptions!: BuildSystemPromptOptions;
+	private _baseSystemPromptOptions!: NormalizedBuildSystemPromptOptions;
 	private _systemPromptOverride?: string;
+	/** The prompt options and forced prompt of the run in progress, if any. */
+	private _runSystemPromptOptions: NormalizedBuildSystemPromptOptions | undefined;
+	private _forcedSystemPrompt: string | undefined;
 	/** Session-scoped system-prompt addendum (runtime only, not persisted):
 	 *  composed after the extension override / base prompt on every turn while
 	 *  set (voice-call conversation style). */
@@ -1213,18 +1226,23 @@ export class AgentSession {
 		this._applySystemPromptWithAddendum();
 	}
 
-	/** Compose override/base with the addendum into the live agent state. */
+	/**
+	 * Re-render the prompt options with the current addendum. The next run's prompt section diff
+	 * carries the change; nothing is sent mid-run.
+	 */
 	private _applySystemPromptWithAddendum(): void {
-		this.agent.state.systemPrompt = this._composeSystemPromptWithAddendum();
-	}
-
-	private _composeSystemPromptWithAddendum(): string {
-		const base = this._systemPromptOverride ?? this._baseSystemPrompt;
-		return this._systemPromptAddendum ? `${base}\n\n${this._systemPromptAddendum}` : base;
+		this._baseSystemPrompt = this._rebuildSystemPrompt(this.getActiveToolNames());
 	}
 
 	constructor(config: AgentSessionConfig) {
 		this.agent = config.agent;
+		// The session's prompt lives in the transcript's system prompt sections; clear a plain initial
+		// prompt (for example an Agent constructed with initialState.systemPrompt) so it is not sent
+		// in front of the sections the first prompt patch carries.
+		const firstMessage = this.agent.state.messages[0];
+		if (firstMessage?.role === "system" && firstMessage.sections === undefined && firstMessage.content) {
+			this.agent.state.messages = [{ ...firstMessage, content: "" }, ...this.agent.state.messages.slice(1)];
+		}
 		this.sessionManager = config.sessionManager;
 		this.settingsManager = config.settingsManager;
 		this._scopedModels = config.scopedModels ?? [];
@@ -1730,6 +1748,48 @@ export class AgentSession {
 		this.agent.beforeToolCall = async (context) => await this._beforeToolCallHook(context);
 		this.agent.afterToolCall = async (context) => await this._afterToolCallHook(context);
 		this.agent.missingToolError = (toolCall: AgentToolCall) => this._directCallError(toolCall.name);
+		this._installAgentForcedPromptProjection();
+	}
+
+	/**
+	 * Apply a prompt and tool loadout for the next request. Sets the executable tools and returns a
+	 * system message patching the prompt sections the model currently has (replayed from `messages`),
+	 * or undefined when the prompt is unchanged. Tool changes are declared by the agent loop.
+	 */
+	private _preparePromptAndToolLoadout(
+		options: NormalizedBuildSystemPromptOptions,
+		messages: AgentMessage[],
+	): SystemMessage | undefined {
+		this._applyToolLoadout(options.selectedTools ?? this.getActiveToolNames());
+		options.selectedTools = [...this._activeToolNames];
+		// The tool list and rules must match the declarations the request carries.
+		options.hiddenTools = [...this._hiddenDeclarations];
+		const sections = diffSystemPromptSections(
+			getCurrentSystemMessage(messages)?.sections ?? {},
+			buildSystemPromptSections(options),
+		);
+		return sections ? { role: "system", content: "", sections, timestamp: Date.now() } : undefined;
+	}
+
+	/**
+	 * Send a forced prompt (a `before_agent_start` override) as the provider's leading system prompt
+	 * without recording it: the transcript keeps its sections, and the request is projected instead.
+	 */
+	private _installAgentForcedPromptProjection(): void {
+		const previousTransformContext = this.agent.transformContext;
+		this.agent.transformContext = async (messages, signal) => {
+			const transformed = previousTransformContext ? await previousTransformContext(messages, signal) : messages;
+			const forced = this._forcedSystemPrompt;
+			if (forced === undefined) return transformed;
+			const current = getCurrentSystemMessage(transformed);
+			const head: SystemMessage = {
+				role: "system",
+				content: forced,
+				...(current?.toolsAdded ? { toolsAdded: current.toolsAdded } : {}),
+				timestamp: current?.timestamp ?? Date.now(),
+			};
+			return [head, ...transformed.filter((message) => message.role !== "system")];
+		};
 	}
 
 	/**
@@ -2215,11 +2275,13 @@ export class AgentSession {
 					event.message.details,
 				);
 			} else if (
+				event.message.role === "system" ||
 				event.message.role === "user" ||
 				event.message.role === "assistant" ||
 				event.message.role === "toolResult"
 			) {
-				// Regular LLM message - persist as SessionMessageEntry
+				// Regular LLM message - persist as SessionMessageEntry (system messages carry the prompt
+				// sections and tool declarations the transcript replays)
 				this.sessionManager.appendMessage(event.message);
 			}
 			// Other message types (bashExecution, compactionSummary, branchSummary) are persisted elsewhere
@@ -2507,7 +2569,11 @@ export class AgentSession {
 
 	/** Current effective system prompt (includes any per-turn extension modifications) */
 	get systemPrompt(): string {
-		return this.agent.state.systemPrompt;
+		const options = this._runSystemPromptOptions ?? this._baseSystemPromptOptions;
+		return buildSystemPrompt({
+			...options,
+			...(this._forcedSystemPrompt !== undefined ? { forceSystemPrompt: this._forcedSystemPrompt } : {}),
+		});
 	}
 
 	/** Current working directory the session is rooted in. */
@@ -2518,7 +2584,6 @@ export class AgentSession {
 	/** Rebuild the base system prompt from the current resources, tools, and output style. */
 	rebuildSystemPrompt(): void {
 		this._baseSystemPrompt = this._rebuildSystemPrompt(this.getActiveToolNames());
-		this.agent.state.systemPrompt = this._baseSystemPrompt;
 	}
 
 	/** Active agent mode name. */
@@ -2733,7 +2798,6 @@ export class AgentSession {
 		// Rebuild base system prompt with new tool set (hidden declarations stay listed to build the prompt
 		// options; `buildSystemPrompt` leaves them out of the prompt text).
 		this._baseSystemPrompt = this._rebuildSystemPrompt([...this._activeToolNames]);
-		this.agent.state.systemPrompt = this._systemPromptOverride ?? this._baseSystemPrompt;
 	}
 
 	/** Whether compaction or branch summarization is currently running */
@@ -3136,7 +3200,6 @@ export class AgentSession {
 		}
 		if (activated.length > 0) {
 			this._baseSystemPrompt = this._rebuildSystemPrompt(this.getActiveToolNames());
-			this.agent.state.systemPrompt = this._systemPromptOverride ?? this._baseSystemPrompt;
 		}
 		return activated;
 	}
@@ -3171,6 +3234,7 @@ export class AgentSession {
 			...loaderAppendSystemPrompt,
 			...(stylePrompt ? [stylePrompt] : []),
 			...(modePrompt ? [modePrompt] : []),
+			...(this._systemPromptAddendum ? [this._systemPromptAddendum] : []),
 		];
 		const appendSystemPrompt = appendParts.length > 0 ? appendParts.join("\n\n") : undefined;
 		const loadedSkills = this._resourceLoader.getSkills().skills;
@@ -3252,6 +3316,8 @@ export class AgentSession {
 			}
 		} finally {
 			this._systemPromptOverride = undefined;
+			this._forcedSystemPrompt = undefined;
+			this._runSystemPromptOptions = undefined;
 			this._flushPendingBashMessages();
 			this._flushPendingCustomMessages();
 		}
@@ -3492,23 +3558,19 @@ export class AgentSession {
 				}
 			}
 			// Handlers may have edited event.systemPromptOptions (tools and prompt sections): re-apply the
-			// loadout (exposure, prepareLoadout hooks) and rebuild the prompt from the edited options.
+			// loadout (exposure, prepareLoadout hooks) and diff the prompt sections against the transcript.
 			this._promptSections = { ...(this._baseSystemPromptOptions.sections ?? {}) };
-			const selectedTools = this._baseSystemPromptOptions.selectedTools ?? this.getActiveToolNames();
-			this._applyToolLoadout(selectedTools);
-			this._baseSystemPromptOptions.hiddenTools = [...this._hiddenDeclarations];
-			this._baseSystemPrompt = buildSystemPrompt(this._baseSystemPromptOptions);
-			// Apply extension-modified system prompt, or reset to base
-			if (result?.systemPrompt !== undefined) {
-				this._systemPromptOverride = result.systemPrompt;
-				this.agent.state.systemPrompt = result.systemPrompt;
-			} else {
-				// Ensure we're using the base prompt (in case previous turn had modifications)
-				this._systemPromptOverride = undefined;
-				this.agent.state.systemPrompt = this._baseSystemPrompt;
+			const promptOptions = this._baseSystemPromptOptions;
+			this._runSystemPromptOptions = promptOptions;
+			this._systemPromptOverride = result?.systemPrompt;
+			this._forcedSystemPrompt = result?.systemPrompt;
+			promptOptions.forceSystemPrompt = result?.systemPrompt;
+			const promptUpdate = this._preparePromptAndToolLoadout(promptOptions, this.agent.state.messages);
+			if (promptUpdate) {
+				messages.unshift(promptUpdate);
 			}
-			// The voice-call addendum composes on top of override/base for the run.
-			this._applySystemPromptWithAddendum();
+			// Render the base prompt for extension views (ctx.getSystemPrompt(), before_agent_start).
+			this._baseSystemPrompt = buildSystemPrompt(promptOptions);
 		} catch (error) {
 			preflightResult?.(false);
 			throw error;
@@ -4879,7 +4941,6 @@ export class AgentSession {
 
 		this._resourceLoader.extendResources(extensionPaths);
 		this._baseSystemPrompt = this._rebuildSystemPrompt(this.getActiveToolNames());
-		this.agent.state.systemPrompt = this._baseSystemPrompt;
 	}
 
 	private buildExtensionResourcePaths(entries: Array<{ path: string; extensionPath: string }>): Array<{

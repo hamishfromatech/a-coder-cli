@@ -466,7 +466,16 @@ export function buildContextEntries(
 		return path;
 	}
 
-	const contextEntries: SessionEntry[] = [compaction];
+	const contextEntries: SessionEntry[] = [];
+	// System messages carry the prompt sections and tool declarations the transcript replays; keep
+	// those from before the kept region so the prompt survives compaction.
+	const firstKeptIdx = path.findIndex((entry) => entry.id === compaction.firstKeptEntryId);
+	const beforeKept = firstKeptIdx >= 0 && firstKeptIdx < compactionIdx ? firstKeptIdx : compactionIdx;
+	for (let i = 0; i < beforeKept; i++) {
+		const entry = path[i];
+		if (entry.type === "message" && entry.message.role === "system") contextEntries.push(entry);
+	}
+	contextEntries.push(compaction);
 	let foundFirstKept = false;
 	for (let i = 0; i < compactionIdx; i++) {
 		const entry = path[i];

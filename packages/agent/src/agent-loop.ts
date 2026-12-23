@@ -10,7 +10,6 @@ import {
 	getCurrentSystemPrompt,
 	getCurrentTools,
 	getToolStateChanges,
-	type Message,
 	normalizeContext,
 	type SystemMessage,
 	streamSimple,
@@ -402,7 +401,7 @@ function declareToolChanges(context: AgentContext, pendingMessages: AgentMessage
 const NO_CHANGES: ToolStateChanges = { toolsAdded: [], toolsRemoved: [] };
 
 /** Replace the leading system message's prompt (legacy `AgentContext.systemPrompt`), keeping its tool declarations. */
-function withLeadingPrompt(messages: Message[], prompt: string): Message[] {
+function withLeadingPromptMessage(messages: AgentMessage[], prompt: string): AgentMessage[] {
 	const [first, ...rest] = messages;
 	if (first?.role === "system") {
 		const { sections: _sections, ...system } = first;
@@ -432,8 +431,17 @@ async function streamAssistantResponse(
 	emit: AgentEventSink,
 	streamFn?: StreamFn,
 ): Promise<AssistantMessage> {
-	// Apply context transform if configured (AgentMessage[] → AgentMessage[])
+	// Compatibility for callers that still hand a system prompt on the context (plain agent loop
+	// callers and prepareNextTurn snapshots): it replaces the transcript's prompt for this request,
+	// before context transforms (such as a forced prompt) run. Agents whose `state.systemPrompt` is
+	// replayed from the transcript pass the same prompt, so nothing is overridden.
 	let messages = context.messages;
+	const contextPrompt = context.systemPrompt?.trim() ? context.systemPrompt : undefined;
+	if (contextPrompt !== undefined && contextPrompt !== getCurrentSystemPrompt(messages)) {
+		messages = withLeadingPromptMessage(messages, contextPrompt);
+	}
+
+	// Apply context transform if configured (AgentMessage[] → AgentMessage[])
 	if (config.transformContext) {
 		messages = await config.transformContext(messages, signal);
 	}
@@ -443,14 +451,7 @@ async function streamAssistantResponse(
 
 	// Build LLM context from the transcript: the leading system message carries the prompt and
 	// tool declarations, later system messages carry prompt sections and tool loadout changes.
-	const transcript: Context = normalizeContext({ messages: llmMessages });
-	// Compatibility for callers that still hand a system prompt on the context (plain agent loop
-	// callers and prepareNextTurn snapshots): it replaces the replayed prompt for this request.
-	const contextPrompt = context.systemPrompt?.trim() ? context.systemPrompt : undefined;
-	const llmContext: Context =
-		contextPrompt !== undefined && contextPrompt !== getCurrentSystemPrompt(transcript.messages)
-			? { messages: withLeadingPrompt(transcript.messages as Message[], contextPrompt) }
-			: transcript;
+	const llmContext: Context = normalizeContext({ messages: llmMessages });
 
 	const streamFunction = streamFn || streamSimple;
 

@@ -89,11 +89,11 @@ describe("#8537 custom messages injected during tool execution", () => {
 			.getBranch()
 			.flatMap((entry) =>
 				entry.type === "message" ? [entry.message.role] : entry.type === "custom_message" ? ["custom"] : [],
-			);
+			)
+			.filter((role) => role !== "system");
 		expect(entryKinds).toEqual(["user", "assistant", "toolResult", "custom", "assistant"]);
 
 		// message events must never describe a message the session tree does not contain yet
-		// (system messages are transcript state, not session entries, so they are reported without an entry)
 		const messageStarts = harness.events
 			.flatMap((event) => (event.type === "message_start" ? [event.message.role] : []))
 			.filter((role) => role !== "system");

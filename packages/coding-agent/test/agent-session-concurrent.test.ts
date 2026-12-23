@@ -461,8 +461,9 @@ describe("AgentSession concurrent prompt guard", () => {
 				snapshots.push(
 					sessionManager
 						.getEntries()
-						.filter((entry) => entry.type === "message")
-						.map((entry) => entry.message.role),
+						.flatMap((entry) =>
+							entry.type === "message" && entry.message.role !== "system" ? [entry.message.role] : [],
+						),
 				);
 				return undefined;
 			},
@@ -616,12 +617,9 @@ describe("AgentSession concurrent prompt guard", () => {
 		await session.agent.waitForIdle();
 		await new Promise((resolve) => setTimeout(resolve, 100));
 
-		const messageEntries = sessionManager.getEntries().filter((entry) => entry.type === "message");
-		expect(messageEntries.map((entry) => entry.message.role)).toEqual([
-			"user",
-			"assistant",
-			"toolResult",
-			"assistant",
-		]);
+		const messageEntries = sessionManager
+			.getEntries()
+			.flatMap((entry) => (entry.type === "message" && entry.message.role !== "system" ? [entry.message] : []));
+		expect(messageEntries.map((entry) => entry.role)).toEqual(["user", "assistant", "toolResult", "assistant"]);
 	});
 });

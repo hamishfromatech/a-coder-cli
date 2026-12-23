@@ -477,8 +477,9 @@ export class Agent {
 	}
 
 	private createContextSnapshot(): AgentContext {
+		// The prompt lives in the transcript's system messages (replayed from `messages`); `systemPrompt`
+		// is the read-only view of it, not a separate context input.
 		return {
-			systemPrompt: this._state.systemPrompt,
 			messages: this._state.messages.slice(),
 			tools: this._state.tools.slice(),
 		};
