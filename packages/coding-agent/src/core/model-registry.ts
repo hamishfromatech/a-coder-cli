@@ -440,6 +440,24 @@ export class ModelRegistry {
 	private modelRuntime: ModelRuntime | undefined;
 	/** Pending runtime refresh triggered by registry reloads. */
 	private modelRuntimeRefresh: Promise<void> = Promise.resolve();
+	/** Providers whose dynamic catalogs are fetched at refresh time (local servers, live model lists). */
+	private static readonly DYNAMIC_MODEL_PROVIDERS = [
+		"ollama-cloud",
+		"amaara",
+		"openadapter",
+		"openrouter",
+		"inception",
+		"lm-studio",
+		"llama-cpp",
+		"unsloth",
+		"vllm",
+		"sglang",
+		"ollama",
+	] as const;
+	/** Last runtime dynamic refresh outcome, mirroring the per-provider fetch caches of the built-in path. */
+	private runtimeDynamicRefresh: { at: number; ok: boolean } | undefined;
+	private static readonly RUNTIME_DYNAMIC_REFRESH_MS = 2 * 60 * 1000;
+	private static readonly RUNTIME_DYNAMIC_FAILURE_RETRY_MS = 15 * 1000;
 	private loadError: string | undefined = undefined;
 	readonly authStorage: AuthStorage;
 	private modelsJsonPath: string | undefined;
@@ -936,6 +954,8 @@ export class ModelRegistry {
 	 * @returns An error message if a forced refresh failed, otherwise undefined.
 	 */
 	async refreshDynamicModels(force = false): Promise<string | undefined> {
+		const runtime = this.modelRuntime;
+		if (runtime) return await this.refreshDynamicModelsFromRuntime(runtime, force);
 		// Providers are independent. Run them together so one slow endpoint does
 		// not add to every other provider's latency, and bound each request so a
 		// black-holed host (or an MCP-heavy startup) cannot hang `--list-models`.
@@ -956,6 +976,56 @@ export class ModelRegistry {
 		// Keep the runtime's availability snapshot in step with the refreshed catalog and auth.
 		await this.syncModelRuntime();
 		return errors.length > 0 ? errors.join("; ") : undefined;
+	}
+
+	/**
+	 * Unified dynamic discovery: when a runtime is attached, its providers' `refreshModels`
+	 * (local servers and live `/v1/models` endpoints) are the only fetch path. The registry then
+	 * adopts the runtime's refreshed catalog so its own consumers see the discovered models.
+	 */
+	private async refreshDynamicModelsFromRuntime(runtime: ModelRuntime, force: boolean): Promise<string | undefined> {
+		if (!force && this.runtimeDynamicRefresh) {
+			const window = this.runtimeDynamicRefresh.ok
+				? ModelRegistry.RUNTIME_DYNAMIC_REFRESH_MS
+				: ModelRegistry.RUNTIME_DYNAMIC_FAILURE_RETRY_MS;
+			if (Date.now() - this.runtimeDynamicRefresh.at < window) return undefined;
+		}
+		// Only providers with configured auth are fetched, as on the built-in path: an unconfigured
+		// local server or a keyless provider the user never set up is not probed on startup.
+		const providers = ModelRegistry.DYNAMIC_MODEL_PROVIDERS.filter((providerId) =>
+			this.hasConfiguredAuthForProvider(providerId),
+		);
+		let result: { aborted: boolean; errors: ReadonlyMap<string, Error> };
+		try {
+			// Bound the whole fetch pass like the registry's own per-provider timeout so an
+			// unreachable local server cannot stall startup.
+			result = await runtime.refresh({
+				allowNetwork: providers.length > 0,
+				force,
+				providers,
+				signal: AbortSignal.timeout(ModelRegistry.DYNAMIC_MODEL_REFRESH_TIMEOUT_MS),
+			});
+		} catch (error) {
+			return error instanceof Error ? error.message : String(error);
+		}
+		if (result.aborted) {
+			// The timeout cut the network pass short; rebuild the availability snapshot without network.
+			try {
+				await runtime.refresh({ allowNetwork: false, providers });
+			} catch {
+				// Best effort: the snapshot refreshes on the next pass.
+			}
+		}
+		this.adoptRuntimeCatalog(runtime);
+		const errors = [...result.errors.entries()].map(([providerId, error]) => `${providerId}: ${error.message}`);
+		this.runtimeDynamicRefresh = { at: Date.now(), ok: errors.length === 0 };
+		return errors.length > 0 ? errors.join("; ") : undefined;
+	}
+
+	/** Replace the registry catalog with the runtime's refreshed catalog (built-in + models.json + discovered). */
+	private adoptRuntimeCatalog(runtime: ModelRuntime): void {
+		const models = [...runtime.getModels()];
+		if (models.length > 0) this.models = models;
 	}
 
 	/**

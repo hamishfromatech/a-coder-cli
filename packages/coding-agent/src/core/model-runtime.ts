@@ -233,6 +233,9 @@ export class ModelRuntime implements Models {
 		const builtinModelDataGeneratedAt = builtinProviderCatalog.getBuiltinModelDataGeneratedAt();
 		const providers = [...builtinProviderCatalog.builtinProviders()].map((provider) => {
 			if (provider.id === "radius") return provider;
+			// Providers that ship their own dynamic catalog (local servers and live /v1/models lists)
+			// keep their `refreshModels`: the remote catalog overlay would replace it.
+			if (provider.refreshModels) return provider;
 			// OpenRouter narrows the catalog to the models, limits and prices of the user's key.
 			if (provider.id === "openrouter") {
 				return withPersonalizedCatalog(

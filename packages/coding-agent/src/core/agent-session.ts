@@ -1583,6 +1583,21 @@ export class AgentSession {
 		return runtimeModel ?? this._modelRegistry.find(provider, modelId);
 	}
 
+	/**
+	 * Models whose provider has working credentials. The runtime's availability snapshot answers when
+	 * it is attached; models discovered by registry-only refreshes (e.g. an explicit llama.cpp
+	 * refresh) are appended so neither catalog hides the other.
+	 */
+	private _getAvailableModels(): Model<any>[] {
+		const runtime = this._modelRuntime;
+		if (!runtime) return this._modelRegistry.getAvailable();
+		const available = runtime.getAvailableSnapshot();
+		if (available.length === 0) return this._modelRegistry.getAvailable();
+		const seen = new Set(available.map((model) => `${model.provider}\0${model.id}`));
+		const extra = this._modelRegistry.getAvailable().filter((model) => !seen.has(`${model.provider}\0${model.id}`));
+		return extra.length > 0 ? [...available, ...extra] : [...available];
+	}
+
 	/** Whether the model's provider has working credentials; the runtime snapshot answers when it knows the provider. */
 	private _hasConfiguredAuth(model: Model<any>): boolean {
 		const runtime = this._modelRuntime;
@@ -3807,7 +3822,7 @@ export class AgentSession {
 
 	private async _cycleAvailableModel(direction: "forward" | "backward"): Promise<ModelCycleResult | undefined> {
 		await this._modelRegistry.refreshDynamicModels();
-		const availableModels = this._modelRegistry.getAvailable();
+		const availableModels = this._getAvailableModels();
 		if (availableModels.length <= 1) return undefined;
 
 		const currentModel = this.model;
@@ -3839,8 +3854,7 @@ export class AgentSession {
 		if (refreshModels) {
 			await this.modelRegistry.refreshLlamaCppModels(true).catch(() => {});
 		}
-		const models = this.modelRegistry
-			.getAvailable()
+		const models = this._getAvailableModels()
 			.filter((model) => model.provider === "llama-cpp")
 			.map((model) => ({
 				id: model.id,
@@ -5797,7 +5811,7 @@ export class AgentSession {
 
 		const subModel =
 			params.model ??
-			(def?.model ? this._modelRegistry.getAvailable().find((m) => m.id === def.model) : undefined) ??
+			(def?.model ? this._getAvailableModels().find((m) => m.id === def.model) : undefined) ??
 			this.model;
 		if (!subModel) {
 			return { agentType, finalText: "No model available for sub-agent.", toolUseCount: 0, turnCount: 0, warnings };
@@ -6018,7 +6032,7 @@ export class AgentSession {
 
 		const subModel =
 			params.model ??
-			(def?.model ? this._modelRegistry.getAvailable().find((m) => m.id === def.model) : undefined) ??
+			(def?.model ? this._getAvailableModels().find((m) => m.id === def.model) : undefined) ??
 			this.model;
 		record.model = subModel?.id;
 		record.modelProvider = subModel?.provider;
