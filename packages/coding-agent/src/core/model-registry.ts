@@ -68,7 +68,6 @@ import type {
 	ProviderConfigInput as ModelRuntimeProviderConfigInput,
 } from "./provider-composer.ts";
 import { BUILT_IN_PROVIDER_DISPLAY_NAMES } from "./provider-display-names.ts";
-
 import {
 	clearConfigValueCache,
 	getConfigValueEnvVarNames,
@@ -78,6 +77,7 @@ import {
 	resolveConfigValueUncached,
 	resolveHeadersOrThrow,
 } from "./resolve-config-value.ts";
+import type { VirtualModelDefinition } from "./virtual-models.ts";
 
 // Schema for OpenRouter routing preferences
 const PercentileCutoffsSchema = Type.Object({
@@ -1937,6 +1937,22 @@ export class ModelRegistry {
 			} as unknown as AssistantImages);
 		}
 		return runtime.generateImages(model, context, options);
+	}
+
+	/** Register a virtual model on the model runtime (no-op without a runtime). */
+	registerVirtualModel(definition: VirtualModelDefinition<any>): void {
+		const runtime = this.modelRuntime;
+		if (!runtime) throw new Error("Model runtime is not configured");
+		runtime.registerVirtualModel(definition);
+		this.adoptRuntimeCatalog(runtime);
+	}
+
+	/** Remove a virtual model from the model runtime. */
+	unregisterVirtualModel(provider: string, id: string): void {
+		const runtime = this.modelRuntime;
+		if (!runtime) throw new Error("Model runtime is not configured");
+		runtime.unregisterVirtualModel(provider, id);
+		this.adoptRuntimeCatalog(runtime);
 	}
 
 	setModelRuntime(runtime: ModelRuntime): void {

@@ -58,6 +58,10 @@
 				{
 					"title": "Codemode",
 					"path": "codemode.md"
+				},
+				{
+					"title": "Virtual Models",
+					"path": "virtual-models.md"
 				}
 			]
 		},

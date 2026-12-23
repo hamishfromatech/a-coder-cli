@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Virtual models from extensions.** `pi.registerVirtualModel()`/`pi.unregisterVirtualModel()` register a selectable model whose requests `route(request, ctx)` maps to a physical model and thinking level per request; routing state is kept on the session branch. Registrations are queued while extensions load and applied to the model runtime when the runner binds; `ModelRegistry.registerVirtualModel`/`unregisterVirtualModel` wrap `ModelRuntime`. Documented in `docs/virtual-models.md`.
+
 - **Replaceable built-in extensions.** A built-in extension registering a tool, command or flag that another extension also registers is left out (with a diagnostic) instead of both registering the same name: a third-party extension registering the `codemode` tool replaces the built-in codemode extension.
 
 - **MCP tools in codemode.** First-class MCP tools are registered under a codemode namespace (`mcp__<server>`, with the bare server name as alias) so `api()`/`describeNamespace()`/`ALL_TOOLS` group them per server, and they carry the server's tool `annotations` and `outputSchema`. A result's `structuredContent` is returned to programmatic callers (codemode scripts resolve to it). While a server connects, its namespace is declared with `pi.registerPendingNamespace()`, so the `<codemode>` prompt section lists it as connecting and a script calling one of its tools waits for discovery instead of failing.

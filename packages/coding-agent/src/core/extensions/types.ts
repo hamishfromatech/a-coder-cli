@@ -83,6 +83,7 @@ import type {
 	ReadToolInput,
 	WriteToolInput,
 } from "../tools/index.ts";
+import type { ModelRoute, ModelRouteRequest, VirtualModelDefinition } from "../virtual-models.ts";
 
 export type { ExecOptions, ExecResult } from "../exec.ts";
 export type { BuildSystemPromptOptions } from "../system-prompt.ts";
@@ -1729,6 +1730,16 @@ export interface ExtensionAPI {
 	/** Get a copy of the effective settings (global and project settings merged, with overrides). */
 	getSettings(): Settings;
 
+	/**
+	 * Register a virtual model: a model under any provider id whose requests are routed by `route()`
+	 * (for example to a physical model, with the choice recorded in the session branch). Registering
+	 * the same provider and id again replaces the virtual model.
+	 */
+	registerVirtualModel<TState = unknown>(model: ExtensionVirtualModel<TState>): void;
+
+	/** Remove a virtual model registered with `registerVirtualModel()`. */
+	unregisterVirtualModel(provider: string, id: string): void;
+
 	/** Set the active tools by name. */
 	setActiveTools(toolNames: string[]): void;
 
@@ -1828,6 +1839,12 @@ export interface ExtensionAPI {
 // ============================================================================
 // Provider Registration Types
 // ============================================================================
+
+/** Virtual model registered via pi.registerVirtualModel(). */
+export interface ExtensionVirtualModel<TState = unknown> extends Omit<VirtualModelDefinition<TState>, "route"> {
+	/** Like `VirtualModelDefinition.route`, with an extension context. */
+	route(request: ModelRouteRequest<TState>, ctx: ExtensionContext): ModelRoute<TState> | Promise<ModelRoute<TState>>;
+}
 
 /** Configuration for registering a provider via pi.registerProvider(). */
 export interface ProviderConfig {
@@ -1982,6 +1999,13 @@ export interface ExtensionRuntimeState {
 	flagValues: Map<string, boolean | string>;
 	/** Namespaces declared with `pi.registerPendingNamespace()` that are still pending, by name. */
 	pendingNamespaces: Map<string, PendingNamespace>;
+	/** Virtual model registrations queued during extension loading, processed when the runner binds. */
+	pendingVirtualModelRegistrations: Array<{ definition: VirtualModelDefinition<any>; extensionPath: string }>;
+	/** Create an extension context for the current session. Throws before the runner binds. */
+	createContext: () => ExtensionContext;
+	/** Register or unregister a virtual model; queued before bindCore(), live after. */
+	registerVirtualModel: (definition: VirtualModelDefinition<any>, extensionPath?: string) => void;
+	unregisterVirtualModel: (provider: string, id: string) => void;
 	/** Provider registrations queued during extension loading, processed when runner binds */
 	pendingProviderRegistrations: Array<{ name: string; config: ProviderConfig; extensionPath: string }>;
 	/** Throws when this extension instance is stale after runtime replacement. */

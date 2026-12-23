@@ -29,6 +29,7 @@ import type { ExecOptions } from "../exec.ts";
 import { execCommand } from "../exec.ts";
 import { createSyntheticSourceInfo } from "../source-info.ts";
 import { time } from "../timings.ts";
+import type { VirtualModelDefinition } from "../virtual-models.ts";
 import type {
 	EntryRenderer,
 	Extension,
@@ -190,6 +191,8 @@ export function createExtensionRuntime(): ExtensionRuntime {
 		flagValues: new Map(),
 		pendingNamespaces: new Map(),
 		pendingProviderRegistrations: [],
+		pendingVirtualModelRegistrations: [],
+		createContext: notInitialized,
 		assertActive,
 		invalidate: (message) => {
 			state.staleMessage ??=
@@ -203,6 +206,15 @@ export function createExtensionRuntime(): ExtensionRuntime {
 		},
 		unregisterProvider: (name) => {
 			runtime.pendingProviderRegistrations = runtime.pendingProviderRegistrations.filter((r) => r.name !== name);
+		},
+		// Pre-bind: queue virtual models so bindCore() can register them on the model runtime.
+		registerVirtualModel: (definition, extensionPath = "<unknown>") => {
+			runtime.pendingVirtualModelRegistrations.push({ definition, extensionPath });
+		},
+		unregisterVirtualModel: (provider, id) => {
+			runtime.pendingVirtualModelRegistrations = runtime.pendingVirtualModelRegistrations.filter(
+				(entry) => !(entry.definition.provider === provider && entry.definition.id === id),
+			);
 		},
 	};
 
@@ -397,6 +409,23 @@ function createExtensionAPI(
 		unregisterProvider(name: string) {
 			runtime.assertActive();
 			runtime.unregisterProvider(name, extension.path);
+		},
+
+		registerVirtualModel(model) {
+			runtime.assertActive();
+			// Routing runs after the runner binds, so the context is created per request. The state
+			// comes from the session branch that this router wrote.
+			const definition = {
+				...model,
+				route: (request: unknown) =>
+					model.route(request as Parameters<typeof model.route>[0], runtime.createContext()),
+			} as VirtualModelDefinition<any>;
+			runtime.registerVirtualModel(definition, extension.path);
+		},
+
+		unregisterVirtualModel(provider: string, id: string) {
+			runtime.assertActive();
+			runtime.unregisterVirtualModel(provider, id);
 		},
 
 		events: eventBus,
