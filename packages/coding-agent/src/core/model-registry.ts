@@ -49,6 +49,11 @@ import {
 	resolveLocalProviderBaseUrl,
 	withLocalProviderEnv,
 } from "./local-providers.ts";
+import type { ModelRuntime } from "./model-runtime.ts";
+import type {
+	ExtensionOAuthConfig,
+	ProviderConfigInput as ModelRuntimeProviderConfigInput,
+} from "./provider-composer.ts";
 import { BUILT_IN_PROVIDER_DISPLAY_NAMES } from "./provider-display-names.ts";
 
 import {
@@ -431,6 +436,8 @@ export class ModelRegistry {
 	private providerRequestConfigs: Map<string, ProviderRequestConfig> = new Map();
 	private modelRequestHeaders: Map<string, Record<string, string>> = new Map();
 	private registeredProviders: Map<string, ProviderConfigInput> = new Map();
+	/** Model runtime that mirrors extension provider registrations when attached. */
+	private modelRuntime: ModelRuntime | undefined;
 	private loadError: string | undefined = undefined;
 	readonly authStorage: AuthStorage;
 	private modelsJsonPath: string | undefined;
@@ -1756,6 +1763,26 @@ export class ModelRegistry {
 	}
 
 	/**
+	 * Attach the model runtime that mirrors extension provider registrations, and
+	 * replay providers registered before the runtime existed.
+	 */
+	setModelRuntime(runtime: ModelRuntime): void {
+		this.modelRuntime = runtime;
+		for (const [providerName, config] of this.registeredProviders) {
+			this.registerProviderOnRuntime(providerName, config);
+		}
+	}
+
+	private registerProviderOnRuntime(providerName: string, config: ProviderConfigInput): void {
+		if (!this.modelRuntime) return;
+		try {
+			this.modelRuntime.registerProvider(providerName, toModelRuntimeProviderConfig(config));
+		} catch {
+			// The registry stays authoritative for legacy custom providers the runtime cannot compose.
+		}
+	}
+
+	/**
 	 * Register a provider dynamically (from extensions).
 	 *
 	 * If provider has models: replaces all existing models for this provider.
@@ -1766,6 +1793,7 @@ export class ModelRegistry {
 		this.validateProviderConfig(providerName, config);
 		this.applyProviderConfig(providerName, config);
 		this.upsertRegisteredProvider(providerName, config);
+		this.registerProviderOnRuntime(providerName, config);
 	}
 
 	/**
@@ -1780,6 +1808,11 @@ export class ModelRegistry {
 	unregisterProvider(providerName: string): void {
 		if (!this.registeredProviders.has(providerName)) return;
 		this.registeredProviders.delete(providerName);
+		try {
+			this.modelRuntime?.unregisterProvider(providerName);
+		} catch {
+			// Mirroring is best-effort; the registry is the source of truth for legacy providers.
+		}
 		this.refresh();
 	}
 
@@ -1931,4 +1964,60 @@ export interface ProviderConfigInput {
 		compat?: Model<Api>["compat"];
 		samplingParams?: Record<string, unknown>;
 	}>;
+}
+
+/**
+ * Adapt a legacy `registerProvider` config to the model runtime's provider config.
+ *
+ * The registry's config predates the runtime's chat/image/classifier model union and its
+ * async-only OAuth hooks, so the overlap is mapped and OAuth hooks are wrapped.
+ */
+export function toModelRuntimeProviderConfig(config: ProviderConfigInput): ModelRuntimeProviderConfigInput {
+	return {
+		...(config.name === undefined ? {} : { name: config.name }),
+		...(config.baseUrl === undefined ? {} : { baseUrl: config.baseUrl }),
+		...(config.apiKey === undefined ? {} : { apiKey: config.apiKey }),
+		...(config.api === undefined ? {} : { api: config.api }),
+		...(config.streamSimple ? { streamSimple: config.streamSimple } : {}),
+		...(config.headers === undefined ? {} : { headers: config.headers }),
+		...(config.authHeader === undefined ? {} : { authHeader: config.authHeader }),
+		...(config.oauth ? { oauth: toRuntimeOAuthConfig(config.oauth) } : {}),
+		...(config.models
+			? {
+					models: config.models.map((model) => ({
+						type: "chat" as const,
+						id: model.id,
+						name: model.name,
+						...(model.api === undefined ? {} : { api: model.api }),
+						...(model.baseUrl === undefined ? {} : { baseUrl: model.baseUrl }),
+						reasoning: model.reasoning,
+						...(model.thinkingLevelMap === undefined ? {} : { thinkingLevelMap: model.thinkingLevelMap }),
+						input: model.input,
+						cost: model.cost,
+						contextWindow: model.contextWindow,
+						maxTokens: model.maxTokens,
+						...(model.headers === undefined ? {} : { headers: model.headers }),
+						...(model.compat === undefined ? {} : { compat: model.compat }),
+						...(mergeSamplingParams(config.samplingParams, model.samplingParams) === undefined
+							? {}
+							: { samplingParams: mergeSamplingParams(config.samplingParams, model.samplingParams) }),
+					})),
+				}
+			: {}),
+	};
+}
+
+function toRuntimeOAuthConfig(oauth: Omit<OAuthProviderInterface, "id">): ExtensionOAuthConfig {
+	return {
+		name: oauth.name,
+		...(oauth.isSubscription === undefined ? {} : { isSubscription: oauth.isSubscription }),
+		login: async (callbacks) => await oauth.login(callbacks),
+		refreshToken: async (credentials) => await oauth.refreshToken(credentials),
+		getApiKey: (credentials) => oauth.getApiKey(credentials) as string,
+		...(oauth.modifyModels
+			? {
+					modifyModels: (models, credentials) => oauth.modifyModels!(models, credentials) as Model<Api>[],
+				}
+			: {}),
+	};
 }

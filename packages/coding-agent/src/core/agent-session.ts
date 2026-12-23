@@ -139,7 +139,8 @@ import { FileHistory } from "./file-history.ts";
 import type { ClaudeHookEventName } from "./hooks/hook-events.ts";
 import { buildHookInput, type HookRunOutcome, runConfiguredHooks } from "./hooks/run-hooks.ts";
 import type { BashExecutionMessage, CustomMessage } from "./messages.ts";
-import type { ModelRegistry } from "./model-registry.ts";
+import type { ModelRegistry, ResolvedRequestAuth } from "./model-registry.ts";
+import type { ModelRuntime } from "./model-runtime.ts";
 import {
 	createOpenTerminalClient,
 	type OpenTerminalClient,
@@ -355,6 +356,8 @@ export interface AgentSessionConfig {
 	customTools?: ToolDefinition[];
 	/** Model registry for API key resolution and model discovery */
 	modelRegistry: ModelRegistry;
+	/** Optional model runtime; when set, request auth resolves through it. */
+	modelRuntime?: ModelRuntime;
 	/** Runtime surface used to tailor the system prompt. Default: cli. */
 	surface?: AgentSurface;
 	/** Initial active built-in tool names. Default: [read, bash, edit, write] */
@@ -1160,6 +1163,7 @@ export class AgentSession {
 
 	// Model registry for API key resolution
 	private _modelRegistry: ModelRegistry;
+	private _modelRuntime: ModelRuntime | undefined;
 
 	// Tool registry for extension getTools/setTools
 	private _toolRegistry: Map<string, AgentTool> = new Map();
@@ -1208,6 +1212,7 @@ export class AgentSession {
 		this._cwd = config.cwd;
 		this._surface = config.surface;
 		this._modelRegistry = config.modelRegistry;
+		this._modelRuntime = config.modelRuntime;
 		this._extensionRunnerRef = config.extensionRunnerRef;
 		this._initialActiveToolNames = config.initialActiveToolNames;
 		this._allowedToolNames = config.allowedToolNames ? new Set(config.allowedToolNames) : undefined;
@@ -1273,6 +1278,11 @@ export class AgentSession {
 	/** Model registry for API key resolution and model discovery */
 	get modelRegistry(): ModelRegistry {
 		return this._modelRegistry;
+	}
+
+	/** Model runtime shared with the registry; undefined when none was attached. */
+	get modelRuntime(): ModelRuntime | undefined {
+		return this._modelRuntime;
 	}
 
 	/** Current permission mode for this session. */
@@ -1566,12 +1576,51 @@ export class AgentSession {
 		return outcome;
 	}
 
+	/**
+	 * Resolve request auth. When the attached model runtime knows the model's provider, use its
+	 * auth resolution (which refreshes expiring OAuth credentials); otherwise fall back to the
+	 * registry (legacy and ad-hoc providers).
+	 */
+	private async _resolveRequestAuth(model: Model<any>): Promise<ResolvedRequestAuth> {
+		const runtime = this._modelRuntime;
+		if (!runtime || !runtime.getProvider(model.provider)) {
+			return this._modelRegistry.getApiKeyAndHeaders(model);
+		}
+		try {
+			const resolution = await runtime.getAuth(model);
+			if (!resolution) {
+				const compatibility = runtime.getCompatibilityRequestConfig(model);
+				if (compatibility.authHeader) {
+					return { ok: false, error: `No API key found for "${model.provider}"` };
+				}
+				return { ok: true, headers: compatibility.headers as Record<string, string> | undefined };
+			}
+			return {
+				ok: true,
+				apiKey: resolution.auth.apiKey,
+				headers: resolution.auth.headers as Record<string, string> | undefined,
+				env: resolution.env,
+			};
+		} catch (error) {
+			const cause = error instanceof Error ? error.cause : undefined;
+			const message =
+				cause instanceof Error ? cause.message : error instanceof Error ? error.message : String(error);
+			return {
+				ok: false,
+				error:
+					message === "authHeader requires a resolved API key"
+						? `No API key found for "${model.provider}"`
+						: message,
+			};
+		}
+	}
+
 	private async _getRequiredRequestAuth(model: Model<any>): Promise<{
 		apiKey: string;
 		headers?: Record<string, string>;
 		env?: Record<string, string>;
 	}> {
-		const result = await this._modelRegistry.getApiKeyAndHeaders(model);
+		const result = await this._resolveRequestAuth(model);
 		if (!result.ok) {
 			if (result.error.startsWith("No API key found")) {
 				throw new Error(formatNoApiKeyFoundMessage(model.provider));
@@ -1608,7 +1657,7 @@ export class AgentSession {
 			return this._getRequiredRequestAuth(model);
 		}
 
-		const result = await this._modelRegistry.getApiKeyAndHeaders(model);
+		const result = await this._resolveRequestAuth(model);
 		return result.ok ? { apiKey: result.apiKey, headers: result.headers, env: result.env } : {};
 	}
 
@@ -4281,7 +4330,7 @@ export class AgentSession {
 			let headers: Record<string, string> | undefined;
 			let env: Record<string, string> | undefined;
 			if (this.agent.streamFn === streamSimple) {
-				const authResult = await this._modelRegistry.getApiKeyAndHeaders(this.model);
+				const authResult = await this._resolveRequestAuth(this.model);
 				if (!authResult.ok || !authResult.apiKey) {
 					return false;
 				}
