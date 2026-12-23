@@ -75,6 +75,8 @@
 
 ### Changed
 
+- **Tool-argument validation now runs on `@earendil-works/pi-schema` (upstream 1.5.0, breaking).** `validateToolArguments`/`validateToolCall` compile the tool's JSON Schema once per tool object with `coerce: true` and `unresolvedRefs: "reject"`, validate a copy so tools cannot mutate the transcript, report malformed argument JSON through `argumentsError`, and format failures as `Validation failed for tool "<name>":\n  - <path>: <message>` with pi-schema coercion rules instead of the previous TypeBox compile plus AJV-style coercion. Any JSON Schema works (TypeBox, pi-schema builders, plain objects). `@earendil-works/pi-schema` is now a dependency of `@earendil-works/pi-ai`.
+
 - `ToolResultMessage` gained `nestedCalls` (bounded record of calls a tool made to other tools, for example from a codemode script) and `durationMs`.
 
 - **Model catalog refreshed from current models.dev data.** Curated provider overrides moved to the current model IDs: GitHub Copilot Claude extended-context and thinking-level overrides for Opus 4.8/5.5/5.6, Sonnet 4.6/5/5.5/5.6 and Fable 5.1/5.2; Groq's `reasoning_effort: "default"` mapping on `qwen/qwen3.8-27b`; OpenCode and OpenCode Go Kimi K3 thinking objects (`thinkingFormat: "deepseek"`, Go exposes off/high only); Moonshot Kimi K3 official USD pricing pinned on both `moonshotai` and `moonshotai-cn`; Kimi Coding K3 stays always-thinking (no `off`); Together Kimi K3 keeps its 131072 output cap; the OpenCode long-cache-retention exclusions list only the models that still exist. The OpenRouter generated entries now trust OpenRouter's per-model `supported_efforts` for DeepSeek V4 variants instead of overwriting the map.
