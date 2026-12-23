@@ -17,6 +17,7 @@ import { resolve } from "node:path";
 import { getOAuthProvider } from "@earendil-works/pi-ai/oauth";
 import { getAgentDir, VERSION } from "../../config.ts";
 import { listAgentModes, loadAgentModes } from "../../core/agent-modes.ts";
+import type { AgentSession } from "../../core/agent-session.ts";
 import type { AgentSessionRuntime } from "../../core/agent-session-runtime.ts";
 import { captureCliSessionEnd } from "../../core/analytics.ts";
 import { CronService } from "../../core/cron/service.ts";
@@ -1329,7 +1330,22 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 					parentSession: command.parentSession,
 					cwd: command.cwd,
 				};
-				const result = await runtimeHost.newSession(options.parentSession || options.cwd ? options : undefined);
+				// Carry the caller's model across when it asked for one (the desktop
+				// sends its active model). Resolving it from the live runtime keeps a
+				// dynamic provider's model usable without a catalog refresh round trip.
+				let inheritedModel: NonNullable<AgentSession["model"]> | undefined;
+				if (command.provider && command.modelId) {
+					const currentModel = runtimeHost.session.model;
+					if (currentModel && currentModel.provider === command.provider && currentModel.id === command.modelId) {
+						inheritedModel = currentModel;
+					} else {
+						inheritedModel = runtimeHost.services.modelRegistry.find(command.provider, command.modelId);
+					}
+				}
+				const result = await runtimeHost.newSession({
+					...(options.parentSession || options.cwd ? options : {}),
+					...(inheritedModel ? { model: inheritedModel } : {}),
+				});
 				if (!result.cancelled && session.sessionFile) {
 					output({
 						type: "session_changed",

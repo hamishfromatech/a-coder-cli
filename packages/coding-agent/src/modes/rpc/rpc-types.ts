@@ -111,7 +111,15 @@ export type RpcCommand =
 	| { id?: string; type: "kill_subagent"; subagentId: string }
 	| { id?: string; type: "rerun_subagent"; subagentId: string }
 	| { id?: string; type: "remove_subagent"; subagentId: string }
-	| { id?: string; type: "new_session"; parentSession?: string; cwd?: string }
+	| {
+			id?: string;
+			type: "new_session";
+			parentSession?: string;
+			cwd?: string;
+			/** Model to start the session with (skips default-model discovery). */
+			provider?: string;
+			modelId?: string;
+	  }
 	| { id?: string; type: "clear_conversation" }
 
 	// State
