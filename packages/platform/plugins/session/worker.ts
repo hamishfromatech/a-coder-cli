@@ -311,6 +311,16 @@ async function resolveDurableModel(
 	);
 }
 
+async function readProjectInstructions(cwd: string): Promise<string | undefined> {
+	try {
+		const text = await readFile(join(cwd, "AGENTS.md"), "utf8");
+		const trimmed = text.trim();
+		return trimmed === "" ? undefined : trimmed;
+	} catch {
+		return undefined;
+	}
+}
+
 async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
 	await mkdir(dirname(start.sessionFile), { recursive: true });
 	const runId = basename(start.sessionFile).replace(/\.jsonl$/i, "");
@@ -501,15 +511,17 @@ export default defineFacet((host) => {
 			return pending;
 		};
 
-		const ensureSession = (active: DurableRuntime): Promise<DurableSession> => {
+		const ensureSession = async (active: DurableRuntime): Promise<DurableSession> => {
 			if (active.session !== undefined) return Promise.resolve(active.session);
 			if (active.creatingSession !== undefined) return active.creatingSession;
+			const instructions = await readProjectInstructions(active.start.cwd);
 			const pending = openDurableSession({
 				storage: active.storage,
 				runId: active.runId,
 				models: active.models,
 				model: active.model,
 				cwd: active.start.cwd,
+				...(instructions === undefined ? {} : { instructions }),
 				approvals: {
 					request: (request) => {
 						const row: ApprovalRow = {

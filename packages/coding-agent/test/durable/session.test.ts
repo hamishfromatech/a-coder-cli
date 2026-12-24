@@ -62,4 +62,44 @@ describe("session-scoped durable harness", () => {
 			await rm(cwd, { recursive: true, force: true });
 		}
 	});
+
+	it("passes instructions into the model context", async () => {
+		const dir = await tempDir();
+		const cwd = await tempDir();
+		directories.add(cwd);
+		const store = await openStore(
+			sqliteBackend(await openNodeSqliteDatabase(join(dir, "store.sqlite"))),
+			BACKGROUND_CONTEXT,
+		);
+		const storage = await StoreStorage.open(store, "test.instructions", BACKGROUND_CONTEXT);
+		const faux = fauxProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+		let seenContext = "";
+		faux.setResponses([
+			(context) => {
+				seenContext = JSON.stringify(context.messages);
+				return fauxAssistantMessage("ok");
+			},
+		]);
+		const session = await openDurableSession({
+			storage,
+			runId: "session-instructions",
+			models,
+			model: { provider: "faux", id: "faux-1" },
+			cwd,
+			instructions: "PROJECT RULES MUST BE FOLLOWED",
+		});
+		try {
+			const submission = await session.submit("hello");
+			expect((await submission.wait()).text).toBe("ok");
+			expect(seenContext).toContain("PROJECT RULES MUST BE FOLLOWED");
+		} finally {
+			await session.close();
+			await storage.close(BACKGROUND_CONTEXT);
+			await store.close(BACKGROUND_CONTEXT);
+			await rm(dir, { recursive: true, force: true });
+			await rm(cwd, { recursive: true, force: true });
+		}
+	});
 });
