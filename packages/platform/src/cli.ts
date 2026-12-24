@@ -626,7 +626,13 @@ async function sessionCommand(parsed: Parsed): Promise<void> {
 	const id = parsed.positional[2];
 	const asJson = parsed.flags.has("json");
 	if (sub === "list") {
-		const rows = (await serverFetch(parsed, "GET", "/api/sessions")) as {
+		const workspace = stringFlag(parsed, "workspace");
+		const q = stringFlag(parsed, "q");
+		const search: string[] = [];
+		if (workspace !== undefined) search.push(`workspace=${encodeURIComponent(workspace)}`);
+		if (q !== undefined) search.push(`q=${encodeURIComponent(q)}`);
+		const suffix = search.length === 0 ? "" : `?${search.join("&")}`;
+		const rows = (await serverFetch(parsed, "GET", `/api/sessions${suffix}`)) as {
 			readonly id: string;
 			readonly name: string;
 			readonly cwd: string;
@@ -798,7 +804,7 @@ Usage:
   a-coder-platform plugin check <folder> [--json]
   a-coder-platform import sessions [--from <sessions-dir>] [--json]
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
-  a-coder-platform session list [--json]
+  a-coder-platform session list [--workspace <id>] [--q <text>] [--json]
   a-coder-platform session status|transcript|entries|info|compact|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--mode steer|followUp|reject]
   a-coder-platform things kinds|list|tree|roles|get|ticks|marked|create-workspace|create-thing|update-thing|delete-thing|delete-workspace|unarchive|request-status|mark|unmark [--json]
   a-coder-platform things list|tree [--archived]   include archived workspaces

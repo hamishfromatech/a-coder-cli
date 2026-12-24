@@ -106,7 +106,12 @@ function sessionFilePath(dataDir: string, id: string): string {
 	return join(dataDir, "sessions", `${safe}.jsonl`);
 }
 
-async function listSessionFiles(dataDir: string): Promise<SessionSummary[]> {
+type SessionListFilter = {
+	readonly workspace?: string;
+	readonly q?: string;
+};
+
+async function listSessionFiles(dataDir: string, filter: SessionListFilter = {}): Promise<SessionSummary[]> {
 	const dir = join(dataDir, "sessions");
 	let files: string[];
 	try {
@@ -115,6 +120,7 @@ async function listSessionFiles(dataDir: string): Promise<SessionSummary[]> {
 		if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
 		throw error;
 	}
+	const needle = filter.q === undefined ? undefined : filter.q.toLowerCase();
 	const summaries: SessionSummary[] = [];
 	for (const file of files) {
 		const sessionFile = join(dir, file);
@@ -153,11 +159,15 @@ async function listSessionFiles(dataDir: string): Promise<SessionSummary[]> {
 				}
 			}
 			const meta = await readSessionMeta(dataDir, id);
+			const sessionName = name ?? id;
+			const sessionCwd = meta.cwd ?? cwd;
+			if (filter.workspace !== undefined && meta.workspaceId !== filter.workspace) continue;
+			if (needle !== undefined && !`${sessionName}\n${sessionCwd}`.toLowerCase().includes(needle)) continue;
 			summaries.push({
 				id,
 				sessionFile,
-				name: name ?? id,
-				cwd: meta.cwd ?? cwd,
+				name: sessionName,
+				cwd: sessionCwd,
 				createdAt,
 				updatedAt: info.mtimeMs,
 				messageCount,
@@ -386,9 +396,16 @@ async function collectLegacyPromptRecords(root: string): Promise<Record<string, 
 export default defineFacet((_host, self) => {
 	self.contribute(Http, {
 		routes: {
-			"GET /api/sessions": route(async (_request, ctx) => {
+			"GET /api/sessions": route(async (request, ctx) => {
 				const info = await ctx.get(AppInfo, {});
-				const sessions = await listSessionFiles(info.dataDir.value);
+				const rawWorkspace = request.query.get("workspace");
+				const workspace = rawWorkspace === null ? "" : rawWorkspace.trim();
+				const rawQuery = request.query.get("q");
+				const q = rawQuery === null ? "" : rawQuery.trim();
+				const sessions = await listSessionFiles(info.dataDir.value, {
+					...(workspace === "" ? {} : { workspace }),
+					...(q === "" ? {} : { q }),
+				});
 				return { kind: "json", value: sessions };
 			}),
 			"POST /api/sessions/:id/turn": route(async (request, ctx) => {

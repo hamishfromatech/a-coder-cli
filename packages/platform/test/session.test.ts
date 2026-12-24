@@ -282,4 +282,66 @@ describe("session worker", () => {
 		await platform.close();
 		await rm(dirs.base, { recursive: true, force: true });
 	}, 120_000);
+
+	it("filters the session list by workspace and by name or cwd text", async () => {
+		const dirs = await tempBase();
+		const platform = await startPlatform({
+			dataDir: dirs.dataDir,
+			configDir: dirs.configDir,
+			port: 0,
+			reach: false as const,
+			session: { cwd: dirs.cwd, agentDir: dirs.agentDir, faux: true },
+		});
+		platforms.push(platform);
+
+		const alphaTurn = await platformFetch(platform, "/api/sessions/alpha/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "alpha planning" }),
+		});
+		expect(alphaTurn.status).toBe(200);
+
+		const subdir = join(dirs.cwd, "beta-project");
+		await mkdir(subdir, { recursive: true });
+		const createdWorkspace = await platformFetch(platform, "/api/things/workspaces", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ kind: "acoder.coding.project", name: "Beta Workspace", private: false, cwd: subdir }),
+		});
+		expect(createdWorkspace.status).toBe(200);
+		const workspace = (await createdWorkspace.json()) as { readonly id: string };
+		const prepared = await platformFetch(platform, "/api/sessions/beta/prepare", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ workspaceId: workspace.id }),
+		});
+		expect(prepared.status).toBe(200);
+		const betaTurn = await platformFetch(platform, "/api/sessions/beta/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "beta work" }),
+		});
+		expect(betaTurn.status).toBe(200);
+
+		const listedIds = async (query: string): Promise<string[]> => {
+			const response = await platformFetch(platform, `/api/sessions${query}`);
+			expect(response.status).toBe(200);
+			const rows = (await response.json()) as { readonly id: string }[];
+			return rows.map((row) => row.id).sort();
+		};
+
+		// No params lists everything.
+		expect(await listedIds("")).toEqual(["alpha", "beta"]);
+		// q matches the session name (case-insensitive) or the cwd substring.
+		expect(await listedIds("?q=ALPHA")).toEqual(["alpha"]);
+		expect(await listedIds("?q=beta-project")).toEqual(["beta"]);
+		// workspace matches the sidecar workspaceId; both filters compose.
+		expect(await listedIds(`?workspace=${encodeURIComponent(workspace.id)}`)).toEqual(["beta"]);
+		expect(await listedIds(`?workspace=${encodeURIComponent(workspace.id)}&q=beta`)).toEqual(["beta"]);
+		expect(await listedIds(`?workspace=${encodeURIComponent(workspace.id)}&q=alpha`)).toEqual([]);
+		expect(await listedIds("?workspace=does-not-exist")).toEqual([]);
+
+		await platform.close();
+		await rm(dirs.base, { recursive: true, force: true });
+	}, 120_000);
 });
