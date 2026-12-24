@@ -20,6 +20,7 @@ import {
 	type Extension,
 	type Harness,
 	type Registry,
+	ROOT_CONVERSATION_ID,
 	type TaskId,
 } from "@earendil-works/pi-durable";
 import { createCodemodeExtension } from "@earendil-works/pi-durable/codemode";
@@ -41,6 +42,13 @@ import { budgetForTier, decideProjectFit, localProjectFit, type ProjectFitInput 
 import { createProjectPermissionGate, ProjectToolApproval } from "./gate.ts";
 import { markPlanItem, parsePlanItems, rewritePlanItems, summarizePlanText } from "./plan.ts";
 import { ProjectStore, sanitizeProjectId } from "./store.ts";
+import {
+	mapTranscriptEntries,
+	type ProjectSummary,
+	type ProjectTranscriptEntry,
+	summarizeProject,
+	summarizeProjects,
+} from "./summary.ts";
 import { createProjectControlTools, type ProjectPlanItemUpdate, ProjectQuestion } from "./tools.ts";
 import type {
 	ProjectBudget,
@@ -51,6 +59,13 @@ import type {
 	ProjectStatus,
 	ProjectUsage,
 } from "./types.ts";
+
+/** A change a ProjectService reports to its host (RPC events, UI refresh). */
+export type ProjectServiceEvent =
+	| { readonly type: "updated"; readonly record: ProjectRecord }
+	| { readonly type: "pending"; readonly record: ProjectRecord; readonly request: ProjectPendingRequest }
+	| { readonly type: "resolved"; readonly record: ProjectRecord; readonly key: string }
+	| { readonly type: "removed"; readonly id: string };
 
 export interface ProjectServiceOptions {
 	/** Directory holding project folders; typically `<agentDir>/projects`. */
@@ -67,6 +82,8 @@ export interface ProjectServiceOptions {
 	readonly createExecutionEnv?: (record: ProjectRecord) => ExecutionEnv | Promise<ExecutionEnv>;
 	/** Extra durable extensions installed for a project (host hook for opt-in tools such as MCP servers). */
 	readonly extraExtensions?: (record: ProjectRecord) => readonly Extension[];
+	/** Called on every project state change: create, save, pending park/resolve, remove. */
+	readonly onEvent?: (event: ProjectServiceEvent) => void;
 	readonly context?: Context;
 	readonly now?: () => number;
 }
@@ -193,7 +210,9 @@ export class ProjectService {
 			fit,
 			pending: [],
 		};
-		return this.store.create(record, input.plan);
+		const created = this.store.create(record, input.plan);
+		this.emit({ type: "updated", record: created });
+		return created;
 	}
 
 	/** Create the project's isolated git worktree under the project directory. */
@@ -250,7 +269,48 @@ export class ProjectService {
 	}
 
 	remove(id: string): boolean {
-		return this.store.remove(id);
+		const removed = this.store.remove(id);
+		if (removed) this.emit({ type: "removed", id });
+		return removed;
+	}
+
+	/** Compact summaries of every project, newest first. */
+	summaries(): ProjectSummary[] {
+		return summarizeProjects(this.store.list());
+	}
+
+	summary(id: string): ProjectSummary | undefined {
+		const record = this.store.get(id);
+		return record ? summarizeProject(record) : undefined;
+	}
+
+	/**
+	 * Recent displayable entries of the project's durable conversation, oldest
+	 * first. Reads the durable storage read-only, so it works while no harness
+	 * is open (attached UI, inbox) and never resumes the run.
+	 */
+	async getTranscript(id: string, limit = 100): Promise<ProjectTranscriptEntry[]> {
+		const context = this.options.context ?? BACKGROUND_CONTEXT;
+		const max = Math.max(1, Math.min(limit, 500));
+		let storage: Awaited<ReturnType<typeof openNodeJsonlStorage>>;
+		try {
+			storage = await openNodeJsonlStorage(this.store.durableDir(id), context, { readOnly: true });
+		} catch {
+			return [];
+		}
+		try {
+			const page = await storage.scanEntries(
+				{ conversationId: ROOT_CONVERSATION_ID, order: "descending" },
+				max,
+				undefined,
+				context,
+			);
+			return mapTranscriptEntries([...page.items].reverse());
+		} catch {
+			return [];
+		} finally {
+			await storage.close(context).catch(() => {});
+		}
 	}
 
 	/** Recent decision-model decisions from the shared gate, when configured. */
@@ -352,7 +412,8 @@ export class ProjectService {
 		const addPending = (request: ProjectPendingRequest): void => {
 			if (record.pending.some((pending) => pending.key === request.key)) return;
 			record.pending = [...record.pending, request];
-			this.store.save(record);
+			this.save(record);
+			this.emit({ type: "pending", record, request });
 			options.onPending?.(request);
 			releaseParked?.();
 		};
@@ -360,7 +421,8 @@ export class ProjectService {
 			const next = record.pending.filter((pending) => pending.key !== key);
 			if (next.length !== record.pending.length) {
 				record.pending = next;
-				this.store.save(record);
+				this.save(record);
+				this.emit({ type: "resolved", record, key });
 			}
 		};
 
@@ -380,7 +442,7 @@ export class ProjectService {
 			this.active = { id, harness, root, context };
 			record.status = "running";
 			record.waitingQuestion = undefined;
-			this.store.save(record);
+			this.save(record);
 
 			const entries = await root.entries({}, 1, undefined, context);
 			const started = entries.items.length > 0;
@@ -438,7 +500,7 @@ export class ProjectService {
 				rounds++;
 				const usage = await readUsage(harness, context);
 				record.usage = { rounds: record.usage.rounds + 1, ...usage };
-				this.store.save(record);
+				this.save(record);
 
 				const budgetStop = budgetExceeded(record, this.now());
 				if (budgetStop !== undefined) {
@@ -497,7 +559,7 @@ export class ProjectService {
 				record.summary = lastText;
 				break;
 			}
-			this.store.save(record);
+			this.save(record);
 			return {
 				status: record.status,
 				...(record.summary !== undefined ? { summary: record.summary } : {}),
@@ -509,7 +571,7 @@ export class ProjectService {
 		} catch (error) {
 			record.status = "failed";
 			record.summary = error instanceof Error ? error.message : String(error);
-			this.store.save(record);
+			this.save(record);
 			return {
 				status: "failed",
 				summary: record.summary,
@@ -526,6 +588,20 @@ export class ProjectService {
 		}
 	}
 
+	private emit(event: ProjectServiceEvent): void {
+		try {
+			this.options.onEvent?.(event);
+		} catch {
+			// A listener failure must not fail the project run.
+		}
+	}
+
+	/** Persist the record and tell listeners. */
+	private save(record: ProjectRecord): void {
+		this.store.save(record);
+		this.emit({ type: "updated", record });
+	}
+
 	/** Sync a plan checkbox change into the record and plan files. */
 	private updatePlanItem(
 		record: ProjectRecord,
@@ -534,7 +610,7 @@ export class ProjectService {
 		const updated = markPlanItem(record.plan, change.item, change.done);
 		if (!updated) return undefined;
 		record.plan = updated.plan;
-		this.store.save(record);
+		this.save(record);
 		this.writePlanFile(record, updated.plan);
 		return { index: updated.index, text: updated.text, done: updated.done };
 	}
@@ -547,7 +623,7 @@ export class ProjectService {
 		if (open.length === 0) return;
 		const next = rewritePlanItems(plan, new Map(open.map((item) => [item.index, true])));
 		record.plan = next;
-		this.store.save(record);
+		this.save(record);
 		this.writePlanFile(record, next);
 	}
 
@@ -667,7 +743,8 @@ export class ProjectService {
 				record.waitingQuestion = undefined;
 				if (finalized.summary !== undefined) record.summary = finalized.summary;
 			}
-			this.store.save(record);
+			this.save(record);
+			this.emit({ type: "resolved", record, key });
 		}
 		return true;
 	}
@@ -682,7 +759,7 @@ export class ProjectService {
 		}
 		record.status = "stopped";
 		record.summary = record.summary ?? "stopped by user";
-		this.store.save(record);
+		this.save(record);
 		return true;
 	}
 }

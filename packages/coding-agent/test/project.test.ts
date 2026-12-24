@@ -870,3 +870,81 @@ describe("project plan checkbox sync", () => {
 		expect(readFileSync(join(projectsDir, record.id, "plan.md"), "utf8")).toBe(final.plan);
 	});
 });
+
+describe("project summaries, transcript, and change events", () => {
+	it("summarizes plan progress, reads the durable transcript read-only, and emits change events", async () => {
+		const projectsDir = tempDir("project-summary-projects-");
+		const cwd = tempDir("project-summary-cwd-");
+		const events: string[] = [];
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({
+			projectsDir,
+			models,
+			policies: { softDeny: [], allow: [], hardDeny: [] },
+			onEvent: (event) => events.push(event.type),
+		});
+		const record = await service.create({
+			goal: "summarize me",
+			plan: "# Plan\n- [ ] first step\n- [ ] second step",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "done.txt", content: "ok" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Wrote done.txt."),
+		]);
+		const result = await service.run(record.id, { maxRounds: 1 });
+		expect(result.status).toBe("done");
+
+		const summary = service.summary(record.id)!;
+		expect(summary.plan).toMatchObject({ total: 2, done: 0, next: "first step" });
+		expect(summary.plan?.items.map((item) => item.text)).toEqual(["first step", "second step"]);
+		expect(summary.usage.rounds).toBe(1);
+		expect(summary.pending).toEqual([]);
+		expect(service.summaries().map((p) => p.id)).toContain(record.id);
+
+		const entries = await service.getTranscript(record.id);
+		expect(entries[0]?.role).toBe("user");
+		expect(entries.some((entry) => entry.role === "assistant" && entry.text.includes("Wrote done.txt."))).toBe(true);
+		expect(entries.find((entry) => entry.role === "tool")?.toolName).toBe("write");
+		expect(await service.getTranscript(record.id, 2)).toHaveLength(2);
+		expect(await service.getTranscript("no-such-project")).toEqual([]);
+
+		expect(events).toContain("updated");
+		expect(service.remove(record.id)).toBe(true);
+		expect(events).toContain("removed");
+		expect(service.summaries().some((p) => p.id === record.id)).toBe(false);
+	});
+
+	it("emits pending and resolved events around a parked approval", async () => {
+		const projectsDir = tempDir("project-event-projects-");
+		const cwd = tempDir("project-event-cwd-");
+		const events: string[] = [];
+		const { faux, models } = fauxModels();
+		const service = new ProjectService({
+			projectsDir,
+			models,
+			onEvent: (event) => events.push(event.type),
+		});
+		const record = await service.create({
+			goal: "park for events",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("write", { path: "evt.txt", content: "ok" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Wrote evt.txt."),
+		]);
+		const parked = await service.run(record.id, { maxRounds: 1, stopWhenParked: true });
+		expect(parked.status).toBe("waiting");
+		expect(events).toContain("pending");
+		const pending = service.summary(record.id)!.pending[0]!;
+		await service.resolvePending(record.id, pending.key, { allow: true });
+		expect(events).toContain("resolved");
+		expect(service.summary(record.id)!.pending).toEqual([]);
+	});
+});
