@@ -236,4 +236,52 @@ describe("things plugin HTTP API", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 120_000);
+
+	it("moves a workspace to a new parent and re-paths descendants", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-move-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+
+		const create = async (kind: string, name: string, parent?: string) => {
+			const response = await platformFetch(platform, "/api/things/workspaces", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ kind, name, ...(parent === undefined ? {} : { parent }) }),
+			});
+			expect(response.status).toBe(200);
+			return ((await response.json()) as { readonly id: string }).id;
+		};
+
+		const root = await create("acoder.coding.project", "Root");
+		const project = await create("acoder.coding.project", "Project", root);
+		const session = await create("acoder.sessions.session", "Session", project);
+
+		const moved = await platformFetch(platform, `/api/things/workspaces/${project}/move`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ parent: "" }),
+		});
+		expect(moved.status).toBe(200);
+
+		const sessionRow = await platformFetch(platform, `/api/things/workspaces/${session}`);
+		const sessionData = (await sessionRow.json()) as {
+			readonly found: boolean;
+			readonly row?: { readonly path: string; readonly parent: string };
+		};
+		expect(sessionData.found).toBe(true);
+		expect(sessionData.row?.parent).toBe(project);
+		expect(sessionData.row?.path).toBe(`/${project}/${session}`);
+
+		const projectRow = await platformFetch(platform, `/api/things/workspaces/${project}`);
+		const projectData = (await projectRow.json()) as {
+			readonly row?: { readonly path: string; readonly parent: string };
+		};
+		expect(projectData.row?.parent).toBe("");
+		expect(projectData.row?.path).toBe(`/${project}`);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
 });

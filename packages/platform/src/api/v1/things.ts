@@ -376,7 +376,7 @@ export function ticksAt(caller: ThingsCaller | undefined, at: string, data: Acce
 }
 
 export const Things = local("acoder.things", {
-	version: 2,
+	version: 3,
 	params: {},
 	members: {
 		createWorkspace: method(
@@ -386,6 +386,7 @@ export const Things = local("acoder.things", {
 		createThing: method(obj({ workspace: str(), kind: str(), name: str(), data: str() }), str()),
 		listWorkspaces: method(obj({ parent: opt(str()), includeArchived: opt(bool()) }), arr(WorkspaceRow)),
 		setArchived: method(obj({ id: str(), archived: bool() }), bool()),
+		moveWorkspace: method(obj({ id: str(), parent: opt(str()) }), bool()),
 		listThings: method(str(), arr(ThingRow)),
 		workspace: method(str(), obj({ found: bool(), row: opt(WorkspaceRow) })),
 		thing: method(str(), obj({ found: bool(), row: opt(ThingRow) })),

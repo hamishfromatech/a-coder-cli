@@ -179,13 +179,12 @@ export default defineFacet((host, self) => {
 					if (!ticksForKind(parentRow.kind, role, caller).includes("make")) return denied();
 				}
 				const id = randomUUID();
-				const parentPath = parentRow === undefined ? "" : `${parentRow.path}/`;
 				const row = {
 					id,
 					kind,
 					name: trimmed,
 					parent: parentId,
-					path: `/${parentId === "" ? "" : `${parentPath}`}${id}`,
+					path: parentRow === undefined ? `/${id}` : `${parentRow.path}/${id}`,
 					private: isPrivate,
 					createdAt: Date.now(),
 					cwd: cwd ?? "",
@@ -224,6 +223,37 @@ export default defineFacet((host, self) => {
 					return isAdminCaller(caller) || roleAt(caller, row.id, access.data) !== "none";
 				});
 				return rows.sort((a, b) => b.createdAt - a.createdAt);
+			},
+
+			moveWorkspace: async ({ id, parent }, ctx) => {
+				const caller = callerOf(ctx);
+				const { workspace } = await requireTicks(ctx, id, "configure");
+				if (workspace === undefined) throw new Error("not found");
+				const access = await loadAccess(ctx);
+				const targetId = parent ?? "";
+				let targetRow: WorkspaceRow | undefined;
+				if (targetId === "") {
+					if (!isAdminCaller(caller)) return false;
+				} else {
+					if (targetId === id) throw new Error("cannot move a workspace under itself");
+					targetRow = access.data.workspaces.get(targetId);
+					if (targetRow === undefined) return false;
+					if (THING_KINDS[targetRow.kind]?.leaf === true) throw new Error("a leaf workspace cannot have children");
+					const role = roleAt(caller, targetId, access.data);
+					if (!ticksForKind(targetRow.kind, role, caller).includes("make")) return false;
+				}
+				const oldPath = workspace.path;
+				const newPath = targetRow === undefined ? `/${id}` : `${targetRow.path}/${id}`;
+				await self.tx(async (tx) => {
+					tx.put(workspaces, { ...workspace, parent: targetId, path: newPath });
+					// Re-path every descendant under the old location.
+					for (const row of access.workspaceRows) {
+						if (row.id === id) continue;
+						if (!row.path.startsWith(`${oldPath}/`)) continue;
+						tx.put(workspaces, { ...row, path: `${newPath}${row.path.slice(oldPath.length)}` });
+					}
+				}, ctx);
+				return true;
 			},
 
 			setArchived: async ({ id, archived }, ctx) => {
@@ -370,6 +400,13 @@ export default defineFacet((host, self) => {
 				const thingsObject = await ctx.get(Things, {});
 				await thingsObject.setArchived({ id: request.params.id ?? "", archived: body.archived }, ctx);
 				return { kind: "json", value: { archived: body.archived } };
+			}),
+			"POST /api/things/workspaces/:id/move": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const parent = typeof body.parent === "string" ? body.parent : undefined;
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.moveWorkspace({ id: request.params.id ?? "", ...(parent === undefined ? {} : { parent }) }, ctx);
+				return { kind: "json", value: { moved: true } };
 			}),
 			"GET /api/things/workspaces/:id": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});
