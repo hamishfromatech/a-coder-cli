@@ -67,9 +67,12 @@ function expectPrinted(block: Block, printed: string): void {
 /** Runs one of the example's scripts with `node` from packages/chord: what it printed. */
 async function run(node: string, script: string, ...args: string[]): Promise<string> {
 	const flags = ["--conditions=source", "--experimental-strip-types", "--no-warnings"];
+	// `FORCE_COLOR: "0"`: Node colorizes console.log numbers even into a pipe (and vitest exports FORCE_COLOR), so
+	// the script's stdout would carry ANSI codes the book's plain lines do not.
 	const { stdout } = await promisify(execFile)(node, [...flags, join(HERE, script), ...args], {
 		cwd: join(HERE, "../../.."),
 		timeout: 180_000,
+		env: { ...process.env, FORCE_COLOR: "0" },
 	});
 	return stdout;
 }

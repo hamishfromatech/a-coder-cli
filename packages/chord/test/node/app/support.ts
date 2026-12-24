@@ -309,10 +309,12 @@ export async function runStart(dir: string, head: readonly string[], body: reado
 			"await fileEvents.close();",
 		].join("\n"),
 	);
+	// `FORCE_COLOR: "0"`: Node colorizes console.log numbers even into a pipe (and vitest exports FORCE_COLOR), so
+	// the child's stdout would carry ANSI codes the tests' plain strings do not.
 	const { stdout } = await promisify(execFile)(
 		process.execPath,
 		["--conditions=source", "--experimental-strip-types", "--no-warnings", join(dir, "start.ts")],
-		{ timeout: 30_000 },
+		{ timeout: 30_000, env: { ...process.env, FORCE_COLOR: "0" } },
 	);
 	return stdout.trim().split("\n");
 }
