@@ -191,4 +191,49 @@ describe("things plugin HTTP API", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 120_000);
+
+	it("archives and unarchives workspaces, hiding them from default listings", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-archive-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+
+		const created = await platformFetch(platform, "/api/things/workspaces", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ kind: "acoder.coding.project", name: "Archive me" }),
+		});
+		expect(created.status).toBe(200);
+		const { id } = (await created.json()) as { readonly id: string };
+
+		const archived = await platformFetch(platform, `/api/things/workspaces/${id}/archive`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ archived: true }),
+		});
+		expect(archived.status).toBe(200);
+
+		const hidden = await platformFetch(platform, "/api/things/workspaces");
+		const hiddenRows = (await hidden.json()) as { readonly id: string }[];
+		expect(hiddenRows.map((row) => row.id)).not.toContain(id);
+
+		const shown = await platformFetch(platform, "/api/things/workspaces?includeArchived=1");
+		const shownRows = (await shown.json()) as { readonly id: string; readonly archived: boolean }[];
+		expect(shownRows.map((row) => row.id)).toContain(id);
+		expect(shownRows.find((row) => row.id === id)?.archived).toBe(true);
+
+		const unarchived = await platformFetch(platform, `/api/things/workspaces/${id}/archive`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ archived: false }),
+		});
+		expect(unarchived.status).toBe(200);
+		const back = await platformFetch(platform, "/api/things/workspaces");
+		const backRows = (await back.json()) as { readonly id: string }[];
+		expect(backRows.map((row) => row.id)).toContain(id);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
 });

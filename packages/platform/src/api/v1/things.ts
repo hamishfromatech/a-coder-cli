@@ -199,6 +199,8 @@ export const WorkspaceRow = obj({
 	createdAt: int(),
 	/** Working directory for coding workspaces; empty when none is set. */
 	cwd: str(),
+	/** Whether the workspace is archived (hidden from default listings). */
+	archived: bool(),
 });
 export type WorkspaceRow = {
 	id: string;
@@ -209,6 +211,7 @@ export type WorkspaceRow = {
 	private: boolean;
 	createdAt: number;
 	cwd: string;
+	archived: boolean;
 };
 
 export const ThingRow = obj({
@@ -288,6 +291,7 @@ export function workspaceRow(input: {
 	readonly private?: boolean;
 	readonly createdAt?: number;
 	readonly cwd?: string;
+	readonly archived?: boolean;
 }): WorkspaceRow {
 	const parent = input.parent;
 	return {
@@ -299,6 +303,7 @@ export function workspaceRow(input: {
 		private: input.private === true,
 		createdAt: input.createdAt ?? NO_TIME,
 		cwd: input.cwd ?? "",
+		archived: input.archived === true,
 	};
 }
 
@@ -371,7 +376,7 @@ export function ticksAt(caller: ThingsCaller | undefined, at: string, data: Acce
 }
 
 export const Things = local("acoder.things", {
-	version: 1,
+	version: 2,
 	params: {},
 	members: {
 		createWorkspace: method(
@@ -379,7 +384,8 @@ export const Things = local("acoder.things", {
 			str(),
 		),
 		createThing: method(obj({ workspace: str(), kind: str(), name: str(), data: str() }), str()),
-		listWorkspaces: method(obj({ parent: opt(str()) }), arr(WorkspaceRow)),
+		listWorkspaces: method(obj({ parent: opt(str()), includeArchived: opt(bool()) }), arr(WorkspaceRow)),
+		setArchived: method(obj({ id: str(), archived: bool() }), bool()),
 		listThings: method(str(), arr(ThingRow)),
 		workspace: method(str(), obj({ found: bool(), row: opt(WorkspaceRow) })),
 		thing: method(str(), obj({ found: bool(), row: opt(ThingRow) })),

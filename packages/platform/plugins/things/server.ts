@@ -40,7 +40,10 @@ const WorkspacesV1 = defineTable("acoder.things.workspaces", {
 });
 
 // v2: coding workspaces carry a working directory (`cwd`).
-const Workspaces = evolveTable(WorkspacesV1, (t) => t.add("cwd", str({ default: "" })));
+// v2: coding workspaces carry a working directory (`cwd`). v3: workspaces can be archived.
+const Workspaces = evolveTable(evolveTable(WorkspacesV1, (t) => t.add("cwd", str({ default: "" }))), (t) =>
+	t.add("archived", bool({ default: false })),
+);
 
 const ThingRows = defineTable("acoder.things.things", {
 	version: 1,
@@ -186,6 +189,7 @@ export default defineFacet((host, self) => {
 					private: isPrivate,
 					createdAt: Date.now(),
 					cwd: cwd ?? "",
+					archived: false,
 				};
 				await self.tx(async (tx) => tx.put(workspaces, row), ctx);
 				return id;
@@ -211,14 +215,22 @@ export default defineFacet((host, self) => {
 				return row.id;
 			},
 
-			listWorkspaces: async ({ parent }, ctx) => {
+			listWorkspaces: async ({ parent, includeArchived }, ctx) => {
 				const caller = callerOf(ctx);
 				const access = await loadAccess(ctx);
 				const rows = access.workspaceRows.filter((row) => {
 					if (parent !== undefined && row.parent !== parent) return false;
+					if (includeArchived !== true && row.archived) return false;
 					return isAdminCaller(caller) || roleAt(caller, row.id, access.data) !== "none";
 				});
 				return rows.sort((a, b) => b.createdAt - a.createdAt);
+			},
+
+			setArchived: async ({ id, archived }, ctx) => {
+				const { workspace } = await requireTicks(ctx, id, "archive");
+				if (workspace === undefined) throw new Error("not found");
+				await self.tx(async (tx) => tx.put(workspaces, { ...workspace, archived }), ctx);
+				return true;
 			},
 
 			listThings: async (workspaceId, ctx) => {
@@ -327,7 +339,14 @@ export default defineFacet((host, self) => {
 			"GET /api/things/workspaces": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});
 				const parent = request.query.get("parent");
-				const rows = await thingsObject.listWorkspaces(parent === null ? {} : { parent }, ctx);
+				const includeArchived = request.query.get("includeArchived") === "1";
+				const rows = await thingsObject.listWorkspaces(
+					{
+						...(parent === null ? {} : { parent }),
+						...(includeArchived ? { includeArchived: true } : {}),
+					},
+					ctx,
+				);
 				return { kind: "json", value: rows.map((row) => ({ ...row })) };
 			}),
 			"POST /api/things/workspaces": route(async (request, ctx) => {
@@ -344,6 +363,13 @@ export default defineFacet((host, self) => {
 					ctx,
 				);
 				return { kind: "json", value: { id } };
+			}),
+			"POST /api/things/workspaces/:id/archive": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				if (typeof body.archived !== "boolean") throw new Error("archived must be a boolean");
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.setArchived({ id: request.params.id ?? "", archived: body.archived }, ctx);
+				return { kind: "json", value: { archived: body.archived } };
 			}),
 			"GET /api/things/workspaces/:id": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});
