@@ -179,7 +179,10 @@ function runSsh(
 		const { signal } = options;
 		if (signal?.aborted) return reject(stopped(target, ""));
 		const args = options.args ?? sshArguments(target);
-		const child = spawn(target.ssh ?? "ssh", [...args, command], { stdio: ["pipe", "pipe", "pipe"] });
+		const child = spawn(target.ssh ?? "ssh", [...args, command], {
+			stdio: ["pipe", "pipe", "pipe"],
+			windowsHide: true,
+		});
 		const timeoutMs = options.timeoutMs ?? SSH_TIMEOUT_MS;
 		// Why ssh was stopped, told once it exited.
 		let failure: ((diagnostics: string) => Error) | undefined;
@@ -259,7 +262,10 @@ export async function scanHostKey(target: SshTarget): Promise<{ lines: string[];
 			: [];
 		if (lines.length === 0) throw new Error(`No host key received from ${target.host}`);
 		const fingerprints = await new Promise<string[]>((resolve, reject) => {
-			const child = spawn("ssh-keygen", ["-lf", scanned], { stdio: ["ignore", "pipe", "pipe"] });
+			const child = spawn("ssh-keygen", ["-lf", scanned], {
+				stdio: ["ignore", "pipe", "pipe"],
+				windowsHide: true,
+			});
 			let output = "";
 			child.stdout.on("data", (chunk: Buffer) => {
 				output += chunk.toString("utf8");
@@ -468,30 +474,10 @@ export async function detectPlatform(target: SshTarget, signal?: AbortSignal): P
 	throw new Error(`Unsupported remote system: ${system}`);
 }
 
-/**
- * Roots that may carry the shipped `bin/pi-env-<platform>-<arch>/` daemons: the package itself, and the
- * directory of the running executable. A compiled engine (the desktop app's bundled CLI) has no package
- * directory, so its daemons are staged next to the executable.
- */
-function daemonRoots(): string[] {
-	const roots = new Set<string>([packageRoot]);
-	const exeDir = dirname(process.execPath);
-	roots.add(exeDir);
-	// Desktop layout: the engine runs from `<cli>/lib/a-coder-cli/` and the bundled
-	// tools (including the pi-env daemons) are extracted to `<cli>/lib/deps/pi-env/`.
-	roots.add(join(exeDir, "..", "deps", "pi-env"));
-	return [...roots];
-}
-
 /** The daemon binary this package ships for a remote system. */
 export function packagedDaemon(remote: Pick<RemotePlatform, "platform" | "arch">): string {
 	const name = `pi-env-${remote.platform}-${remote.arch}`;
-	const relative = join("bin", name, remote.platform === "windows" ? "pi-env.exe" : "pi-env");
-	for (const root of daemonRoots()) {
-		const candidate = join(root, relative);
-		if (existsSync(candidate)) return candidate;
-	}
-	return join(packageRoot, relative);
+	return join(packageRoot, "bin", name, remote.platform === "windows" ? "pi-env.exe" : "pi-env");
 }
 
 /**

@@ -344,6 +344,11 @@ ${chalk.bold("Commands:")}
   ${APP_NAME} doctor                    Diagnose version, config, auth, MCP, and the session store
   ${APP_NAME} usage [--range 24h|7d|30d] [--by-model] [--json]   Show Ollama Cloud usage and balance
   ${APP_NAME} mcp status|login|logout      Manage OAuth for HTTP/SSE MCP servers
+  ${APP_NAME} server                     Start the loopback platform server (a-coder server --help)
+  ${APP_NAME} server status|apply|stop   Inspect or control the running platform server
+  ${APP_NAME} server plugin ...          List/switch/link/install platform plugins
+  ${APP_NAME} reach status|on|off ...    Tailscale / Cloudflare Tunnel reach for the platform server
+  ${APP_NAME} things list|get|create ... Inspect or create workspaces/things on the platform server
   ${APP_NAME} <command> --help          Show help for install/remove/uninstall/update/list
 
 ${chalk.bold("Options:")}

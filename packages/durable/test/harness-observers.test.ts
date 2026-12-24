@@ -19,6 +19,7 @@ import { describe, expect, it } from "vitest";
 import type { SessionImpl } from "../src/session/session.ts";
 import { openNodeSqliteStorage } from "../src/storage/sqlite/node.ts";
 import { ControlledStorage, context, flush, onValue } from "./session-support.ts";
+import { openStoreStorage } from "./store-storage-support.ts";
 import { completed, deferred, eventually, openTasks, settled } from "./task-support.ts";
 
 type Step = { phase: "run" };
@@ -349,6 +350,7 @@ describe("a mount at an observer's attachment", () => {
 	const storages = {
 		memory: async () => new MemoryStorage(),
 		sqlite: () => openNodeSqliteStorage(":memory:"),
+		store: () => openStoreStorage(":memory:"),
 	};
 	for (const [name, open] of Object.entries(storages)) {
 		it(`is never made for an absent conversation, which rejects as before (${name})`, async () => {

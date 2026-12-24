@@ -9,6 +9,7 @@
 			"version": "0.80.234",
 			"license": "SEE LICENSE IN LICENSE",
 			"dependencies": {
+				"@earendil-works/a-coder-platform": "0.80.234",
 				"@earendil-works/pi-agent-core": "0.80.234",
 				"@earendil-works/pi-ai": "0.80.234",
 				"@earendil-works/pi-cloud": "0.80.234",
@@ -181,13 +182,43 @@
 				"node": ">=6.9.0"
 			}
 		},
+		"node_modules/@earendil-works/a-coder-platform": {
+			"version": "0.80.234",
+			"resolved": "https://registry.npmjs.org/@earendil-works/a-coder-platform/-/a-coder-platform-0.80.234.tgz",
+			"license": "MIT",
+			"dependencies": {
+				"@earendil-works/chord": "0.80.234"
+			},
+			"bin": {
+				"a-coder-platform": "./dist/bin.js"
+			},
+			"engines": {
+				"node": ">=22.19.0"
+			}
+		},
 		"node_modules/@earendil-works/chord": {
 			"version": "0.80.234",
 			"resolved": "https://registry.npmjs.org/@earendil-works/chord/-/chord-0.80.234.tgz",
 			"license": "MIT",
 			"dependencies": {
-				"@earendil-works/pi-telemetry": "0.80.234",
-				"typebox": "1.3.27"
+				"@earendil-works/pi-schema": "0.80.234",
+				"@earendil-works/pi-telemetry": "0.80.234"
+			},
+			"peerDependencies": {
+				"esbuild": "^0.28.1",
+				"react": "^19.3.0",
+				"ws": "^8.21.3"
+			},
+			"peerDependenciesMeta": {
+				"esbuild": {
+					"optional": true
+				},
+				"react": {
+					"optional": true
+				},
+				"ws": {
+					"optional": true
+				}
 			},
 			"engines": {
 				"node": ">=22.19.0"

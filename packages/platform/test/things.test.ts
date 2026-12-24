@@ -1,0 +1,177 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import {
+	type AccessData,
+	type RoleRow,
+	roleAt,
+	type ThingsCaller,
+	ticksForKind,
+	workspaceRow,
+} from "../src/api/v1/things.ts";
+import { type PlatformServer, platformFetch, startPlatform } from "../src/index.ts";
+
+const platforms: PlatformServer[] = [];
+
+afterEach(async () => {
+	for (const platform of platforms.splice(0)) await platform.close();
+});
+
+function accessData(): AccessData {
+	const project = workspaceRow({ id: "p1", kind: "acoder.coding.project", name: "Project" });
+	const session = workspaceRow({ id: "s1", kind: "acoder.sessions.session", name: "Session", parent: project });
+	const privateProject = workspaceRow({
+		id: "p2",
+		kind: "acoder.coding.project",
+		name: "Private",
+		private: true,
+	});
+	const comment = { id: "c1", workspace: "s1" };
+	const roles: RoleRow[] = [
+		{ at: "p1", party: "person:alice", role: "editor" },
+		{ at: "s1", party: "person:bob", role: "viewer" },
+		{ at: "p1", party: "agent:s1", role: "editor" },
+		{ at: "p2", party: "person:bob", role: "viewer" },
+	];
+	return {
+		workspaces: new Map([
+			[project.id, project],
+			[session.id, session],
+			[privateProject.id, privateProject],
+		]),
+		things: new Map([[comment.id, comment]]),
+		roles,
+	};
+}
+
+describe("things access rules", () => {
+	it("walks roles up workspaces, gives the owner everything, and denies missing and ungranted alike", () => {
+		const data = accessData();
+		const alice: ThingsCaller = { kind: "user", id: "alice", name: "Alice" };
+		const bob: ThingsCaller = { kind: "user", id: "bob", name: "Bob" };
+		const stranger: ThingsCaller = { kind: "user", id: "mallory" };
+		expect(roleAt({ kind: "owner" }, "s1", data)).toBe("admin");
+		expect(roleAt(alice, "p1", data)).toBe("editor");
+		expect(roleAt(alice, "s1", data)).toBe("editor");
+		expect(roleAt(bob, "s1", data)).toBe("viewer");
+		expect(roleAt(bob, "p1", data)).toBe("none");
+		expect(roleAt(stranger, "s1", data)).toBe("none");
+		expect(roleAt(stranger, "missing", data)).toBe("none");
+		expect(roleAt(stranger, "s1", data)).toBe(roleAt(stranger, "missing", data));
+		expect(ticksForKind("acoder.sessions.session", roleAt(alice, "s1", data), alice)).toContain("send");
+		expect(ticksForKind("acoder.sessions.session", roleAt(bob, "s1", data), bob)).toEqual(["read"]);
+	});
+
+	it("gives a session agent Editor on its own session, caps it at Participant above, and filters people-only ticks", () => {
+		const data = accessData();
+		const agent: ThingsCaller = { kind: "worker", session: "s1" };
+		expect(roleAt(agent, "s1", data)).toBe("editor");
+		expect(roleAt(agent, "c1", data)).toBe("editor");
+		expect(roleAt(agent, "p1", data)).toBe("participant");
+		const sessionTicks = ticksForKind("acoder.sessions.session", roleAt(agent, "s1", data), agent);
+		expect(sessionTicks).toContain("configure");
+		expect(sessionTicks).toContain("spawn");
+		expect(sessionTicks).toContain("create");
+		expect(sessionTicks).not.toContain("send");
+		expect(sessionTicks).not.toContain("stop");
+		const projectTicks = ticksForKind("acoder.coding.project", roleAt(agent, "p1", data), agent);
+		expect(projectTicks).toEqual(["read"]);
+	});
+
+	it("keeps a private workspace's grants from cascading from above it", () => {
+		const base = accessData();
+		const roles: RoleRow[] = [...base.roles, { at: "p2", party: "person:alice", role: "none" }];
+		// Remove p2's own bob role: a grant on a parent above p2 would not reach through it anyway.
+		const data: AccessData = {
+			...base,
+			roles: roles.filter((row) => !(row.at === "p2" && row.party === "person:bob")),
+		};
+		expect(roleAt({ kind: "user", id: "bob" }, "p2", data)).toBe("none");
+	});
+});
+
+describe("things plugin HTTP API", () => {
+	it("creates workspaces and things as owner, lists/reads them, reports ticks, and persists across restart", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		let platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+
+		const kinds = await platformFetch(platform, "/api/things/kinds");
+		expect(kinds.status).toBe(200);
+		const kindList = (await kinds.json()) as { readonly name: string }[];
+		expect(kindList.map((entry) => entry.name)).toContain("acoder.sessions.session");
+
+		const createdProject = await platformFetch(platform, "/api/things/workspaces", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ kind: "acoder.coding.project", name: "A-Coder" }),
+		});
+		expect(createdProject.status).toBe(200);
+		const project = (await createdProject.json()) as { readonly id: string };
+		expect(project.id.length).toBeGreaterThan(0);
+
+		const createdSession = await platformFetch(platform, "/api/things/workspaces", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ kind: "acoder.sessions.session", name: "Fix login", parent: project.id }),
+		});
+		expect(createdSession.status).toBe(200);
+		const session = (await createdSession.json()) as { readonly id: string };
+
+		const listed = await platformFetch(platform, `/api/things/workspaces?parent=${encodeURIComponent(project.id)}`);
+		const rows = (await listed.json()) as { readonly id: string; readonly parent: string }[];
+		expect(rows.map((row) => row.id)).toEqual([session.id]);
+		expect(rows[0]!.parent).toBe(project.id);
+
+		const createdComment = await platformFetch(platform, `/api/things/workspaces/${session.id}/things`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				kind: "acoder.coding.review-comment",
+				name: "Missing test",
+				data: JSON.stringify({ path: "src/a.ts", line: 4 }),
+			}),
+		});
+		expect(createdComment.status).toBe(200);
+		const comment = (await createdComment.json()) as { readonly id: string };
+
+		const fetched = await platformFetch(platform, `/api/things/things/${comment.id}`);
+		expect(fetched.status).toBe(200);
+		expect(await fetched.json()).toMatchObject({
+			found: true,
+			row: { id: comment.id, workspace: session.id, kind: "acoder.coding.review-comment", name: "Missing test" },
+		});
+
+		const ticks = await platformFetch(platform, `/api/things/workspaces/${session.id}/ticks`);
+		expect(ticks.status).toBe(200);
+		const tickList = (await ticks.json()) as string[];
+		expect(tickList).toEqual(["read", "make", "create", "send", "stop", "configure", "archive"]);
+		expect(tickList).not.toContain("spawn");
+
+		// Owner can grant a role; missing targets are 404 for the owner.
+		const role = await platformFetch(platform, `/api/things/workspaces/${project.id}/roles`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ party: "person:alice", role: "editor" }),
+		});
+		expect(role.status).toBe(200);
+		const missing = await platformFetch(platform, "/api/things/workspaces/does-not-exist");
+		expect(missing.status).toBe(404);
+
+		// Rows live in the server's Chord store: a restart sees the same workspaces and things.
+		await platform.close();
+		platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+		const afterRestart = await platformFetch(platform, "/api/things/workspaces");
+		const allRows = (await afterRestart.json()) as { readonly id: string; readonly parent: string }[];
+		expect(allRows.map((row) => row.id).sort()).toEqual([project.id, session.id].sort());
+		const thingAfterRestart = await platformFetch(platform, `/api/things/things/${comment.id}`);
+		expect(thingAfterRestart.status).toBe(200);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
+});

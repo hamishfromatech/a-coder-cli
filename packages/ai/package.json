@@ -15,6 +15,10 @@
 			"types": "./dist/index.d.ts",
 			"import": "./dist/index.js"
 		},
+		"./models": {
+			"types": "./dist/models.d.ts",
+			"import": "./dist/models.js"
+		},
 		"./session-resources": {
 			"types": "./dist/session-resources.d.ts",
 			"import": "./dist/session-resources.js"

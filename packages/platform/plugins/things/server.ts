@@ -1,0 +1,408 @@
+// The things plugin's server facet: workspaces, things, roles and ticks. Rows live in the server's Chord store
+// (three tables); access is computed from role rows by walking workspace parents, with the session agent as Editor
+// of its own session and capped at Participant above it. HTTP routes under /api/things expose the same object.
+
+import { randomUUID } from "node:crypto";
+import {
+	Things,
+	THING_KINDS,
+	bool,
+	defineFacet,
+	defineTable,
+	int,
+	isAdminCaller,
+	query,
+	roleAt,
+	str,
+	ticksAt,
+	ticksForKind,
+	type Ctx,
+	type RoleRow,
+	type ThingRow,
+	type ThingsCaller,
+	type WorkspaceRow,
+} from "@earendil-works/a-coder-platform/v1";
+import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
+
+const Workspaces = defineTable("acoder.things.workspaces", {
+	version: 1,
+	columns: {
+		id: str(),
+		kind: str(),
+		name: str(),
+		parent: str(),
+		path: str(),
+		private: bool(),
+		createdAt: int(),
+	},
+	key: ["id"],
+});
+
+const ThingRows = defineTable("acoder.things.things", {
+	version: 1,
+	columns: {
+		id: str(),
+		workspace: str(),
+		kind: str(),
+		name: str(),
+		data: str(),
+		createdBy: str(),
+		createdAt: int(),
+	},
+	key: ["id"],
+});
+
+const RoleRows = defineTable("acoder.things.roles", {
+	version: 1,
+	columns: { at: str(), party: str(), role: str() },
+	key: ["at", "party"],
+});
+
+function denied(): never {
+	throw new Error("denied");
+}
+
+function callerOf(ctx: Ctx): ThingsCaller | undefined {
+	const principal = ctx.principal;
+	if (principal === null || typeof principal !== "object") return undefined;
+	const kind = (principal as { readonly kind?: unknown }).kind;
+	if (kind === "server" || kind === "owner") return { kind };
+	if (kind === "worker") {
+		const session = (principal as { readonly session?: unknown }).session;
+		return typeof session === "string" ? { kind: "worker", session } : undefined;
+	}
+	if (kind === "user") {
+		const id = (principal as { readonly id?: unknown }).id;
+		const name = (principal as { readonly name?: unknown }).name;
+		return typeof id === "string" ? { kind: "user", id, ...(typeof name === "string" ? { name } : {}) } : undefined;
+	}
+	return undefined;
+}
+
+function bodyObject(value: unknown): Record<string, unknown> {
+	if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("expected a JSON object");
+	return value as Record<string, unknown>;
+}
+
+function bodyString(body: Record<string, unknown>, key: string): string {
+	const value = body[key];
+	if (typeof value !== "string") throw new Error(`${key} must be a string`);
+	return value;
+}
+
+function route(
+	handler: (request: Parameters<HttpRoute>[0], ctx: Parameters<HttpRoute>[1]) => Promise<HttpResponse>,
+): HttpRoute {
+	return async (request, ctx) => {
+		try {
+			return await handler(request, ctx);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			const status = message === "denied" ? 403 : message === "not found" ? 404 : 400;
+			return { kind: "error", status, message };
+		}
+	};
+}
+
+export default defineFacet((host, self) => {
+	host.serve(Things, (_params, self) => {
+		const workspaces = self.table(Workspaces);
+		const things = self.table(ThingRows);
+		const roles = self.table(RoleRows);
+
+		const loadAccess = async (ctx: Ctx) => {
+			const workspaceRows: WorkspaceRow[] = [];
+			for await (const row of workspaces.rows(query(Workspaces), ctx)) workspaceRows.push(row as WorkspaceRow);
+			const thingRows: ThingRow[] = [];
+			for await (const row of things.rows(query(ThingRows), ctx)) thingRows.push(row as ThingRow);
+			const roleRows: RoleRow[] = [];
+			for await (const row of roles.rows(query(RoleRows), ctx)) roleRows.push(row as RoleRow);
+			return {
+				workspaceRows,
+				thingRows,
+				roleRows,
+				data: {
+					workspaces: new Map(workspaceRows.map((row) => [row.id, row])),
+					things: new Map(thingRows.map((row) => [row.id, row])),
+					roles: roleRows,
+				},
+			};
+		};
+
+		const requireTicks = async (
+			ctx: Ctx,
+			at: string,
+			tick: string,
+		): Promise<{ readonly workspace?: WorkspaceRow; readonly thing?: ThingRow }> => {
+			const caller = callerOf(ctx);
+			const access = await loadAccess(ctx);
+			const workspaceRow = access.data.workspaces.get(at);
+			const thingRow = access.data.things.get(at);
+			if (workspaceRow === undefined && thingRow === undefined) {
+				if (isAdminCaller(caller)) throw new Error("not found");
+				return denied();
+			}
+			const kind = workspaceRow?.kind ?? thingRow!.kind;
+			const role = roleAt(caller, at, access.data);
+			const ticks = ticksForKind(kind, role, caller);
+			if (!ticks.includes(tick)) return denied();
+			return {
+				...(workspaceRow === undefined ? {} : { workspace: workspaceRow }),
+				...(thingRow === undefined ? {} : { thing: thingRow }),
+			};
+		};
+
+		return {
+			createWorkspace: async ({ kind, name, parent, private: isPrivate }, ctx) => {
+				const caller = callerOf(ctx);
+				const definition = THING_KINDS[kind];
+				if (definition === undefined || !definition.workspace) throw new Error(`unknown workspace kind: ${kind}`);
+				const trimmed = name.trim();
+				if (trimmed === "") throw new Error("name must not be empty");
+				const parentId = parent ?? "";
+				let parentRow: WorkspaceRow | undefined;
+				if (parentId === "") {
+					if (!isAdminCaller(caller)) return denied();
+				} else {
+					const access = await loadAccess(ctx);
+					parentRow = access.data.workspaces.get(parentId);
+					if (parentRow === undefined) return denied();
+					if (THING_KINDS[parentRow.kind]?.leaf === true) throw new Error("a leaf workspace cannot have children");
+					const role = roleAt(caller, parentId, access.data);
+					if (!ticksForKind(parentRow.kind, role, caller).includes("make")) return denied();
+				}
+				const id = randomUUID();
+				const parentPath = parentRow === undefined ? "" : `${parentRow.path}/`;
+				const row = {
+					id,
+					kind,
+					name: trimmed,
+					parent: parentId,
+					path: `/${parentId === "" ? "" : `${parentPath}`}${id}`,
+					private: isPrivate,
+					createdAt: Date.now(),
+				};
+				await self.tx(async (tx) => tx.put(workspaces, row), ctx);
+				return id;
+			},
+
+			createThing: async ({ workspace: workspaceId, kind, name, data }, ctx) => {
+				const caller = callerOf(ctx);
+				const definition = THING_KINDS[kind];
+				if (definition === undefined || definition.workspace) throw new Error(`unknown thing kind: ${kind}`);
+				const trimmed = name.trim();
+				if (trimmed === "") throw new Error("name must not be empty");
+				await requireTicks(ctx, workspaceId, "create");
+				const row = {
+					id: randomUUID(),
+					workspace: workspaceId,
+					kind,
+					name: trimmed,
+					data,
+					createdBy: caller === undefined ? "unknown" : (partyOfCaller(caller) ?? "unknown"),
+					createdAt: Date.now(),
+				};
+				await self.tx(async (tx) => tx.put(things, row), ctx);
+				return row.id;
+			},
+
+			listWorkspaces: async ({ parent }, ctx) => {
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				const rows = access.workspaceRows.filter((row) => {
+					if (parent !== undefined && row.parent !== parent) return false;
+					return isAdminCaller(caller) || roleAt(caller, row.id, access.data) !== "none";
+				});
+				return rows.sort((a, b) => b.createdAt - a.createdAt);
+			},
+
+			listThings: async (workspaceId, ctx) => {
+				await requireTicks(ctx, workspaceId, "read");
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				return access.thingRows
+					.filter((row) => row.workspace === workspaceId)
+					.filter((row) => {
+						if (isAdminCaller(caller)) return true;
+						const role = roleAt(caller, row.id, access.data);
+						return ticksForKind(row.kind, role, caller).includes("read");
+					})
+					.sort((a, b) => b.createdAt - a.createdAt);
+			},
+
+			workspace: async (id, ctx) => {
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				const row = access.data.workspaces.get(id);
+				if (row === undefined) {
+					if (isAdminCaller(caller)) return { found: false };
+					return denied();
+				}
+				if (!isAdminCaller(caller) && roleAt(caller, id, access.data) === "none") return denied();
+				return { found: true, row };
+			},
+
+			thing: async (id, ctx) => {
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				const row = access.data.things.get(id) as ThingRow | undefined;
+				if (row === undefined) {
+					if (isAdminCaller(caller)) return { found: false };
+					return denied();
+				}
+				if (!isAdminCaller(caller)) {
+					const role = roleAt(caller, id, access.data);
+					if (!ticksForKind(row.kind, role, caller).includes("read")) return denied();
+				}
+				return { found: true, row };
+			},
+
+			setRole: async ({ at, party, role }, ctx) => {
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				const exists = access.data.workspaces.has(at) || access.data.things.has(at);
+				if (!exists) {
+					if (isAdminCaller(caller)) throw new Error("not found");
+					return denied();
+				}
+				if (!isAdminCaller(caller) && roleAt(caller, at, access.data) !== "admin") return denied();
+				if (party.trim() === "") throw new Error("party must not be empty");
+				if (role === "none") {
+					await self.tx(async (tx) => tx.delete(roles, { at, party }), ctx);
+					return null;
+				}
+				await self.tx(async (tx) => tx.put(roles, { at, party, role }), ctx);
+				return null;
+			},
+
+			removeRole: async ({ at, party }, ctx) => {
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				const exists = access.data.workspaces.has(at) || access.data.things.has(at);
+				if (!exists) {
+					if (isAdminCaller(caller)) throw new Error("not found");
+					return denied();
+				}
+				if (!isAdminCaller(caller) && roleAt(caller, at, access.data) !== "admin") return denied();
+				await self.tx(async (tx) => tx.delete(roles, { at, party }), ctx);
+				return null;
+			},
+
+			roleOf: async ({ at, party }, ctx) => {
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				if (!isAdminCaller(caller) && roleAt(caller, at, access.data) === "none") return denied();
+				const row = access.roleRows.find((entry) => entry.at === at && entry.party === party);
+				return row?.role ?? "none";
+			},
+
+			ticks: async (at, ctx) => [...ticksAt(callerOf(ctx), at, await loadAccess(ctx).then((access) => access.data))],
+
+			can: async ({ at, tick }, ctx) => {
+				const caller = callerOf(ctx);
+				const data = await loadAccess(ctx).then((access) => access.data);
+				return ticksAt(caller, at, data).includes(tick);
+			},
+		};
+	});
+
+	self.contribute(Http, {
+		routes: {
+			"GET /api/things/kinds": async () => ({
+				kind: "json",
+				value: Object.entries(THING_KINDS).map(([name, kind]) => ({
+					name,
+					title: kind.title,
+					workspace: kind.workspace,
+					leaf: kind.leaf === true,
+					agent: kind.agent === true,
+					ticks: kind.ticks.map((tick) => ({ ...tick })),
+				})),
+			}),
+			"GET /api/things/workspaces": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				const parent = request.query.get("parent");
+				const rows = await thingsObject.listWorkspaces(parent === null ? {} : { parent }, ctx);
+				return { kind: "json", value: rows.map((row) => ({ ...row })) };
+			}),
+			"POST /api/things/workspaces": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const kinds = await ctx.get(Things, {});
+				const id = await kinds.createWorkspace(
+					{
+						kind: bodyString(body, "kind"),
+						name: bodyString(body, "name"),
+						...(typeof body.parent === "string" ? { parent: body.parent } : {}),
+						private: body.private === true,
+					},
+					ctx,
+				);
+				return { kind: "json", value: { id } };
+			}),
+			"GET /api/things/workspaces/:id": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				const found = await thingsObject.workspace(request.params.id ?? "", ctx);
+				return found.found
+					? { kind: "json", value: { found: true, row: { ...found.row! } } }
+					: { kind: "error", status: 404, message: "not found" };
+			}),
+			"GET /api/things/workspaces/:id/things": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				const rows = await thingsObject.listThings(request.params.id ?? "", ctx);
+				return { kind: "json", value: rows.map((row) => ({ ...row })) };
+			}),
+			"POST /api/things/workspaces/:id/things": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const thingsObject = await ctx.get(Things, {});
+				const id = await thingsObject.createThing(
+					{
+						workspace: request.params.id ?? "",
+						kind: bodyString(body, "kind"),
+						name: bodyString(body, "name"),
+						data: typeof body.data === "string" ? body.data : "{}",
+					},
+					ctx,
+				);
+				return { kind: "json", value: { id } };
+			}),
+			"GET /api/things/things/:id": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				const found = await thingsObject.thing(request.params.id ?? "", ctx);
+				return found.found
+					? { kind: "json", value: { found: true, row: { ...found.row! } } }
+					: { kind: "error", status: 404, message: "not found" };
+			}),
+			"POST /api/things/workspaces/:id/roles": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.setRole(
+					{
+						at: request.params.id ?? "",
+						party: bodyString(body, "party"),
+						role: bodyString(body, "role") as "none" | "viewer" | "participant" | "editor" | "admin",
+					},
+					ctx,
+				);
+				return { kind: "json", value: { ok: true } };
+			}),
+			"GET /api/things/workspaces/:id/ticks": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				const ticks = await thingsObject.ticks(request.params.id ?? "", ctx);
+				return { kind: "json", value: [...ticks] };
+			}),
+		},
+	});
+});
+
+function partyOfCaller(caller: ThingsCaller): string | undefined {
+	switch (caller.kind) {
+		case "owner":
+			return "owner";
+		case "server":
+			return "server";
+		case "user":
+			return `person:${caller.id}`;
+		case "worker":
+			return `agent:${caller.session}`;
+	}
+}

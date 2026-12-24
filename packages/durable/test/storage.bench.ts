@@ -14,8 +14,9 @@ import { openNodeJsonlStorage } from "../src/storage/jsonl/node.ts";
 import { MemoryStorage } from "../src/storage/memory.ts";
 import { openNodeSqliteStorage } from "../src/storage/sqlite/node.ts";
 import type { EntryId, Storage } from "../src/types.ts";
+import { openStoreStorage } from "./store-storage-support.ts";
 
-const STORAGE_BENCHMARK_BACKENDS = ["memory", "sqlite", "jsonl"] as const;
+const STORAGE_BENCHMARK_BACKENDS = ["memory", "sqlite", "store", "jsonl"] as const;
 type StorageBenchmarkBackend = (typeof STORAGE_BENCHMARK_BACKENDS)[number];
 
 const READ_OPTIONS = { time: 300, iterations: 10, warmupTime: 75, warmupIterations: 3 } as const;
@@ -38,9 +39,9 @@ async function createFixture(backend: StorageBenchmarkBackend): Promise<Fixture>
 	}
 	const directory = await mkdtemp(join(tmpdir(), "pi-durable-benchmark-"));
 	directories.push(directory);
-	if (backend === "sqlite") {
+	if (backend === "sqlite" || backend === "store") {
 		const path = join(directory, "storage.sqlite");
-		const storage = await openNodeSqliteStorage(path);
+		const storage = backend === "sqlite" ? await openNodeSqliteStorage(path) : await openStoreStorage(path);
 		const fixture = { backend, storage } satisfies Fixture;
 		fixtures.push(fixture);
 		return fixture;
@@ -124,6 +125,7 @@ type ReopenFixture = {
 };
 
 async function openPersistentStorage(backend: PersistentBackend, path: string): Promise<Storage> {
+	if (backend === "store") return openStoreStorage(path);
 	return backend === "sqlite" ? openNodeSqliteStorage(path) : openNodeJsonlStorage(path, BACKGROUND_CONTEXT);
 }
 

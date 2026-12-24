@@ -27,6 +27,7 @@ import { processFileArguments } from "./cli/file-processor.ts";
 import { buildInitialMessage } from "./cli/initial-message.ts";
 import { listModels } from "./cli/list-models.ts";
 import { handleMcpCommand } from "./cli/mcp-command.ts";
+import { handlePlatformCommand } from "./cli/platform-command.ts";
 import { handleProjectCommand } from "./cli/project-command.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import { selectSession } from "./cli/session-picker.ts";
@@ -668,6 +669,10 @@ export async function main(args: string[], options?: MainOptions) {
 
 	if (await handleMcpCommand(args)) {
 		process.exit(process.exitCode ?? 0);
+		return;
+	}
+
+	if (await handlePlatformCommand(args)) {
 		return;
 	}
 

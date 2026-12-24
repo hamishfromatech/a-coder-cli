@@ -16,8 +16,7 @@
 import { mkdir } from "node:fs/promises";
 import { join } from "node:path";
 
-import type { Context } from "@earendil-works/chord";
-import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { AssistantMessage, Models } from "@earendil-works/pi-ai";
 import {
 	AssistantEntry,

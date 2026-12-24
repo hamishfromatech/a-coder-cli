@@ -40,7 +40,7 @@ function modelsChat() {
 	const gate = { open: deferred(), atFour: false };
 	gate.open.resolve();
 	(setup.models as MutableModels).setProvider(
-		createProvider<"test-classifier">({
+		createProvider({
 			id: "test",
 			auth: { apiKey: { name: "Test", resolve: async () => ({ auth: {} }) } },
 			models: [

@@ -11,7 +11,7 @@ const codingAgentDir = join(repoRoot, "packages/coding-agent");
 const rootLockfilePath = join(repoRoot, "package-lock.json");
 const shrinkwrapPath = join(codingAgentDir, "npm-shrinkwrap.json");
 const internalPackagePrefix = "@earendil-works/pi-";
-const internalPackageNames = new Set(["@earendil-works/chord"]);
+const internalPackageNames = new Set(["@earendil-works/chord", "@earendil-works/a-coder-platform"]);
 // Published by Earendil Works on npm but not a workspace of this repo, so it keeps its own version (0.1.1) instead of the
 // fork's lockstep version. It is an external package: it needs an integrity hash and is not rewritten on release.
 const externalEarendilPackages = new Set(["@earendil-works/pi-images"]);

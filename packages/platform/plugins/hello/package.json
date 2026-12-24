@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/hello",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder platform hello plugin: one remote contract, a worker store, a server route and a web facet."
+}

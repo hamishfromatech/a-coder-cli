@@ -1,0 +1,276 @@
+// The A-Coder things model, first slice: workspaces (projects, sessions), things, roles/grants, and ticks.
+// A kind declares its ticks (verbs) and the lowest rung that gives each; a grant is a role row at a workspace or
+// thing for a party (`person:<id>`, `agent:<session>`). A session's agent is an Editor of its own session and is
+// capped at Participant above it. The owner and the server have every tick. Lookups deny missing and hidden
+// targets alike (no existence oracle).
+
+import { arr, bool, int, local, method, obj, oneOf, opt, str } from "@earendil-works/chord";
+
+export const RUNGS = ["viewer", "participant", "editor", "admin"] as const;
+export const Rung = oneOf(...RUNGS);
+export type Rung = (typeof RUNGS)[number];
+export const Role = oneOf("none", ...RUNGS);
+export type Role = "none" | Rung;
+
+const RANK: Readonly<Record<Role, number>> = { none: 0, viewer: 1, participant: 2, editor: 3, admin: 4 };
+const BY_RANK: readonly Role[] = ["none", "viewer", "participant", "editor", "admin"];
+
+export type TickFor = "people" | "agents" | "all";
+export type TickDef = { readonly id: string; readonly label: string; readonly atLeast: Rung; readonly for: TickFor };
+
+export type ThingKindDef = {
+	/** Workspaces are places; other kinds are things inside a workspace. */
+	readonly workspace: boolean;
+	/** A workspace with no children. */
+	readonly leaf?: boolean;
+	/** The kind of a session workspace: it has a session agent party. */
+	readonly agent?: boolean;
+	readonly title: string;
+	readonly ticks: readonly TickDef[];
+};
+
+const read: TickDef = { id: "read", label: "View", atLeast: "viewer", for: "all" };
+
+/** The core kinds. Keep these small; fork features add their kinds as plugins later. */
+export const THING_KINDS: Readonly<Record<string, ThingKindDef>> = {
+	"acoder.coding.project": {
+		workspace: true,
+		title: "Project",
+		ticks: [
+			read,
+			{ id: "make", label: "Create sessions and things", atLeast: "editor", for: "people" },
+			{ id: "create", label: "Create things", atLeast: "editor", for: "all" },
+			{ id: "configure", label: "Configure", atLeast: "editor", for: "all" },
+			{ id: "archive", label: "Archive", atLeast: "admin", for: "people" },
+		],
+	},
+	"acoder.sessions.session": {
+		workspace: true,
+		leaf: true,
+		agent: true,
+		title: "Session",
+		ticks: [
+			read,
+			{ id: "make", label: "Create things", atLeast: "editor", for: "people" },
+			{ id: "create", label: "Create things", atLeast: "editor", for: "all" },
+			{ id: "send", label: "Send a message", atLeast: "participant", for: "people" },
+			{ id: "stop", label: "Stop the turn", atLeast: "participant", for: "people" },
+			{ id: "configure", label: "Configure", atLeast: "editor", for: "all" },
+			{ id: "archive", label: "Archive", atLeast: "participant", for: "people" },
+			{ id: "spawn", label: "Spawn a subagent", atLeast: "editor", for: "agents" },
+		],
+	},
+	"acoder.coding.review-comment": {
+		workspace: false,
+		title: "Review comment",
+		ticks: [
+			read,
+			{ id: "edit", label: "Edit", atLeast: "editor", for: "all" },
+			{ id: "resolve", label: "Resolve", atLeast: "participant", for: "all" },
+		],
+	},
+	"acoder.cron.job": {
+		workspace: false,
+		title: "Cron job",
+		ticks: [
+			read,
+			{ id: "run", label: "Run now", atLeast: "participant", for: "all" },
+			{ id: "edit", label: "Edit", atLeast: "editor", for: "all" },
+		],
+	},
+};
+
+export const WorkspaceRow = obj({
+	id: str(),
+	kind: str(),
+	name: str(),
+	/** Empty string for the root (Pi/the server); otherwise the parent workspace id. */
+	parent: str(),
+	path: str(),
+	private: bool(),
+	createdAt: int(),
+});
+export type WorkspaceRow = {
+	id: string;
+	kind: string;
+	name: string;
+	parent: string;
+	path: string;
+	private: boolean;
+	createdAt: number;
+};
+
+export const ThingRow = obj({
+	id: str(),
+	workspace: str(),
+	kind: str(),
+	name: str(),
+	/** Kind-specific JSON, as a string for now. */
+	data: str(),
+	createdBy: str(),
+	createdAt: int(),
+});
+export type ThingRow = {
+	id: string;
+	workspace: string;
+	kind: string;
+	name: string;
+	data: string;
+	createdBy: string;
+	createdAt: number;
+};
+
+export const RoleRow = obj({ at: str(), party: str(), role: Role });
+export type RoleRow = { at: string; party: string; role: Role };
+
+/** Who is asking. Mirrors PlatformPrincipal; kept here so kinds and pure helpers do not import the server. */
+export type ThingsCaller =
+	| { readonly kind: "server" }
+	| { readonly kind: "owner" }
+	| { readonly kind: "worker"; readonly session: string }
+	| { readonly kind: "user"; readonly id: string; readonly name?: string };
+
+export function partyOf(caller: ThingsCaller | undefined): string | undefined {
+	if (caller === undefined) return undefined;
+	switch (caller.kind) {
+		case "owner":
+			return "owner";
+		case "server":
+			return "server";
+		case "user":
+			return `person:${caller.id}`;
+		case "worker":
+			return `agent:${caller.session}`;
+	}
+}
+
+export function isAdminCaller(caller: ThingsCaller | undefined): boolean {
+	return caller?.kind === "owner" || caller?.kind === "server";
+}
+
+export function roleRank(role: Role): number {
+	return RANK[role];
+}
+
+export function minRole(a: Role, b: Role): Role {
+	return RANK[a] <= RANK[b] ? a : b;
+}
+
+function roleFromRank(rank: number): Role {
+	return BY_RANK[Math.max(0, Math.min(BY_RANK.length - 1, rank))] ?? "none";
+}
+
+export type AccessData = {
+	readonly workspaces: ReadonlyMap<string, WorkspaceRow>;
+	readonly things: ReadonlyMap<string, Pick<ThingRow, "id" | "workspace">>;
+	readonly roles: readonly RoleRow[];
+};
+
+const NO_TIME = 0;
+
+/** Builds a workspace row (pure, for tests and importers). */
+export function workspaceRow(input: {
+	readonly id: string;
+	readonly kind: string;
+	readonly name: string;
+	readonly parent?: WorkspaceRow | undefined;
+	readonly private?: boolean;
+	readonly createdAt?: number;
+}): WorkspaceRow {
+	const parent = input.parent;
+	return {
+		id: input.id,
+		kind: input.kind,
+		name: input.name,
+		parent: parent?.id ?? "",
+		path: parent === undefined ? `/${input.id}` : `${parent.path}/${input.id}`,
+		private: input.private === true,
+		createdAt: input.createdAt ?? NO_TIME,
+	};
+}
+
+/** The role `caller` has at a workspace or thing. Missing targets and no grant both return `none`. */
+export function roleAt(caller: ThingsCaller | undefined, at: string, data: AccessData): Role {
+	if (isAdminCaller(caller)) return "admin";
+	const party = partyOf(caller);
+	if (party === undefined || caller === undefined) return "none";
+	let workspace = data.workspaces.get(at);
+	if (workspace === undefined) {
+		const thing = data.things.get(at);
+		workspace = thing === undefined ? undefined : data.workspaces.get(thing.workspace);
+	}
+	if (workspace === undefined) return "none";
+	const isAgent = caller.kind === "worker";
+	const ownSession = isAgent ? caller.session : undefined;
+	const capAboveSession = (rank: number, atWorkspace: string): number =>
+		isAgent && atWorkspace !== ownSession ? Math.min(rank, RANK.participant) : rank;
+	let best = 0;
+	let current: WorkspaceRow | undefined = workspace;
+	while (current !== undefined) {
+		const grant = data.roles.find((row) => row.at === current!.id && row.party === party);
+		if (grant !== undefined && grant.role !== "none") {
+			best = Math.max(best, capAboveSession(RANK[grant.role], current.id));
+		}
+		if (isAgent && current.id === ownSession && THING_KINDS[current.kind]?.agent === true) {
+			best = Math.max(best, RANK.editor);
+		}
+		// Private stops rows from above the place itself; an Admin grant on the private place still counts.
+		if (current.private) break;
+		current = current.parent === "" ? undefined : data.workspaces.get(current.parent);
+	}
+	return roleFromRank(best);
+}
+
+/** The ticks a kind gives at `rung`, for `caller`'s party kind. */
+export function ticksForKind(kindName: string, rung: Role, caller: ThingsCaller | undefined): readonly string[] {
+	const kind = THING_KINDS[kindName];
+	if (kind === undefined || rung === "none") return [];
+	const isAgent = caller?.kind === "worker";
+	const ticks: string[] = [];
+	for (const tick of kind.ticks) {
+		if (RANK[rung] < RANK[tick.atLeast]) continue;
+		if (tick.for === "people" && isAgent) continue;
+		if (tick.for === "agents" && !isAgent) continue;
+		ticks.push(tick.id);
+	}
+	return ticks;
+}
+
+/** The ticks `caller` has at a workspace (kind determined by the row) or thing, or throws `denied`. */
+export function ticksAt(caller: ThingsCaller | undefined, at: string, data: AccessData): readonly string[] {
+	if (!isAdminCaller(caller)) {
+		const role = roleAt(caller, at, data);
+		if (role === "none") throw new Error("denied");
+	}
+	const workspace = data.workspaces.get(at);
+	if (workspace !== undefined) {
+		const rung = roleAt(caller, at, data);
+		return ticksForKind(workspace.kind, rung, caller);
+	}
+	const thing = data.things.get(at);
+	if (thing === undefined) {
+		if (isAdminCaller(caller)) throw new Error("not found");
+		throw new Error("denied");
+	}
+	const full = thing as ThingRow;
+	const rung = roleAt(caller, at, data);
+	return ticksForKind(full.kind, rung, caller);
+}
+
+export const Things = local("acoder.things", {
+	version: 1,
+	params: {},
+	members: {
+		createWorkspace: method(obj({ kind: str(), name: str(), parent: opt(str()), private: bool() }), str()),
+		createThing: method(obj({ workspace: str(), kind: str(), name: str(), data: str() }), str()),
+		listWorkspaces: method(obj({ parent: opt(str()) }), arr(WorkspaceRow)),
+		listThings: method(str(), arr(ThingRow)),
+		workspace: method(str(), obj({ found: bool(), row: opt(WorkspaceRow) })),
+		thing: method(str(), obj({ found: bool(), row: opt(ThingRow) })),
+		setRole: method(obj({ at: str(), party: str(), role: Role })),
+		removeRole: method(obj({ at: str(), party: str() })),
+		roleOf: method(obj({ at: str(), party: str() }), Role),
+		ticks: method(str(), arr(str())),
+		can: method(obj({ at: str(), tick: str() }), bool()),
+	},
+});

@@ -1,0 +1,559 @@
+// The A-Coder platform server: a wrapper around Chord's app kit that fixes our names, principals, data directory,
+// built-in plugin root and session worker kind, plus a local control socket for the CLI (`status`, `apply`,
+// `stop`). The server binds loopback only; remote reach (Tailscale, Cloudflare Tunnel) is layered in front later.
+
+import { lstat, mkdir, readFile, realpath, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type App, type AppError, type AppliedChanges, startServer } from "@earendil-works/chord/app";
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
+import type { PluginSource } from "@earendil-works/chord/plugins";
+import { ReachHost, Session } from "./api/v1.ts";
+import { API, KINDS } from "./config.ts";
+import {
+	type ControlRequest,
+	type ControlResponse,
+	type ControlServer,
+	controlRequest,
+	controlSocketPath,
+	serverInfoPath,
+	startControlServer,
+} from "./control.ts";
+import { PluginSwitches } from "./plugins.ts";
+import type { PlatformPrincipal } from "./principals.ts";
+import { type ReachManager, ReachManager as ReachManagerImpl } from "./reach/manager.ts";
+import type { ReachId, ReachProvider, ReachRuntime } from "./reach/types.ts";
+
+export * from "./api/v1.ts";
+export { API, KINDS } from "./config.ts";
+export type { ControlRequest, ControlResponse } from "./control.ts";
+export { controlRequest, controlSocketPath, serverInfoPath } from "./control.ts";
+export {
+	CORE_REQUIRED_PLUGINS,
+	loadPluginPolicy,
+	PluginConfigError,
+	type PluginPolicy,
+	PluginSwitches,
+} from "./plugins.ts";
+export type { PlatformPrincipal } from "./principals.ts";
+export * from "./reach/index.ts";
+
+/** The default data directory (`~/.local/share/a-coder`), overridden by `ACODER_DATA_DIR`. */
+export function defaultDataDir(): string {
+	return process.env.ACODER_DATA_DIR ?? join(homedir(), ".local", "share", "a-coder");
+}
+
+/** The config directory (`~/.config/a-coder`), for settings and device policy. */
+export function defaultConfigDir(): string {
+	return process.env.ACODER_CONFIG_DIR ?? join(homedir(), ".config", "a-coder");
+}
+
+/** Where the server listens and how to reach it. Written to `<dataDir>/server.json` only while running. */
+export type ServerInfo = {
+	readonly pid: number;
+	readonly url: string;
+	readonly port: number;
+	readonly host: string;
+	readonly dataDir: string;
+	readonly root: string;
+	readonly socketPath: string;
+	readonly infoPath: string;
+	readonly ownerTokenFile: string;
+	readonly startedAt: string;
+};
+
+/** What the last apply/switch rollout did, persisted in `<dataDir>/server/last-apply.json`. */
+export type ApplyRecord = {
+	readonly seq: number;
+	readonly at: string;
+	readonly trigger: string;
+	readonly steps: readonly {
+		readonly name: string;
+		readonly hosts: readonly {
+			readonly kind: string;
+			readonly host: string;
+			readonly failed?: readonly string[];
+			readonly error?: string;
+		}[];
+	}[];
+	readonly stopped?: { readonly step: string; readonly error: string };
+	readonly restartNeeded: readonly string[];
+	readonly switches: ReturnType<PluginSwitches["status"]>;
+};
+
+export type PlatformOptions = {
+	/** Data directory; default `ACODER_DATA_DIR` or `~/.local/share/a-coder`. */
+	readonly dataDir?: string;
+	/** Config directory; default `ACODER_CONFIG_DIR` or `~/.config/a-coder`. */
+	readonly configDir?: string;
+	/** Built-in plugins root (a folder whose children are plugin folders). */
+	readonly root?: string;
+	/** Loopback host; default `127.0.0.1`. */
+	readonly host?: string;
+	/** Loopback port; 0 picks a free port. */
+	readonly port?: number;
+	/** Whether to open the local control socket (default true). */
+	readonly control?: boolean;
+	/** Reach providers; `false` disables them (tests that do not probe installed CLIs). */
+	readonly reach?: false | { readonly runtime?: ReachRuntime; readonly providers?: readonly ReachProvider[] };
+	readonly onError?: (error: AppError) => void;
+};
+
+/** A running platform server plus its local control channel. */
+export interface PlatformServer {
+	readonly app: App<PlatformPrincipal>;
+	readonly info: ServerInfo;
+	/** The Tailscale / Cloudflare / local reach providers, when enabled. */
+	readonly reach: ReachManager | undefined;
+	/** Live plugin switches and the policy read from the config directory. */
+	readonly pluginSwitches: PluginSwitches;
+	/** The most recent apply record, if any. */
+	readonly lastApply: ApplyRecord | undefined;
+	/** Closes the control socket and the app; idempotent. */
+	close(): Promise<void>;
+	/** Resolves after `close()` finished (whether called directly or through a `stop` control request). */
+	readonly closed: Promise<void>;
+}
+
+/** The built-in plugin root shipped beside this module (`plugins/`). */
+function builtInRoot(): string {
+	return fileURLToPath(new URL("../plugins", import.meta.url));
+}
+
+/** The worker entry beside this module: `.ts` in source, `.js` in `dist`. */
+function workerEntry(): { readonly entry: string; readonly execArgv: readonly string[] } {
+	const source = import.meta.url.endsWith(".ts");
+	return source
+		? {
+				entry: fileURLToPath(new URL("./worker.ts", import.meta.url)),
+				execArgv: ["--conditions=source", "--experimental-strip-types", "--no-warnings"],
+			}
+		: { entry: fileURLToPath(new URL("./worker.js", import.meta.url)), execArgv: ["--conditions=source"] };
+}
+
+/** Summarizes the plugin system's watchable state without leaking class instances through JSON. */
+function pluginSummary(app: App<PlatformPrincipal>, switches: PluginSwitches): Record<string, unknown> {
+	const state = app.plugins.state.value;
+	const discovery = app.plugins.component.discovery;
+	const names = discovery.plugins.map((plugin) => plugin.name).sort();
+	const excluded = discovery.excluded
+		.map((entry) => ({ name: entry.plugin.name, reason: entry.reason }))
+		.sort((a, b) => a.name.localeCompare(b.name));
+	return {
+		loaded: names,
+		excluded,
+		dirty: [...state.dirty].sort(),
+		base: [...state.base],
+		set: state.set,
+		install: [...state.install],
+		switches: switches.status(),
+	};
+}
+
+function summarizeChanges(changes: AppliedChanges): Record<string, unknown> {
+	return {
+		steps: changes.steps.map((step) => ({
+			name: step.name,
+			hosts: step.hosts.map((item) =>
+				item.kind === "reloaded"
+					? { kind: item.kind, host: item.host, failed: item.report.failed.map((failure) => String(failure)) }
+					: item.kind === "failed"
+						? { kind: item.kind, host: item.host, error: errorText(item.error) }
+						: { kind: item.kind, host: item.host },
+			),
+		})),
+		stopped:
+			changes.stopped === undefined
+				? undefined
+				: { step: changes.stopped.step, error: errorText(changes.stopped.error) },
+		restartNeeded: [...changes.restartNeeded],
+	};
+}
+
+function simplePluginName(value: unknown): string {
+	if (typeof value !== "string" || !/^[a-z0-9][a-z0-9._-]*$/.test(value) || value.includes("..")) {
+		throw new Error("plugin name must be a single lower-case folder name");
+	}
+	return value;
+}
+
+function installSource(value: unknown): PluginSource {
+	if (value === null || typeof value !== "object" || Array.isArray(value)) {
+		throw new Error("plugin install needs a source");
+	}
+	const source = value as Record<string, unknown>;
+	if (source.kind === "git" && typeof source.git === "string" && typeof source.ref === "string") {
+		return { kind: "git", git: source.git, ref: source.ref };
+	}
+	if (source.kind === "npm" && typeof source.npm === "string" && typeof source.version === "string") {
+		return { kind: "npm", npm: source.npm, version: source.version };
+	}
+	throw new Error('plugin install source must be {kind:"git", git, ref} or {kind:"npm", npm, version}');
+}
+
+function errorText(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
+
+function applyRecordOf(seq: number, trigger: string, changes: AppliedChanges, switches: PluginSwitches): ApplyRecord {
+	const summary = summarizeChanges(changes) as {
+		readonly steps: ApplyRecord["steps"];
+		readonly stopped?: ApplyRecord["stopped"];
+		readonly restartNeeded: readonly string[];
+	};
+	return {
+		seq,
+		at: new Date().toISOString(),
+		trigger,
+		steps: summary.steps,
+		...(summary.stopped === undefined ? {} : { stopped: summary.stopped }),
+		restartNeeded: [...summary.restartNeeded],
+		switches: switches.status(),
+	};
+}
+
+async function writeApplyRecord(dataDir: string, record: ApplyRecord): Promise<void> {
+	const dir = join(dataDir, "server");
+	await mkdir(dir, { recursive: true, mode: 0o700 });
+	const path = join(dir, "last-apply.json");
+	const temp = `${path}.${process.pid}.tmp`;
+	await writeFile(temp, `${JSON.stringify(record, null, 2)}\n`, { mode: 0o600 });
+	await rename(temp, path);
+}
+
+/** Starts the platform server on loopback, opens the control socket and writes `server.json`. */
+export async function startPlatform(
+	options: PlatformOptions = {},
+	context: Context = BACKGROUND_CONTEXT,
+): Promise<PlatformServer> {
+	const dataDir = resolve(options.dataDir ?? defaultDataDir());
+	const configDir = resolve(options.configDir ?? defaultConfigDir());
+	const root = resolve(options.root ?? builtInRoot());
+	const switches = await PluginSwitches.load(configDir);
+	const host = options.host ?? "127.0.0.1";
+	const port = options.port ?? 0;
+	const onError =
+		options.onError ??
+		((error: AppError) => {
+			console.error("a-coder platform:", error.kind, "error" in error ? error.error : error);
+		});
+	const worker = workerEntry();
+	const app = await startServer<PlatformPrincipal>(
+		{
+			name: "a-coder",
+			dataDir,
+			root,
+			listen: { host, port },
+			api: API,
+			kinds: KINDS,
+			principal: {
+				server: { kind: "server" },
+				worker: (address) => ({ kind: "worker", session: address.key }),
+				owner: { kind: "owner" },
+			},
+			workers: [
+				{
+					kind: Session,
+					entry: worker.entry,
+					execArgv: [...worker.execArgv],
+					start: (address) => ({ session: address.key }),
+					authorize: (principal) => principal.kind === "owner" || principal.kind === "server",
+					idleMs: () => 60_000,
+				},
+			],
+			pluginSelection: switches.select(),
+			onError,
+		},
+		context,
+	);
+	const link = new URL(app.ownerLink());
+	const portNumber = Number(link.port);
+	const socketPath = controlSocketPath(dataDir);
+	const info: ServerInfo = {
+		pid: process.pid,
+		url: link.origin,
+		port: portNumber,
+		host,
+		dataDir,
+		root,
+		socketPath,
+		infoPath: serverInfoPath(dataDir),
+		ownerTokenFile: app.ownerTokenFile,
+		startedAt: new Date().toISOString(),
+	};
+	await mkdir(dataDir, { recursive: true });
+	await writeFile(info.infoPath, `${JSON.stringify(info, null, 2)}\n`, { mode: 0o600 });
+
+	let applySeq = 0;
+	let lastApply: ApplyRecord | undefined;
+	try {
+		const raw: unknown = JSON.parse(await readFile(join(dataDir, "server", "last-apply.json"), "utf8"));
+		if (raw !== null && typeof raw === "object" && !Array.isArray(raw)) {
+			const record = raw as Partial<ApplyRecord>;
+			if (typeof record.seq === "number" && Number.isInteger(record.seq) && record.seq >= 0) applySeq = record.seq;
+			if (record.seq !== undefined && record.trigger !== undefined && Array.isArray(record.steps)) {
+				lastApply = record as ApplyRecord;
+			}
+		}
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+			console.error("a-coder platform: ignoring unreadable last-apply.json:", error);
+		}
+	}
+
+	let closed = false;
+	let resolveClosed!: () => void;
+	const closedPromise = new Promise<void>((resolvePromise) => {
+		resolveClosed = resolvePromise;
+	});
+	let control: ControlServer | undefined;
+
+	const reachOptions = options.reach === false ? false : options.reach;
+	const reach =
+		reachOptions === false
+			? undefined
+			: new ReachManagerImpl({
+					localUrl: info.url,
+					port: info.port,
+					...(reachOptions?.runtime === undefined ? {} : { runtime: reachOptions.runtime }),
+					...(reachOptions?.providers === undefined ? {} : { providers: reachOptions.providers }),
+				});
+	let reachRef: Awaited<ReturnType<typeof app.host.get<typeof ReachHost>>> | undefined;
+	let unsubscribeReach: (() => void) | undefined;
+	const bindReach = async (): Promise<void> => {
+		if (reach === undefined) return;
+		if (reachRef !== undefined) {
+			reachRef.release();
+			reachRef = undefined;
+		}
+		const ref = await app.host.get(ReachHost, {}, context);
+		reachRef = ref;
+		const hosts = await reach.allowedHosts();
+		await ref.allow({ hosts }, context);
+	};
+	if (reach !== undefined) {
+		await bindReach();
+		unsubscribeReach = reach.onChange(() => {
+			void bindHosts().catch((error: unknown) => console.error("a-coder reach update:", error));
+		});
+	}
+	const bindHosts = async (): Promise<void> => {
+		if (reachRef === undefined || reach === undefined) return;
+		await reachRef.allow({ hosts: await reach.allowedHosts() }, context);
+	};
+
+	const runApply = async (trigger: string): Promise<ApplyRecord> => {
+		const changes = await app.applyChanges(context);
+		const record = applyRecordOf(applySeq + 1, trigger, changes, switches);
+		applySeq = record.seq;
+		lastApply = record;
+		await writeApplyRecord(dataDir, record);
+		if (reach !== undefined) await bindReach();
+		return record;
+	};
+
+	const close = async (): Promise<void> => {
+		if (closed) return;
+		closed = true;
+		unsubscribeReach?.();
+		await control?.close();
+		if (process.platform !== "win32") await rm(socketPath, { force: true });
+		await rm(info.infoPath, { force: true });
+		await reach?.close();
+		reachRef?.release();
+		reachRef = undefined;
+		await app.close(context);
+		resolveClosed();
+	};
+
+	const dispatch = async (request: ControlRequest): Promise<ControlResponse> => {
+		switch (request.command) {
+			case "status":
+			case "plugin list":
+				return {
+					ok: true,
+					info,
+					plugins: pluginSummary(app, switches),
+					...(lastApply === undefined ? {} : { lastApply }),
+				};
+			case "apply": {
+				const record = await runApply("apply");
+				return {
+					ok: true,
+					steps: record.steps,
+					...(record.stopped === undefined ? {} : { stopped: record.stopped }),
+					restartNeeded: record.restartNeeded,
+					lastApply: record,
+				};
+			}
+			case "plugin off":
+			case "plugin on": {
+				const name = simplePluginName(request.name);
+				if (request.command === "plugin off") await switches.disable(name);
+				else await switches.enable(name);
+				const record = await runApply(request.command);
+				return {
+					ok: true,
+					plugins: pluginSummary(app, switches),
+					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
+					lastApply: record,
+				};
+			}
+			case "plugin link": {
+				if (typeof request.folder !== "string" || request.folder === "") {
+					return { ok: false, error: "plugin link needs a folder" };
+				}
+				const target = await realpath(resolve(request.folder));
+				const info = await lstat(target);
+				if (!info.isDirectory()) return { ok: false, error: `not a directory: ${target}` };
+				const name = simplePluginName(request.name ?? basename(target));
+				const userRoot = join(dataDir, "plugins");
+				await mkdir(userRoot, { recursive: true, mode: 0o700 });
+				const linkPath = join(userRoot, name);
+				try {
+					await lstat(linkPath);
+					return { ok: false, error: `plugin "${name}" already exists in ${userRoot}` };
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+				}
+				await symlink(target, linkPath, process.platform === "win32" ? "junction" : "dir");
+				const record = await runApply("plugin link");
+				return {
+					ok: true,
+					name,
+					plugins: pluginSummary(app, switches),
+					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
+					lastApply: record,
+				};
+			}
+			case "plugin unlink": {
+				const name = simplePluginName(request.name);
+				const linkPath = join(dataDir, "plugins", name);
+				let info: Awaited<ReturnType<typeof lstat>>;
+				try {
+					info = await lstat(linkPath);
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+						return { ok: false, error: `plugin "${name}" is not linked` };
+					}
+					throw error;
+				}
+				if (!info.isSymbolicLink()) return { ok: false, error: `plugin "${name}" is not a link` };
+				await unlink(linkPath);
+				const record = await runApply("plugin unlink");
+				return {
+					ok: true,
+					name,
+					plugins: pluginSummary(app, switches),
+					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
+					lastApply: record,
+				};
+			}
+			case "plugin install": {
+				const source = installSource(request.source);
+				const installed = await app.plugins.install(source, context);
+				const record = await runApply("plugin install");
+				return {
+					ok: true,
+					installed: [...installed],
+					plugins: pluginSummary(app, switches),
+					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
+					lastApply: record,
+				};
+			}
+			case "plugin remove": {
+				const name = simplePluginName(request.name);
+				if (switches.isRequired(name))
+					return { ok: false, error: `plugin "${name}" is required and cannot be removed` };
+				const target = join(dataDir, "plugins", name);
+				let info: Awaited<ReturnType<typeof lstat>>;
+				try {
+					info = await lstat(target);
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+						return { ok: false, error: `plugin "${name}" is not installed in the user plugins root` };
+					}
+					throw error;
+				}
+				if (info.isSymbolicLink()) await unlink(target);
+				else await rm(target, { recursive: true, force: true });
+				const record = await runApply("plugin remove");
+				return {
+					ok: true,
+					name,
+					plugins: pluginSummary(app, switches),
+					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
+					lastApply: record,
+				};
+			}
+			case "reach status": {
+				if (reach === undefined) return { ok: false, error: "reach is disabled" };
+				return { ok: true, reach: await reach.statuses() };
+			}
+			case "reach on": {
+				if (reach === undefined) return { ok: false, error: "reach is disabled" };
+				const id = request.provider;
+				if (id !== "local" && id !== "tailscale" && id !== "cloudflare") {
+					return { ok: false, error: `unknown reach provider: ${String(id)}` };
+				}
+				const options: {
+					mode?: "serve" | "funnel";
+					token?: string;
+					hostname?: string;
+					quick?: boolean;
+				} = {};
+				if (request.mode === "serve" || request.mode === "funnel") options.mode = request.mode;
+				if (typeof request.token === "string") options.token = request.token;
+				if (typeof request.hostname === "string") options.hostname = request.hostname;
+				if (request.quick === true) options.quick = true;
+				const status = await reach.enable(id as ReachId, options);
+				await bindHosts();
+				return { ok: true, reach: status };
+			}
+			case "reach off": {
+				if (reach === undefined) return { ok: false, error: "reach is disabled" };
+				const id = request.provider;
+				if (id !== "tailscale" && id !== "cloudflare") {
+					return { ok: false, error: `unknown reach provider: ${String(id)}` };
+				}
+				const status = await reach.disable(id);
+				await bindHosts();
+				return { ok: true, reach: status };
+			}
+			case "stop": {
+				setImmediate(() => void close());
+				return { ok: true, stopping: true };
+			}
+			default:
+				return { ok: false, error: `unknown command: ${request.command}` };
+		}
+	};
+
+	if (options.control !== false) {
+		control = await startControlServer(socketPath, dispatch);
+	}
+
+	return {
+		app,
+		info,
+		reach,
+		pluginSwitches: switches,
+		lastApply,
+		close,
+		closed: closedPromise,
+	};
+}
+
+/** Calls the server over HTTP as the owner (bearer token from the owner token file). */
+export async function platformFetch(platform: PlatformServer, path: string, init: RequestInit = {}): Promise<Response> {
+	const token = (await readFile(platform.app.ownerTokenFile, "utf8")).trim();
+	const headers = new Headers(init.headers);
+	headers.set("authorization", `Bearer ${token}`);
+	return fetch(new URL(path, platform.info.url), { ...init, headers });
+}
+
+/** Sends a control request to the running server for `dataDir`. */
+export function requestServer(dataDir: string, request: ControlRequest, timeoutMs?: number): Promise<ControlResponse> {
+	return controlRequest(resolve(dataDir), request, timeoutMs);
+}

@@ -42,6 +42,7 @@
 		"prepublishOnly": "npm run clean && npm run build && npm run shrinkwrap"
 	},
 	"dependencies": {
+		"@earendil-works/a-coder-platform": "0.80.234",
 		"@earendil-works/pi-agent-core": "0.80.234",
 		"@earendil-works/pi-ai": "0.80.234",
 		"@earendil-works/pi-cloud": "0.80.234",

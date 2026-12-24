@@ -23,6 +23,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { createModels } from "@earendil-works/pi-ai/models";
 import { type Conversation, createRegistry, type EntryId, Harness, LiveDoc, type Storage } from "../src/index.ts";
 import { openNodeSqliteStorage } from "../src/storage/sqlite/node.ts";
+import { openStoreStorage } from "./store-storage-support.ts";
 
 type Scenario =
 	| { kind: "start"; entries: number }
@@ -116,7 +117,10 @@ async function run(scenario: Scenario): Promise<Record<string, number>> {
 	let storage: Storage | undefined;
 	try {
 		const path = join(directory, "session.sqlite");
-		storage = await openNodeSqliteStorage(path);
+		storage =
+			process.env.PI_DURABLE_BENCH_STORAGE === "store"
+				? await openStoreStorage(path)
+				: await openNodeSqliteStorage(path);
 		const models = createModels();
 		const harness = await Harness.open(storage, { models, registry: createRegistry() }, context);
 		const root = await harness.root(context);

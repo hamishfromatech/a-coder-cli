@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/reach",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder platform reach host: a writable Http host allowlist updated by the Reach manager."
+}

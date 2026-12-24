@@ -1,0 +1,553 @@
+// The `a-coder-platform` command: starts the loopback platform server, talks to a running one over its local
+// control socket, and scaffolds or checks plugin folders. (The main `a-coder` CLI gains a `server` alias later.)
+
+import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
+import {
+	type ControlResponse,
+	defaultConfigDir,
+	defaultDataDir,
+	requestServer,
+	type ServerInfo,
+	serverInfoPath,
+	startPlatform,
+} from "./index.ts";
+
+type Parsed = {
+	readonly positional: string[];
+	readonly flags: Map<string, string | true>;
+};
+
+function parseArgs(argv: readonly string[]): Parsed {
+	const positional: string[] = [];
+	const flags = new Map<string, string | true>();
+	for (let index = 0; index < argv.length; index++) {
+		const arg = argv[index]!;
+		if (arg.startsWith("--")) {
+			const eq = arg.indexOf("=");
+			if (eq > 0) {
+				flags.set(arg.slice(2, eq), arg.slice(eq + 1));
+			} else {
+				const next = argv[index + 1];
+				if (next !== undefined && !next.startsWith("--")) {
+					flags.set(arg.slice(2), next);
+					index++;
+				} else {
+					flags.set(arg.slice(2), true);
+				}
+			}
+		} else {
+			positional.push(arg);
+		}
+	}
+	return { positional, flags };
+}
+
+function stringFlag(parsed: Parsed, name: string): string | undefined {
+	const value = parsed.flags.get(name);
+	return typeof value === "string" ? value : undefined;
+}
+
+function dataDirOf(parsed: Parsed): string {
+	return resolve(stringFlag(parsed, "data-dir") ?? defaultDataDir());
+}
+
+function printJson(value: unknown): void {
+	process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+function printControl(response: ControlResponse, asJson: boolean): void {
+	if (!response.ok) throw new Error(response.error ?? "server refused the request");
+	if (asJson) {
+		printJson(response);
+		return;
+	}
+	if (typeof response.url === "string") console.log(`url: ${response.url}`);
+	if (typeof response.stopped === "object" && response.stopped !== null) {
+		console.log(`stopped: ${JSON.stringify(response.stopped)}`);
+	}
+	if (Array.isArray(response.restartNeeded) && response.restartNeeded.length > 0) {
+		console.log(`restart needed: ${response.restartNeeded.join(", ")}`);
+	}
+	if (typeof response.plugins === "object" && response.plugins !== null) {
+		const plugins = response.plugins as {
+			readonly loaded?: readonly string[];
+			readonly excluded?: readonly { readonly name: string; readonly reason: string }[];
+			readonly dirty?: readonly string[];
+			readonly switches?: {
+				readonly off?: readonly string[];
+				readonly on?: readonly string[];
+				readonly required?: readonly string[];
+				readonly policy?: { readonly required?: readonly string[]; readonly deny?: readonly string[] };
+			};
+		};
+		console.log(`plugins: ${(plugins.loaded ?? []).join(", ") || "(none)"}`);
+		for (const entry of plugins.excluded ?? []) console.log(`  excluded ${entry.name}: ${entry.reason}`);
+		if ((plugins.dirty ?? []).length > 0) console.log(`dirty: ${plugins.dirty!.join(", ")}`);
+		const switches = plugins.switches;
+		if (switches !== undefined) {
+			if ((switches.off ?? []).length > 0) console.log(`switched off: ${switches.off!.join(", ")}`);
+			if ((switches.on ?? []).length > 0) console.log(`switched on: ${switches.on!.join(", ")}`);
+			if ((switches.required ?? []).length > 0) console.log(`required: ${switches.required!.join(", ")}`);
+			if ((switches.policy?.deny ?? []).length > 0) console.log(`policy deny: ${switches.policy!.deny!.join(", ")}`);
+			if ((switches.policy?.required ?? []).length > 0) {
+				console.log(`policy required: ${switches.policy!.required!.join(", ")}`);
+			}
+		}
+	}
+	if (Array.isArray(response.installed)) console.log(`installed: ${response.installed.join(", ")}`);
+	const steps = Array.isArray(response.steps)
+		? response.steps
+		: typeof response.changes === "object" && response.changes !== null
+			? (response.changes as { readonly steps?: unknown }).steps
+			: undefined;
+	if (Array.isArray(steps)) {
+		console.log(`steps: ${steps.length}`);
+		for (const step of steps) {
+			if (step === null || typeof step !== "object") continue;
+			const record = step as { readonly name?: string; readonly hosts?: readonly unknown[] };
+			console.log(`  ${record.name ?? "?"}: ${(record.hosts ?? []).length} host(s)`);
+		}
+	}
+	if (response.reach !== undefined) {
+		const list = Array.isArray(response.reach) ? response.reach : [response.reach];
+		for (const item of list) {
+			if (item === null || typeof item !== "object") continue;
+			const status = item as {
+				readonly id?: string;
+				readonly active?: boolean;
+				readonly available?: boolean;
+				readonly baseUrl?: string;
+				readonly detail?: string;
+				readonly hint?: string;
+			};
+			const mark = status.active ? "active" : status.available ? "available" : "unavailable";
+			console.log(
+				`${status.id ?? "?"}: ${mark}${status.baseUrl !== undefined ? ` ${status.baseUrl}` : ""}${status.detail !== undefined ? ` — ${status.detail}` : ""}`,
+			);
+			if (status.hint !== undefined && !status.active) console.log(`  hint: ${status.hint}`);
+		}
+	}
+	if (response.stopping === true) console.log("stopping");
+	if (
+		response.url === undefined &&
+		response.steps === undefined &&
+		response.stopping !== true &&
+		response.reach === undefined &&
+		response.plugins === undefined &&
+		response.installed === undefined &&
+		response.name === undefined
+	)
+		printJson(response);
+}
+
+async function startCommand(parsed: Parsed): Promise<void> {
+	const asJson = parsed.flags.has("json");
+	const dataDir = dataDirOf(parsed);
+	const root = stringFlag(parsed, "root");
+	const port = stringFlag(parsed, "port");
+	const host = stringFlag(parsed, "host");
+	const platform = await startPlatform({
+		dataDir,
+		...(root === undefined ? {} : { root }),
+		...(port === undefined ? {} : { port: Number(port) }),
+		...(host === undefined ? {} : { host }),
+	});
+	const info = platform.info;
+	if (asJson) {
+		printJson(info);
+	} else {
+		console.log(`A-Coder platform listening at ${info.url}`);
+		console.log(`owner link: ${platform.app.ownerLink()}`);
+		console.log(`data: ${info.dataDir}`);
+		console.log(`root: ${info.root}`);
+		console.log(`control: ${info.socketPath}`);
+	}
+	const stop = (): void => {
+		void platform.close();
+	};
+	process.once("SIGINT", stop);
+	process.once("SIGTERM", stop);
+	await platform.closed;
+}
+
+async function controlCommand(parsed: Parsed, command: string): Promise<void> {
+	const response = await requestServer(dataDirOf(parsed), { command });
+	printControl(response, parsed.flags.has("json"));
+}
+
+const PLUGIN_MANIFEST = (name: string, description: string): string =>
+	`${JSON.stringify({ name, version: "0.0.1", private: true, type: "module", description }, null, "\t")}\n`;
+const PLUGIN_SERVER = `import { defineFacet } from "@earendil-works/a-coder-platform/v1";
+import { Http } from "@earendil-works/a-coder-platform/v1/server";
+
+export default defineFacet((_host, self) => {
+	self.contribute(Http, {
+		routes: {
+			"GET /health": { public: true, handler: async () => ({ kind: "json", value: { ok: true } }) },
+		},
+	});
+});
+`;
+const PLUGIN_WORKER = `import { defineFacet } from "@earendil-works/a-coder-platform/v1";
+
+export default defineFacet(() => {});
+`;
+const PLUGIN_WEB = `import { defineFacet } from "@earendil-works/a-coder-platform/v1/web";
+
+export default defineFacet(() => {});
+`;
+
+async function pluginNew(parsed: Parsed): Promise<void> {
+	const target = parsed.positional[2];
+	if (target === undefined) throw new Error("usage: plugin new <folder> [--name <package-name>]");
+	const dir = resolve(target);
+	const name = stringFlag(parsed, "name") ?? `@acoder/${basename(dir)}`;
+	await mkdir(dir, { recursive: true });
+	await writeFile(join(dir, "package.json"), PLUGIN_MANIFEST(name, `A-Coder plugin ${basename(dir)}`));
+	await writeFile(join(dir, "server.ts"), PLUGIN_SERVER);
+	await writeFile(join(dir, "worker.ts"), PLUGIN_WORKER);
+	await writeFile(join(dir, "web.tsx"), PLUGIN_WEB);
+	console.log(`created plugin ${name} in ${dir}`);
+}
+
+async function pluginCheck(parsed: Parsed): Promise<void> {
+	const target = parsed.positional[2];
+	if (target === undefined) throw new Error("usage: plugin check <folder>");
+	const dir = resolve(target);
+	const raw = await readFile(join(dir, "package.json"), "utf8");
+	const manifest: unknown = JSON.parse(raw);
+	if (manifest === null || typeof manifest !== "object" || Array.isArray(manifest)) {
+		throw new Error("package.json must be a JSON object");
+	}
+	const name = (manifest as { readonly name?: unknown }).name;
+	if (typeof name !== "string" || name.length === 0) throw new Error("package.json needs a name");
+	if (name.startsWith("pi.") || name.startsWith("earendil.")) {
+		throw new Error(`plugin name "${name}" uses a reserved namespace`);
+	}
+	if (name.length > 128) throw new Error("plugin name is longer than 128 characters");
+	const facets: string[] = [];
+	for (const [kind, file] of [
+		["server", "server.ts"],
+		["worker", "worker.ts"],
+		["web", "web.tsx"],
+		["web", "web.ts"],
+	] as const) {
+		try {
+			await access(join(dir, file));
+			if (!facets.includes(kind)) facets.push(kind);
+		} catch {
+			// absent facet
+		}
+	}
+	if (facets.length === 0) throw new Error("plugin has no facet (expected server.ts, worker.ts or web.tsx)");
+	if (parsed.flags.has("json")) printJson({ ok: true, dir, name, facets });
+	else console.log(`ok: ${name} (${facets.join(", ")}) in ${dir}`);
+}
+
+async function pluginControlCommand(parsed: Parsed): Promise<void> {
+	const sub = parsed.positional[1] ?? "list";
+	const asJson = parsed.flags.has("json");
+	const request = (payload: Record<string, unknown>): Promise<ControlResponse> =>
+		requestServer(dataDirOf(parsed), { command: `plugin ${sub}`, ...payload } as { command: string });
+	if (sub === "on" || sub === "off") {
+		const name = parsed.positional[2];
+		if (name === undefined) throw new Error(`usage: plugin ${sub} <name>`);
+		printControl(await request({ name }), asJson);
+		return;
+	}
+	if (sub === "link") {
+		const folder = parsed.positional[2];
+		if (folder === undefined) throw new Error("usage: plugin link <folder> [--name <name>]");
+		const payload: Record<string, unknown> = { folder: resolve(folder) };
+		const name = stringFlag(parsed, "name");
+		if (name !== undefined) payload.name = name;
+		printControl(await request(payload), asJson);
+		return;
+	}
+	if (sub === "unlink" || sub === "remove") {
+		const name = parsed.positional[2];
+		if (name === undefined) throw new Error(`usage: plugin ${sub} <name>`);
+		printControl(await request({ name }), asJson);
+		return;
+	}
+	if (sub === "install") {
+		const git = stringFlag(parsed, "git");
+		const npm = stringFlag(parsed, "npm");
+		if (git !== undefined) {
+			const ref = stringFlag(parsed, "ref") ?? "main";
+			printControl(await request({ source: { kind: "git", git, ref } }), asJson);
+			return;
+		}
+		if (npm !== undefined) {
+			const version = stringFlag(parsed, "version") ?? "latest";
+			printControl(await request({ source: { kind: "npm", npm, version } }), asJson);
+			return;
+		}
+		throw new Error("usage: plugin install --git <repo> [--ref <ref>] | --npm <package> [--version <version>]");
+	}
+	if (sub === "list") {
+		printControl(await request({}), asJson);
+		return;
+	}
+	throw new Error(
+		`unknown plugin command: ${sub} (expected list, on, off, link, unlink, remove, install, new or check)`,
+	);
+}
+
+async function serverFetch(parsed: Parsed, method: string, path: string, body?: unknown): Promise<unknown> {
+	const dataDir = dataDirOf(parsed);
+	let info: ServerInfo;
+	try {
+		info = JSON.parse(await readFile(serverInfoPath(dataDir), "utf8")) as ServerInfo;
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+			throw new Error(`no server is running for ${dataDir} (no server.json)`);
+		}
+		throw error;
+	}
+	const token = (await readFile(info.ownerTokenFile, "utf8")).trim();
+	const headers: Record<string, string> = { authorization: `Bearer ${token}` };
+	if (body !== undefined) headers["content-type"] = "application/json";
+	const response = await fetch(new URL(path, info.url), {
+		method,
+		headers,
+		...(body === undefined ? {} : { body: JSON.stringify(body) }),
+	});
+	const text = await response.text();
+	let parsedBody: unknown = text;
+	try {
+		parsedBody = JSON.parse(text);
+	} catch {
+		// plain text answer
+	}
+	if (!response.ok) {
+		const message =
+			parsedBody !== null && typeof parsedBody === "object"
+				? String((parsedBody as { readonly message?: unknown }).message ?? response.statusText)
+				: text || response.statusText;
+		throw new Error(`${response.status}: ${message}`);
+	}
+	return parsedBody;
+}
+
+async function thingsCommand(parsed: Parsed): Promise<void> {
+	const sub = parsed.positional[1] ?? "list";
+	const asJson = parsed.flags.has("json");
+	const print = (value: unknown): void => {
+		if (asJson) {
+			printJson(value);
+			return;
+		}
+		if (Array.isArray(value)) {
+			for (const item of value) {
+				if (item !== null && typeof item === "object") {
+					const row = item as {
+						readonly id?: string;
+						readonly kind?: string;
+						readonly name?: string;
+						readonly parent?: string;
+						readonly workspace?: string;
+					};
+					const detail =
+						row.name !== undefined
+							? `${row.id ?? "?"}  ${row.kind ?? "?"}  ${row.name}${row.parent ? `  parent=${row.parent}` : ""}${row.workspace ? `  in=${row.workspace}` : ""}`
+							: JSON.stringify(item);
+					console.log(detail);
+				} else console.log(String(item));
+			}
+			return;
+		}
+		printJson(value);
+	};
+	if (sub === "kinds") {
+		print(await serverFetch(parsed, "GET", "/api/things/kinds"));
+		return;
+	}
+	if (sub === "list") {
+		const parent = stringFlag(parsed, "parent");
+		const suffix = parent === undefined ? "" : `?parent=${encodeURIComponent(parent)}`;
+		print(await serverFetch(parsed, "GET", `/api/things/workspaces${suffix}`));
+		return;
+	}
+	if (sub === "get") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error("usage: things get <workspace-or-thing-id>");
+		try {
+			print(await serverFetch(parsed, "GET", `/api/things/workspaces/${encodeURIComponent(id)}`));
+		} catch {
+			print(await serverFetch(parsed, "GET", `/api/things/things/${encodeURIComponent(id)}`));
+		}
+		return;
+	}
+	if (sub === "ticks") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error("usage: things ticks <workspace-id>");
+		print(await serverFetch(parsed, "GET", `/api/things/workspaces/${encodeURIComponent(id)}/ticks`));
+		return;
+	}
+	if (sub === "create-workspace") {
+		const kind = stringFlag(parsed, "kind");
+		const name = stringFlag(parsed, "name");
+		if (kind === undefined || name === undefined) {
+			throw new Error("usage: things create-workspace --kind <kind> --name <name> [--parent <id>] [--private]");
+		}
+		const parent = stringFlag(parsed, "parent");
+		print(
+			await serverFetch(parsed, "POST", "/api/things/workspaces", {
+				kind,
+				name,
+				...(parent === undefined ? {} : { parent }),
+				private: parsed.flags.has("private"),
+			}),
+		);
+		return;
+	}
+	if (sub === "create-thing") {
+		const workspace = stringFlag(parsed, "workspace");
+		const kind = stringFlag(parsed, "kind");
+		const name = stringFlag(parsed, "name");
+		if (workspace === undefined || kind === undefined || name === undefined) {
+			throw new Error("usage: things create-thing --workspace <id> --kind <kind> --name <name> [--data <json>]");
+		}
+		print(
+			await serverFetch(parsed, "POST", `/api/things/workspaces/${encodeURIComponent(workspace)}/things`, {
+				kind,
+				name,
+				data: stringFlag(parsed, "data") ?? "{}",
+			}),
+		);
+		return;
+	}
+	throw new Error(
+		`unknown things command: ${sub} (expected kinds, list, get, ticks, create-workspace or create-thing)`,
+	);
+}
+
+async function reachCommand(parsed: Parsed): Promise<void> {
+	const sub = parsed.positional[1] ?? "status";
+	const asJson = parsed.flags.has("json");
+	if (sub === "status") {
+		const response = await requestServer(dataDirOf(parsed), { command: "reach status" });
+		printControl(response, asJson);
+		return;
+	}
+	const provider = parsed.positional[2];
+	if (provider !== "tailscale" && provider !== "cloudflare") {
+		throw new Error(
+			"usage: reach on|off tailscale|cloudflare [--mode serve|funnel|--token <token>|--hostname <host>|--quick]",
+		);
+	}
+	if (sub === "on") {
+		const request: Record<string, unknown> = { command: "reach on", provider };
+		const mode = stringFlag(parsed, "mode");
+		if (mode === "serve" || mode === "funnel") request.mode = mode;
+		if (parsed.flags.has("funnel")) request.mode = "funnel";
+		const token = stringFlag(parsed, "token") ?? process.env.ACODER_CLOUDFLARE_TUNNEL_TOKEN;
+		if (token !== undefined) request.token = token;
+		const hostname = stringFlag(parsed, "hostname");
+		if (hostname !== undefined) request.hostname = hostname;
+		if (parsed.flags.has("quick")) request.quick = true;
+		const response = await requestServer(dataDirOf(parsed), request as { command: string });
+		printControl(response, asJson);
+		return;
+	}
+	if (sub === "off") {
+		const response = await requestServer(dataDirOf(parsed), { command: "reach off", provider });
+		printControl(response, asJson);
+		return;
+	}
+	throw new Error(`unknown reach command: ${sub} (expected status, on or off)`);
+}
+
+function printHelp(): void {
+	console.log(`a-coder-platform — A-Coder platform server and plugin commands
+
+Usage:
+  a-coder-platform [start] [--data-dir <dir>] [--root <plugins-dir>] [--port <port>] [--json]
+  a-coder-platform status [--data-dir <dir>] [--json]
+  a-coder-platform stop [--data-dir <dir>]
+  a-coder-platform apply [--data-dir <dir>] [--json]
+  a-coder-platform plugin list [--data-dir <dir>] [--json]
+  a-coder-platform plugin on|off <name> [--data-dir <dir>] [--json]
+  a-coder-platform plugin link <folder> [--name <name>]
+  a-coder-platform plugin unlink <name>
+  a-coder-platform plugin remove <name>
+  a-coder-platform plugin install --git <repo> [--ref <ref>] | --npm <package> [--version <version>]
+  a-coder-platform plugin new <folder> [--name <package-name>]
+  a-coder-platform plugin check <folder> [--json]
+  a-coder-platform things kinds|list|get|ticks|create-workspace|create-thing [--json]
+  a-coder-platform reach status [--json]
+  a-coder-platform reach on tailscale [--mode serve|funnel]
+  a-coder-platform reach on cloudflare [--quick | --token <token> --hostname <host>]
+  a-coder-platform reach off tailscale|cloudflare
+  a-coder-platform paths
+
+Environment:
+  ACODER_DATA_DIR    data directory (default ~/.local/share/a-coder)
+  ACODER_CONFIG_DIR  config directory (default ~/.config/a-coder)`);
+}
+
+async function main(argv: readonly string[]): Promise<void> {
+	const parsed = parseArgs(argv);
+	if (parsed.flags.has("help") || parsed.positional.includes("-h")) {
+		printHelp();
+		return;
+	}
+	const command = parsed.positional[0] ?? "start";
+	switch (command) {
+		case "start":
+		case "server":
+			await startCommand(parsed);
+			return;
+		case "status":
+			await controlCommand(parsed, "status");
+			return;
+		case "stop":
+			await controlCommand(parsed, "stop");
+			return;
+		case "apply":
+			await controlCommand(parsed, "apply");
+			return;
+		case "plugin": {
+			const sub = parsed.positional[1];
+			if (sub === "new") {
+				await pluginNew(parsed);
+				return;
+			}
+			if (sub === "check") {
+				await pluginCheck(parsed);
+				return;
+			}
+			await pluginControlCommand(parsed);
+			return;
+		}
+		case "reach":
+			await reachCommand(parsed);
+			return;
+		case "things":
+			await thingsCommand(parsed);
+			return;
+		case "paths":
+			printJson({ dataDir: defaultDataDir(), configDir: defaultConfigDir() });
+			return;
+		case "help":
+		case "--help":
+		case "-h":
+			printHelp();
+			return;
+		default:
+			throw new Error(`unknown command: ${command} (run with --help)`);
+	}
+}
+
+/** Runs the platform CLI and returns the exit code (used by `a-coder-platform` and `a-coder server`). */
+export async function runPlatformCli(argv: readonly string[]): Promise<number> {
+	try {
+		await main(argv);
+		return typeof process.exitCode === "number" ? process.exitCode : 0;
+	} catch (error: unknown) {
+		console.error(error instanceof Error ? error.message : String(error));
+		return 1;
+	}
+}
