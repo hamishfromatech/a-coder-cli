@@ -441,6 +441,70 @@ describe("things plugin HTTP API", () => {
 		await rm(base, { recursive: true, force: true });
 	}, 120_000);
 
+	it("sets workspace tool switches and refuses malformed ones", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-switches-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+
+		const created = await platformFetch(platform, "/api/things/workspaces", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ kind: "acoder.coding.project", name: "Root" }),
+		});
+		expect(created.status).toBe(200);
+		const project = ((await created.json()) as { readonly id: string }).id;
+
+		const switched = await platformFetch(platform, `/api/things/workspaces/${project}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ toolSwitches: { tasks: false, subagent: true } }),
+		});
+		expect(switched.status).toBe(200);
+		const switchedBody = (await switched.json()) as {
+			readonly renamed: boolean;
+			readonly toolSwitchesUpdated: boolean;
+		};
+		expect(switchedBody.renamed).toBe(false);
+		expect(switchedBody.toolSwitchesUpdated).toBe(true);
+
+		const row = await platformFetch(platform, `/api/things/workspaces/${project}`);
+		const rowData = (await row.json()) as {
+			readonly found: boolean;
+			readonly row?: { readonly toolSwitches: string };
+		};
+		expect(rowData.found).toBe(true);
+		expect(JSON.parse(rowData.row?.toolSwitches ?? "{}")).toEqual({ tasks: false, subagent: true });
+
+		const malformed = await platformFetch(platform, `/api/things/workspaces/${project}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ toolSwitches: { tasks: "yes" } }),
+		});
+		expect(malformed.status).toBe(400);
+
+		const empty = await platformFetch(platform, `/api/things/workspaces/${project}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({}),
+		});
+		expect(empty.status).toBe(400);
+
+		const cleared = await platformFetch(platform, `/api/things/workspaces/${project}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ toolSwitches: {} }),
+		});
+		expect(cleared.status).toBe(200);
+		const clearedRow = await platformFetch(platform, `/api/things/workspaces/${project}`);
+		const clearedData = (await clearedRow.json()) as { readonly row?: { readonly toolSwitches: string } };
+		expect(clearedData.row?.toolSwitches).toBe("{}");
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
+
 	it("updates and deletes things", async () => {
 		const base = await mkdtemp(join(tmpdir(), "acoder-things-crud-test-"));
 		const dataDir = join(base, "data");

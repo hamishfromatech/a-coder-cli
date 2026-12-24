@@ -56,10 +56,13 @@ const WorkspacesV1 = defineTable("acoder.things.workspaces", {
 	key: ["id"],
 });
 
-// v2: coding workspaces carry a working directory (`cwd`).
 // v2: coding workspaces carry a working directory (`cwd`). v3: workspaces can be archived.
-const Workspaces = evolveTable(evolveTable(WorkspacesV1, (t) => t.add("cwd", str({ default: "" }))), (t) =>
-	t.add("archived", bool({ default: false })),
+// v4: workspaces carry per-family tool switches as a JSON object string.
+const Workspaces = evolveTable(
+	evolveTable(evolveTable(WorkspacesV1, (t) => t.add("cwd", str({ default: "" }))), (t) =>
+		t.add("archived", bool({ default: false })),
+	),
+	(t) => t.add("toolSwitches", str({ default: "{}" })),
 );
 
 const ThingRows = defineTable("acoder.things.things", {
@@ -173,6 +176,20 @@ function bodyString(body: Record<string, unknown>, key: string): string {
 	const value = body[key];
 	if (typeof value !== "string") throw new Error(`${key} must be a string`);
 	return value;
+}
+
+/** A request body's `toolSwitches`: an object of booleans; non-boolean values are refused outright. */
+function bodyToolSwitches(body: Record<string, unknown>): Record<string, boolean> {
+	const value = body.toolSwitches;
+	if (value === null || typeof value !== "object" || Array.isArray(value)) {
+		throw new Error("toolSwitches must be a JSON object");
+	}
+	const parsed: Record<string, boolean> = {};
+	for (const [name, switchValue] of Object.entries(value as Record<string, unknown>)) {
+		if (typeof switchValue !== "boolean") throw new Error(`toolSwitches.${name} must be a boolean`);
+		parsed[name] = switchValue;
+	}
+	return parsed;
 }
 
 /** A collab request's `data` JSON, with `status` replaced; other fields and unreadable data are kept as they are. */
@@ -374,6 +391,7 @@ export default defineFacet((host, self) => {
 					createdAt: Date.now(),
 					cwd: cwd ?? "",
 					archived: false,
+					toolSwitches: "{}",
 				};
 				await self.tx(async (tx) => tx.put(workspaces, row), ctx);
 				return id;
@@ -526,6 +544,15 @@ export default defineFacet((host, self) => {
 				const refusal = lockRefusal(workspace.kind, locked, "name", workspace.name, trimmed);
 				if (refusal !== undefined) throw new Error(refusal);
 				await self.tx(async (tx) => tx.put(workspaces, { ...workspace, name: trimmed }), ctx);
+				return true;
+			},
+
+			setWorkspaceToolSwitches: async ({ id, toolSwitches }, ctx) => {
+				const { workspace } = await requireTicks(ctx, id, "configure");
+				if (workspace === undefined) throw new Error("not found");
+				await requireKindAllowed(ctx, workspace.kind);
+				const stored = JSON.stringify(toolSwitches);
+				await self.tx(async (tx) => tx.put(workspaces, { ...workspace, toolSwitches: stored }), ctx);
 				return true;
 			},
 
@@ -978,8 +1005,21 @@ export default defineFacet((host, self) => {
 			"PATCH /api/things/workspaces/:id": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
 				const thingsObject = await ctx.get(Things, {});
-				await thingsObject.renameWorkspace({ id: request.params.id ?? "", name: bodyString(body, "name") }, ctx);
-				return { kind: "json", value: { renamed: true } };
+				const id = request.params.id ?? "";
+				const hasName = body.name !== undefined;
+				const hasSwitches = body.toolSwitches !== undefined;
+				if (!hasName && !hasSwitches) throw new Error("name or toolSwitches required");
+				let renamed = false;
+				let toolSwitchesUpdated = false;
+				if (hasName) {
+					await thingsObject.renameWorkspace({ id, name: bodyString(body, "name") }, ctx);
+					renamed = true;
+				}
+				if (hasSwitches) {
+					await thingsObject.setWorkspaceToolSwitches({ id, toolSwitches: bodyToolSwitches(body) }, ctx);
+					toolSwitchesUpdated = true;
+				}
+				return { kind: "json", value: { renamed, toolSwitchesUpdated } };
 			}),
 			"DELETE /api/things/workspaces/:id": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});

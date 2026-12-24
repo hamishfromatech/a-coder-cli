@@ -585,6 +585,29 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		print(await serverFetch(parsed, "PATCH", `/api/things/workspaces/${encodeURIComponent(id)}`, { name }));
 		return;
 	}
+	if (sub === "tool-switches") {
+		const id = parsed.positional[2];
+		const switches = stringFlag(parsed, "switches");
+		if (id === undefined || switches === undefined) {
+			throw new Error("usage: things tool-switches <workspace-id> --switches <json object>");
+		}
+		let parsedSwitches: unknown;
+		try {
+			parsedSwitches = JSON.parse(switches);
+		} catch {
+			throw new Error("--switches must be valid JSON");
+		}
+		if (parsedSwitches === null || typeof parsedSwitches !== "object" || Array.isArray(parsedSwitches)) {
+			throw new Error("--switches must be a JSON object");
+		}
+		const toolSwitches: Record<string, boolean> = {};
+		for (const [name, value] of Object.entries(parsedSwitches as Record<string, unknown>)) {
+			if (typeof value !== "boolean") throw new Error(`--switches ${name} must be a boolean`);
+			toolSwitches[name] = value;
+		}
+		print(await serverFetch(parsed, "PATCH", `/api/things/workspaces/${encodeURIComponent(id)}`, { toolSwitches }));
+		return;
+	}
 	if (sub === "update-thing") {
 		const id = parsed.positional[2];
 		if (id === undefined) throw new Error("usage: things update-thing <id> [--name <name>] [--data <json>]");
@@ -812,7 +835,7 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		return;
 	}
 	throw new Error(
-		`unknown things command: ${sub} (expected kinds, list, tree, roles, get, ticks, marked, records, add-record, policy, set-policy, create-workspace, rename-workspace, create-thing, update-thing, delete-thing, move-thing, delete-workspace, unarchive, request-status, respond, set-switch, switch, elevate, take-back, elevations, mark or unmark)`,
+		`unknown things command: ${sub} (expected kinds, list, tree, roles, get, ticks, marked, records, add-record, policy, set-policy, create-workspace, rename-workspace, tool-switches, create-thing, update-thing, delete-thing, move-thing, delete-workspace, unarchive, request-status, respond, set-switch, switch, elevate, take-back, elevations, mark or unmark)`,
 	);
 }
 
@@ -1060,11 +1083,12 @@ Usage:
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
   a-coder-platform session list [--workspace <id>] [--q <text>] [--json]
   a-coder-platform session status|transcript|entries|info|compact|cancel-compaction|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--mode steer|followUp|reject]
-  a-coder-platform things kinds|list|tree|roles|get|ticks|marked|records|policy|create-workspace|rename-workspace|create-thing|update-thing|delete-thing|move-thing|delete-workspace|unarchive|request-status|respond|set-switch|switch|elevate|take-back|elevations|mark|unmark|add-record|set-policy [--json]
+  a-coder-platform things kinds|list|tree|roles|get|ticks|marked|records|policy|create-workspace|rename-workspace|tool-switches|create-thing|update-thing|delete-thing|move-thing|delete-workspace|unarchive|request-status|respond|set-switch|switch|elevate|take-back|elevations|mark|unmark|add-record|set-policy [--json]
   a-coder-platform things list|tree [--archived]   include archived workspaces
   a-coder-platform things set-switch <thing-id> [--shown true|false]   omit --shown to reset a thing to the shown default
   a-coder-platform things records <id>   the target's activity log, oldest first; add-record <id> --action <action> [--detail <text>] appends a line
   a-coder-platform things set-policy <kind> [--denied true|false] [--locked <json object>]   replaces the kind's policy row (omitted fields reset)
+  a-coder-platform things tool-switches <workspace-id> --switches <json object>               replaces the workspace's per-family tool switches (e.g. {"tasks":false})
   a-coder-platform reach status [--json]
   a-coder-platform reach on tailscale [--mode serve|funnel]
   a-coder-platform reach on cloudflare [--quick | --token <token> --hostname <host>]

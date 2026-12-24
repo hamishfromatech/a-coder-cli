@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -489,4 +489,52 @@ describe("durable session worker mode", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 180_000);
+
+	it("expands prompt templates in durable turns before they reach the model", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-durable-template-test-"));
+		const cwd = join(base, "workspace");
+		const agentDir = join(base, "agent");
+		await mkdir(cwd, { recursive: true });
+		const promptsDir = join(agentDir, "prompts");
+		await mkdir(promptsDir, { recursive: true });
+		await writeFile(
+			join(promptsDir, "hello.md"),
+			["---", "description: Greets someone.", "---", "", "Hello $1"].join("\n"),
+			"utf8",
+		);
+		const platform = await startPlatform({
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false,
+			session: { cwd, agentDir, faux: true, durable: true },
+		});
+		platforms.push(platform);
+
+		const first = await platformFetch(platform, "/api/sessions/d1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "/hello World" }),
+		});
+		expect(first.status).toBe(200);
+		expect(await first.json()).toMatchObject({ reply: "Echo: Hello World", messages: 2 });
+		expect(await (await platformFetch(platform, "/api/sessions/d1/transcript")).json()).toEqual([
+			{ role: "user", text: "Hello World" },
+			{ role: "assistant", text: "Echo: Hello World" },
+		]);
+		const fileText = await readFile(join(base, "data", "sessions", "d1.jsonl"), "utf8");
+		expect(fileText).toContain("Hello World");
+		expect(fileText).not.toContain("/hello");
+
+		// A message that matches no template is passed through unchanged.
+		const unmatched = await platformFetch(platform, "/api/sessions/d1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "/nope keep me" }),
+		});
+		expect(await unmatched.json()).toMatchObject({ reply: "Echo: /nope keep me", messages: 4 });
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
 });

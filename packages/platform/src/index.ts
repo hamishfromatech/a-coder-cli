@@ -398,7 +398,10 @@ export async function startPlatform(
 	const worker = workerEntry();
 	const sessionOptions = options.session ?? {};
 	const sessionsDir = join(dataDir, "sessions");
-	const sessionPreparations = new Map<string, { readonly cwd?: string }>();
+	const sessionPreparations = new Map<
+		string,
+		{ readonly cwd?: string; readonly toolSwitches?: Readonly<Record<string, boolean>> }
+	>();
 	const app = await startServer<PlatformPrincipal>(
 		{
 			name: "a-coder",
@@ -440,6 +443,7 @@ export async function startPlatform(
 							...(sessionOptions.compaction === undefined ? {} : { compaction: sessionOptions.compaction }),
 							...(sessionOptions.mcpServers === undefined ? {} : { mcpServers: [...sessionOptions.mcpServers] }),
 							...(sessionOptions.codemode === true ? { codemode: true } : {}),
+							...(prepared?.toolSwitches === undefined ? {} : { toolSwitches: prepared.toolSwitches }),
 						};
 					},
 					authorize: (principal) => principal.kind === "owner" || principal.kind === "server",

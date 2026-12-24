@@ -227,6 +227,8 @@ export const WorkspaceRow = obj({
 	cwd: str(),
 	/** Whether the workspace is archived (hidden from default listings). */
 	archived: bool(),
+	/** JSON object of per-family tool switches (e.g. {"tasks":false}); "{}" when unset. */
+	toolSwitches: str(),
 });
 export type WorkspaceRow = {
 	id: string;
@@ -238,6 +240,7 @@ export type WorkspaceRow = {
 	createdAt: number;
 	cwd: string;
 	archived: boolean;
+	toolSwitches: string;
 };
 
 /** A workspace and its children, as `tree` returns them (a node carries only what a listing needs). */
@@ -474,6 +477,7 @@ export function workspaceRow(input: {
 	readonly createdAt?: number;
 	readonly cwd?: string;
 	readonly archived?: boolean;
+	readonly toolSwitches?: string;
 }): WorkspaceRow {
 	const parent = input.parent;
 	return {
@@ -486,6 +490,7 @@ export function workspaceRow(input: {
 		createdAt: input.createdAt ?? NO_TIME,
 		cwd: input.cwd ?? "",
 		archived: input.archived === true,
+		toolSwitches: input.toolSwitches ?? "{}",
 	};
 }
 
@@ -568,7 +573,7 @@ export function ticksAt(caller: ThingsCaller | undefined, at: string, data: Acce
 }
 
 export const Things = local("acoder.things", {
-	version: 12,
+	version: 13,
 	params: {},
 	members: {
 		createWorkspace: method(
@@ -585,6 +590,8 @@ export const Things = local("acoder.things", {
 		moveWorkspace: method(obj({ id: str(), parent: opt(str()) }), bool()),
 		/** Renames a workspace; needs `configure` at it, and the kind's name lock (if any) must still hold. */
 		renameWorkspace: method(obj({ id: str(), name: str() }), bool()),
+		/** Replaces a workspace's per-family tool switches (an object of booleans); needs `configure` at it. */
+		setWorkspaceToolSwitches: method(obj({ id: str(), toolSwitches: map(bool()) }), bool()),
 		deleteWorkspace: method(obj({ id: str() }), bool()),
 		/** A workspace id, or `{ workspace, q, includeHidden }` to search that workspace's things by name. */
 		listThings: method(

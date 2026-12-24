@@ -48,17 +48,21 @@ import {
 import {
 	buildDurableInstructions,
 	createRegistryModels,
+	expandPromptTemplate,
+	loadPromptTemplates,
 	openDurableSession,
 	StoreStorage,
 	type DurableSession,
 	type DurableSessionOptions,
 	type DurableSubmission,
+	type PromptTemplate,
 } from "@earendil-works/pi-coding-agent/durable";
 import {
 	buildPermissionPreview,
 	resolveHunkApproval,
 	workflowPermissionInfo,
 } from "@earendil-works/pi-coding-agent/rpc-mode";
+import { mapToolSwitches } from "./tool-switches.ts";
 
 type CompactionPolicy = {
 	readonly enabled?: boolean;
@@ -82,6 +86,7 @@ type StartData = {
 	readonly compaction?: CompactionPolicy;
 	readonly mcpServers?: readonly McpServerConfig[];
 	readonly codemode?: boolean;
+	readonly toolSwitches?: Readonly<Record<string, boolean>>;
 };
 
 type ApprovalEntry = {
@@ -104,6 +109,7 @@ type AgentRuntime = {
 type DurableRuntime = {
 	readonly kind: "durable";
 	readonly start: StartData;
+	readonly templates: PromptTemplate[];
 	readonly eventLog: EventLog;
 	readonly approvals: Map<string, ApprovalEntry>;
 	readonly transcript: TranscriptMessage[];
@@ -151,6 +157,7 @@ function parseStart(value: unknown): StartData {
 		compaction?: CompactionPolicy;
 		mcpServers?: readonly McpServerConfig[];
 		codemode?: boolean;
+		toolSwitches?: Readonly<Record<string, boolean>>;
 	} = { session, sessionFile, cwd };
 	if (typeof record.agentDir === "string") start.agentDir = record.agentDir;
 	if (record.faux === true) start.faux = true;
@@ -180,6 +187,14 @@ function parseStart(value: unknown): StartData {
 	const mcpServers = mcpServerConfigs(record.mcpServers);
 	if (mcpServers.length > 0) start.mcpServers = mcpServers;
 	if (record.codemode === true) start.codemode = true;
+	const toolSwitches = record.toolSwitches;
+	if (toolSwitches !== null && typeof toolSwitches === "object" && !Array.isArray(toolSwitches)) {
+		const parsed: Record<string, boolean> = {};
+		for (const [name, switchValue] of Object.entries(toolSwitches)) {
+			if (typeof switchValue === "boolean") parsed[name] = switchValue;
+		}
+		if (Object.keys(parsed).length > 0) start.toolSwitches = parsed;
+	}
 	return start;
 }
 
@@ -476,9 +491,16 @@ async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
 	}
 	const { rows, lastEntryId } = await readLegacyTranscript(start.sessionFile);
 	const legacyFile = await readLegacyFileFromSidecar(start.sessionFile);
+	const templates = loadPromptTemplates({
+		cwd: start.cwd,
+		agentDir: start.agentDir ?? getAgentDir(),
+		promptPaths: [],
+		includeDefaults: true,
+	});
 	return {
 		kind: "durable",
 		start,
+		templates,
 		eventLog: { nextSeq: 1, rows: [] },
 		approvals: new Map(),
 		transcript: rows,
@@ -644,16 +666,22 @@ export default defineFacet((host) => {
 				cwd: active.start.cwd,
 				...(active.start.agentDir === undefined ? {} : { agentDir: active.start.agentDir }),
 			});
+			const switchFlags = mapToolSwitches(active.start.toolSwitches);
+			const codemode = switchFlags.codemode ?? (active.start.codemode === true ? true : undefined);
 			const pending = openDurableSession({
 				storage: active.storage,
 				runId: active.runId,
 				models: active.models,
 				model: active.model,
 				cwd: active.start.cwd,
-				...(instructions === undefined ? {} : { instructions }),
+				instructions,
 				...(active.start.compaction === undefined ? {} : { settings: { compaction: active.start.compaction } }),
 				...(active.start.mcpServers === undefined ? {} : { mcpServers: active.start.mcpServers }),
-				...(active.start.codemode === true ? { codemode: true } : {}),
+				...(switchFlags.subagent === undefined ? {} : { subagent: switchFlags.subagent }),
+				...(switchFlags.workflows === undefined ? {} : { workflows: switchFlags.workflows }),
+				...(switchFlags.tasks === undefined ? {} : { tasks: switchFlags.tasks }),
+				...(switchFlags.teams === undefined ? {} : { teams: switchFlags.teams }),
+				...(codemode === undefined ? {} : { codemode }),
 				approvals: {
 					request: (request) => {
 						const row: ApprovalRow = {
@@ -690,15 +718,18 @@ export default defineFacet((host) => {
 					void ctx;
 					const active = await ensure();
 					if (active.kind === "durable") {
+						// Durable turns expand /prompt-templates like the regular CLI: the expanded text reaches the
+						// model, the transcript, the bridge events and the legacy mirror.
+						const expanded = expandPromptTemplate(prompt, active.templates);
 						const now = Date.now();
-						const userMessage = { role: "user", content: prompt, timestamp: now };
+						const userMessage = { role: "user", content: expanded, timestamp: now };
 						const seed = assistantEventMessage("", active.model.provider, active.model.id, now);
 						pushEvent(active.eventLog, { type: "agent_start" });
 						pushEvent(active.eventLog, { type: "message_start", message: userMessage });
-						await appendLegacyMessage(active, "user", prompt);
-						active.transcript.push({ role: "user", text: prompt });
+						await appendLegacyMessage(active, "user", expanded);
+						active.transcript.push({ role: "user", text: expanded });
 						if (active.faux !== undefined) {
-							if (active.start.fauxHang === true && prompt.startsWith("hang")) {
+							if (active.start.fauxHang === true && expanded.startsWith("hang")) {
 								active.faux.setResponses([
 									hangingFauxResponse,
 									() => fauxAssistantMessage("resumed after hang"),
@@ -710,7 +741,7 @@ export default defineFacet((host) => {
 							}
 						}
 						const session = await ensureSession(active);
-						const submission = await session.submit(prompt);
+						const submission = await session.submit(expanded);
 						active.currentSubmission = submission;
 						let result: { readonly status: string; readonly text?: string };
 						try {
@@ -792,25 +823,26 @@ export default defineFacet((host) => {
 				void ctx;
 				const active = await ensure();
 				if (active.kind !== "durable") return { delivered: false };
+				const expanded = expandPromptTemplate(prompt, active.templates);
 				if (active.faux !== undefined) {
 					active.faux.setResponses([
 						(context) => fauxAssistantMessage(`Echo: ${lastUserText(context.messages)}`),
 					]);
 				}
 				const session = await ensureSession(active);
-				const submission = await session.submit(prompt, { whenBusy: mode });
+				const submission = await session.submit(expanded, { whenBusy: mode });
 				if (mode === "followUp") {
 					// The queued turn runs after the current one; its bridge record is emitted when it settles.
 					active.queuedSubmission = submission;
-					void emitQueuedTurn(active, prompt, submission).catch(() => {});
+					void emitQueuedTurn(active, expanded, submission).catch(() => {});
 				} else {
 					// A steered message joins the running turn, so it precedes that turn's assistant reply in the
 					// bridge log and is recorded immediately.
 					const now = Date.now();
-					const userMessage = { role: "user", content: prompt, timestamp: now };
+					const userMessage = { role: "user", content: expanded, timestamp: now };
 					pushEvent(active.eventLog, { type: "message_start", message: userMessage });
-					await appendLegacyMessage(active, "user", prompt);
-					active.transcript.push({ role: "user", text: prompt });
+					await appendLegacyMessage(active, "user", expanded);
+					active.transcript.push({ role: "user", text: expanded });
 				}
 				return { delivered: true, id: submission.id };
 			},

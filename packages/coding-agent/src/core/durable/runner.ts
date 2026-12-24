@@ -48,6 +48,12 @@ import { type DurableWorkflowOptions, installDurableWorkflow } from "./workflow.
 
 export { createDurableApprovalGate, DurableApprovalSignal };
 export { StoreStorage } from "@earendil-works/pi-durable/storage/store";
+export {
+	expandPromptTemplate,
+	type LoadPromptTemplatesOptions,
+	loadPromptTemplates,
+	type PromptTemplate,
+} from "../prompt-templates.ts";
 export type { DurableApprovalGate, DurableApprovalOptions, DurableApprovalRequest } from "./approvals.ts";
 export {
 	type DurableCodemodeInstallation,

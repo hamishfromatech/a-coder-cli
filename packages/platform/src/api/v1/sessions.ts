@@ -131,7 +131,10 @@ export type SessionAdmin = {
 	/** Stop the session's live worker (if any) and delete its worker data directory. */
 	deleteWorkerData(sessionId: string, context: Ctx): Promise<void>;
 	/** Pre-configure a not-yet-started session worker (e.g. its working directory). */
-	prepareSession(sessionId: string, options: { readonly cwd?: string }): void;
+	prepareSession(
+		sessionId: string,
+		options: { readonly cwd?: string; readonly toolSwitches?: Readonly<Record<string, boolean>> },
+	): void;
 };
 
 let activeSessionAdmin: SessionAdmin | undefined;

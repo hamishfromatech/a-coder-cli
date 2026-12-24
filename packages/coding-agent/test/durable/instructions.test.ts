@@ -13,7 +13,7 @@ async function tempDir(): Promise<string> {
 }
 
 describe("durable instructions", () => {
-	it("combines AGENTS.md with a skills index", async () => {
+	it("combines identity, AGENTS.md, a skills index and a prompt-template index", async () => {
 		const cwd = await tempDir();
 		const agentDir = await tempDir();
 		await writeFile(join(cwd, "AGENTS.md"), "# Project rules\nFollow the house style.", "utf8");
@@ -26,20 +26,34 @@ describe("durable instructions", () => {
 			),
 			"utf8",
 		);
+		const promptsDir = join(agentDir, "prompts");
+		await mkdir(promptsDir, { recursive: true });
+		await writeFile(
+			join(promptsDir, "hello.md"),
+			["---", "description: Greets someone.", "argument-hint: <name>", "---", "", "Hello $1"].join("\n"),
+			"utf8",
+		);
 
 		const instructions = await buildDurableInstructions({ cwd, agentDir });
+		expect(instructions).toContain("You are A-Coder, an expert coding and computer-use assistant.");
 		expect(instructions).toContain("# Project rules");
 		expect(instructions).toContain("Follow the house style.");
 		expect(instructions).toContain("## Skills");
 		expect(instructions).toContain("test-skill");
 		expect(instructions).toContain("A test skill for durable instructions.");
+		expect(instructions).toContain("## Prompt Templates");
+		expect(instructions).toContain("- /hello: Greets someone. <name>");
+		expect(instructions).toContain("A-Coder documentation");
+		expect(instructions).toContain("Documentation index:");
 	});
 
-	it("returns undefined when there is no AGENTS.md and no skills", async () => {
+	it("always carries the identity and documentation sections", async () => {
 		const cwd = await tempDir();
 		const agentDir = await tempDir();
 		const instructions = await buildDurableInstructions({ cwd, agentDir });
-		// Bundled default skills may exist, so only assert it is a string or undefined without throwing.
-		expect(instructions === undefined || typeof instructions === "string").toBe(true);
+		expect(instructions).toContain("You are A-Coder, an expert coding and computer-use assistant.");
+		expect(instructions).toContain("A-Coder documentation (read only when the user asks about A-Coder itself");
+		// Bundled default skills may exist, so only the template index (no bundled defaults) is asserted absent.
+		expect(instructions).not.toContain("## Prompt Templates");
 	});
 });

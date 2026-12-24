@@ -25,6 +25,22 @@ function bodyString(body: Record<string, unknown>, key: string): string {
 	return value;
 }
 
+/** A stored workspace `toolSwitches` JSON string as boolean-only switches; unreadable or empty text means none. */
+function parseStoredToolSwitches(stored: string): Readonly<Record<string, boolean>> | undefined {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(stored);
+	} catch {
+		return undefined;
+	}
+	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+	const switches: Record<string, boolean> = {};
+	for (const [name, value] of Object.entries(parsed as Record<string, unknown>)) {
+		if (typeof value === "boolean") switches[name] = value;
+	}
+	return Object.keys(switches).length > 0 ? switches : undefined;
+}
+
 function route(
 	handler: (request: Parameters<HttpRoute>[0], ctx: Parameters<HttpRoute>[1]) => Promise<HttpResponse>,
 ): HttpRoute {
@@ -502,6 +518,7 @@ export default defineFacet((_host, self) => {
 				let cwd: string | undefined;
 				let workspaceId: string | undefined;
 				let workspaceName: string | undefined;
+				let toolSwitches: Readonly<Record<string, boolean>> | undefined;
 				if (body.workspaceId !== undefined) {
 					if (typeof body.workspaceId !== "string" || body.workspaceId.trim() === "") {
 						throw new Error("workspaceId must be a non-empty string");
@@ -512,6 +529,7 @@ export default defineFacet((_host, self) => {
 					workspaceId = body.workspaceId;
 					workspaceName = found.row.name;
 					if (found.row.cwd) cwd = found.row.cwd;
+					toolSwitches = parseStoredToolSwitches(found.row.toolSwitches);
 				}
 				if (body.cwd !== undefined) {
 					if (typeof body.cwd !== "string" || body.cwd.trim() === "") throw new Error("cwd must be a non-empty path");
@@ -523,7 +541,10 @@ export default defineFacet((_host, self) => {
 				}
 				const admin = getSessionAdmin();
 				if (admin === undefined) throw new Error("session admin unavailable");
-				admin.prepareSession(id, cwd === undefined ? {} : { cwd });
+				admin.prepareSession(id, {
+					...(cwd === undefined ? {} : { cwd }),
+					...(toolSwitches === undefined ? {} : { toolSwitches }),
+				});
 				const appInfo = await ctx.get(AppInfo, {});
 				await writeSessionMeta(appInfo.dataDir.value, id, {
 					...(workspaceId === undefined ? {} : { workspaceId }),
