@@ -66,6 +66,9 @@ export interface SettingsState {
 	/** Whether the faint background image renders behind the chat surface. */
 	chatBackdrop: boolean;
 	setChatBackdrop: (enabled: boolean) => void;
+	/** Wallpaper opacity, 0..1 (0.025 = the original 2.5% faint texture). */
+	chatBackdropOpacity: number;
+	setChatBackdropOpacity: (opacity: number) => void;
 	/** Whether trackpad haptics fire for turn cues and UI gestures. */
 	hapticsEnabled: boolean;
 	setHapticsEnabled: (enabled: boolean) => void;
@@ -274,6 +277,9 @@ export const useSettingsStore = create<SettingsState>()(
 
 			chatBackdrop: true,
 			setChatBackdrop: (chatBackdrop) => set({ chatBackdrop }),
+			chatBackdropOpacity: 0.025,
+			setChatBackdropOpacity: (chatBackdropOpacity) =>
+				set({ chatBackdropOpacity: Math.max(0, Math.min(1, chatBackdropOpacity)) }),
 
 			cliGlobalSettings: {},
 			cliProjectSettings: {},
@@ -327,6 +333,7 @@ export const useSettingsStore = create<SettingsState>()(
 			benchConcurrency: state.benchConcurrency,
 			benchDir: state.benchDir,
 			chatBackdrop: state.chatBackdrop,
+			chatBackdropOpacity: state.chatBackdropOpacity,
 			}),
 		},
 	),

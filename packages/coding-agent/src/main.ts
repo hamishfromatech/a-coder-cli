@@ -7,7 +7,7 @@
 
 import { createInterface } from "node:readline";
 import { type Api, type ImageContent, type Model, modelsAreEqual } from "@earendil-works/pi-ai";
-import { setCapabilityOverrides } from "@earendil-works/pi-tui";
+import { setCapabilityOverrides, takeProgramResumeToken } from "@earendil-works/pi-tui";
 import chalk from "chalk";
 import { type Args, type Mode, parseArgs, printHelp } from "./cli/args.ts";
 import {
@@ -27,6 +27,7 @@ import { processFileArguments } from "./cli/file-processor.ts";
 import { buildInitialMessage } from "./cli/initial-message.ts";
 import { listModels } from "./cli/list-models.ts";
 import { handleMcpCommand } from "./cli/mcp-command.ts";
+import { handleProjectCommand } from "./cli/project-command.ts";
 import { createProjectTrustContext } from "./cli/project-trust.ts";
 import { selectSession } from "./cli/session-picker.ts";
 import { shouldRunFirstTimeSetup, showFirstTimeSetup, showStartupSelector } from "./cli/startup-ui.ts";
@@ -670,6 +671,14 @@ export async function main(args: string[], options?: MainOptions) {
 		return;
 	}
 
+	if (await handleProjectCommand(args)) {
+		process.exit(process.exitCode ?? 0);
+		return;
+	}
+
+	// Take the OSC 7577 token out of the environment before any child process starts, so a resumed session
+	// cannot leak it to tools or extensions.
+	const programResumeToken = takeProgramResumeToken();
 	const parsed = parseArgs(args);
 	if (parsed.diagnostics.length > 0) {
 		for (const d of parsed.diagnostics) {
@@ -829,6 +838,7 @@ export async function main(args: string[], options?: MainOptions) {
 		sessionManager,
 		sessionStartEvent,
 		projectTrustContext,
+		modelOverride,
 	}) => {
 		const isInitialRuntime = sessionStartEvent === undefined;
 		const projectTrustDiagnostics: AgentSessionRuntimeDiagnostic[] = [];
@@ -919,6 +929,12 @@ export async function main(args: string[], options?: MainOptions) {
 			settingsManager,
 		);
 		diagnostics.push(...sessionOptionDiagnostics);
+		// A caller-supplied model (new session carrying the previous session's
+		// model) wins over discovery: `createAgentSession` then skips
+		// findInitialModel and its blocking dynamic-catalog refresh.
+		if (modelOverride) {
+			sessionOptions.model = modelOverride;
+		}
 
 		if (parsed.apiKey) {
 			if (!sessionOptions.model) {
@@ -1074,6 +1090,8 @@ export async function main(args: string[], options?: MainOptions) {
 			initialMessages: parsed.messages,
 			verbose: parsed.verbose,
 			tuiMode: parsed.tuiMode,
+			programResumeToken,
+			programResumeFlags: parsed.resumeFlags,
 		});
 		if (startupBenchmark) {
 			await interactiveMode.init();

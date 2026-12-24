@@ -94,7 +94,7 @@ export class UserMessageComponent extends Container {
 	}
 
 	override render(width: number): string[] {
-		const lines = super.render(width);
+		const lines = [...super.render(width)];
 		if (lines.length === 0) {
 			return lines;
 		}

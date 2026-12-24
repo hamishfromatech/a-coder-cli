@@ -409,6 +409,21 @@ function formatReadTruncationNote(truncation: TruncationResult, theme: Theme): s
 	);
 }
 
+/** Result for programmatic callers such as codemode scripts: the text, or an image block with its note. */
+const readOutputSchema = Type.Union([
+	Type.String(),
+	Type.Object({ type: Type.Literal("image"), data: Type.String(), mimeType: Type.String(), note: Type.String() }),
+]);
+
+export type ReadToolOutput = Static<typeof readOutputSchema>;
+
+/** The image block and its note, or the text for text files and images that could not be processed. */
+function toReadOutput(content: (TextContent | ImageContent)[]): ReadToolOutput {
+	const text = content.find((block) => block.type === "text")?.text ?? "";
+	const image = content.find((block) => block.type === "image");
+	return image ? { type: "image", data: image.data, mimeType: image.mimeType, note: text } : text;
+}
+
 export function createReadToolDefinition(
 	cwd: string,
 	options?: ReadToolOptions,
@@ -422,118 +437,121 @@ export function createReadToolDefinition(
 		promptSnippet: "Read file contents",
 		promptGuidelines: ["Use read to examine files instead of cat or sed."],
 		parameters: readSchema,
+		outputSchema: readOutputSchema,
 		constrainedSampling: { type: "json_schema", strict: "prefer" },
 		prepareArguments: prepareReadArguments,
 		async execute(_toolCallId, params: ReadToolInput, signal?: AbortSignal, _onUpdate?, ctx?) {
-			return new Promise<{ content: (TextContent | ImageContent)[]; details: ReadToolDetails | undefined }>(
-				(resolve, reject) => {
-					if (signal?.aborted) {
-						reject(new Error("Operation aborted"));
-						return;
-					}
-					let aborted = false;
-					const onAbort = () => {
-						aborted = true;
-						reject(new Error("Operation aborted"));
-					};
-					signal?.addEventListener("abort", onAbort, { once: true });
+			return new Promise<{
+				content: (TextContent | ImageContent)[];
+				details: ReadToolDetails | undefined;
+				structuredContent: ReadToolOutput;
+			}>((resolve, reject) => {
+				if (signal?.aborted) {
+					reject(new Error("Operation aborted"));
+					return;
+				}
+				let aborted = false;
+				const onAbort = () => {
+					aborted = true;
+					reject(new Error("Operation aborted"));
+				};
+				signal?.addEventListener("abort", onAbort, { once: true });
 
-					(async () => {
-						try {
-							// Defensive fallback for direct callers that bypass prepareArguments.
-							const path = params.path ?? (params as unknown as { file_path?: string }).file_path;
-							if (typeof path !== "string") {
-								throw new Error("Missing path argument for read tool");
-							}
-							const { offset, limit } = params;
-							const absolutePath = await resolveReadPathAsync(path, ctx?.cwd || cwd);
-							if (aborted) return;
-							// Check if file exists and is readable.
-							await ops.access(absolutePath);
-							if (aborted) return;
-							const mimeType = ops.detectImageMimeType ? await ops.detectImageMimeType(absolutePath) : undefined;
-							if (aborted) return;
-							let content: (TextContent | ImageContent)[];
-							let details: ReadToolDetails | undefined;
-							const nonVisionImageNote = getNonVisionImageNote(ctx?.model);
-							if (mimeType) {
-								// Read image as binary.
-								const buffer = await ops.readFile(absolutePath);
-								if (aborted) return;
-								const processed = await processImage(buffer, mimeType, { autoResizeImages });
-								if (!processed.ok) {
-									let textNote = `Read image file [${mimeType}]\n${processed.message}`;
-									if (nonVisionImageNote) textNote += `\n${nonVisionImageNote}`;
-									content = [{ type: "text", text: textNote }];
-								} else {
-									let textNote = `Read image file [${processed.mimeType}]`;
-									if (processed.hints.length > 0) textNote += `\n${processed.hints.join("\n")}`;
-									if (nonVisionImageNote) textNote += `\n${nonVisionImageNote}`;
-									content = [
-										{ type: "text", text: textNote },
-										{ type: "image", data: processed.data, mimeType: processed.mimeType },
-									];
-								}
-							} else {
-								// Read text content. Convert offset from 1-indexed input to 0-indexed line access.
-								const startLine = offset ? Math.max(0, offset - 1) : 0;
-								const startLineDisplay = startLine + 1;
-								const { totalFileLines, truncation, firstLineBytes } =
-									ops.createReadStream && isStreamableRange(offset, limit)
-										? await selectLinesFromStream(
-												ops.createReadStream(absolutePath, { signal }),
-												startLine,
-												limit,
-												signal,
-											)
-										: selectLinesFromBuffer(await ops.readFile(absolutePath), startLine, limit);
-								if (aborted) return;
-								// Check if offset is out of bounds.
-								if (startLine >= totalFileLines) {
-									throw new Error(`Offset ${offset} is beyond end of file (${totalFileLines} lines total)`);
-								}
-								// A user-specified limit is honored before truncation.
-								const userLimitedLines =
-									limit === undefined ? undefined : Math.min(startLine + limit, totalFileLines) - startLine;
-								let outputText: string;
-								if (truncation.firstLineExceedsLimit) {
-									// First line alone exceeds the byte limit. Point the model at a bash fallback.
-									const firstLineSize = formatSize(firstLineBytes);
-									outputText = `[Line ${startLineDisplay} is ${firstLineSize}, exceeds ${formatSize(DEFAULT_MAX_BYTES)} limit. Use bash: sed -n '${startLineDisplay}p' ${path} | head -c ${DEFAULT_MAX_BYTES}]`;
-									details = { truncation };
-								} else if (truncation.truncated) {
-									// Truncation occurred. Build an actionable continuation notice.
-									const endLineDisplay = startLineDisplay + truncation.outputLines - 1;
-									const nextOffset = endLineDisplay + 1;
-									outputText = truncation.content;
-									if (truncation.truncatedBy === "lines") {
-										outputText += `\n\n[Showing lines ${startLineDisplay}-${endLineDisplay} of ${totalFileLines}. Use offset=${nextOffset} to continue.]`;
-									} else {
-										outputText += `\n\n[Showing lines ${startLineDisplay}-${endLineDisplay} of ${totalFileLines} (${formatSize(DEFAULT_MAX_BYTES)} limit). Use offset=${nextOffset} to continue.]`;
-									}
-									details = { truncation };
-								} else if (userLimitedLines !== undefined && startLine + userLimitedLines < totalFileLines) {
-									// User-specified limit stopped early, but the file still has more content.
-									const remaining = totalFileLines - (startLine + userLimitedLines);
-									const nextOffset = startLine + userLimitedLines + 1;
-									outputText = `${truncation.content}\n\n[${remaining} more lines in file. Use offset=${nextOffset} to continue.]`;
-								} else {
-									// No truncation and no remaining user-limited content.
-									outputText = truncation.content;
-								}
-								content = [{ type: "text", text: outputText }];
-							}
-
-							if (aborted) return;
-							signal?.removeEventListener("abort", onAbort);
-							resolve({ content, details });
-						} catch (error: any) {
-							signal?.removeEventListener("abort", onAbort);
-							if (!aborted) reject(error);
+				(async () => {
+					try {
+						// Defensive fallback for direct callers that bypass prepareArguments.
+						const path = params.path ?? (params as unknown as { file_path?: string }).file_path;
+						if (typeof path !== "string") {
+							throw new Error("Missing path argument for read tool");
 						}
-					})();
-				},
-			);
+						const { offset, limit } = params;
+						const absolutePath = await resolveReadPathAsync(path, ctx?.cwd || cwd);
+						if (aborted) return;
+						// Check if file exists and is readable.
+						await ops.access(absolutePath);
+						if (aborted) return;
+						const mimeType = ops.detectImageMimeType ? await ops.detectImageMimeType(absolutePath) : undefined;
+						if (aborted) return;
+						let content: (TextContent | ImageContent)[];
+						let details: ReadToolDetails | undefined;
+						const nonVisionImageNote = getNonVisionImageNote(ctx?.model);
+						if (mimeType) {
+							// Read image as binary.
+							const buffer = await ops.readFile(absolutePath);
+							if (aborted) return;
+							const processed = await processImage(buffer, mimeType, { autoResizeImages });
+							if (!processed.ok) {
+								let textNote = `Read image file [${mimeType}]\n${processed.message}`;
+								if (nonVisionImageNote) textNote += `\n${nonVisionImageNote}`;
+								content = [{ type: "text", text: textNote }];
+							} else {
+								let textNote = `Read image file [${processed.mimeType}]`;
+								if (processed.hints.length > 0) textNote += `\n${processed.hints.join("\n")}`;
+								if (nonVisionImageNote) textNote += `\n${nonVisionImageNote}`;
+								content = [
+									{ type: "text", text: textNote },
+									{ type: "image", data: processed.data, mimeType: processed.mimeType },
+								];
+							}
+						} else {
+							// Read text content. Convert offset from 1-indexed input to 0-indexed line access.
+							const startLine = offset ? Math.max(0, offset - 1) : 0;
+							const startLineDisplay = startLine + 1;
+							const { totalFileLines, truncation, firstLineBytes } =
+								ops.createReadStream && isStreamableRange(offset, limit)
+									? await selectLinesFromStream(
+											ops.createReadStream(absolutePath, { signal }),
+											startLine,
+											limit,
+											signal,
+										)
+									: selectLinesFromBuffer(await ops.readFile(absolutePath), startLine, limit);
+							if (aborted) return;
+							// Check if offset is out of bounds.
+							if (startLine >= totalFileLines) {
+								throw new Error(`Offset ${offset} is beyond end of file (${totalFileLines} lines total)`);
+							}
+							// A user-specified limit is honored before truncation.
+							const userLimitedLines =
+								limit === undefined ? undefined : Math.min(startLine + limit, totalFileLines) - startLine;
+							let outputText: string;
+							if (truncation.firstLineExceedsLimit) {
+								// First line alone exceeds the byte limit. Point the model at a bash fallback.
+								const firstLineSize = formatSize(firstLineBytes);
+								outputText = `[Line ${startLineDisplay} is ${firstLineSize}, exceeds ${formatSize(DEFAULT_MAX_BYTES)} limit. Use bash: sed -n '${startLineDisplay}p' ${path} | head -c ${DEFAULT_MAX_BYTES}]`;
+								details = { truncation };
+							} else if (truncation.truncated) {
+								// Truncation occurred. Build an actionable continuation notice.
+								const endLineDisplay = startLineDisplay + truncation.outputLines - 1;
+								const nextOffset = endLineDisplay + 1;
+								outputText = truncation.content;
+								if (truncation.truncatedBy === "lines") {
+									outputText += `\n\n[Showing lines ${startLineDisplay}-${endLineDisplay} of ${totalFileLines}. Use offset=${nextOffset} to continue.]`;
+								} else {
+									outputText += `\n\n[Showing lines ${startLineDisplay}-${endLineDisplay} of ${totalFileLines} (${formatSize(DEFAULT_MAX_BYTES)} limit). Use offset=${nextOffset} to continue.]`;
+								}
+								details = { truncation };
+							} else if (userLimitedLines !== undefined && startLine + userLimitedLines < totalFileLines) {
+								// User-specified limit stopped early, but the file still has more content.
+								const remaining = totalFileLines - (startLine + userLimitedLines);
+								const nextOffset = startLine + userLimitedLines + 1;
+								outputText = `${truncation.content}\n\n[${remaining} more lines in file. Use offset=${nextOffset} to continue.]`;
+							} else {
+								// No truncation and no remaining user-limited content.
+								outputText = truncation.content;
+							}
+							content = [{ type: "text", text: outputText }];
+						}
+
+						if (aborted) return;
+						signal?.removeEventListener("abort", onAbort);
+						resolve({ content, details, structuredContent: toReadOutput(content) });
+					} catch (error: any) {
+						signal?.removeEventListener("abort", onAbort);
+						if (!aborted) reject(error);
+					}
+				})();
+			});
 		},
 		renderCall(args, theme, context) {
 			const text = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);

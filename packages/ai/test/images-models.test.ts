@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { AuthContext } from "../src/auth/types.ts";
-import { createImagesModels, createImagesProvider, type ImagesProvider } from "../src/images-models.ts";
-import { builtinImagesModels } from "../src/providers/all.ts";
-import type { AssistantImages, ImagesApi, ImagesContext, ImagesModel, ImagesOptions } from "../src/types.ts";
+import { createImageModels, createImagesProvider, type ImagesProvider } from "../src/images-models.ts";
+import { builtinImageModels } from "../src/providers/all.ts";
+import type { AssistantImages, ImageApi, ImageModel, ImagesContext, ImagesOptions } from "../src/types.ts";
 
 function fakeAuthContext(env: Record<string, string>): AuthContext {
 	return {
@@ -11,9 +11,10 @@ function fakeAuthContext(env: Record<string, string>): AuthContext {
 	};
 }
 
-function testImageModel(provider: string, id: string): ImagesModel<ImagesApi> {
+function testImageModel(provider: string, id: string): ImageModel<ImageApi> {
 	return {
 		id,
+		type: "image",
 		name: id,
 		api: "test-images",
 		provider,
@@ -24,7 +25,7 @@ function testImageModel(provider: string, id: string): ImagesModel<ImagesApi> {
 	};
 }
 
-function okResult(model: ImagesModel<ImagesApi>): AssistantImages {
+function okResult(model: ImageModel<ImageApi>): AssistantImages {
 	return {
 		api: model.api,
 		provider: model.provider,
@@ -36,13 +37,13 @@ function okResult(model: ImagesModel<ImagesApi>): AssistantImages {
 }
 
 interface GenerateCall {
-	model: ImagesModel<ImagesApi>;
+	model: ImageModel<ImageApi>;
 	options: ImagesOptions | undefined;
 }
 
 function testProvider(input: {
 	id: string;
-	models?: ImagesModel<ImagesApi>[];
+	models?: ImageModel<ImageApi>[];
 	envVar?: string;
 	calls?: GenerateCall[];
 }): ImagesProvider {
@@ -70,9 +71,9 @@ function testProvider(input: {
 
 const context: ImagesContext = { input: [{ type: "text", text: "a red circle" }] };
 
-describe("ImagesModels", () => {
+describe("ImageModels", () => {
 	it("registers providers and reads models synchronously", () => {
-		const models = createImagesModels();
+		const models = createImageModels();
 		models.setProvider(testProvider({ id: "p1", models: [testImageModel("p1", "m1"), testImageModel("p1", "m2")] }));
 		models.setProvider(testProvider({ id: "p2", models: [testImageModel("p2", "m3")] }));
 
@@ -88,7 +89,7 @@ describe("ImagesModels", () => {
 
 	it("resolves auth through the provider and merges it into requests; explicit options win", async () => {
 		const calls: GenerateCall[] = [];
-		const models = createImagesModels({ authContext: fakeAuthContext({ TEST_KEY: "env-key" }) });
+		const models = createImageModels({ authContext: fakeAuthContext({ TEST_KEY: "env-key" }) });
 		models.setProvider(testProvider({ id: "p1", envVar: "TEST_KEY", calls }));
 		const model = models.getModel("p1", "model-a")!;
 
@@ -106,7 +107,7 @@ describe("ImagesModels", () => {
 
 	it("merges provider-resolved env into image options", async () => {
 		const calls: GenerateCall[] = [];
-		const models = createImagesModels();
+		const models = createImageModels();
 		models.setProvider(
 			createImagesProvider({
 				id: "p1",
@@ -144,7 +145,7 @@ describe("ImagesModels", () => {
 	});
 
 	it("returns an error result for unknown providers and unconfigured auth rejections", async () => {
-		const models = createImagesModels({ authContext: fakeAuthContext({}) });
+		const models = createImageModels({ authContext: fakeAuthContext({}) });
 		const ghost = await models.generateImages(testImageModel("ghost", "m"), context);
 		expect(ghost.stopReason).toBe("error");
 		expect(ghost.errorMessage).toContain("Unknown provider: ghost");
@@ -171,7 +172,7 @@ describe("ImagesModels", () => {
 			},
 			api: { generateImages: async (model) => okResult(model) },
 		});
-		const models = createImagesModels();
+		const models = createImageModels();
 		models.setProvider(provider);
 
 		expect(models.getModels("dyn")).toEqual([]);
@@ -195,8 +196,8 @@ describe("ImagesModels", () => {
 		await expect(models.refresh()).resolves.toBeUndefined();
 	});
 
-	it("builtinImagesModels registers the openrouter provider with its catalog", async () => {
-		const models = builtinImagesModels({ authContext: fakeAuthContext({ OPENROUTER_API_KEY: "or-key" }) });
+	it("builtinImageModels registers the openrouter provider with its catalog", async () => {
+		const models = builtinImageModels({ authContext: fakeAuthContext({ OPENROUTER_API_KEY: "or-key" }) });
 		const providers = models.getProviders();
 		expect(providers.map((p) => p.id)).toEqual(["openrouter"]);
 

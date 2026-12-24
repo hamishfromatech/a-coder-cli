@@ -17,8 +17,8 @@ import { calculateCost } from "../models.ts";
 import type {
 	Api,
 	AssistantMessage,
-	Context,
 	ImageContent,
+	Message,
 	Model,
 	StopReason,
 	TextContent,
@@ -26,6 +26,7 @@ import type {
 	ThinkingContent,
 	Tool,
 	ToolCall,
+	TranscriptContext,
 	Usage,
 } from "../types.ts";
 import type { AssistantMessageEventStream } from "../utils/event-stream.ts";
@@ -33,6 +34,7 @@ import { shortHash } from "../utils/hash.ts";
 import { markThinkingCompleted, markThinkingStarted } from "../utils/reasoning-timing.ts";
 import { sanitizeSurrogates } from "../utils/sanitize-unicode.ts";
 import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
+import { getCurrentSystemPrompt, resolveTranscript } from "../utils/transcript.ts";
 import {
 	appendGrammarToolInputJsonDelta,
 	type GrammarToolInputJsonBuffer,
@@ -138,12 +140,18 @@ export interface ConvertResponsesToolsOptions {
 
 export function convertResponsesMessages<TApi extends Api>(
 	model: Model<TApi>,
-	context: Context,
+	context: TranscriptContext,
 	allowedToolCallProviders: ReadonlySet<string>,
 	options?: ConvertResponsesMessagesOptions,
 ): ResponseInput {
 	const messages: ResponseInput = [];
 	const loadedToolNames = new Set<string>();
+	// Replay every system message into one leading prompt unless the provider keeps them mid-conversation.
+	const normalizedContext = resolveTranscript(
+		context,
+		(model.compat as { supportsMidConvoSystemMessages?: boolean } | undefined)?.supportsMidConvoSystemMessages,
+	);
+	const systemPrompt = getCurrentSystemPrompt(normalizedContext.messages);
 
 	const normalizeIdPart = (part: string): string => {
 		const sanitized = part.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -170,15 +178,19 @@ export function convertResponsesMessages<TApi extends Api>(
 		return `${normalizedCallId}|${normalizedItemId}`;
 	};
 
-	const transformedMessages = transformMessages(context.messages, model, normalizeToolCallId);
+	const transformedMessages = transformMessages(
+		normalizedContext.messages.filter((message) => message.role !== "system") as Message[],
+		model,
+		normalizeToolCallId,
+	);
 
 	const includeSystemPrompt = options?.includeSystemPrompt ?? true;
-	if (includeSystemPrompt && context.systemPrompt) {
+	if (includeSystemPrompt && systemPrompt) {
 		const compat = model.compat as { supportsDeveloperRole?: boolean } | undefined;
 		const role = model.reasoning && compat?.supportsDeveloperRole !== false ? "developer" : "system";
 		messages.push({
 			role,
-			content: sanitizeSurrogates(context.systemPrompt),
+			content: sanitizeSurrogates(systemPrompt),
 		});
 	}
 

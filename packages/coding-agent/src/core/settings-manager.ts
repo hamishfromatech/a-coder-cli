@@ -119,6 +119,17 @@ export interface RetrySettings {
 	provider?: ProviderRetrySettings;
 }
 
+export interface NoticesSettings {
+	/** Show a notice when a response re-bills a significant part of the prompt cache. Default: false. */
+	cacheMisses?: boolean;
+	/** Show the cost of cache warming requests. Default: false. */
+	cacheWarming?: boolean;
+	/** Show the cost of compactions and branch summaries. Default: false. */
+	compactionCosts?: boolean;
+	/** Show a notice when a provider drops reasoning items from a request. Default: false. */
+	reasoningDrops?: boolean;
+}
+
 export type TuiMode = RendererTuiMode;
 export type FullscreenExitOutput = "transcript" | "resume-hint";
 
@@ -275,7 +286,11 @@ export interface PermissionPolicyConfig {
  * back to the normal approval flow.
  */
 export interface AutoModeSettings {
-	/** Enable the auto-mode classifier. Default: false. */
+	/**
+	 * Enable the auto-mode classifier. Default: on when an explicit decision
+	 * model is configured (`settings.decisions.provider` or `.model`), off
+	 * otherwise; set false to disable it explicitly.
+	 */
 	enabled?: boolean;
 	/** Consecutive classifier failures before disabling it for the session. Default: 3. */
 	maxConsecutiveFailures?: number;
@@ -443,7 +458,9 @@ export interface Settings {
 	branchSummary?: BranchSummarySettings;
 	retry?: RetrySettings;
 	hideThinkingBlock?: boolean;
-	showCacheMissNotices?: boolean; // default: false - show cache cost and provider recovery notices
+	/** @deprecated Legacy alias migrated to `notices.cacheMisses`. */
+	showCacheMissNotices?: boolean;
+	notices?: NoticesSettings;
 	diffusionVisuals?: boolean; // default: true - stream Inception/Mercury diffusion refinement steps in place
 	externalEditor?: string; // Command for Ctrl+G external editor; takes precedence over VISUAL/EDITOR
 	statusLine?: string; // Shell command whose first stdout line renders as an extra footer row (JSON context on stdin)
@@ -565,8 +582,38 @@ export const DEFAULT_TOOL_NAMES: readonly string[] = [
 	"send_message",
 ];
 
-function isToolModifier(entry: unknown): boolean {
+export function isToolModifier(entry: unknown): boolean {
 	return typeof entry === "string" && (entry.startsWith("+") || entry.startsWith("-"));
+}
+
+/**
+ * Validate a tool list from `--tools` or the SDK `tools` option. It is either an allowlist of plain
+ * names or a list of only `+name`/`-name` entries with exact names. Returns the problem, or undefined
+ * when the list is valid.
+ */
+export function getToolListError(entries: readonly string[]): string | undefined {
+	const modifiers = entries.filter(isToolModifier);
+	if (modifiers.length === 0) return undefined;
+	if (modifiers.length < entries.length) return "tool names cannot be mixed with +name or -name entries";
+	const pattern = modifiers.find((entry) => entry.includes("*"));
+	if (pattern) return `+name and -name entries take exact tool names, not patterns: ${pattern}`;
+	return undefined;
+}
+
+/**
+ * Apply the `+name` and `-name` entries of `entries` to `base` in order: `+name` adds a tool and
+ * `-name` removes one. Other entries are ignored.
+ */
+export function applyToolModifiers(base: readonly string[], entries: readonly string[]): string[] {
+	const tools = [...base];
+	for (const entry of entries) {
+		if (!isToolModifier(entry)) continue;
+		const name = entry.slice(1);
+		const index = tools.indexOf(name);
+		if (entry.startsWith("+") && index === -1 && name) tools.push(name);
+		else if (entry.startsWith("-") && index !== -1) tools.splice(index, 1);
+	}
+	return tools;
 }
 
 /**
@@ -586,15 +633,7 @@ function mergeDefaultTools(base: string[] | undefined, overrides: string[] | und
  */
 function resolveDefaultTools(entries: string[]): string[] {
 	const plain = entries.filter((entry) => !isToolModifier(entry));
-	const tools = plain.length > 0 || entries.length === 0 ? plain : [...DEFAULT_TOOL_NAMES];
-	for (const entry of entries) {
-		if (!isToolModifier(entry)) continue;
-		const name = entry.slice(1);
-		const index = tools.indexOf(name);
-		if (entry.startsWith("+") && index === -1 && name) tools.push(name);
-		else if (entry.startsWith("-") && index !== -1) tools.splice(index, 1);
-	}
-	return tools;
+	return applyToolModifiers(plain.length > 0 || entries.length === 0 ? plain : DEFAULT_TOOL_NAMES, entries);
 }
 
 /** Deep merge settings: project/overrides take precedence, nested objects merge recursively */
@@ -1612,7 +1651,19 @@ export class SettingsManager {
 	}
 
 	getShowCacheMissNotices(): boolean {
-		return this.settings.showCacheMissNotices ?? false;
+		return this.settings.notices?.cacheMisses ?? this.settings.showCacheMissNotices ?? false;
+	}
+
+	getNoticeCacheWarming(): boolean {
+		return this.settings.notices?.cacheWarming ?? false;
+	}
+
+	getNoticeCompactionCosts(): boolean {
+		return this.settings.notices?.compactionCosts ?? false;
+	}
+
+	getNoticeReasoningDrops(): boolean {
+		return this.settings.notices?.reasoningDrops ?? false;
 	}
 
 	getDiffusionVisuals(): boolean {
@@ -1647,8 +1698,9 @@ export class SettingsManager {
 	}
 
 	setShowCacheMissNotices(show: boolean): void {
-		this.globalSettings.showCacheMissNotices = show;
-		this.markModified("showCacheMissNotices");
+		this.globalSettings.notices = { ...this.globalSettings.notices, cacheMisses: show };
+		delete this.globalSettings.showCacheMissNotices;
+		this.markModified("notices");
 		this.save();
 	}
 
@@ -1707,8 +1759,12 @@ export class SettingsManager {
 	}
 
 	getAutoModeSettings(): Required<AutoModeSettings> {
+		const explicit = this.settings.autoMode?.enabled;
+		const decisionsConfigured = Boolean(this.settings.decisions?.provider || this.settings.decisions?.model);
 		return {
-			enabled: this.settings.autoMode?.enabled === true,
+			// Default-on when a decision model is explicitly configured; explicit
+			// false always wins so users can keep static auto policy.
+			enabled: explicit === true || (explicit === undefined && decisionsConfigured),
 			maxConsecutiveFailures: positiveIntOr(this.settings.autoMode?.maxConsecutiveFailures, 3),
 			maxConsecutiveBlocks: positiveIntOr(this.settings.autoMode?.maxConsecutiveBlocks, 3),
 		};

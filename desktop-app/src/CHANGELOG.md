@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Live durable projects page in the right sidebar.** The Projects tab now follows running projects in real time: plan progress bars, status filters (All / Active / Needs you / Done), a live transcript with an “Agent is working…” indicator, a live badge while a project runs, and parked approvals/questions answerable directly inside the attached project detail. The sidebar widens automatically for the page, and project rows show current plan step, rounds, tokens and freshness.
+
 - **The boot screen is a dissolving A.** Cold boot now shows the A-Coder mark as a field of dither dots that breathes, flaps and sheds particles before dissolving into the workspace. It is drawn by a local port of Hermes Agent's wing-breeze engine (MIT, Nous Research), retinted from the live accent and reduced to a still frame under reduced motion. Dev builds can replay it with `?connecting=1` or hold it still with `?connecting=still`.
 
 - **A new chat opens on the same dissolving A, and the first message dissolves it.** The empty-chat hero is now the animated A itself, with the tagline beneath; sending the first message keeps the hero on top while the A sheds its dots and the copy fades, then reveals the transcript. Loading an existing conversation with history still cuts straight through, and reduced motion skips the dissolve.

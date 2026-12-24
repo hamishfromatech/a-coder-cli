@@ -41,6 +41,16 @@ export interface McpDiscoveredTool {
 	name: string;
 	description?: string;
 	inputSchema: Record<string, unknown>;
+	/** MCP `outputSchema`: JSON Schema of `structuredContent` in the tool's results. */
+	outputSchema?: Record<string, unknown>;
+	/** MCP tool annotations (hints from the server, not verified). */
+	annotations?: {
+		title?: string;
+		readOnlyHint?: boolean;
+		destructiveHint?: boolean;
+		idempotentHint?: boolean;
+		openWorldHint?: boolean;
+	};
 }
 
 export interface McpResourceInfo {
@@ -221,6 +231,8 @@ export class McpClient {
 					name: tool.name,
 					description: tool.description,
 					inputSchema: tool.inputSchema as Record<string, unknown>,
+					...(tool.outputSchema ? { outputSchema: tool.outputSchema as Record<string, unknown> } : {}),
+					...(tool.annotations ? { annotations: { ...tool.annotations } } : {}),
 				});
 			}
 			cursor = result.nextCursor;

@@ -1,5 +1,5 @@
 import { createDecisionsModels, type DecisionsProvider, type MutableDecisionsModels } from "../decisions-models.ts";
-import { createImagesModels, type ImagesProvider, type MutableImagesModels } from "../images-models.ts";
+import { createImageModels, type ImagesProvider, type MutableImageModels } from "../images-models.ts";
 import { MODELS } from "../models.generated.ts";
 import { type CreateModelsOptions, createModels, type MutableModels, type Provider } from "../models.ts";
 import type { Api, Model } from "../types.ts";
@@ -174,9 +174,9 @@ export function builtinImagesProviders(): ImagesProvider[] {
 	return [openrouterImagesProvider()];
 }
 
-/** An `ImagesModels` collection with every built-in image-generation provider registered. */
-export function builtinImagesModels(options?: CreateModelsOptions): MutableImagesModels {
-	const models = createImagesModels(options);
+/** An `ImageModels` collection with every built-in image-generation provider registered. */
+export function builtinImageModels(options?: CreateModelsOptions): MutableImageModels {
+	const models = createImageModels(options);
 	for (const provider of builtinImagesProviders()) {
 		models.setProvider(provider);
 	}

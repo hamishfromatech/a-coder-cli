@@ -161,7 +161,12 @@ describe("AgentSession bash and persistence characterization", () => {
 		// file_history_snapshot entries mirror the turn-start/backup snapshots
 		// into the transcript; they are not conversational messages, so exclude
 		// them (their position vs the prompt entry is timing-dependent).
-		const entries = harness.sessionManager.getEntries().filter((entry) => entry.type !== "file_history_snapshot");
+		const entries = harness.sessionManager
+			.getEntries()
+			.filter(
+				(entry) =>
+					entry.type !== "file_history_snapshot" && !(entry.type === "message" && entry.message.role === "system"),
+			);
 		expect(entries.map((entry) => entry.type)).toEqual([
 			"custom_message",
 			"message",
@@ -169,13 +174,9 @@ describe("AgentSession bash and persistence characterization", () => {
 			"message",
 			"message",
 		]);
-		expect(harness.session.messages.map((message) => message.role)).toEqual([
-			"custom",
-			"user",
-			"assistant",
-			"toolResult",
-			"assistant",
-		]);
+		expect(
+			harness.session.messages.filter((message) => message.role !== "system").map((message) => message.role),
+		).toEqual(["custom", "user", "assistant", "toolResult", "assistant"]);
 	});
 
 	it("does not emit message_end for bash execution messages", async () => {

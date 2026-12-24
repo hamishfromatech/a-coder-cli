@@ -180,6 +180,23 @@ jobs:
         working-directory: virtual-office-ui
         run: npm ci --ignore-scripts --no-audit --no-fund
 
+      - name: Build pi-env daemon
+        # The execution daemon for daemon/ssh project environments. Built for
+        # this installer's Rust target and staged into the engine archive next
+        # to the compiled `pi`, where @earendil-works/pi-env finds it.
+        working-directory: packages/env/daemon
+        shell: bash
+        env:
+          # Static C runtime on Windows, so the daemon needs no Visual C++ redistributable.
+          RUSTFLAGS: ${{ contains(matrix.platform, 'windows') && '-C target-feature=+crt-static' || '' }}
+        run: |
+          set -euo pipefail
+          # packages/env/daemon/rust-toolchain.toml pins a channel, so rustup
+          # auto-installs that toolchain without our cross target; add it for
+          # the active toolchain before cross-compiling (aarch64 macOS runner).
+          rustup target add ${{ matrix.target }}
+          cargo build --release --locked --target ${{ matrix.target }}
+
       - name: Download CLI engine artifact
         if: ${{ inputs.engine_artifact != '' }}
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
@@ -198,7 +215,10 @@ jobs:
           ENGINE_ARTIFACT: ${{ inputs.engine_artifact }}
         run: |
           set -euo pipefail
-          args=(--platform "${{ matrix.engine_platform }}" --arch "${{ matrix.engine_arch }}" --dest src-tauri/resources/bundle/engine.tar.gz)
+          daemon_ext=""
+          if [[ "${{ matrix.platform }}" == windows-* ]]; then daemon_ext=".exe"; fi
+          daemon="../packages/env/daemon/target/${{ matrix.target }}/release/pi-env${daemon_ext}"
+          args=(--platform "${{ matrix.engine_platform }}" --arch "${{ matrix.engine_arch }}" --dest src-tauri/resources/bundle/engine.tar.gz --daemon "$daemon")
           if [[ -n "$ENGINE_ARTIFACT" ]]; then
             args+=(--artifact-dir "$ENGINE_ARTIFACT_DIR" --require)
           fi

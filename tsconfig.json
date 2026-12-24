@@ -69,6 +69,12 @@
 			"@earendil-works/chord/delta": [
 				"./packages/chord/src/delta/index.ts"
 			],
+			"@earendil-works/chord/json": [
+				"./packages/chord/src/json.ts"
+			],
+			"@earendil-works/chord/watch": [
+				"./packages/chord/src/watch.ts"
+			],
 			"@earendil-works/chord/output": [
 				"./packages/chord/src/output.ts"
 			],
@@ -87,6 +93,9 @@
 			"@earendil-works/chord/sqlite/cloudflare": [
 				"./packages/chord/src/sqlite/cloudflare.ts"
 			],
+			"@earendil-works/pi-env": [
+				"./packages/env/src/index.ts"
+			],
 			"@earendil-works/pi-durable": [
 				"./packages/durable/src/index.ts"
 			],
@@ -97,6 +106,39 @@
 				"./packages/durable/src/*.ts",
 				"./packages/durable/src/*/index.ts",
 				"./packages/durable/src/*"
+			],
+			"@earendil-works/pi-schema": [
+				"./packages/schema/src/index.ts"
+			],
+			"@earendil-works/pi-schema/formats": [
+				"./packages/schema/src/formats/index.ts"
+			],
+			"@earendil-works/pi-schema/*": [
+				"./packages/schema/src/*.ts"
+			],
+			"@earendil-works/pi-mcp": [
+				"./packages/mcp/src/index.ts"
+			],
+			"@earendil-works/pi-mcp/config-schema": [
+				"./packages/mcp/src/config-schema.ts"
+			],
+			"@earendil-works/pi-mcp/oauth": [
+				"./packages/mcp/src/oauth/index.ts"
+			],
+			"@earendil-works/pi-mcp/testing": [
+				"./packages/mcp/src/testing/index.ts"
+			],
+			"@earendil-works/pi-mcp/*": [
+				"./packages/mcp/src/*.ts"
+			],
+			"@earendil-works/pi-codemode": [
+				"./packages/codemode/src/index.ts"
+			],
+			"@earendil-works/pi-codemode/worker": [
+				"./packages/codemode/src/runtime/worker.ts"
+			],
+			"@earendil-works/pi-codemode/*": [
+				"./packages/codemode/src/*.ts"
 			]
 		}
 	},

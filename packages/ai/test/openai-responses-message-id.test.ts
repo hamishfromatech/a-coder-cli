@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { convertResponsesMessages } from "../src/api/openai-responses-shared.ts";
 import { getModel } from "../src/compat.ts";
 import type { AssistantMessage, Context, Usage } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 const usage: Usage = {
 	input: 0,
@@ -34,7 +35,11 @@ describe("OpenAI Responses message ID conversion", () => {
 			messages: [{ role: "user", content: "hello", timestamp: Date.now() - 2000 }, assistant],
 		};
 
-		const input = convertResponsesMessages(model, context, new Set(["openai", "openai-codex", "opencode"]));
+		const input = convertResponsesMessages(
+			model,
+			normalizeContext(context),
+			new Set(["openai", "openai-codex", "opencode"]),
+		);
 		const messageIds = input
 			.filter(
 				(item): item is ResponseOutputMessage =>

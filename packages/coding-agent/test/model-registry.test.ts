@@ -8,7 +8,7 @@ import type {
 	Model,
 	OpenAICompletionsCompat,
 } from "@earendil-works/pi-ai/compat";
-import { getApiProvider } from "@earendil-works/pi-ai/compat";
+import { getApiProvider, normalizeContext } from "@earendil-works/pi-ai/compat";
 import { getOAuthProvider } from "@earendil-works/pi-ai/oauth";
 import { createLlamaCppModel } from "@earendil-works/pi-ai/providers/llama-cpp";
 import { createLMStudioModel } from "@earendil-works/pi-ai/providers/lm-studio";
@@ -1169,7 +1169,7 @@ describe("ModelRegistry", () => {
 
 			let threwCustomOverride = false;
 			try {
-				getApiProvider("openai-completions")?.streamSimple(openAiModel, emptyContext);
+				getApiProvider("openai-completions")?.streamSimple(openAiModel, normalizeContext(emptyContext));
 			} catch (error) {
 				threwCustomOverride = error instanceof Error && error.message === "custom streamSimple override";
 			}
@@ -1179,7 +1179,7 @@ describe("ModelRegistry", () => {
 
 			let threwCustomOverrideAfterUnregister = false;
 			try {
-				getApiProvider("openai-completions")?.streamSimple(openAiModel, emptyContext);
+				getApiProvider("openai-completions")?.streamSimple(openAiModel, normalizeContext(emptyContext));
 			} catch (error) {
 				threwCustomOverrideAfterUnregister =
 					error instanceof Error && error.message === "custom streamSimple override";
@@ -1772,7 +1772,7 @@ describe("ModelRegistry", () => {
 					refresh: "github-access-token",
 					access: "tid=test;exp=9999999999;proxy-ep=proxy.individual.githubcopilot.com;",
 					expires: Date.now() + 60_000,
-					availableModelIds: ["gpt-5.4"],
+					availableModelIds: ["gpt-5.4-nano"],
 				});
 
 				const registry = ModelRegistry.create(authStorage, modelsJsonPath);
@@ -1782,7 +1782,7 @@ describe("ModelRegistry", () => {
 						.getAvailable()
 						.filter((m) => m.provider === "github-copilot")
 						.map((m) => m.id),
-				).toEqual(["gpt-5.4"]);
+				).toEqual(["gpt-5.4-nano"]);
 			});
 
 			test("getApiKeyAndHeaders resolves authHeader on every request", async () => {
@@ -2095,7 +2095,7 @@ describe("ModelRegistry openrouter refresh", () => {
 						JSON.stringify({
 							data: [
 								{
-									id: "deepseek/deepseek-v4.1-flash-1017",
+									id: "deepseek/deepseek-v4.1-flash-2027",
 									name: "DeepSeek: DeepSeek V4.1 Flash 1017",
 									supported_parameters: ["tools", "reasoning"],
 									architecture: { input_modalities: ["text", "image"] },
@@ -2119,15 +2119,15 @@ describe("ModelRegistry openrouter refresh", () => {
 		const registry = ModelRegistry.create(authStorage, join(tempDir, "models.json"));
 
 		await expect(registry.refreshDynamicModels(true)).resolves.toBeUndefined();
-		const model = registry.find("openrouter", "deepseek/deepseek-v4.1-flash-1017");
+		const model = registry.find("openrouter", "deepseek/deepseek-v4.1-flash-2027");
 		expect(model).toBeDefined();
 		expect(model?.api).toBe("openai-completions");
 		expect(model?.contextWindow).toBe(1048576);
-		expect(registry.getAvailable().some((entry) => entry.id === "deepseek/deepseek-v4.1-flash-1017")).toBe(true);
+		expect(registry.getAvailable().some((entry) => entry.id === "deepseek/deepseek-v4.1-flash-2027")).toBe(true);
 
 		// Repeated refreshes must not duplicate the overlay.
 		await registry.refreshDynamicModels(true);
-		expect(registry.getAll().filter((entry) => entry.id === "deepseek/deepseek-v4.1-flash-1017")).toHaveLength(1);
+		expect(registry.getAll().filter((entry) => entry.id === "deepseek/deepseek-v4.1-flash-2027")).toHaveLength(1);
 	});
 
 	test("does not overwrite a models.json entry for the same id", async () => {
@@ -2140,7 +2140,7 @@ describe("ModelRegistry openrouter refresh", () => {
 					openrouter: {
 						models: [
 							{
-								id: "deepseek/deepseek-v4.1-flash-1017",
+								id: "deepseek/deepseek-v4.1-flash-2027",
 								name: "Pinned DeepSeek",
 								api: "openai-completions",
 								contextWindow: 64000,
@@ -2154,7 +2154,7 @@ describe("ModelRegistry openrouter refresh", () => {
 		const registry = ModelRegistry.create(authStorage, join(tempDir, "models.json"));
 
 		await registry.refreshDynamicModels(true);
-		const matches = registry.getAll().filter((entry) => entry.id === "deepseek/deepseek-v4.1-flash-1017");
+		const matches = registry.getAll().filter((entry) => entry.id === "deepseek/deepseek-v4.1-flash-2027");
 		expect(matches).toHaveLength(1);
 		expect(matches[0]?.name).toBe("Pinned DeepSeek");
 		expect(matches[0]?.contextWindow).toBe(64000);

@@ -25,7 +25,12 @@ const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as {
 		{
 			version: string;
 			license: LicenceSpec;
-			platforms: Record<string, { url: string; sha256: string; format: string }>;
+			/** Built-from-source tools (pi-env) name a Rust target instead of a download URL. */
+			source?: string;
+			platforms: Record<
+				string,
+				{ url?: string; sha256?: string; format?: string; target?: string }
+			>;
 		}
 	>;
 };
@@ -45,13 +50,13 @@ describe("bundled desktop dependencies", () => {
 		expect(manifest.schemaVersion).toBe(1);
 	});
 
-	it("vendors git for Windows, and gh/python/uv everywhere", () => {
-		expect(Object.keys(manifest.tools).sort()).toEqual(["gh", "git", "python", "uv"]);
+	it("vendors git for Windows, and gh/python/uv/pi-env everywhere", () => {
+		expect(Object.keys(manifest.tools).sort()).toEqual(["gh", "git", "pi-env", "python", "uv"]);
 		expect(Object.keys(manifest.tools.git.platforms).sort()).toEqual([
 			"windows-arm64",
 			"windows-x64",
 		]);
-		for (const tool of ["gh", "python", "uv"]) {
+		for (const tool of ["gh", "pi-env", "python", "uv"]) {
 			expect(Object.keys(manifest.tools[tool].platforms).sort()).toEqual(allPlatforms);
 		}
 	});
@@ -72,8 +77,14 @@ describe("bundled desktop dependencies", () => {
 			}
 		});
 
-		it("pins every artefact by URL and SHA-256", () => {
+		it("pins every artefact by URL and SHA-256, or by build target for source-built tools", () => {
 			for (const [platform, artefact] of Object.entries(tool.platforms)) {
+				if (tool.source) {
+					// pi-env ships from this repo's source; the target triple pins the build.
+					expect(tool.source, name).toBe("packages/env/daemon");
+					expect(artefact.target, `${name} ${platform}`).toMatch(/^[a-z0-9_]+-(unknown|apple|pc)-[a-z0-9-]+/);
+					continue;
+				}
 				expect(artefact.url, `${name} ${platform}`).toMatch(/^https:\/\//);
 				expect(artefact.url, `${name} ${platform}`).not.toMatch(/\/latest\//);
 				// Every pinned version appears in the download URL (git uses the

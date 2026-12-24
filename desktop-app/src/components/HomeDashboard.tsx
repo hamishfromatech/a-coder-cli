@@ -1,225 +1,302 @@
 /**
- * Home Dashboard — unified view with projects sidebar and sessions grouped by time.
- * Mirrors OpenCode's NewHome + HomeProjects + HomeSessions pattern.
+ * Home — the launch surface. Not a dashboard: a hero composer, then only the
+ * three things that bring you back into work (recent sessions, what waits for
+ * you, the next scheduled run) and one row of quick actions.
  */
 
-import { useCallback, useMemo, useState } from "react";
-import { createPortal } from "react-dom";
-
-import { Button } from "./ui/Button";
-import { groupSessionsByTime, formatRelativeTime, type GroupableSession, type SessionGroup } from "../lib/session-grouping";
-import { useClosedTabsStore } from "../stores/closed-tabs-store";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+	CalendarClock,
 	ChevronDown,
-	ChevronRight,
 	Clock,
-	FolderGit2,
+	Code2,
+	CornerDownLeft,
+	FolderOpen,
 	Plus,
-	Search,
-	X,
-	History,
+	ShieldAlert,
 } from "lucide-react";
+import { useSessionStore } from "../stores/session-store";
+import { useCronStore } from "../stores/cron-store";
+import {
+	formatRelativeTime,
+	type GroupableSession,
+} from "../lib/session-grouping";
 
 interface HomeDashboardProps {
 	open: boolean;
 	onClose: () => void;
 	sessions: GroupableSession[];
-	projects: Array<{ path: string; name: string }>;
 	onOpenSession: (sessionId: string) => void;
 	onOpenProject: (path: string) => void;
 	onNewSession: (projectPath?: string) => void;
+	projectName: string;
+	projectPath: string | null;
+	onOpenApprovals: () => void;
+	onOpenScheduled: () => void;
+	onOpenIde: () => void;
+	onOpenProjectPicker: () => void;
+	onOpenAllSessions: () => void;
+	onOpenModelPicker: () => void;
+	onStartTask: (text: string) => void;
 }
 
 export function HomeDashboard({
 	open,
 	onClose,
 	sessions,
-	projects,
 	onOpenSession,
-	onOpenProject,
 	onNewSession,
+	projectName,
+	onOpenApprovals,
+	onOpenScheduled,
+	onOpenIde,
+	onOpenProjectPicker,
+	onOpenAllSessions,
+	onOpenModelPicker,
+	onStartTask,
 }: HomeDashboardProps) {
-	const [searchQuery, setSearchQuery] = useState("");
-	const [selectedProject, setSelectedProject] = useState<string | null>(null);
-	const closedTabs = useClosedTabsStore((s) => s.stack);
-	const takeClosedTab = useClosedTabsStore((s) => s.take);
+	const [text, setText] = useState("");
+	const inputRef = useRef<HTMLTextAreaElement>(null);
+	const model = useSessionStore((s) => s.model);
+	const thinkingLevel = useSessionStore((s) => s.thinkingLevel);
+	const pendingApprovals = useSessionStore(
+		(s) => s.uiRequests.filter((request) => request.kind === "permission").length,
+	);
+	const cronJobs = useCronStore((s) => s.jobs);
+	const refreshCron = useCronStore((s) => s.refresh);
 
-	// Filter sessions by search and project
-	const filteredSessions = useMemo(() => {
-		let result = sessions;
-		if (searchQuery.trim()) {
-			const needle = searchQuery.trim().toLowerCase();
-			result = result.filter(
-				(s) =>
-					s.name.toLowerCase().includes(needle) ||
-					s.projectName?.toLowerCase().includes(needle),
-			);
-		}
-		if (selectedProject) {
-			result = result.filter((s) => s.projectPath === selectedProject);
-		}
-		return result;
-	}, [sessions, searchQuery, selectedProject]);
+	useEffect(() => {
+		if (!open) return;
+		setText("");
+		if (cronJobs.length === 0) void refreshCron();
+		const timer = window.setTimeout(() => inputRef.current?.focus(), 30);
+		return () => window.clearTimeout(timer);
+		}, [open]);
 
-	// Group sessions by time
-	const groups = useMemo(() => groupSessionsByTime(filteredSessions), [filteredSessions]);
+	useEffect(() => {
+		if (!open) return;
+		const handler = (event: KeyboardEvent) => {
+			if (event.key === "Escape") {
+				event.preventDefault();
+				onClose();
+			}
+		};
+		window.addEventListener("keydown", handler);
+		return () => window.removeEventListener("keydown", handler);
+	}, [open, onClose]);
 
-	// Handle re-open closed tab
-	const handleReopenClosedTab = useCallback(() => {
-		const tab = takeClosedTab();
-		if (tab) {
-			onOpenSession(tab.sessionId);
-		}
-	}, [takeClosedTab, onOpenSession]);
+	const recent = useMemo(() => {
+		return [...sessions].sort((a, b) => b.lastActive - a.lastActive).slice(0, 3);
+	}, [sessions]);
+
+	const nextScheduled = useMemo(() => {
+		const upcoming = cronJobs
+			.filter((job) => job.enabled && typeof job.nextRunAt === "number")
+			.sort((a, b) => (a.nextRunAt ?? 0) - (b.nextRunAt ?? 0));
+		const job = upcoming[0];
+		if (!job || !job.nextRunAt) return null;
+		return { name: job.name || job.prompt, when: new Date(job.nextRunAt).toLocaleString() };
+	}, [cronJobs]);
 
 	if (!open) return null;
 
-	return createPortal(
-		<div className="fixed inset-0 z-[var(--z-modal)] flex flex-col bg-[var(--pi-bg)]">
-			{/* Header */}
-			<header className="flex shrink-0 items-center justify-between border-b border-[var(--pi-border)] bg-[var(--pi-surface)] px-4 py-3">
-				<h1 className="text-sm font-semibold text-[var(--pi-text)]">Home</h1>
-				<div className="flex items-center gap-2">
-					{closedTabs.length > 0 && (
-						<Button size="sm" variant="secondary" onClick={handleReopenClosedTab}>
-							<History className="size-3" />
-							Reopen closed
-						</Button>
-					)}
-					<Button size="sm" onClick={() => onNewSession(selectedProject ?? undefined)}>
-						<Plus className="size-3" />
-						New session
-					</Button>
-					<button
-						onClick={onClose}
-						className="flex h-7 w-7 items-center justify-center rounded-md text-[var(--pi-text-muted)] transition-colors hover:bg-[var(--pi-surface-raised)] hover:text-[var(--pi-text)]"
-					>
-						<X className="size-4" />
-					</button>
+	const modelLabel = model ? model.name || model.id : "No model";
+	const submit = () => {
+		const trimmed = text.trim();
+		if (!trimmed) return;
+		onStartTask(trimmed);
+	};
+
+	return (
+		<div className="relative flex min-h-0 flex-1 flex-col overflow-auto bg-pi-bg">
+			<div
+				aria-hidden
+				className="pointer-events-none absolute inset-x-0 top-0 h-96 bg-[radial-gradient(720px_320px_at_50%_0%,var(--pi-accent-soft),transparent_72%)]"
+			/>
+			<div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col px-8 pb-10 pt-14">
+				<h2 className="m-0 font-serif text-[34px] font-normal leading-tight tracking-[-0.02em] text-pi-text">
+					What are we building?
+				</h2>
+				<p className="mb-6 mt-1.5 text-xs text-pi-text-muted">
+					Working in{" "}
+					<span className="font-mono text-2xs text-pi-text-secondary">{projectName || "no folder"}</span>
+					, with{" "}
+					<span className="font-mono text-2xs text-pi-text-secondary">{modelLabel}</span>
+					{thinkingLevel && thinkingLevel !== "off" ? (
+						<>
+							{" "}
+							at <span className="font-mono text-2xs text-pi-text-secondary">{thinkingLevel}</span>{" "}
+							thinking
+						</>
+					) : null}
+					.
+				</p>
+
+				{/* Hero composer: hands the drafted task straight to the chat composer. */}
+				<div className="pi-glass pi-accent-edge relative rounded-[14px] border border-pi-border/70 p-2 shadow-card">
+					<textarea
+						ref={inputRef}
+						value={text}
+						onChange={(event) => setText(event.target.value)}
+						onKeyDown={(event) => {
+							if (event.key === "Enter" && !event.shiftKey) {
+								event.preventDefault();
+								submit();
+							}
+						}}
+						rows={3}
+						placeholder="Describe a task, paste an error, or drop a file…"
+						aria-label="Start a task"
+						className="min-h-[64px] w-full resize-none rounded-[10px] bg-transparent px-2.5 py-2 text-sm leading-relaxed text-pi-text placeholder:text-pi-text-faint focus:outline-none"
+					/>
+					<div className="flex items-center gap-2 px-1 pb-0.5 pt-1">
+						<button
+							type="button"
+							onClick={onOpenModelPicker}
+							data-model-trigger=""
+							aria-label="Change model"
+							aria-haspopup="dialog"
+							className="flex items-center gap-1.5 rounded-pi-md px-1.5 py-1 text-2xs text-pi-text-secondary hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						>
+							<ChevronDown className="h-3 w-3 text-pi-text-faint" />
+							{modelLabel}
+							{thinkingLevel && thinkingLevel !== "off" && (
+								<>
+									<span className="text-pi-text-faint">·</span>
+									<span className="font-mono text-3xs text-pi-accent">{thinkingLevel}</span>
+								</>
+							)}
+						</button>
+						<div className="flex-1" />
+						<button
+							type="button"
+							onClick={submit}
+							disabled={!text.trim()}
+							aria-label="Start task"
+							title="Start task"
+							className="flex h-7 w-7 items-center justify-center rounded-full bg-pi-accent text-pi-accent-foreground shadow-[0_1px_6px_var(--pi-accent-ring)] transition-hover hover:bg-pi-accent-hover disabled:opacity-40"
+						>
+							<CornerDownLeft className="h-3.5 w-3.5" />
+						</button>
+					</div>
 				</div>
-			</header>
 
-			{/* Main content */}
-			<div className="flex min-h-0 flex-1 overflow-hidden">
-				{/* Projects sidebar */}
-				<aside className="w-56 shrink-0 border-r border-[var(--pi-border)] bg-[var(--pi-surface)] overflow-auto">
-					<div className="p-2">
-						<div className="mb-2 text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--pi-text-faint)]">
-							Projects
-						</div>
-						{projects.map((project) => (
+				<div className="mt-4 flex flex-wrap items-center gap-1.5">
+					<QuickAction icon={FolderOpen} label="Open project" onClick={onOpenProjectPicker} />
+					<QuickAction icon={Code2} label="Open IDE" onClick={onOpenIde} />
+					<QuickAction icon={CalendarClock} label="Scheduled tasks" onClick={onOpenScheduled} />
+					<QuickAction
+						icon={Plus}
+						label="New session"
+						onClick={() => onNewSession()}
+					/>
+				</div>
+
+				<div className="mt-7 grid grid-cols-1 gap-4 md:grid-cols-[1.25fr_1fr]">
+					<section className="rounded-pi-xl border border-pi-border bg-pi-surface/80 p-3">
+						<div className="mb-2 flex items-center gap-2 font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
+							Recent sessions
 							<button
-								key={project.path}
-								className={`
-									w-full text-left rounded-md px-2 py-1.5 text-xs transition-colors
-									${selectedProject === project.path
-										? "bg-[var(--pi-accent-soft)] text-[var(--pi-accent)]"
-										: "text-[var(--pi-text-secondary)] hover:bg-[var(--pi-surface-raised)] hover:text-[var(--pi-text)]"
-									}
-								`}
-								onClick={() => setSelectedProject(selectedProject === project.path ? null : project.path)}
-								onDoubleClick={() => onOpenProject(project.path)}
+								type="button"
+								onClick={onOpenAllSessions}
+								className="ml-auto normal-case tracking-normal text-pi-accent transition-hover hover:text-pi-accent-hover focus-visible:outline-none"
 							>
-								<div className="flex items-center gap-1.5">
-									<FolderGit2 className="size-3.5 shrink-0" />
-									<span className="truncate">{project.name}</span>
-								</div>
+								see all
 							</button>
-						))}
-						{projects.length === 0 && (
-							<div className="px-2 py-1.5 text-xs text-[var(--pi-text-muted)]">
-								No projects yet
-							</div>
+						</div>
+						{recent.length === 0 ? (
+							<div className="px-1.5 py-2 text-2xs text-pi-text-faint">No sessions yet.</div>
+						) : (
+							recent.map((session) => (
+								<button
+									key={session.id}
+									type="button"
+									onClick={() => onOpenSession(session.id)}
+									className="flex w-full items-center gap-2 rounded-pi-md px-1.5 py-1.5 text-left text-xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+								>
+									<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-success" aria-hidden />
+									<span className="min-w-0 flex-1 truncate text-pi-text">
+										{session.name || "Untitled session"}
+									</span>
+									<span className="shrink-0 font-mono text-3xs text-pi-text-faint">
+										{formatRelativeTime(session.lastActive)}
+									</span>
+								</button>
+							))
 						)}
-					</div>
-				</aside>
+					</section>
 
-				{/* Sessions list */}
-				<main className="min-w-0 flex-1 overflow-auto p-4">
-					{/* Search */}
-					<div className="mb-4 flex items-center gap-2">
-						<Search className="size-4 text-[var(--pi-text-muted)]" />
-						<input
-							className="h-8 flex-1 rounded-md border border-[var(--pi-border)] bg-transparent px-3 text-sm text-[var(--pi-text)] outline-none focus:border-[var(--pi-accent)]"
-							onChange={(e) => setSearchQuery(e.target.value)}
-							placeholder="Search sessions..."
-							value={searchQuery}
-						/>
-					</div>
+					<div className="flex flex-col gap-4">
+						<section className="rounded-pi-xl border border-pi-border bg-pi-surface/80 p-3">
+							<div className="mb-2 flex items-center gap-2 font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
+								Waiting for you
+								<span className="ml-auto text-pi-accent">{pendingApprovals}</span>
+							</div>
+							{pendingApprovals > 0 ? (
+								<button
+									type="button"
+									onClick={onOpenApprovals}
+									className="flex w-full items-center gap-2 rounded-pi-lg border border-pi-warning/30 bg-pi-warning/10 px-2 py-1.5 text-left text-xs text-pi-text transition-hover hover:border-pi-warning/50 focus-visible:shadow-focus focus-visible:outline-none"
+								>
+									<ShieldAlert className="h-3.5 w-3.5 shrink-0 text-pi-warning" />
+									<span className="min-w-0 flex-1 truncate">
+										{pendingApprovals} {pendingApprovals === 1 ? "approval needs" : "approvals need"} a
+										decision
+									</span>
+									<span className="shrink-0 rounded-pi-md bg-pi-accent px-2 py-0.5 text-2xs font-medium text-pi-accent-foreground">
+										Review
+									</span>
+								</button>
+							) : (
+								<div className="px-1.5 py-1 text-2xs text-pi-text-faint">Nothing needs you right now.</div>
+							)}
+						</section>
 
-					{/* Session groups */}
-					{groups.length === 0 ? (
-						<div className="flex h-32 items-center justify-center text-xs text-[var(--pi-text-muted)]">
-							{searchQuery ? "No sessions found" : "No sessions yet"}
-						</div>
-					) : (
-						<div className="space-y-4">
-							{groups.map((group) => (
-								<SessionGroupCard
-									key={group.id}
-									group={group}
-									onOpenSession={onOpenSession}
-								/>
-							))}
-						</div>
-					)}
-				</main>
+						<section className="rounded-pi-xl border border-pi-border bg-pi-surface/80 p-3">
+							<div className="mb-2 flex items-center gap-2 font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
+								Next scheduled
+								<span className="ml-auto text-pi-accent">{cronJobs.length} total</span>
+							</div>
+							{nextScheduled ? (
+								<button
+									type="button"
+									onClick={onOpenScheduled}
+									className="flex w-full items-center gap-2 rounded-pi-md px-1.5 py-1.5 text-left text-xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+								>
+									<Clock className="h-3 w-3 shrink-0 text-pi-text-faint" />
+									<span className="min-w-0 flex-1 truncate text-pi-text">{nextScheduled.name}</span>
+									<span className="shrink-0 font-mono text-3xs text-pi-text-faint">
+										{nextScheduled.when}
+									</span>
+								</button>
+							) : (
+								<div className="px-1.5 py-1 text-2xs text-pi-text-faint">Nothing scheduled.</div>
+							)}
+						</section>
+					</div>
+				</div>
 			</div>
-
-			{/* Footer */}
-			<footer className="flex shrink-0 items-center justify-between border-t border-[var(--pi-border)] bg-[var(--pi-surface)] px-4 py-2 text-[10px] text-[var(--pi-text-faint)]">
-				<span>{sessions.length} sessions · {projects.length} projects</span>
-				<span>Esc to close</span>
-			</footer>
-		</div>,
-		document.body,
+		</div>
 	);
 }
 
-interface SessionGroupCardProps {
-	group: SessionGroup;
-	onOpenSession: (sessionId: string) => void;
-}
-
-function SessionGroupCard({ group, onOpenSession }: SessionGroupCardProps) {
-	const [expanded, setExpanded] = useState(true);
-
+function QuickAction({
+	icon: Icon,
+	label,
+	onClick,
+}: {
+	icon: typeof FolderOpen;
+	label: string;
+	onClick: () => void;
+}) {
 	return (
-		<section>
-			<button
-				className="flex w-full items-center gap-1 text-left text-xs font-medium text-[var(--pi-text)]"
-				onClick={() => setExpanded(!expanded)}
-			>
-				{expanded ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
-				{group.label}
-				<span className="text-[var(--pi-text-muted)]">({group.sessions.length})</span>
-			</button>
-
-			{expanded && (
-				<ul className="mt-1.5 space-y-0.5 pl-4">
-					{group.sessions.map((session) => (
-						<li key={session.id}>
-							<button
-								className="group flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-xs transition-colors hover:bg-[var(--pi-surface-raised)]"
-								onClick={() => onOpenSession(session.id)}
-							>
-								<div className="min-w-0 flex-1">
-									<div className="truncate text-[var(--pi-text)]">{session.name || "Untitled"}</div>
-									{session.projectName && (
-										<div className="truncate text-[10px] text-[var(--pi-text-muted)]">
-											{session.projectName}
-										</div>
-									)}
-								</div>
-								<div className="flex shrink-0 items-center gap-1.5 text-[10px] text-[var(--pi-text-muted)]">
-									<Clock className="size-3" />
-									{formatRelativeTime(session.lastActive)}
-								</div>
-							</button>
-						</li>
-					))}
-				</ul>
-			)}
-		</section>
+		<button
+			type="button"
+			onClick={onClick}
+			className="flex h-8 items-center gap-1.5 rounded-pi-lg border border-pi-border px-2.5 text-xs text-pi-text-secondary transition-hover hover:border-pi-border-strong hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+		>
+			<Icon className="h-3.5 w-3.5" />
+			{label}
+		</button>
 	);
 }

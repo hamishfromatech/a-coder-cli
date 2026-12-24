@@ -14,9 +14,11 @@
 import * as crypto from "node:crypto";
 import { createWriteStream, existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { ModelThinkingLevel } from "@earendil-works/pi-ai";
 import { getOAuthProvider } from "@earendil-works/pi-ai/oauth";
 import { getAgentDir, VERSION } from "../../config.ts";
 import { listAgentModes, loadAgentModes } from "../../core/agent-modes.ts";
+import type { AgentSession } from "../../core/agent-session.ts";
 import type { AgentSessionRuntime } from "../../core/agent-session-runtime.ts";
 import { captureCliSessionEnd } from "../../core/analytics.ts";
 import { CronService } from "../../core/cron/service.ts";
@@ -51,6 +53,10 @@ import { buildFimContext } from "../../core/prediction/context.ts";
 import { FIM_BASE_URL_OVERRIDE, FIM_FORMAT_BY_PROVIDER, supportsFim } from "../../core/prediction/fim-capabilities.ts";
 import { sendFimRequest } from "../../core/prediction/fim-client.ts";
 import { PredictionRequestRegistry } from "../../core/prediction/request-registry.ts";
+import { budgetForTier } from "../../core/project/fit.ts";
+import { agentProjectsDir, createProjectService } from "../../core/project/runtime.ts";
+import type { ProjectService } from "../../core/project/service.ts";
+import type { ProjectEnv } from "../../core/project/types.ts";
 import { archiveSessionFile } from "../../core/session-maintenance.ts";
 import { type SessionInfo, SessionManager } from "../../core/session-manager.ts";
 import {
@@ -92,6 +98,8 @@ import type {
 	RpcOfficeHuddleDeltaEvent,
 	RpcOfficeHuddleEvent,
 	RpcOfficeUpdateEvent,
+	RpcProjectActivityEvent,
+	RpcProjectUpdateEvent,
 	RpcResponse,
 	RpcSessionState,
 	RpcSessionStatsEvent,
@@ -1135,6 +1143,99 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 		})
 		.catch(() => {});
 
+	// Durable projects — long-running project runs, parked approvals/questions
+	// and live transcript attach. Every service state change pushes a
+	// project_update snapshot; subscribed projects also get their transcript.
+	let projectServicePromise: Promise<ProjectService> | undefined;
+	const projectSubscriptions = new Set<string>();
+	const projectActivitySignatures = new Map<string, string>();
+	let projectActivityTimer: ReturnType<typeof setInterval> | undefined;
+	let projectActivityPolling = false;
+	const transcriptSignature = (entries: readonly { id: string; role: string; text: string }[]): string => {
+		const last = entries.at(-1);
+		return `${entries.length}:${last?.id ?? ""}:${last?.role ?? ""}:${last?.text.length ?? 0}`;
+	};
+	const stopProjectActivityPolling = (): void => {
+		if (projectActivityTimer) {
+			clearInterval(projectActivityTimer);
+			projectActivityTimer = undefined;
+		}
+	};
+	const startProjectActivityPolling = (): void => {
+		if (projectActivityTimer) return;
+		projectActivityTimer = setInterval(() => {
+			if (projectActivityPolling || projectSubscriptions.size === 0) return;
+			projectActivityPolling = true;
+			void (async () => {
+				try {
+					const service = await projectServicePromise?.catch(() => undefined);
+					if (!service) return;
+					for (const projectId of [...projectSubscriptions]) {
+						const summary = service.summary(projectId);
+						if (!summary) {
+							projectSubscriptions.delete(projectId);
+							projectActivitySignatures.delete(projectId);
+							continue;
+						}
+						// Only live runs need transcript tailing; finished projects are static.
+						if (summary.status !== "running" && summary.status !== "waiting") continue;
+						const entries = await service.getTranscript(projectId, 200).catch(() => []);
+						if (!projectSubscriptions.has(projectId)) continue;
+						const signature = transcriptSignature(entries);
+						if (projectActivitySignatures.get(projectId) === signature) continue;
+						projectActivitySignatures.set(projectId, signature);
+						output({ type: "project_activity", projectId, entries } satisfies RpcProjectActivityEvent);
+					}
+				} finally {
+					projectActivityPolling = false;
+					if (projectSubscriptions.size === 0) stopProjectActivityPolling();
+				}
+			})();
+		}, 800);
+		projectActivityTimer.unref?.();
+	};
+	signalCleanupHandlers.push(stopProjectActivityPolling);
+	const pushProjectActivity = async (service: ProjectService, projectId: string): Promise<void> => {
+		if (!projectSubscriptions.has(projectId)) return;
+		const entries = await service.getTranscript(projectId, 200).catch(() => []);
+		if (!projectSubscriptions.has(projectId)) return;
+		projectActivitySignatures.set(projectId, transcriptSignature(entries));
+		output({ type: "project_activity", projectId, entries } satisfies RpcProjectActivityEvent);
+	};
+	const getProjectService = (): Promise<ProjectService> => {
+		if (!projectServicePromise) {
+			// The runtime's cwd-bound services may be absent on a bare test host;
+			// fall back to the live session's registry and settings.
+			const services = runtimeHost.services;
+			projectServicePromise = createProjectService({
+				projectsDir: agentProjectsDir(services?.agentDir ?? getAgentDir()),
+				registry: services?.modelRegistry ?? session.modelRegistry,
+				settings: services?.settingsManager ?? session.settingsManager,
+				options: {
+					onEvent: (event) => {
+						void getProjectService()
+							.then((service) => {
+								output({
+									type: "project_update",
+									projects: service.summaries(),
+								} satisfies RpcProjectUpdateEvent);
+								if (event.type === "removed") {
+									projectSubscriptions.delete(event.id);
+									projectActivitySignatures.delete(event.id);
+									if (projectSubscriptions.size === 0) stopProjectActivityPolling();
+								} else void pushProjectActivity(service, event.record.id);
+							})
+							.catch(() => {});
+					},
+				},
+			}).catch((error) => {
+				projectServicePromise = undefined;
+				throw error;
+			});
+		}
+		return projectServicePromise;
+	};
+
 	// Pre-fetch dynamic (Ollama Cloud) models in the background so the model
 	// picker is populated by the time the user opens it, without blocking startup.
 	void session.modelRegistry.refreshDynamicModels().catch(() => {});
@@ -1329,7 +1430,22 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 					parentSession: command.parentSession,
 					cwd: command.cwd,
 				};
-				const result = await runtimeHost.newSession(options.parentSession || options.cwd ? options : undefined);
+				// Carry the caller's model across when it asked for one (the desktop
+				// sends its active model). Resolving it from the live runtime keeps a
+				// dynamic provider's model usable without a catalog refresh round trip.
+				let inheritedModel: NonNullable<AgentSession["model"]> | undefined;
+				if (command.provider && command.modelId) {
+					const currentModel = runtimeHost.session.model;
+					if (currentModel && currentModel.provider === command.provider && currentModel.id === command.modelId) {
+						inheritedModel = currentModel;
+					} else {
+						inheritedModel = runtimeHost.services.modelRegistry.find(command.provider, command.modelId);
+					}
+				}
+				const result = await runtimeHost.newSession({
+					...(options.parentSession || options.cwd ? options : {}),
+					...(inheritedModel ? { model: inheritedModel } : {}),
+				});
 				if (!result.cancelled && session.sessionFile) {
 					output({
 						type: "session_changed",
@@ -2660,6 +2776,141 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 			case "office_errand_run": {
 				await office.runErrandNow(command.errandId);
 				return success(id, "office_errand_run");
+			}
+
+			// =================================================================
+			// Durable projects
+			// =================================================================
+
+			case "project_list": {
+				const service = await getProjectService();
+				return success(id, "project_list", { projects: service.summaries() });
+			}
+
+			case "project_get": {
+				const service = await getProjectService();
+				const project = service.summary(command.projectId);
+				if (!project) return error(id, command.type, `Unknown project "${command.projectId}"`);
+				const entries = await service.getTranscript(command.projectId, command.limit ?? 100);
+				return success(id, "project_get", { project, entries });
+			}
+
+			case "project_subscribe": {
+				const service = await getProjectService();
+				if (!service.summary(command.projectId)) {
+					return error(id, command.type, `Unknown project "${command.projectId}"`);
+				}
+				projectSubscriptions.add(command.projectId);
+				await pushProjectActivity(service, command.projectId);
+				startProjectActivityPolling();
+				return success(id, "project_subscribe");
+			}
+
+			case "project_unsubscribe":
+				projectSubscriptions.delete(command.projectId);
+				projectActivitySignatures.delete(command.projectId);
+				if (projectSubscriptions.size === 0) stopProjectActivityPolling();
+				return success(id, "project_unsubscribe");
+
+			case "project_fit": {
+				const service = await getProjectService();
+				const plan =
+					command.plan ??
+					(command.planFile && existsSync(command.planFile) ? readFileSync(command.planFile, "utf8") : undefined);
+				const fit = await service.assessFit({
+					goal: command.goal,
+					...(plan !== undefined ? { plan } : {}),
+					cwd: session.sessionManager.getCwd(),
+				});
+				return success(id, "project_fit", { fit });
+			}
+
+			case "project_start": {
+				const service = await getProjectService();
+				const provider = command.provider ?? session.model?.provider;
+				const modelId = command.modelId ?? session.model?.id;
+				if (!provider || !modelId) return error(id, command.type, "No model selected for the project");
+				let env: ProjectEnv | undefined;
+				if (command.env === "daemon") env = { kind: "daemon" };
+				else if (command.env === "local") env = { kind: "local" };
+				else if (command.env === "ssh") {
+					if (!command.sshHost) return error(id, command.type, "sshHost is required for env ssh");
+					env = {
+						kind: "ssh",
+						ssh: {
+							host: command.sshHost,
+							...(command.sshUser ? { user: command.sshUser } : {}),
+							...(command.sshPort !== undefined ? { port: command.sshPort } : {}),
+							...(command.sshCwd ? { remoteCwd: command.sshCwd } : {}),
+						},
+					};
+				}
+				const { record, fit } = await service.startFromPlan({
+					goal: command.goal,
+					...(command.plan !== undefined ? { plan: command.plan } : {}),
+					...(command.planFile ? { planFile: command.planFile } : {}),
+					cwd: command.cwd ?? session.sessionManager.getCwd(),
+					provider,
+					modelId,
+					...(command.thinkingLevel ? { thinkingLevel: command.thinkingLevel as ModelThinkingLevel } : {}),
+					...(command.budgetTier ? { budget: budgetForTier(command.budgetTier) } : {}),
+					...(command.worktree ? { worktree: true } : {}),
+					...(env ? { env } : {}),
+					...(command.tools && command.tools.length > 0 ? { tools: command.tools } : {}),
+				});
+				const project = service.summary(record.id);
+				if (!project) return error(id, command.type, `Project "${record.id}" was not created`);
+				if (command.run) {
+					// Run after the response is sent; updates arrive as events.
+					setTimeout(() => {
+						void service
+							.run(record.id, {
+								...(command.maxRounds !== undefined ? { maxRounds: command.maxRounds } : {}),
+							})
+							.catch(() => {});
+					}, 0);
+				}
+				return success(id, "project_start", { project, fit });
+			}
+
+			case "project_run": {
+				const service = await getProjectService();
+				if (!service.summary(command.projectId)) {
+					return error(id, command.type, `Unknown project "${command.projectId}"`);
+				}
+				const result = await service.run(command.projectId, {
+					...(command.prompt !== undefined ? { prompt: command.prompt } : {}),
+					...(command.maxRounds !== undefined ? { maxRounds: command.maxRounds } : {}),
+				});
+				return success(id, "project_run", {
+					status: result.status,
+					...(result.summary !== undefined ? { summary: result.summary } : {}),
+					rounds: result.rounds,
+					finished: result.finished,
+					usage: result.usage,
+					pending: result.pending,
+				});
+			}
+
+			case "project_answer": {
+				const service = await getProjectService();
+				const resolved = await service.resolvePending(command.projectId, command.key, {
+					...(command.allow !== undefined ? { allow: command.allow } : {}),
+					...(command.text !== undefined ? { text: command.text } : {}),
+				});
+				return success(id, "project_answer", { resolved });
+			}
+
+			case "project_stop": {
+				const service = await getProjectService();
+				const stopped = await service.stop(command.projectId);
+				return success(id, "project_stop", { stopped });
+			}
+
+			case "project_remove": {
+				const service = await getProjectService();
+				const removed = service.remove(command.projectId);
+				return success(id, "project_remove", { removed });
 			}
 
 			// =================================================================

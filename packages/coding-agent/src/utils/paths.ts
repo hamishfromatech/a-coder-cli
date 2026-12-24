@@ -1,4 +1,4 @@
-import { realpathSync } from "node:fs";
+import { realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { isAbsolute, join, resolve as nodeResolvePath, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,6 +38,15 @@ export function canonicalizePath(path: string): string {
  * or a remote URL protocol. Bare names, relative paths, and file: URLs
  * are considered local.
  */
+export function getFileRevision(path: string): string | undefined {
+	try {
+		const stats = statSync(path, { bigint: true });
+		return `${stats.dev}:${stats.ino}:${stats.size}:${stats.mtimeNs}:${stats.ctimeNs}`;
+	} catch {
+		return undefined;
+	}
+}
+
 export function isLocalPath(value: string): boolean {
 	const trimmed = value.trim();
 	// Known non-local prefixes. file: URLs are local paths and are intentionally resolved by resolvePath().

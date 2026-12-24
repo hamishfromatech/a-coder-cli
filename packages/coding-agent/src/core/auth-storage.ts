@@ -6,6 +6,7 @@
  * try to refresh tokens simultaneously.
  */
 
+import type { AuthOperationOptions } from "@earendil-works/pi-ai";
 import {
 	findEnvKeys,
 	getEnvApiKey,
@@ -60,7 +61,10 @@ const AUTH_FILE_WRITE_OPTIONS = { encoding: "utf-8", mode: 0o600 } as const;
 
 export interface AuthStorageBackend {
 	withLock<T>(fn: (current: string | undefined) => LockResult<T>): T;
-	withLockAsync<T>(fn: (current: string | undefined) => Promise<LockResult<T>>): Promise<T>;
+	withLockAsync<T>(
+		fn: (current: string | undefined) => Promise<LockResult<T>>,
+		options?: AuthOperationOptions,
+	): Promise<T>;
 }
 
 export class FileAuthStorageBackend implements AuthStorageBackend {
@@ -134,7 +138,11 @@ export class FileAuthStorageBackend implements AuthStorageBackend {
 		}
 	}
 
-	async withLockAsync<T>(fn: (current: string | undefined) => Promise<LockResult<T>>): Promise<T> {
+	async withLockAsync<T>(
+		fn: (current: string | undefined) => Promise<LockResult<T>>,
+		options?: AuthOperationOptions,
+	): Promise<T> {
+		options?.signal?.throwIfAborted();
 		this.ensureParentDir();
 		this.ensureFileExists();
 
@@ -261,7 +269,11 @@ export class ReadOnlyAuthStorageBackend implements AuthStorageBackend {
 		return result;
 	}
 
-	async withLockAsync<T>(fn: (current: string | undefined) => Promise<LockResult<T>>): Promise<T> {
+	async withLockAsync<T>(
+		fn: (current: string | undefined) => Promise<LockResult<T>>,
+		options?: AuthOperationOptions,
+	): Promise<T> {
+		options?.signal?.throwIfAborted();
 		const { result, next } = await fn(this.readData());
 		if (next !== undefined) {
 			throw new Error("Read-only credential storage cannot modify auth.json");
@@ -340,6 +352,20 @@ export class AuthStorage {
 	 */
 	removeRuntimeApiKey(provider: string): void {
 		this.runtimeOverrides.delete(provider);
+	}
+
+	/**
+	 * Read a runtime API key override (not persisted), if one is set.
+	 */
+	getRuntimeApiKey(provider: string): string | undefined {
+		return this.runtimeOverrides.get(provider);
+	}
+
+	/**
+	 * List providers that have a runtime API key override.
+	 */
+	listRuntimeApiKeys(): string[] {
+		return [...this.runtimeOverrides.keys()];
 	}
 
 	private recordError(error: unknown): void {

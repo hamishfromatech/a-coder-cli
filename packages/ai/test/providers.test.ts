@@ -21,6 +21,7 @@ import type {
 	ProviderStreams,
 } from "../src/types.ts";
 import { AssistantMessageEventStream } from "../src/utils/event-stream.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 function fakeAuthContext(env: Record<string, string>, files: string[] = []): AuthContext {
 	return {
@@ -344,7 +345,7 @@ describe("createProvider", () => {
 	it("lazily exposes only declared deferred capabilities", async () => {
 		let loads = 0;
 		const streams = recordingStreams("deferred", []);
-		streams.fetchDeferred = (model) => streams.streamSimple(model, context);
+		streams.fetchDeferred = (model) => streams.streamSimple(model, normalizeContext(context));
 		const api = lazyApi(
 			async () => {
 				loads++;
@@ -432,7 +433,7 @@ describe("createProvider", () => {
 		streams.fetchDeferred = (model, _handle, options) => {
 			fetchedModel = model;
 			fetchedOptions = options;
-			return streams.streamSimple(model, context);
+			return streams.streamSimple(model, normalizeContext(context));
 		};
 		streams.cancelDeferred = async (_model, _handle, options) => {
 			cancelledOptions = options;
@@ -505,7 +506,7 @@ describe("createProvider", () => {
 			models: [testModel("api-a", "model-a")],
 			api: { "api-a": recordingStreams("a", []) },
 		});
-		const result = await provider.streamSimple(testModel("api-ghost", "model-x"), context).result();
+		const result = await provider.streamSimple(testModel("api-ghost", "model-x"), normalizeContext(context)).result();
 		expect(result.stopReason).toBe("error");
 		expect(result.errorMessage).toContain("no API implementation");
 	});

@@ -9,7 +9,18 @@
  */
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowLeft, Award, BookOpen, Flame, GraduationCap, Loader2, Puzzle, RefreshCw } from "lucide-react";
+import {
+	ArrowLeft,
+	Award,
+	BookOpen,
+	Check,
+	ChevronRight,
+	Flame,
+	GraduationCap,
+	Loader2,
+	Puzzle,
+	RefreshCw,
+} from "lucide-react";
 
 import * as rpc from "../../lib/rpc";
 import { useLearnStore } from "../../stores/learn-store";
@@ -17,20 +28,7 @@ import { isLessonCompleted, lessonIdFromPath } from "./learn-helpers";
 import { useSessionStore } from "../../stores/session-store";
 import { useUiStore } from "../../stores/ui-store";
 import { MarkdownTextContent } from "../markdown/MarkdownText";
-import { Button } from "../ui/Button";
 import { cn } from "../../lib/cn.ts";
-
-function Stat({ icon, label, value }: { icon: ReactNode; label: string; value: string }): ReactNode {
-	return (
-		<div className="rounded-pi-md border border-pi-border/60 bg-pi-surface/50 px-2 py-1.5">
-			<div className="flex items-center gap-1 text-4xs uppercase tracking-[0.08em] text-pi-text-faint">
-				{icon}
-				<span>{label}</span>
-			</div>
-			<div className="mt-0.5 text-sm font-semibold text-pi-text">{value}</div>
-		</div>
-	);
-}
 
 function LessonReader({ path, title, onBack }: { path: string; title: string; onBack: () => void }): ReactNode {
 	const [content, setContent] = useState<string | null>(null);
@@ -65,30 +63,77 @@ function LessonReader({ path, title, onBack }: { path: string; title: string; on
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div className="flex items-center gap-1.5 border-b border-pi-border/60 px-2 py-1.5">
-				<Button size="sm" variant="ghost" icon={ArrowLeft} onClick={onBack}>
+			<div className="flex shrink-0 items-center gap-1.5 border-b border-pi-border px-2 py-2">
+				<button
+					type="button"
+					onClick={onBack}
+					className="flex h-6 shrink-0 items-center gap-1 rounded-pi-md px-1.5 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+				>
+					<ArrowLeft className="h-3 w-3" aria-hidden />
 					Lessons
-				</Button>
-				<span className="min-w-0 flex-1 truncate text-2xs text-pi-text-muted" title={title}>
+				</button>
+				<span
+					className="min-w-0 flex-1 truncate font-serif text-sm leading-tight tracking-tight text-pi-text"
+					title={title}
+				>
 					{title}
 				</span>
-				<Button size="sm" variant="ghost" onClick={openInEditor}>
+				<button
+					type="button"
+					onClick={openInEditor}
+					className="h-6 shrink-0 rounded-pi-md px-2 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+				>
 					Open file
-				</Button>
+				</button>
 			</div>
-			<div className="min-h-0 flex-1 overflow-auto px-3 py-2.5">
+			<div className="min-h-0 flex-1 overflow-auto px-4 py-3">
 				{error ? (
-					<div className="rounded-pi-sm bg-pi-error/10 px-2 py-1.5 text-2xs text-pi-error">{error}</div>
+					<div className="rounded-pi-md bg-pi-error-soft px-2.5 py-1.5 text-2xs text-pi-error">{error}</div>
 				) : content === null ? (
 					<div className="flex items-center gap-2 text-2xs text-pi-text-muted">
 						<Loader2 className="h-3 w-3 animate-spin" /> Loading lesson…
 					</div>
 				) : (
-					<div className="text-xs leading-relaxed text-pi-text">
+					<div className="text-[13px] leading-relaxed text-pi-text">
 						<MarkdownTextContent text={content} isRunning={false} />
 					</div>
 				)}
 			</div>
+		</div>
+	);
+}
+
+function Stat({
+	icon,
+	label,
+	value,
+	sub,
+}: {
+	icon: ReactNode;
+	label: string;
+	value: string;
+	sub?: string;
+}): ReactNode {
+	return (
+		<div className="min-w-0 px-3 py-2.5">
+			<div className="flex items-center gap-1 font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
+				{icon}
+				<span className="truncate">{label}</span>
+			</div>
+			<div className="mt-1 font-mono text-sm font-medium tabular-nums leading-none text-pi-text">
+				{value}
+			</div>
+			{sub && <div className="mt-1 font-mono text-4xs leading-none text-pi-text-faint">{sub}</div>}
+		</div>
+	);
+}
+
+function SectionLabel({ icon, title, count }: { icon: ReactNode; title: string; count?: string }): ReactNode {
+	return (
+		<div className="mb-2 flex items-center gap-1.5 font-mono text-3xs uppercase tracking-[0.16em] text-pi-text-faint">
+			{icon}
+			<span>{title}</span>
+			{count !== undefined && <span className="ml-auto tabular-nums tracking-normal text-pi-text-muted">{count}</span>}
 		</div>
 	);
 }
@@ -127,28 +172,57 @@ export function LearnPanel(): ReactNode {
 
 	const stats = progress.global;
 	const unlocked = badges.filter((badge) => badge.unlocked);
+	const level = progress.settings.level;
+	const completedLessons = lessons.filter((lesson) => isLessonCompleted(progress, lesson.id)).length;
 
 	return (
-		<div className="flex h-full min-h-0 flex-col">
-			<div className="flex items-center justify-between border-b border-pi-border/60 px-2.5 py-1.5">
-				<span className="text-2xs font-semibold uppercase tracking-[0.08em] text-pi-text-faint">Learning</span>
-				<Button
-					size="sm"
-					variant="ghost"
-					icon={RefreshCw}
+		<div className="flex h-full min-h-0 flex-col bg-pi-bg/30">
+			{/* Header — same shape as Review: serif title, mono meta, one action. */}
+			<div className="flex shrink-0 items-center gap-2 border-b border-pi-border px-3 py-2.5">
+				<span className="font-serif text-base leading-tight tracking-tight text-pi-text">Learn</span>
+				<span className="ml-auto truncate font-mono text-3xs text-pi-text-muted">
+					{level} · {lessons.length} {lessons.length === 1 ? "lesson" : "lessons"}
+				</span>
+				<button
+					type="button"
 					onClick={() => void refresh()}
 					disabled={loading}
 					aria-label="Refresh progress"
+					title="Refresh progress"
+					className="shrink-0 rounded-pi-sm p-1 text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-50"
+				>
+					<RefreshCw className={cn("h-3 w-3", loading && "animate-spin")} />
+				</button>
+			</div>
+
+			{/* Flat stat strip — no boxes, hairlines between the four numbers. */}
+			<div className="grid shrink-0 grid-cols-4 divide-x divide-pi-border/60 border-b border-pi-border">
+				<Stat icon={<BookOpen className="h-2.5 w-2.5" />} label="Lessons" value={String(stats.lessonsCompleted)} />
+				<Stat
+					icon={<Puzzle className="h-2.5 w-2.5" />}
+					label="Solved"
+					value={String(stats.exercisesSolved)}
+				/>
+				<Stat
+					icon={<GraduationCap className="h-2.5 w-2.5" />}
+					label="Quizzes"
+					value={String(stats.quizzesTaken)}
+				/>
+				<Stat
+					icon={<Flame className={cn("h-2.5 w-2.5", stats.streak.current > 0 && "text-pi-accent")} />}
+					label="Streak"
+					value={`${stats.streak.current}d`}
+					sub={stats.streak.longest > 0 ? `best ${stats.streak.longest}d` : undefined}
 				/>
 			</div>
 
 			{/* An error card beats an empty dashboard, which reads as "you have not started yet". */}
 			{loadError && (
-				<div className="border-b border-pi-border/60 px-2.5 py-1.5 text-3xs text-pi-error">
+				<div className="shrink-0 border-b border-pi-border px-3 py-1.5 text-3xs text-pi-error">
 					<span className="block">{loadError}</span>
 					<button
 						type="button"
-						className="mt-0.5 cursor-pointer text-pi-accent underline decoration-dotted hover:text-pi-accent-brighter focus-visible:outline-none"
+						className="mt-0.5 cursor-pointer text-pi-accent underline decoration-dotted hover:text-pi-accent-hover focus-visible:outline-none"
 						onClick={() => void refresh()}
 					>
 						Retry
@@ -156,92 +230,112 @@ export function LearnPanel(): ReactNode {
 				</div>
 			)}
 
-			<div className="min-h-0 flex-1 overflow-auto px-2.5 py-2.5">
-				<div className="grid grid-cols-2 gap-1.5">
-					<Stat icon={<BookOpen className="h-3 w-3" />} label="Lessons" value={String(stats.lessonsCompleted)} />
-					<Stat
-						icon={<Puzzle className="h-3 w-3" />}
-						label="Exercises"
-						value={String(stats.exercisesSolved)}
+			<div className="min-h-0 flex-1 overflow-auto px-3 py-3.5">
+				{/* Badges: a quiet tally, then one hairline of progress. */}
+				<section>
+					<SectionLabel
+						icon={<Award className="h-3 w-3" />}
+						title="Badges"
+						count={`${unlocked.length}/${badges.length}`}
 					/>
-					<Stat
-						icon={<GraduationCap className="h-3 w-3" />}
-						label="Quizzes"
-						value={String(stats.quizzesTaken)}
-					/>
-					<Stat
-						icon={<Flame className="h-3 w-3" />}
-						label="Streak"
-						value={`${stats.streak.current}d${stats.streak.longest > stats.streak.current ? ` · best ${stats.streak.longest}d` : ""}`}
-					/>
-				</div>
-
-				<div className="mt-3">
-					<div className="mb-1 flex items-center gap-1.5 text-4xs uppercase tracking-[0.08em] text-pi-text-faint">
-						<Award className="h-3 w-3" /> Badges
-						<span className="text-pi-text-muted">
-							{unlocked.length}/{badges.length}
-						</span>
-					</div>
 					{badges.length === 0 ? (
-						<div className="text-2xs text-pi-text-muted">No badges yet.</div>
+						<p className="text-2xs text-pi-text-muted">No badges yet.</p>
 					) : (
-						<div className="flex flex-wrap gap-1">
-							{badges.map((badge) => (
-								<span
-									key={badge.id}
-									title={badge.unlocked ? badge.label : `${badge.label} (locked)`}
-									className={cn(
-										"rounded-full border px-1.5 py-0.5 text-3xs",
-										badge.unlocked
-											? "border-pi-accent/40 bg-pi-accent-soft text-pi-accent"
-											: "border-pi-border/60 text-pi-text-faint",
-									)}
-								>
-									{badge.label}
-								</span>
-							))}
-						</div>
+						<>
+							<div className="mb-2 h-0.5 w-full overflow-hidden rounded-full bg-pi-border/60" aria-hidden>
+								<div
+									className="h-full rounded-full bg-pi-accent transition-[width] duration-300"
+									style={{ width: `${badges.length > 0 ? Math.round((unlocked.length / badges.length) * 100) : 0}%` }}
+								/>
+							</div>
+							<div className="flex flex-wrap gap-1">
+								{badges.map((badge) => (
+									<span
+										key={badge.id}
+										title={badge.unlocked ? badge.label : `${badge.label} (locked)`}
+										className={cn(
+											"inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-3xs",
+											badge.unlocked
+												? "bg-pi-accent-soft text-pi-accent"
+												: "bg-pi-surface-raised/60 text-pi-text-faint",
+										)}
+									>
+										<span
+											aria-hidden
+											className={cn(
+												"h-1 w-1 rounded-full",
+												badge.unlocked ? "bg-pi-accent" : "bg-pi-text-faint/60",
+											)}
+										/>
+										{badge.label}
+									</span>
+								))}
+							</div>
+						</>
 					)}
-				</div>
+				</section>
 
-				<div className="mt-3">
-					<div className="mb-1 flex items-center gap-1.5 text-4xs uppercase tracking-[0.08em] text-pi-text-faint">
-						<BookOpen className="h-3 w-3" /> Lessons
-					</div>
+				{/* Lessons: flat rows; completed ones take the accent tile and a check. */}
+				<section className="mt-5">
+					<SectionLabel
+						icon={<BookOpen className="h-3 w-3" />}
+						title="Lessons"
+						count={
+							lessons.length > 0 ? `${completedLessons}/${lessons.length}` : undefined
+						}
+					/>
 					{lessons.length === 0 ? (
-						<div className="rounded-pi-sm border border-dashed border-pi-border/60 px-2 py-2 text-2xs leading-relaxed text-pi-text-muted">
+						<p className="text-2xs leading-relaxed text-pi-text-muted">
 							No lessons yet. Switch to Learn mode and ask for a lesson; it will appear here.
-						</div>
+						</p>
 					) : (
-						<ul className="space-y-0.5">
+						<ul className="flex flex-col gap-0.5">
 							{lessons.map((lesson) => {
 								const completed = isLessonCompleted(progress, lesson.id);
 								return (
 									<li key={lesson.id}>
 										<button
+											type="button"
 											onClick={() => setSelectedLessonPath(lesson.path)}
-											className="flex w-full items-start gap-1.5 rounded-pi-sm px-1.5 py-1 text-left transition-hover hover:bg-pi-surface-raised"
+											className="group flex w-full items-center gap-2.5 rounded-pi-md px-1.5 py-1.5 text-left transition-hover hover:bg-pi-surface-raised focus-visible:shadow-focus focus-visible:outline-none"
 										>
-											<BookOpen className="mt-0.5 h-3 w-3 shrink-0 text-pi-text-faint" />
+											<span
+												className={cn(
+													"flex h-6 w-6 shrink-0 items-center justify-center rounded-pi-md",
+													completed
+														? "bg-pi-accent-soft text-pi-accent"
+														: "bg-pi-surface-raised/70 text-pi-text-faint",
+												)}
+												aria-hidden
+											>
+												{completed ? (
+													<Check className="h-3 w-3" strokeWidth={2.5} />
+												) : (
+													<BookOpen className="h-3 w-3" />
+												)}
+											</span>
 											<span className="min-w-0 flex-1">
-												<span className="block truncate text-2xs text-pi-text">{lesson.title}</span>
-												<span className="block text-3xs text-pi-text-faint">
+												<span className="block truncate text-xs text-pi-text">{lesson.title}</span>
+												<span className="mt-0.5 block font-mono text-4xs text-pi-text-faint">
 													{new Date(lesson.updatedAt).toLocaleDateString()}
 													{completed ? " · completed" : ""}
 												</span>
 											</span>
+											<ChevronRight
+												className="h-3 w-3 shrink-0 text-pi-text-faint opacity-0 transition-hover group-hover:opacity-100"
+												aria-hidden
+											/>
 										</button>
 									</li>
 								);
 							})}
 						</ul>
 					)}
-				</div>
+				</section>
 
-				<div className="mt-3 rounded-pi-sm bg-pi-surface-raised/50 px-2 py-1.5 text-3xs leading-relaxed text-pi-text-muted">
+				<p className="mt-5 font-mono text-4xs leading-relaxed text-pi-text-faint">
 					Progress is stored per agent profile and survives restarts. Streaks count local calendar days.
-				</div>
+				</p>
 			</div>
 		</div>
 	);

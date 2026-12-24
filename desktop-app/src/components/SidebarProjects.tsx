@@ -1,11 +1,11 @@
-import { Folder, FolderPlus, Loader2 } from "lucide-react";
+import { Folder, FolderPlus, Loader2, X } from "lucide-react";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { useSwitchStore } from "../stores/switch-store";
 import { triggerHaptic } from "../lib/haptics";
 
-/** Inline recent-projects list for the left sidebar — the OpenCode-style
- *  "switch workspace without a modal" surface. Mirrors ProjectPicker's recent
- *  list but rendered as a compact sidebar section. */
+/** Inline recent-projects list for the left sidebar — flat rows that read as
+ *  part of the map, not a bordered table. Current project takes the raised
+ *  hairline and accent folder; remove appears on hover. */
 export function SidebarProjects({
 	onSelect,
 	onAdd,
@@ -24,87 +24,86 @@ export function SidebarProjects({
 	};
 
 	return (
-		<div>
+		<div className="flex flex-col gap-px">
 			{recentProjects.length === 0 ? (
 				<button
 					onClick={() => {
 						triggerHaptic("selection");
 						onAdd();
 					}}
-					className="flex w-full items-center gap-2 border-b border-pi-border/40 py-2 pl-2 pr-1 text-left text-xs text-pi-text-muted transition-hover hover:text-pi-text focus-visible:outline-none"
+					className="flex w-full items-center gap-2 rounded-pi-md px-2 py-2 text-left text-xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 				>
 					<FolderPlus className="h-3.5 w-3.5 shrink-0" />
 					Add folder…
 				</button>
 			) : (
 				<>
-					{recentProjects.slice(0, 6).map((path) => {
-						const isActive = path === current;
-						const opening = pending?.kind === "project" && pending.path === path;
-						return (
-							<div
-								key={path}
-								aria-busy={opening}
-								className={`group/proj relative flex cursor-pointer items-center gap-2 border-b border-pi-border/40 py-2 pl-2 pr-1 transition-colors focus-visible:outline-none hover:bg-pi-surface/40 ${
-									pending && !opening ? "opacity-60" : ""
-								}`}
-							>
-								{isActive && (
-									<span
-										aria-hidden
-										className="absolute inset-y-1 left-0 w-px bg-pi-accent"
-									/>
-								)}
-								<button
-									type="button"
-									disabled={Boolean(pending)}
-									onClick={() => {
-										triggerHaptic("selection");
-										onSelect(path);
-									}}
-									className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
-
+					<div className="flex max-h-56 flex-col gap-px overflow-y-auto overflow-x-hidden pr-0.5">
+						{recentProjects.slice(0, 8).map((path) => {
+							const isActive = path === current;
+							const opening = pending?.kind === "project" && pending.path === path;
+							const name = displayName(path);
+							return (
+								<div
+									key={path}
+									aria-busy={opening}
+									className={`group/proj relative flex items-center gap-1 rounded-pi-md pr-1 transition-hover ${
+										isActive
+											? "bg-pi-surface-raised shadow-[inset_0_0_0_1px_var(--pi-border)]"
+											: "hover:bg-pi-surface-raised/70"
+									} ${pending && !opening ? "opacity-60" : ""}`}
 								>
-									{opening ? (
-										<Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-pi-accent" />
-									) : (
-										<Folder
-											className={`h-3 w-3 shrink-0 ${
-												isActive ? "text-pi-accent" : "text-pi-text-faint"
-											}`}
-										/>
-									)}
-									<span
-										className={`truncate text-xs ${
-											isActive ? "font-medium text-pi-text" : "text-pi-text-muted"
-										}`}
+									<button
+										type="button"
+										disabled={Boolean(pending)}
+										title={path}
+										onClick={() => {
+											triggerHaptic("selection");
+											onSelect(path);
+										}}
+										className="flex min-w-0 flex-1 items-center gap-2 rounded-pi-md px-2 py-1.5 text-left focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default"
 									>
-										{opening ? "Opening…" : displayName(path)}
-									</span>
-								</button>
-								<button
-									type="button"
-									disabled={Boolean(pending)}
-									onClick={(e) => {
-										e.stopPropagation();
-										removeRecent(path);
-									}}
-									className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-pi-text-faint opacity-0 transition-all hover:bg-pi-surface-overlay hover:text-pi-error group-hover/proj:opacity-100 focus-visible:opacity-100"
-
-									aria-label="Remove from recent"
-								>
-									<span className="text-sm leading-none">×</span>
-								</button>
-							</div>
-						);
-					})}
+										{opening ? (
+											<Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-pi-accent" />
+										) : (
+											<Folder
+												className={`h-3.5 w-3.5 shrink-0 ${
+													isActive ? "text-pi-accent" : "text-pi-text-faint"
+												}`}
+											/>
+										)}
+										<span
+											className={`min-w-0 flex-1 truncate text-xs ${
+												isActive ? "font-medium text-pi-text" : "text-pi-text-secondary"
+											}`}
+										>
+											{opening ? "Opening…" : name}
+										</span>
+									</button>
+									<button
+										type="button"
+										disabled={Boolean(pending)}
+										title="Remove from recent"
+										onClick={(e) => {
+											e.stopPropagation();
+											removeRecent(path);
+										}}
+										className="flex h-5 w-5 shrink-0 items-center justify-center rounded-pi-sm text-pi-text-faint opacity-0 transition-hover hover:bg-pi-surface hover:text-pi-error focus-visible:opacity-100 group-hover/proj:opacity-100 disabled:cursor-default"
+										aria-label={`Remove ${name} from recent`}
+									>
+										<X className="h-3 w-3" />
+									</button>
+								</div>
+							);
+						})}
+					</div>
 					<button
 						type="button"
 						onClick={() => {
 							triggerHaptic("selection");
 							onAdd();
 						}}
-						className="flex w-full items-center gap-2 py-2 pl-2 pr-1 text-left text-xs text-pi-text-faint transition-hover hover:text-pi-text focus-visible:outline-none"
+						className="mt-0.5 flex w-full items-center gap-2 rounded-pi-md px-2 py-1.5 text-left text-2xs text-pi-text-faint transition-hover hover:bg-pi-surface-raised/60 hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 					>
 						<FolderPlus className="h-3.5 w-3.5 shrink-0" />
 						Add folder…

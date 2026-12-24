@@ -1,6 +1,8 @@
 import type { AgentToolResult, AgentToolUpdateCallback } from "@earendil-works/pi-agent-core";
+import type { JsonValue } from "@earendil-works/pi-ai";
 import type { CallToolResult, ContentBlock, ReadResourceResult } from "@modelcontextprotocol/sdk/types.js";
-import type { ExtensionFactory, ExtensionUIContext } from "../extensions/types.ts";
+import type { TSchema } from "typebox";
+import type { ExtensionFactory, ExtensionUIContext, ToolNamespace } from "../extensions/types.ts";
 import type { McpDiscoveredTool } from "./client.ts";
 import { McpClient } from "./client.ts";
 import { forceMcpServer, type McpToolGate, markMcpServerSettled, offerMcpServerTools } from "./gate.ts";
@@ -85,6 +87,18 @@ export function gatewayToolName(serverName: string): string {
 	return `mcp_${serverName}`;
 }
 
+/**
+ * Codemode namespace of a server's first-class tools: `mcp__<server>`, with the bare server name as
+ * an alias so `api("github")` and `api("mcp__github")` both resolve it.
+ */
+export function mcpServerNamespace(server: { name: string; description?: string }): ToolNamespace {
+	return {
+		name: `mcp__${sanitizeNamePart(server.name)}`,
+		aliases: [server.name],
+		...(server.description ? { description: server.description } : {}),
+	};
+}
+
 /** Names of properties the tool's input schema marks as required. */
 function requiredInputProperties(schema: unknown): string[] {
 	if (schema === null || typeof schema !== "object") return [];
@@ -132,11 +146,30 @@ export function createMcpExtensionFactory(options: McpExtensionFactoryOptions): 
 			if (tools.length === 0 || tools.length > MAX_FIRST_CLASS_TOOLS) return;
 			for (const tool of tools) {
 				try {
+					const annotations = tool.annotations
+						? {
+								...(tool.annotations.readOnlyHint !== undefined
+									? { readOnlyHint: tool.annotations.readOnlyHint }
+									: {}),
+								...(tool.annotations.destructiveHint !== undefined
+									? { destructiveHint: tool.annotations.destructiveHint }
+									: {}),
+								...(tool.annotations.idempotentHint !== undefined
+									? { idempotentHint: tool.annotations.idempotentHint }
+									: {}),
+								...(tool.annotations.openWorldHint !== undefined
+									? { openWorldHint: tool.annotations.openWorldHint }
+									: {}),
+							}
+						: undefined;
 					pi.registerTool({
 						name: firstClassToolName(client.serverName, tool.name),
 						label: `MCP ${client.serverName}: ${tool.name}`,
 						description: tool.description ?? `Tool "${tool.name}" on MCP server "${client.serverName}".`,
 						parameters: jsonSchemaToTypeBox(tool.inputSchema),
+						namespace: mcpServerNamespace(client.config),
+						...(annotations && Object.keys(annotations).length > 0 ? { annotations } : {}),
+						...(tool.outputSchema ? { outputSchema: tool.outputSchema as unknown as TSchema } : {}),
 						async execute(_toolCallId, params, signal, onUpdate): Promise<AgentToolResult<unknown>> {
 							return runMcpTool(client, tool.name, params as Record<string, unknown>, signal, onUpdate);
 						},
@@ -149,6 +182,8 @@ export function createMcpExtensionFactory(options: McpExtensionFactoryOptions): 
 		};
 
 		const clients: McpClient[] = [];
+		/** Pending-namespace settlements by server name, settled by `discover()`. */
+		const pendingNamespaces = new Map<string, { resolve: () => void; reject: (error: Error) => void }>();
 		// Connect to servers lazily. Discovery runs in the background below and
 		// registers each server's first-class tools (or, for oversized servers,
 		// the gateway stub instead), so a slow or failing MCP server never blocks
@@ -162,6 +197,20 @@ export function createMcpExtensionFactory(options: McpExtensionFactoryOptions): 
 				continue;
 			}
 			setMcpServerState(server.name, { status: "connecting", source: server.source });
+			// While the server connects, codemode lists its namespace as connecting and a script call to
+			// one of its tools waits for the tools to arrive (up to a minute) instead of failing.
+			let settlePending!: { resolve: () => void; reject: (error: Error) => void };
+			const pending = new Promise<void>((resolve, reject) => {
+				settlePending = { resolve, reject };
+			});
+			// An unobserved rejection must not crash the process (for example when no script ever asks).
+			pending.catch(() => {});
+			pendingNamespaces.set(server.name, settlePending);
+			try {
+				pi.registerPendingNamespace(mcpServerNamespace(server), pending);
+			} catch {
+				// Session replaced mid-registration; the fresh extension declares its own.
+			}
 			clients.push(
 				options.createClient
 					? options.createClient(server)
@@ -419,9 +468,11 @@ export function createMcpExtensionFactory(options: McpExtensionFactoryOptions): 
 							registerDiscoveredTools(client, tools);
 						}
 					});
+					pendingNamespaces.get(client.serverName)?.resolve();
 					return { tools: discoveredTools };
 				} catch (err) {
 					discoveryError = err instanceof Error ? err.message : String(err);
+					pendingNamespaces.get(client.serverName)?.reject(new Error(discoveryError));
 					setMcpServerState(client.serverName, {
 						status: "error",
 						error: discoveryError,
@@ -571,6 +622,8 @@ async function runMcpTool(
 		// The raw image base64 is already in `content`; keeping it in details too
 		// doubles the session file and every history frame.
 		details: mcpResultDetails(result),
+		// Machine-readable result for programmatic callers such as codemode scripts.
+		...(result.structuredContent === undefined ? {} : { structuredContent: result.structuredContent as JsonValue }),
 	};
 }
 

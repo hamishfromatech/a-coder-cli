@@ -51,6 +51,7 @@ import { useTabsStore } from "../stores/tabs-store";
 import { useSessionTreeStore } from "../stores/session-tree-store";
 import { useOfficeStore } from "../stores/office-store";
 import { useCronStore } from "../stores/cron-store";
+import { useProjectsStore } from "../stores/projects-store";
 import { useActivityStore } from "../stores/activity-store";
 import { useSessionTranscriptsStore } from "../stores/session-transcripts-store";
 import { useToolProgressStore } from "../stores/tool-progress-store";
@@ -674,6 +675,19 @@ export function processAgentEvent(event: rpc.RpcEvent, deps: AgentEventDeps): vo
 				(event as import("./rpc").CronUpdateEvent).jobs,
 			);
 			break;
+		case "project_update": {
+			// Durable projects changed (created, updated, parked, answered, stopped, removed).
+			const store = useProjectsStore.getState();
+			store.applyProjects((event as import("./rpc").ProjectUpdateEvent).projects);
+			if (useProjectsStore.getState().selectedId) void useProjectsStore.getState().refreshDetail();
+			break;
+		}
+		case "project_activity": {
+			// Transcript snapshot of the attached durable project.
+			const activity = event as import("./rpc").ProjectActivityEvent;
+			useProjectsStore.getState().applyActivity(activity.projectId, activity.entries);
+			break;
+		}
 		case "cron_run": {
 			// A scheduled-task run started or finished — feed the inbox.
 			const cronRun = (event as import("./rpc").CronRunEvent).run;

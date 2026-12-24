@@ -38,17 +38,8 @@ const config: Config = {
 				"pi-2xl": "var(--pi-radius-2xl)",
 			},
 			fontFamily: {
-				sans: [
-					"-apple-system",
-					"BlinkMacSystemFont",
-					"SF Pro Text",
-					"Segoe UI",
-					"Geist",
-					"Geist Variable",
-					"system-ui",
-					"sans-serif",
-				],
-				mono: ["JetBrains Mono", "SF Mono", "Geist Mono", "ui-monospace", "monospace"],
+				sans: ["var(--font-sans)"],
+				mono: ["var(--font-mono)"],
 				// Display face for page titles and names (themes may override the stack).
 				serif: ["var(--font-display)"],
 			},

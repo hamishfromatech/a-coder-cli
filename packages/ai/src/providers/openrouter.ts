@@ -1,11 +1,14 @@
 import { anthropicMessagesApi } from "../api/anthropic-messages.lazy.ts";
 import { openAICompletionsApi } from "../api/openai-completions.lazy.ts";
+import { openrouterImageApi } from "../api/openrouter-images.lazy.ts";
 import { defaultProviderAuthContext } from "../auth/context.ts";
 import { envApiKeyAuth, lazyOAuth } from "../auth/helpers.ts";
 import { loadOpenRouterOAuth } from "../auth/oauth/load.ts";
 import { createProvider, type Provider } from "../models.ts";
 import type { Model, ThinkingLevel, ThinkingLevelMap } from "../types.ts";
 import { OPENROUTER_MODELS } from "./openrouter.models.ts";
+
+export { personalizeOpenRouterCatalog } from "./openrouter-user-models.ts";
 
 interface OpenRouterReasoningMetadata {
 	mandatory?: boolean;
@@ -172,9 +175,13 @@ export function openrouterProvider(): Provider<OpenRouterApi> {
 			"anthropic-messages": anthropicMessagesApi(),
 			"openai-completions": openAICompletionsApi(),
 		},
+		images: {
+			"openrouter-images": openrouterImageApi(),
+		},
 		fetchModels: async (context) => {
 			const resolved = await auth.apiKey.resolve({
 				ctx: defaultProviderAuthContext(),
+				credential: context.credential?.type === "api_key" ? context.credential : undefined,
 				signal: context.signal,
 			});
 			return await fetchOpenRouterModels(resolved?.auth.apiKey, context.signal);

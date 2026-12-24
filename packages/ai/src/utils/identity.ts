@@ -11,14 +11,28 @@ import type {
 import type {
 	Models,
 	ModelsApiStreamOptions,
+	ModelsClassifierOptions,
 	ModelsDeferredCancelOptions,
 	ModelsDeferredFetchOptions,
+	ModelsImagesOptions,
 	ModelsRefreshOptions,
 	ModelsSimpleStreamOptions,
 	MutableModels,
 	Provider,
 } from "../models.ts";
-import type { Api, AssistantMessage, DeferredHandle, Model } from "../types.ts";
+import type {
+	Api,
+	AssistantMessage,
+	ClassifierApi,
+	ClassifierContext,
+	ClassifierModel,
+	DeferredHandle,
+	ImageApi,
+	ImageModel,
+	ImagesContext,
+	Model,
+	ModelType,
+} from "../types.ts";
 import { PI_AI_VERSION } from "./version.ts";
 
 /**
@@ -54,6 +68,13 @@ export interface ClientIdentity {
 	attribution?: ClientAttribution | null;
 	/** Version in the detailed `User-Agent`. Default: the pi-ai version. */
 	version?: string;
+	/**
+	 * Trailing product token of `"detailed"` and `"short"` `User-Agent` values in first-party requests (pi.dev and its
+	 * subdomains, such as Radius) and of `formatUserAgent()`: one token without spaces, optionally with a version
+	 * (`my-app`, `my-app/1.2`). Second- and third-party requests never carry it. An empty string appends none.
+	 * Default: `"pi-ai"`.
+	 */
+	client?: string;
 }
 
 /** The provider and endpoint a request goes to. */
@@ -74,6 +95,7 @@ export function mergeClientIdentity(...sources: (ClientIdentity | undefined)[]):
 		if (source.userAgent !== undefined) merged.userAgent = source.userAgent;
 		if (source.attribution !== undefined) merged.attribution = source.attribution;
 		if (source.version !== undefined) merged.version = source.version;
+		if (source.client !== undefined) merged.client = source.client;
 	}
 	return merged;
 }
@@ -91,14 +113,34 @@ function runtimeDescription(): string | undefined {
 	return undefined;
 }
 
-/** The `User-Agent` value of an identity. */
+const DEFAULT_CLIENT = "pi-ai";
+
+/** The `User-Agent` value of an identity, with its client token, for an app's own requests to pi.dev. */
 export function formatUserAgent(identity?: ClientIdentity): string {
+	return formatUserAgentWithClient(identity, identity?.client ?? DEFAULT_CLIENT);
+}
+
+function formatUserAgentWithClient(identity: ClientIdentity | undefined, client: string): string {
 	const mode = identity?.userAgent ?? "detailed";
 	if (typeof mode === "object") return mode.custom;
-	if (mode === "short") return "pi";
+	const suffix = client === "" ? "" : ` ${client}`;
+	if (mode === "short") return `pi${suffix}`;
 	const product = `pi/${getClientVersion(identity)}`;
 	const runtime = runtimeDescription();
-	return runtime ? `${product} (${process.platform}; ${runtime}; ${process.arch})` : `${product} (browser)`;
+	const base = runtime ? `${product} (${process.platform}; ${runtime}; ${process.arch})` : `${product} (browser)`;
+	return `${base}${suffix}`;
+}
+
+const FIRST_PARTY_HOST = "pi.dev";
+
+/** Whether a request goes to pi's own services: pi.dev and its subdomains, such as Radius. */
+function isFirstParty(target: ClientIdentityTarget): boolean {
+	try {
+		const host = new URL(target.baseUrl).hostname;
+		return host === FIRST_PARTY_HOST || host.endsWith(`.${FIRST_PARTY_HOST}`);
+	} catch {
+		return false;
+	}
 }
 
 function matchesHost(baseUrl: string, expectedHost: string): boolean {
@@ -159,7 +201,10 @@ export function getOpenCodeSessionHeaders(
  * provider, and request headers, so configured headers override them and `null` request headers remove them.
  */
 export function getIdentityHeaders(target: ClientIdentityTarget, identity?: ClientIdentity): Record<string, string> {
-	return { "User-Agent": formatUserAgent(identity), ...getAttributionHeaders(target, identity) };
+	// Only pi's own services learn which app built on pi-ai sent a request; second and third parties get pi's version
+	// and platform alone.
+	const client = isFirstParty(target) ? (identity?.client ?? DEFAULT_CLIENT) : "";
+	return { "User-Agent": formatUserAgentWithClient(identity, client), ...getAttributionHeaders(target, identity) };
 }
 
 /**
@@ -184,6 +229,15 @@ export function withClientIdentity(models: Models, identity: ClientIdentity): Mo
 		refresh: (options?: ModelsRefreshOptions) => models.refresh(options),
 		checkAuth: (providerId: string, options?: AuthOperationOptions) => models.checkAuth(providerId, options),
 		getAvailable: (providerId?: string, options?: AuthOperationOptions) => models.getAvailable(providerId, options),
+		getModelsOfType: <TType extends ModelType>(type: TType, provider?: string) =>
+			models.getModelsOfType(type, provider),
+		getModelOfType: <TType extends ModelType>(type: TType, provider: string, id: string) =>
+			models.getModelOfType(type, provider, id),
+		getAllModels: (provider?: string) => models.getAllModels(provider),
+		getAvailableOfType: <TType extends ModelType>(type: TType, providerId?: string, options?: AuthOperationOptions) =>
+			models.getAvailableOfType(type, providerId, options),
+		getAllAvailable: (providerId?: string, options?: AuthOperationOptions) =>
+			models.getAllAvailable(providerId, options),
 		getAuth: ((providerOrModel: string | Model<Api>, overrides?: AuthResolutionOverrides) =>
 			typeof providerOrModel === "string"
 				? models.getAuth(providerOrModel, overrides)
@@ -217,6 +271,13 @@ export function withClientIdentity(models: Models, identity: ClientIdentity): Mo
 			models.fetchDeferred(model, handle, withIdentity(options)),
 		cancelDeferred: (model: Model<Api>, handle: DeferredHandle, options?: ModelsDeferredCancelOptions) =>
 			models.cancelDeferred(model, handle, withIdentity(options)),
+		classify: (
+			model: ClassifierModel<ClassifierApi>,
+			context: ClassifierContext,
+			options?: ModelsClassifierOptions,
+		) => models.classify(model, context, withIdentity(options)),
+		generateImages: (model: ImageModel<ImageApi>, context: ImagesContext, options?: ModelsImagesOptions) =>
+			models.generateImages(model, context, withIdentity(options)),
 	};
 
 	if (!("setProvider" in models)) return wrapped;

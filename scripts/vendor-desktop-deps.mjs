@@ -13,6 +13,11 @@
  *   - gh    every platform (single static binary), for the GitHub features.
  *   - python 3.12 (python-build-standalone, install_only) and uv everywhere, for
  *           app integrations and Python package management.
+ *   - pi-env every platform: the remote execution daemon (built from
+ *           `packages/env/daemon` at the manifest's pinned target triple) used
+ *           by durable project runs with `daemon`/`ssh` environments. It lands
+ *           under `deps/pi-env/bin/pi-env-<platform>-<arch>/pi-env`; the engine
+ *           also finds the daemon staged inside the engine archive.
  *
  * Versions, URLs and SHA-256 digests live in
  * `desktop-app/src-tauri/deps-manifest.json`. Bump them deliberately, together
@@ -26,9 +31,10 @@
  *   node scripts/vendor-desktop-deps.mjs [--platform darwin] [--arch arm64]
  *     [--source <dir>] [--dest <file>] [--no-download] [--require]
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+	chmodSync,
 	copyFileSync,
 	cpSync,
 	existsSync,
@@ -108,8 +114,48 @@ function fail(message) {
 function toolsForPlatform() {
 	const tools = [];
 	if (platform === "windows") tools.push("git");
-	tools.push("gh", "python", "uv");
+	tools.push("gh", "python", "uv", "pi-env");
 	return tools;
+}
+
+/**
+ * Stage the pi-env execution daemon for this platform: reuse a matching cargo
+ * build or build it from `packages/env/daemon` at the manifest's target triple.
+ * `--pi-env-daemon <path>` supplies a prebuilt binary (e.g. for tests or a
+ * cross-compiled daemon).
+ */
+function stagePiEnvDaemon(staging, entry) {
+	if (!entry?.target) throw new Error(`manifest has no pi-env target for ${key}`);
+	const exe = platform === "windows" ? "pi-env.exe" : "pi-env";
+	const dest = join(staging, "pi-env", "bin", `pi-env-${platform}-${arch}`, exe);
+	mkdirSync(join(dest, ".."), { recursive: true });
+	const supplied = arg("--pi-env-daemon");
+	let binary = supplied ? resolve(supplied) : join(root, "packages/env/daemon/target", entry.target, "release", exe);
+	if (!supplied && !existsSync(binary)) {
+		const env = { ...process.env };
+		if (platform === "windows") env.RUSTFLAGS = `${env.RUSTFLAGS ?? ""} -C target-feature=+crt-static`.trim();
+		log(`building pi-env daemon (${entry.target})…`);
+		const cargo = spawnSync("cargo", ["build", "--release", "--locked", "--target", entry.target], {
+			cwd: join(root, "packages/env/daemon"),
+			stdio: "inherit",
+			env,
+			shell: process.platform === "win32",
+		});
+		if (cargo.error?.code === "ENOENT") {
+			throw new Error("cargo is required to build the pi-env daemon (https://rustup.rs)");
+		}
+		if (cargo.error) throw cargo.error;
+		if (cargo.status !== 0) throw new Error(`cargo build failed with status ${cargo.status}`);
+	}
+	if (!existsSync(binary)) throw new Error(`pi-env daemon binary not found: ${binary}`);
+	copyFileSync(binary, dest);
+	if (platform !== "windows") chmodSync(dest, 0o755);
+	if (platform === "darwin") {
+		// Guard against macOS arm64 refusing an unsigned binary after extraction.
+		const sign = spawnSync("codesign", ["--force", "--sign", "-", dest], { stdio: "pipe" });
+		if (sign.status !== 0) log(`codesign for the staged pi-env daemon failed; leaving it unsigned`);
+	}
+	log(`staged pi-env daemon (${entry.target}) -> pi-env/bin/pi-env-${platform}-${arch}/${exe}`);
 }
 
 function platformEntry(tool, name) {
@@ -468,6 +514,14 @@ async function main() {
 	const staging = mkdtempSync(join(tmpdir(), "a-coder-deps-"));
 	try {
 		for (const name of tools) {
+			if (!explicitSource && name === "pi-env") {
+				try {
+					stagePiEnvDaemon(staging, platformEntry(key, name));
+				} catch (error) {
+					fail(`could not vendor pi-env: ${error.message}`);
+				}
+				continue;
+			}
 			const entry = platformEntry(key, name);
 			if (explicitSource) {
 				const prepared = join(resolve(explicitSource), name);

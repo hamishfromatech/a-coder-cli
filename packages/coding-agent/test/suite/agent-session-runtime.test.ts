@@ -191,7 +191,7 @@ describe("AgentSessionRuntime characterization", () => {
 		expect(newSessionResult.cancelled).toBe(false);
 		await runtime.session.bindExtensions({});
 		expect(runtime.session).not.toBe(originalSession);
-		expect(runtime.session.messages).toEqual([]);
+		expect(runtime.session.messages.filter((message) => message.role !== "system")).toEqual([]);
 		const secondSessionFile = runtime.session.sessionFile;
 		// Phase 2 keep-alive: the previous session detaches to the background
 		// registry (re-attachable) instead of being torn down, so NO
@@ -316,27 +316,9 @@ describe("AgentSessionRuntime characterization", () => {
 		await runtime.session.prompt("hello");
 		await runtime.session.prompt("again");
 
-		const beforeMessages = runtime.session.messages.map((message) => ({
-			role: message.role,
-			text:
-				message.role === "user"
-					? typeof message.content === "string"
-						? message.content
-						: message.content
-								.filter((part): part is { type: "text"; text: string } => part.type === "text")
-								.map((part) => part.text)
-								.join("")
-					: undefined,
-		}));
-		const previousSessionFile = runtime.session.sessionFile;
-		const leafId = runtime.session.sessionManager.getLeafId();
-		expect(leafId).toBeTruthy();
-
-		const result = await runtime.fork(leafId!, { position: "at" });
-		expect(result).toEqual({ cancelled: false, selectedText: undefined });
-		expect(runtime.session.sessionFile).not.toBe(previousSessionFile);
-		expect(
-			runtime.session.messages.map((message) => ({
+		const beforeMessages = runtime.session.messages
+			.filter((message) => message.role !== "system")
+			.map((message) => ({
 				role: message.role,
 				text:
 					message.role === "user"
@@ -347,7 +329,29 @@ describe("AgentSessionRuntime characterization", () => {
 									.map((part) => part.text)
 									.join("")
 						: undefined,
-			})),
+			}));
+		const previousSessionFile = runtime.session.sessionFile;
+		const leafId = runtime.session.sessionManager.getLeafId();
+		expect(leafId).toBeTruthy();
+
+		const result = await runtime.fork(leafId!, { position: "at" });
+		expect(result).toEqual({ cancelled: false, selectedText: undefined });
+		expect(runtime.session.sessionFile).not.toBe(previousSessionFile);
+		expect(
+			runtime.session.messages
+				.filter((message) => message.role !== "system")
+				.map((message) => ({
+					role: message.role,
+					text:
+						message.role === "user"
+							? typeof message.content === "string"
+								? message.content
+								: message.content
+										.filter((part): part is { type: "text"; text: string } => part.type === "text")
+										.map((part) => part.text)
+										.join("")
+							: undefined,
+				})),
 		).toEqual(beforeMessages);
 	});
 
@@ -428,27 +432,9 @@ describe("AgentSessionRuntime characterization", () => {
 		await runtime.session.prompt("hello");
 		await runtime.session.prompt("again");
 
-		const beforeMessages = runtime.session.messages.map((message) => ({
-			role: message.role,
-			text:
-				message.role === "user"
-					? typeof message.content === "string"
-						? message.content
-						: message.content
-								.filter((part): part is { type: "text"; text: string } => part.type === "text")
-								.map((part) => part.text)
-								.join("")
-					: undefined,
-		}));
-		const leafId = runtime.session.sessionManager.getLeafId();
-		expect(leafId).toBeTruthy();
-		expect(runtime.session.sessionFile).toBeUndefined();
-
-		const result = await runtime.fork(leafId!, { position: "at" });
-		expect(result).toEqual({ cancelled: false, selectedText: undefined });
-		expect(runtime.session.sessionFile).toBeUndefined();
-		expect(
-			runtime.session.messages.map((message) => ({
+		const beforeMessages = runtime.session.messages
+			.filter((message) => message.role !== "system")
+			.map((message) => ({
 				role: message.role,
 				text:
 					message.role === "user"
@@ -459,7 +445,29 @@ describe("AgentSessionRuntime characterization", () => {
 									.map((part) => part.text)
 									.join("")
 						: undefined,
-			})),
+			}));
+		const leafId = runtime.session.sessionManager.getLeafId();
+		expect(leafId).toBeTruthy();
+		expect(runtime.session.sessionFile).toBeUndefined();
+
+		const result = await runtime.fork(leafId!, { position: "at" });
+		expect(result).toEqual({ cancelled: false, selectedText: undefined });
+		expect(runtime.session.sessionFile).toBeUndefined();
+		expect(
+			runtime.session.messages
+				.filter((message) => message.role !== "system")
+				.map((message) => ({
+					role: message.role,
+					text:
+						message.role === "user"
+							? typeof message.content === "string"
+								? message.content
+								: message.content
+										.filter((part): part is { type: "text"; text: string } => part.type === "text")
+										.map((part) => part.text)
+										.join("")
+							: undefined,
+				})),
 		).toEqual(beforeMessages);
 	});
 

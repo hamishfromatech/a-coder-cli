@@ -4,17 +4,18 @@ import { streamSimple as streamSimpleGoogle } from "../src/api/google-generative
 import { resolveGoogleThinkingLevel } from "../src/api/google-shared.ts";
 import { streamSimple as streamSimpleVertex } from "../src/api/google-vertex.ts";
 import type {
-	Context,
 	Model,
 	ModelThinkingLevel,
 	ThinkingBudgets,
 	ThinkingLevel,
 	ThinkingLevelMap,
+	TranscriptContext,
 } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
-const context: Context = {
+const context: TranscriptContext = normalizeContext({
 	messages: [{ role: "user", content: "Hello", timestamp: 0 }],
-};
+});
 
 function googleModel(id: string, thinkingLevelMap: ThinkingLevelMap): Model<"google-generative-ai"> {
 	return {

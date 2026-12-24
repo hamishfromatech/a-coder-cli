@@ -20,6 +20,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { withKeyedLock } from "../../utils/async-mutex.ts";
 import type { AgentSession } from "../agent-session.ts";
+import type { DurableEnvSpec } from "../durable/env.ts";
 import { pruneDurableStorage } from "../durable/retention.ts";
 import { durableStoragePath, resumeDurableRun, runDurablePrompt } from "../durable/runner.ts";
 import { noOpUIContext } from "../extensions/runner.ts";
@@ -115,6 +116,8 @@ export interface CronJobInput {
 	catchUpPolicy?: CronCatchUpPolicy;
 	variables?: CronVariable[];
 	isolated?: boolean;
+	/** Where the job's tools execute: local (default), the local pi-env daemon, or SSH. */
+	env?: DurableEnvSpec;
 }
 
 /** The slice of CronService the schedule tool needs. CronService implements it. */
@@ -135,6 +138,7 @@ export interface CronToolService {
 				| "catchUpPolicy"
 				| "variables"
 				| "isolated"
+				| "env"
 			>
 		>,
 	): Promise<CronJob>;
@@ -228,6 +232,22 @@ function validateCatchUpPolicy(policy: CronCatchUpPolicy | undefined): string | 
 	return null;
 }
 
+/** Validate a job's execution environment spec; returns an error message or null. */
+export function validateCronEnv(env: unknown): string | null {
+	if (env === undefined) return null;
+	if (typeof env !== "object" || env === null) return "Unknown execution environment";
+	const spec = env as Partial<DurableEnvSpec> & { ssh?: { host?: unknown; port?: unknown } };
+	if (spec.kind === "local" || spec.kind === "daemon") return null;
+	if (spec.kind !== "ssh") return "Execution environment must be local, daemon, or ssh";
+	if (typeof spec.ssh?.host !== "string" || spec.ssh.host.trim().length === 0) {
+		return "SSH execution environment needs a host";
+	}
+	if (spec.ssh.port !== undefined && (typeof spec.ssh.port !== "number" || !Number.isFinite(spec.ssh.port))) {
+		return "SSH execution environment port must be a number";
+	}
+	return null;
+}
+
 /** The user-editable snapshot stored in revision history. */
 export function cronJobConfig(job: CronJob): CronJobConfig {
 	return {
@@ -239,6 +259,7 @@ export function cronJobConfig(job: CronJob): CronJobConfig {
 		catchUpPolicy: job.catchUpPolicy ?? DEFAULT_CRON_CATCH_UP,
 		variables: job.variables ?? [],
 		isolated: job.isolated ?? true,
+		...(job.env ? { env: job.env } : {}),
 	};
 }
 
@@ -362,6 +383,8 @@ export class CronService {
 		if (concurrencyError) throw new Error(concurrencyError);
 		const catchUpError = validateCatchUpPolicy(input.catchUpPolicy);
 		if (catchUpError) throw new Error(catchUpError);
+		const envError = validateCronEnv(input.env);
+		if (envError) throw new Error(envError);
 
 		const now = Date.now();
 		const job: CronJob = {
@@ -377,6 +400,7 @@ export class CronService {
 			catchUpPolicy: input.catchUpPolicy ?? DEFAULT_CRON_CATCH_UP,
 			variables: normalizeCronVariables(input.variables),
 			isolated: input.isolated ?? true,
+			...(input.env ? { env: input.env } : {}),
 			revision: 1,
 		};
 		await store.saveJob(job);
@@ -399,6 +423,7 @@ export class CronService {
 				| "catchUpPolicy"
 				| "variables"
 				| "isolated"
+				| "env"
 			>
 		>,
 	): Promise<CronJob> {
@@ -408,6 +433,8 @@ export class CronService {
 		if (concurrencyError) throw new Error(concurrencyError);
 		const catchUpError = validateCatchUpPolicy(patch.catchUpPolicy);
 		if (catchUpError) throw new Error(catchUpError);
+		const envError = validateCronEnv(patch.env);
+		if (envError) throw new Error(envError);
 		const changed =
 			patch.name !== undefined ||
 			patch.prompt !== undefined ||
@@ -416,7 +443,8 @@ export class CronService {
 			patch.concurrencyPolicy !== undefined ||
 			patch.catchUpPolicy !== undefined ||
 			patch.variables !== undefined ||
-			patch.isolated !== undefined;
+			patch.isolated !== undefined ||
+			patch.env !== undefined;
 		const updated = await store.updateJob(id, (job) => {
 			if (patch.name !== undefined) {
 				const name = patch.name.trim();
@@ -453,6 +481,7 @@ export class CronService {
 			if (patch.catchUpPolicy !== undefined) job.catchUpPolicy = patch.catchUpPolicy;
 			if (patch.variables !== undefined) job.variables = normalizeCronVariables(patch.variables);
 			if (patch.isolated !== undefined) job.isolated = patch.isolated;
+			if (patch.env !== undefined) job.env = patch.env;
 			if (changed) job.revision = (job.revision ?? 1) + 1;
 		});
 		if (!updated) throw new Error("Cron job not found");
@@ -479,6 +508,8 @@ export class CronService {
 			job.catchUpPolicy = revision.config.catchUpPolicy;
 			job.variables = normalizeCronVariables(revision.config.variables);
 			job.isolated = revision.config.isolated ?? true;
+			if (revision.config.env) job.env = revision.config.env;
+			else delete job.env;
 			job.revision = (job.revision ?? 1) + 1;
 			job.nextRunAt = undefined;
 			if (job.enabled) {
@@ -731,6 +762,7 @@ export class CronService {
 					model: { provider: durableModel.provider, id: durableModel.modelId },
 					cwd: fresh.cwd ?? this.runtime.cwd,
 					prompt,
+					...(fresh.env ? { env: fresh.env } : {}),
 				});
 				status = result.status === "done" ? "ok" : "error";
 				summary = (result.text ?? "").trim().slice(0, MAX_RUN_SUMMARY_CHARS) || undefined;
@@ -1066,12 +1098,14 @@ export class CronService {
 		const modelId = rest.join("/");
 		if (!provider || !modelId) return false;
 		try {
+			const job = (await store.listJobs()).find((candidate) => candidate.id === run.jobId);
 			const result = await resumeDurableRun({
 				storageDir: durableRunDir(this.runtime.services.agentDir),
 				runId: durableRunId(run.jobId, run.id),
 				registry: this.runtime.session.modelRegistry,
 				model: { provider, id: modelId },
-				cwd: this.runtime.cwd,
+				cwd: job?.cwd ?? this.runtime.cwd,
+				...(job?.env ? { env: job.env } : {}),
 			});
 			if (result === undefined) return false;
 			await store.updateRun(run.jobId, run.id, (r) => {

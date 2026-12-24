@@ -6,7 +6,6 @@
 
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { ModalBackdrop, ModalPanel } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import { Face } from "./Face";
 import { officeCoworkerDetails, type OfficeCoworker, type OfficeCoworkerDetails } from "../../lib/rpc";
@@ -58,25 +57,27 @@ export function CoworkerDetails({
 	};
 
 	return (
-		<ModalBackdrop onClick={onClose}>
-			<ModalPanel className="w-full max-w-lg" onClick={(event) => event.stopPropagation()}>
-				<div className="flex items-center justify-between border-b border-pi-border px-4 py-3">
-					<div className="flex min-w-0 items-center gap-2.5">
+		<div className="flex h-full min-h-0 flex-col">
+				<header className="flex shrink-0 items-start justify-between gap-3 border-b border-pi-border px-4 pb-3 pt-4">
+					<div className="flex min-w-0 items-start gap-2.5">
 						<Face handle={coworker.handle} name={coworker.name} face={coworker.face} size={32} />
 						<div className="min-w-0">
-							<div className="truncate text-sm font-semibold text-pi-text">{coworker.name}</div>
-							<div className="truncate text-2xs text-pi-text-muted">
+							<div className="pi-eyebrow text-pi-text-faint">Coworker</div>
+							<h2 className="mt-1 truncate font-serif text-[22px] leading-tight tracking-tight text-pi-text">
+								{coworker.name}
+							</h2>
+							<div className="mt-1 truncate font-mono text-3xs text-pi-text-muted">
 								@{coworker.handle}
 								{coworker.title ? ` · ${coworker.title}` : ""}
 							</div>
 						</div>
 					</div>
 					<Button variant="ghost" size="xs" onClick={onClose}>
-						Close
+						Back
 					</Button>
-				</div>
+				</header>
 
-				<div className="max-h-[70vh] space-y-4 overflow-y-auto px-4 py-3">
+				<div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
 					{error && <div className="rounded-md bg-pi-surface-raised p-2 text-2xs text-pi-error">{error}</div>}
 					{!details && !error && (
 						<div className="flex items-center gap-2 text-2xs text-pi-text-muted">
@@ -141,7 +142,6 @@ export function CoworkerDetails({
 						</>
 					)}
 				</div>
-			</ModalPanel>
-		</ModalBackdrop>
+		</div>
 	);
 }

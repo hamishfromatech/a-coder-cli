@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { GitFileChange } from "../lib/rpc";
 
 /** One open editor tab. `lastSaved` is the on-disk content when the tab was
  * last saved ("" when unread); dirty = model value !== lastSaved. */
@@ -51,6 +52,8 @@ export interface IdeState {
 	inlineCompletionsBlockedByEngine: boolean;
 	/** Consumed by the editor group; the editor clears it after revealing. */
 	pendingReveal: IdeRevealRequest | null;
+	/** Open source-control diff, rendered in the editor column (not a modal). */
+	gitDiff: { change: GitFileChange; staged: boolean } | null;
 
 	openFile: (path: string, content: string) => void;
 	closeTab: (path: string) => void;
@@ -71,6 +74,7 @@ export interface IdeState {
 	/** Drag reorder in the editor tab strip. */
 	moveTab: (path: string, beforePath: string) => void;
 	setPendingReveal: (request: IdeRevealRequest | null) => void;
+	setGitDiff: (diff: { change: GitFileChange; staged: boolean } | null) => void;
 }
 
 export const useIdeStore = create<IdeState>()(
@@ -96,6 +100,7 @@ export const useIdeStore = create<IdeState>()(
 			editorInlineCompletions: true,
 			inlineCompletionsBlockedByEngine: false,
 			pendingReveal: null,
+			gitDiff: null,
 
 			openFile: (path, content) => {
 				const openTabs = get().openTabs;
@@ -147,6 +152,7 @@ export const useIdeStore = create<IdeState>()(
 					return { openTabs };
 				}),
 			setPendingReveal: (pendingReveal) => set({ pendingReveal }),
+			setGitDiff: (gitDiff) => set({ gitDiff }),
 		}),
 		{
 			name: "a-coder-desktop-ide",

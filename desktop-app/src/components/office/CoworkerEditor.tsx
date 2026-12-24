@@ -4,7 +4,6 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { ModalBackdrop, ModalPanel } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { useOfficeStore } from "../../stores/office-store";
@@ -136,18 +135,22 @@ export function CoworkerEditor({ editing, onClose }: Props) {
 	};
 
 	return (
-		<ModalBackdrop onClick={onClose}>
-			<ModalPanel className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
-				<div className="flex items-center justify-between border-b border-pi-border px-4 py-3">
-					<span className="text-sm font-semibold text-pi-text">
-						{editing ? "Edit coworker" : "Hire a coworker"}
-					</span>
+		<div className="flex h-full min-h-0 flex-col">
+				<header className="flex shrink-0 items-start justify-between gap-3 border-b border-pi-border px-4 pb-3 pt-4">
+					<div className="min-w-0">
+						<div className="pi-eyebrow text-pi-text-faint">
+							{editing ? "Edit coworker" : "New coworker"}
+						</div>
+						<h2 className="mt-1 font-serif text-[22px] leading-tight tracking-tight text-pi-text">
+							{editing ? "Edit coworker" : "Hire a coworker"}
+						</h2>
+					</div>
 					<Button variant="ghost" size="xs" onClick={onClose}>
-						Cancel
+						Back
 					</Button>
-				</div>
+				</header>
 
-				<div className="max-h-[70vh] space-y-3 overflow-y-auto px-4 py-3">
+				<div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
 					{!editing && (
 						<div>
 							<div className="mb-1 text-2xs font-semibold uppercase tracking-wide text-pi-text-muted">
@@ -328,7 +331,7 @@ export function CoworkerEditor({ editing, onClose }: Props) {
 					{error && <div className="text-2xs text-pi-error">{error}</div>}
 				</div>
 
-				<div className="flex justify-between gap-2 border-t border-pi-border px-4 py-3">
+				<div className="flex shrink-0 justify-between gap-2 border-t border-pi-border px-4 py-3">
 					{editing ? (
 						confirmDelete ? (
 							<Button
@@ -360,7 +363,6 @@ export function CoworkerEditor({ editing, onClose }: Props) {
 						{editing ? "Save" : "Hire"}
 					</Button>
 				</div>
-			</ModalPanel>
-		</ModalBackdrop>
+		</div>
 	);
 }

@@ -96,7 +96,7 @@ describe("conditional skills (paths frontmatter) session activation", () => {
 
 		const { Agent } = await import("@earendil-works/pi-agent-core");
 		const { getModel } = await import("@earendil-works/pi-ai/compat");
-		const model = getModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getModel("anthropic", "claude-sonnet-4-6")!;
 		const { AuthStorage } = await import("../src/core/auth-storage.ts");
 		const { ModelRegistry } = await import("../src/core/model-registry.ts");
 		const authStorage = AuthStorage.create(join(tempDir, "auth.json"));

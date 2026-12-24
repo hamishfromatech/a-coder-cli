@@ -24,12 +24,14 @@ describe("reasoningLabel", () => {
 	it("reports the measured duration once complete, in seconds then minutes", () => {
 		expect(reasoningLabel(complete(0, 12_000), false)).toBe("Thought for 12s");
 		expect(reasoningLabel(complete(5_000, 65_000), false)).toBe("Thought for 1m");
+		expect(reasoningLabel(complete(0, 68_400), false)).toBe("Thought for 1m 8s");
 		expect(reasoningLabel(complete(5_000, 68_000), false)).toBe("Thought for 1m 3s");
 	});
 
 	it("says Thought briefly below half a second, then reports whole seconds", () => {
 		expect(reasoningLabel(complete(1_000, 1_000), false)).toBe("Thought briefly");
 		expect(reasoningLabel(complete(1_000, 1_400), false)).toBe("Thought briefly");
+		expect(reasoningLabel(complete(1_000, 1_499), false)).toBe("Thought briefly");
 		expect(reasoningLabel(complete(1_000, 1_500), false)).toBe("Thought for 1s");
 		expect(reasoningLabel(complete(1_000, 1_999), false)).toBe("Thought for 1s");
 		expect(reasoningLabel(complete(1_000, 2_000), false)).toBe("Thought for 1s");

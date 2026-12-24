@@ -58,9 +58,26 @@ export function CronPanel() {
 
 	const visible = jobs.filter((job) => job.cwd === cwd);
 
+	if (editor.open) {
+		return <CronEditor job={editor.job} onClose={() => setEditor({ open: false })} />;
+	}
+
+	if (detail) {
+		return (
+			<CronDetail
+				job={detail}
+				onClose={() => setDetail(null)}
+				onEdit={(job) => {
+					setDetail(null);
+					setEditor({ open: true, job });
+				}}
+			/>
+		);
+	}
+
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div className="flex h-9 items-center justify-between border-b border-pi-border px-3">
+			<div className="flex h-9 shrink-0 items-center justify-between border-b border-pi-border px-3">
 				<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">Scheduled</span>
 				<div className="flex items-center gap-0.5">
 					<Button
@@ -118,18 +135,6 @@ export function CronPanel() {
 						/>
 					))}
 				</div>
-			)}
-
-			{editor.open && <CronEditor job={editor.job} onClose={() => setEditor({ open: false })} />}
-			{detail && (
-				<CronDetail
-					job={detail}
-					onClose={() => setDetail(null)}
-					onEdit={(job) => {
-						setDetail(null);
-						setEditor({ open: true, job });
-					}}
-				/>
 			)}
 		</div>
 	);
@@ -254,7 +259,11 @@ function CronRow({ job, onOpen, onEdit }: { job: CronJob; onOpen: () => void; on
 				</div>
 			</div>
 			{expanded && <RunHistory runs={runs} loading={runsLoading} />}
-			{runDialog && <CronRunDialog job={job} onClose={() => setRunDialog(false)} />}
+			{runDialog && (
+				<div className="px-2 pb-2">
+					<CronRunDialog job={job} onClose={() => setRunDialog(false)} />
+				</div>
+			)}
 		</div>
 	);
 }
