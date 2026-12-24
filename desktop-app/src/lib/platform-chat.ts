@@ -163,17 +163,28 @@ type LooseSessionEvent = {
 	readonly toolCallId?: unknown;
 	readonly toolName?: unknown;
 	readonly isError?: unknown;
+	readonly queued?: unknown;
 };
 
-/** Applies one AgentSession event to the desktop stores. Returns true when it committed the final assistant message. */
-function applyPlatformEvent(raw: string): boolean {
+type AppliedPlatformEvent = {
+	readonly assistantEnd: boolean;
+	readonly queuedTurnEnd: boolean;
+};
+
+const NOT_APPLIED: AppliedPlatformEvent = { assistantEnd: false, queuedTurnEnd: false };
+
+/**
+ * Applies one AgentSession event to the desktop stores. `assistantEnd` reports a committed final assistant
+ * message; `queuedTurnEnd` reports the session worker's end marker for a delivered follow-up turn.
+ */
+function applyPlatformEvent(raw: string): AppliedPlatformEvent {
 	let event: LooseSessionEvent;
 	try {
 		const parsed: unknown = JSON.parse(raw);
-		if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+		if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return NOT_APPLIED;
 		event = parsed as LooseSessionEvent;
 	} catch {
-		return false;
+		return NOT_APPLIED;
 	}
 	const store = useSessionStore.getState();
 	switch (event.type) {
@@ -193,7 +204,7 @@ function applyPlatformEvent(raw: string): boolean {
 			if (message.role === "assistant") {
 				store.setStreamingMessage(null);
 				store.commitAssistantMessage(message as AssistantMessage);
-				return true;
+				return { assistantEnd: true, queuedTurnEnd: false };
 			}
 			if (message.role === "toolResult") {
 				const result = message as ToolResultMessage;
@@ -227,9 +238,12 @@ function applyPlatformEvent(raw: string): boolean {
 			break;
 		case "agent_end":
 			store.setStreamingMessage(null);
-			break;
+			// The synthesized end of a queued follow-up arrives outside any turn's drain loop, so the
+			// matching agent_start must not leave the composer stuck in the streaming state.
+			if (event.queued === true) store.setIsStreaming(false);
+			return { assistantEnd: false, queuedTurnEnd: event.queued === true };
 	}
-	return false;
+	return NOT_APPLIED;
 }
 
 /** Turns pending session-worker approvals into the desktop's inline permission UI requests. */
@@ -306,6 +320,10 @@ function clearShownApprovals(shown: Map<string, string>): void {
 }
 
 const eventCursors = new Map<string, number>();
+/** Delivered follow-up turns per session still awaiting their end marker. */
+const queuedTurns = new Map<string, number>();
+/** Cap on how long a turn's drain loop waits for an armed follow-up turn to finish. */
+const QUEUED_TURN_GRACE_MS = 10 * 60_000;
 let turnQueue: Promise<void> = Promise.resolve();
 
 function enqueueTurn(work: () => Promise<void>): Promise<void> {
@@ -329,7 +347,7 @@ async function syncEventCursor(sessionId: string): Promise<number> {
 	}
 }
 
-type DrainState = { cursor: number; sawAssistantEnd: boolean };
+type DrainState = { cursor: number; sawAssistantEnd: boolean; queuedTurnEnd?: boolean };
 
 async function drainEvents(sessionId: string, state: DrainState): Promise<void> {
 	let rows;
@@ -341,7 +359,9 @@ async function drainEvents(sessionId: string, state: DrainState): Promise<void> 
 	for (const row of rows) {
 		if (row.seq <= state.cursor) continue;
 		state.cursor = row.seq;
-		if (applyPlatformEvent(row.event)) state.sawAssistantEnd = true;
+		const applied = applyPlatformEvent(row.event);
+		if (applied.assistantEnd) state.sawAssistantEnd = true;
+		if (applied.queuedTurnEnd) state.queuedTurnEnd = true;
 	}
 	eventCursors.set(sessionId, Math.max(eventCursors.get(sessionId) ?? 0, state.cursor));
 }
@@ -354,6 +374,9 @@ export async function platformChatPrompt(text: string, images?: readonly unknown
 	return enqueueTurn(async () => {
 		const store = useSessionStore.getState();
 		const sessionId = platformSessionId();
+		// A stale armed counter (e.g. from a worker that died before emitting an end marker) must not stall
+		// the next turn.
+		queuedTurns.set(sessionId, 0);
 		const previousMessages = store.messages;
 		const userMessage: UserMessage = { role: "user", content: text, timestamp: Date.now() };
 		store.appendMessage(userMessage);
@@ -371,12 +394,22 @@ export async function platformChatPrompt(text: string, images?: readonly unknown
 			while (polling) {
 				await drainEvents(sessionId, state);
 				await drainApprovals(sessionId, shownApprovals);
+				if (state.queuedTurnEnd === true && (queuedTurns.get(sessionId) ?? 0) > 0) {
+					queuedTurns.set(sessionId, (queuedTurns.get(sessionId) ?? 0) - 1);
+					state.queuedTurnEnd = false;
+				}
 				if (!polling) break;
 				await new Promise((resolve) => setTimeout(resolve, 90));
 			}
 		})();
 		try {
 			const result = await platformTurn(sessionId, text);
+			// A delivered follow-up may still be queued behind this turn: its synthesized bridge record
+			// arrives after the turn resolves, so keep draining until its end marker (or the grace cap).
+			const grace = Date.now() + QUEUED_TURN_GRACE_MS;
+			while ((queuedTurns.get(sessionId) ?? 0) > 0 && Date.now() < grace) {
+				await new Promise((resolve) => setTimeout(resolve, 90));
+			}
 			polling = false;
 			await pollTask;
 			await drainEvents(sessionId, state);
@@ -502,17 +535,40 @@ export async function useCurrentEngineSession(): Promise<boolean> {
 
 /**
  * Deliver a prompt into the active platform session without starting a new turn (steer / follow-up).
- * Failures are toasted here, like turn failures, so callers only need to handle control flow.
+ * A delivered message is echoed into the chat locally (the worker records it in the bridge), and a
+ * follow-up arms the running turn's drain loop to wait for the queued turn's end marker so its reply
+ * and approvals stream in without a rehydration. Failures are toasted here, like turn failures, so
+ * callers only need to handle control flow.
  */
 export async function platformChatDeliver(
 	prompt: string,
 	mode: PlatformDeliveryMode = "steer",
+	images?: readonly unknown[],
 ): Promise<PlatformDeliverResult> {
+	if (images !== undefined && images.length > 0) {
+		throw new Error("Attachments are not supported by the platform session worker yet.");
+	}
+	let result: PlatformDeliverResult;
 	try {
-		return await platformDeliver(platformSessionId(), prompt, mode);
+		result = await platformDeliver(platformSessionId(), prompt, mode);
 	} catch (error) {
 		throw surfaced(mode === "followUp" ? "Failed to queue message" : "Failed to steer the turn", error);
 	}
+	if (!result.delivered) {
+		// Non-durable runtime: the worker cannot inject or queue mid-session, so fall back to a
+		// regular serial turn (the previous behaviour).
+		await platformChatPrompt(prompt);
+		return { delivered: true };
+	}
+	const sessionId = platformSessionId();
+	const store = useSessionStore.getState();
+	if (!store.sessionName) store.setSessionName(prompt.trim().slice(0, 60) || "Platform session");
+	const userMessage: UserMessage = { role: "user", content: prompt, timestamp: Date.now() };
+	store.appendMessage(userMessage);
+	if (mode === "followUp") {
+		queuedTurns.set(sessionId, (queuedTurns.get(sessionId) ?? 0) + 1);
+	}
+	return result;
 }
 
 /** Abort the platform session worker's in-flight turn (best effort). */

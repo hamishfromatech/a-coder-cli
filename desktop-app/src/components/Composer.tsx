@@ -34,7 +34,12 @@ import { useVoiceCallStore, voiceCall } from "../lib/voice-call";
 import * as rpc from "../lib/rpc";
 import { triggerHaptic } from "../lib/haptics";
 import { abortRun } from "../lib/session-abort";
-import { platformChatEnabled, platformChatPrompt, PlatformChatError } from "../lib/platform-chat";
+import {
+	platformChatEnabled,
+	platformChatDeliver,
+	platformChatPrompt,
+	PlatformChatError,
+} from "../lib/platform-chat";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -811,8 +816,13 @@ export function Composer() {
 			const payload = await buildAttachmentPrompt(outgoing, pending);
 			const message = payload.text || "Please review the attached file(s).";
 			const images = payload.images.length > 0 ? payload.images : undefined;
-			if (platformChatEnabled()) await platformChatPrompt(message, images);
-			else if (kind === "steer") await rpc.steer(message, images);
+			if (platformChatEnabled()) {
+				// Platform sessions inject or queue mid-session through the deliver API; a plain prompt while
+				// streaming keeps the serial-turn behaviour.
+				if (kind === "steer") await platformChatDeliver(message, "steer", images);
+				else if (kind === "followUp") await platformChatDeliver(message, "followUp", images);
+				else await platformChatPrompt(message, images);
+			} else if (kind === "steer") await rpc.steer(message, images);
 			else if (kind === "followUp") await rpc.followUp(message, images);
 			else await rpc.prompt(message, images);
 			for (const attachment of pending) {

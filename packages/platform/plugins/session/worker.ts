@@ -119,6 +119,7 @@ type DurableRuntime = {
 	session: DurableSession | undefined;
 	creatingSession: Promise<DurableSession> | undefined;
 	currentSubmission: DurableSubmission | undefined;
+	queuedSubmission: DurableSubmission | undefined;
 };
 
 type SessionRuntime = AgentRuntime | DurableRuntime;
@@ -327,6 +328,54 @@ async function appendLegacyMessage(
 	runtime.lastEntryId = entry.id;
 }
 
+/**
+ * Emits the bridge record for a queued follow-up turn once the durable session has settled it. The events and
+ * JSONL rows are written after the fact so the running turn's own records keep their user -> assistant order;
+ * a terminal agent_start/agent_end pair (flagged `queued`) is always pushed, even when the submission did not
+ * complete, so event consumers can tell the queued turn ended.
+ */
+async function emitQueuedTurn(active: DurableRuntime, prompt: string, submission: DurableSubmission): Promise<void> {
+	try {
+		let result: { readonly status: string; readonly text?: string };
+		try {
+			result = await submission.wait();
+		} catch {
+			result = { status: "aborted" };
+		}
+		const now = Date.now();
+		const userMessage = { role: "user", content: prompt, timestamp: now };
+		const seed = assistantEventMessage("", active.model.provider, active.model.id, now);
+		pushEvent(active.eventLog, { type: "agent_start" });
+		pushEvent(active.eventLog, { type: "message_start", message: userMessage });
+		if (result.status !== "done") {
+			pushEvent(active.eventLog, {
+				type: "agent_end",
+				messages: [userMessage],
+				willRetry: false,
+				queued: true,
+			});
+			return;
+		}
+		const reply = result.text ?? "";
+		const assistantMessage = assistantEventMessage(reply, active.model.provider, active.model.id);
+		pushEvent(active.eventLog, { type: "message_start", message: seed });
+		pushEvent(active.eventLog, { type: "message_update", message: assistantMessage });
+		pushEvent(active.eventLog, { type: "message_end", message: assistantMessage });
+		pushEvent(active.eventLog, {
+			type: "agent_end",
+			messages: [userMessage, assistantMessage],
+			willRetry: false,
+			queued: true,
+		});
+		await appendLegacyMessage(active, "user", prompt);
+		await appendLegacyMessage(active, "assistant", reply);
+		active.transcript.push({ role: "user", text: prompt });
+		active.transcript.push({ role: "assistant", text: reply });
+	} finally {
+		if (active.queuedSubmission === submission) active.queuedSubmission = undefined;
+	}
+}
+
 async function resolveDurableModel(
 	services: AgentSessionServices,
 	requested: { readonly provider: string; readonly id: string } | undefined,
@@ -415,6 +464,7 @@ async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
 		session: undefined,
 		creatingSession: undefined,
 		currentSubmission: undefined,
+		queuedSubmission: undefined,
 	};
 }
 
@@ -718,6 +768,19 @@ export default defineFacet((host) => {
 				}
 				const session = await ensureSession(active);
 				const submission = await session.submit(prompt, { whenBusy: mode });
+				if (mode === "followUp") {
+					// The queued turn runs after the current one; its bridge record is emitted when it settles.
+					active.queuedSubmission = submission;
+					void emitQueuedTurn(active, prompt, submission).catch(() => {});
+				} else {
+					// A steered message joins the running turn, so it precedes that turn's assistant reply in the
+					// bridge log and is recorded immediately.
+					const now = Date.now();
+					const userMessage = { role: "user", content: prompt, timestamp: now };
+					pushEvent(active.eventLog, { type: "message_start", message: userMessage });
+					await appendLegacyMessage(active, "user", prompt);
+					active.transcript.push({ role: "user", text: prompt });
+				}
 				return { delivered: true, id: submission.id };
 			},
 
@@ -841,6 +904,11 @@ export default defineFacet((host) => {
 					try {
 						const session = await ensureSession(existing);
 						await session.abort();
+						// A queued follow-up never starts after the abort: settle it so its bridge record
+						// terminates instead of leaving event consumers waiting for its end marker.
+						const queued = existing.queuedSubmission;
+						existing.queuedSubmission = undefined;
+						if (queued !== undefined) await queued.abort().catch(() => {});
 						return { aborted: true };
 					} catch {
 						return { aborted: false };

@@ -259,6 +259,51 @@ describe("durable session worker mode", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 180_000);
+	it("records a queued follow-up turn and its reply in the session bridge", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-durable-queued-test-"));
+		const cwd = join(base, "workspace");
+		const agentDir = join(base, "agent");
+		await mkdir(cwd, { recursive: true });
+		await mkdir(agentDir, { recursive: true });
+		const options = {
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false as const,
+			session: { cwd, agentDir, faux: true, durable: true },
+		};
+		const platform = await startPlatform(options);
+		platforms.push(platform);
+
+		const delivered = await platformFetch(platform, "/api/sessions/queued1/deliver", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "queued hello", mode: "followUp" }),
+		});
+		expect(delivered.status).toBe(200);
+
+		// The bridge record for a queued turn is emitted once it settles: a terminal agent_end flagged
+		// `queued`, and JSONL rows in user -> assistant order.
+		await vi.waitFor(
+			async () => {
+				const events = await platformFetch(platform, "/api/sessions/queued1/events?after=0");
+				const rows = (await events.json()) as { readonly seq: number; readonly event: string }[];
+				const ends = rows
+					.map((row) => JSON.parse(row.event) as { readonly type?: string; readonly queued?: boolean })
+					.filter((parsed) => parsed.type === "agent_end");
+				expect(ends.length).toBeGreaterThan(0);
+				expect(ends[ends.length - 1]?.queued).toBe(true);
+				const text = await readFile(join(options.dataDir, "sessions", "queued1.jsonl"), "utf8").catch(() => "");
+				expect(text.indexOf("queued hello")).toBeGreaterThan(-1);
+				expect(text.indexOf("Echo: queued hello")).toBeGreaterThan(-1);
+				expect(text.indexOf("queued hello")).toBeLessThan(text.indexOf("Echo: queued hello"));
+			},
+			{ timeout: 60_000 },
+		);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 180_000);
 	it("runs durable turns when MCP server options are configured", async () => {
 		// The worker's start-data parser is not exported, so its handling of `mcpServers` is asserted through the real
 		// worker: an empty list installs nothing, and a malformed entry is dropped instead of failing the session.

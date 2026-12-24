@@ -150,6 +150,78 @@ describe("platform chat adapter", () => {
 		});
 	});
 
+	it("echoes a delivered message locally and names an unnamed session", async () => {
+		platformDeliverMock.mockResolvedValue({ delivered: true, id: "d-echo" });
+		await expect(platformChatDeliver("keep going", "steer")).resolves.toEqual({
+			delivered: true,
+			id: "d-echo",
+		});
+		expect(platformDeliverMock).toHaveBeenCalledWith("s1", "keep going", "steer");
+		const state = useSessionStore.getState();
+		expect(state.messages).toHaveLength(1);
+		expect(state.messages[0]).toMatchObject({ role: "user", content: "keep going" });
+		expect(state.sessionName).toBe("keep going");
+		expect(useToastStore.getState().toasts).toHaveLength(0);
+	});
+
+	it("falls back to a serial turn when the worker cannot deliver mid-session", async () => {
+		platformDeliverMock.mockResolvedValue({ delivered: false });
+		platformTurnMock.mockResolvedValue({ reply: "Echo: later", messages: 2, sessionFile: "/tmp/s1.jsonl" });
+		await expect(platformChatDeliver("later", "followUp")).resolves.toEqual({ delivered: true });
+		expect(platformTurnMock).toHaveBeenCalledWith("s1", "later");
+		const state = useSessionStore.getState();
+		expect(state.messages).toHaveLength(2);
+		expect(state.messages[0]).toMatchObject({ role: "user", content: "later" });
+		expect(state.messages[1]).toMatchObject({
+			role: "assistant",
+			content: [{ type: "text", text: "Echo: later" }],
+		});
+	});
+
+	it("rejects attachments on deliver before calling the worker", async () => {
+		await expect(platformChatDeliver("see this", "steer", [{ type: "image" }])).rejects.toThrow(/Attachments/);
+		expect(platformDeliverMock).not.toHaveBeenCalled();
+	});
+
+	it("keeps draining after the turn resolves until a delivered follow-up's end marker", async () => {
+		useSessionStore.setState({ sessionId: "queued1" });
+		let resolveTurn!: (value: { reply: string; messages: number; sessionFile: string }) => void;
+		platformTurnMock.mockReturnValue(
+			new Promise((resolve) => {
+				resolveTurn = resolve;
+			}),
+		);
+		let turnDone = false;
+		let markerServed = false;
+		platformEventsMock.mockImplementation(async () => {
+			if (!turnDone) return [];
+			markerServed = true;
+			return [{ seq: 7, event: JSON.stringify({ type: "agent_end", queued: true }) }];
+		});
+		const turn = platformChatPrompt("hello");
+		// Let the poll loop start, then deliver a follow-up while the turn is still running.
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		platformDeliverMock.mockResolvedValue({ delivered: true, id: "q1" });
+		await platformChatDeliver("later", "followUp");
+		expect(useSessionStore.getState().messages).toHaveLength(2);
+		resolveTurn({ reply: "turn done", messages: 2, sessionFile: "/tmp/queued1.jsonl" });
+		turnDone = true;
+		const resolvedAt = Date.now();
+		await turn;
+		// The drain loop must outlive the turn: the marker is only served once the turn resolved, and
+		// the grace wait only ends after the marker disarmed the follow-up counter (>= one poll cycle).
+		expect(markerServed).toBe(true);
+		expect(Date.now() - resolvedAt).toBeGreaterThanOrEqual(80);
+		const state = useSessionStore.getState();
+		expect(state.messages).toHaveLength(3);
+		expect(state.messages[1]).toMatchObject({ role: "user", content: "later" });
+		expect(state.messages[2]).toMatchObject({
+			role: "assistant",
+			content: [{ type: "text", text: "turn done" }],
+		});
+		expect(state.isStreaming).toBe(false);
+	});
+
 	it("rejects attachments before calling the worker", async () => {
 		await expect(platformChatPrompt("see this", [{ type: "image" }])).rejects.toThrow(/Attachments/);
 		expect(platformTurnMock).not.toHaveBeenCalled();
