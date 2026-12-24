@@ -43,6 +43,7 @@ import { type DurableMcpToolSourceFactory, installDurableMcpTools } from "./mcp-
 import { createRegistryModels } from "./models.ts";
 import { installDurableSubagent } from "./subagent.ts";
 import { installDurableTasks } from "./tasks.ts";
+import { installDurableTeams } from "./teams.ts";
 import { type DurableWorkflowOptions, installDurableWorkflow } from "./workflow.ts";
 
 export { createDurableApprovalGate, DurableApprovalSignal };
@@ -90,6 +91,13 @@ export {
 	type DurableTasksInstallation,
 	installDurableTasks,
 } from "./tasks.ts";
+export {
+	DURABLE_TEAM_TOOLS,
+	DURABLE_TEAMS_EXTENSION,
+	type DurableTeamMember,
+	type DurableTeamsInstallation,
+	installDurableTeams,
+} from "./teams.ts";
 export {
 	DURABLE_WORKFLOW_EXTENSION,
 	DURABLE_WORKFLOW_TOOL,
@@ -154,6 +162,12 @@ export interface DurableRunOptions {
 	 * Defaults to on; `false` leaves the tools out.
 	 */
 	tasks?: boolean;
+	/**
+	 * Install the durable `team_create`/`send_message`/`team_delete` tools beside the coding tools, keeping the active
+	 * team as a session document whose teammates are long-lived child conversations that report answers back.
+	 * Defaults to on; `false` leaves the tools out.
+	 */
+	teams?: boolean;
 }
 
 export type DurableRunStatus = "done" | "unanswered";
@@ -204,6 +218,7 @@ async function openHarness(
 	installDurableSubagent(registry, options.subagent !== false);
 	installDurableWorkflow(registry, options.workflows ?? true);
 	installDurableTasks(registry, options.tasks !== false);
+	installDurableTeams(registry, options.teams !== false);
 	// Code mode and MCP tools go in beside the coding tools, before the harness opens: code mode lists the callable
 	// tools in its prompt section, and an interrupted MCP call is reported rather than replayed on recovery.
 	const codemode = installDurableCodemode(registry, options.codemode);

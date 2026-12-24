@@ -28,6 +28,7 @@ import { type DurableMcpReport, type DurableMcpToolSourceFactory, installDurable
 import { createRegistryModels } from "./models.ts";
 import { installDurableSubagent } from "./subagent.ts";
 import { installDurableTasks } from "./tasks.ts";
+import { installDurableTeams } from "./teams.ts";
 import { type DurableWorkflowOptions, installDurableWorkflow } from "./workflow.ts";
 
 const context: Context = BACKGROUND_CONTEXT;
@@ -83,6 +84,12 @@ export interface DurableSessionOptions {
 	 * Defaults to on; `false` leaves the tools out.
 	 */
 	readonly tasks?: boolean;
+	/**
+	 * Install the durable `team_create`/`send_message`/`team_delete` tools beside the coding tools, keeping the active
+	 * team as a session document whose teammates are long-lived child conversations that report answers back.
+	 * Defaults to on; `false` leaves the tools out.
+	 */
+	readonly teams?: boolean;
 	/** Harness-wide run policy (compaction, steering/follow-up modes, retry, etc.). */
 	readonly settings?: HarnessSettings;
 }
@@ -178,6 +185,7 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 	installDurableSubagent(registry, options.subagent !== false);
 	installDurableWorkflow(registry, options.workflows ?? true);
 	installDurableTasks(registry, options.tasks !== false);
+	installDurableTeams(registry, options.teams !== false);
 	// Code mode lists the conversation's callable tools, so it is installed beside them, before the harness opens.
 	const codemode = installDurableCodemode(registry, options.codemode);
 	const mcp = await installDurableMcpTools(registry, options.mcpServers ?? [], {
