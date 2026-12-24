@@ -261,6 +261,27 @@ async function importSessionsTree(
 	return { imported, skipped, errors };
 }
 
+/** Normalize a settings `mcpServers` value (CLI array or IDE named map) into a list of server records. */
+function normalizeMcpServersForImport(value: unknown): Record<string, unknown>[] {
+	const servers: Record<string, unknown>[] = [];
+	if (Array.isArray(value)) {
+		for (const entry of value) {
+			if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
+				servers.push(entry as Record<string, unknown>);
+			}
+		}
+		return servers;
+	}
+	if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+		for (const [name, entry] of Object.entries(value as Record<string, unknown>)) {
+			if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
+				servers.push({ name, ...(entry as Record<string, unknown>) });
+			}
+		}
+	}
+	return servers;
+}
+
 async function readJsonArray(path: string): Promise<unknown[]> {
 	try {
 		const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
@@ -378,11 +399,23 @@ export default defineFacet((_host, self) => {
 				const existingWorkspaces = await things.listWorkspaces({}, ctx);
 				const byCwd: WorkspaceByCwd = new Map();
 				let officeWorkspace: string | undefined;
+				let configWorkspace: string | undefined;
 				for (const row of existingWorkspaces) {
 					if (row.kind !== "acoder.coding.project") continue;
 					if (row.cwd) byCwd.set(row.cwd, { id: row.id, name: row.name });
 					else if (row.name === "Office") officeWorkspace = row.id;
+					else if (row.name === "Config") configWorkspace = row.id;
 				}
+				const ensureConfig = async (): Promise<string> => {
+					if (configWorkspace !== undefined) return configWorkspace;
+					configWorkspace = await things.createWorkspace({
+						kind: "acoder.coding.project",
+						name: "Config",
+						private: false,
+						cwd: "",
+					}, ctx);
+					return configWorkspace;
+				};
 				const ensure = async (cwd: string): Promise<string> => {
 					if (cwd) return await ensureProjectWorkspace(cwd, things, ctx, byCwd);
 					if (officeWorkspace !== undefined) return officeWorkspace;
@@ -399,12 +432,12 @@ export default defineFacet((_host, self) => {
 				}
 
 				// Existing things per workspace for dedupe by record id.
-				const existingThings = new Map<string, { kind: string; data: string }[]>();
-				const thingsIn = async (workspaceId: string): Promise<{ kind: string; data: string }[]> => {
+				const existingThings = new Map<string, { kind: string; data: string; name: string }[]>();
+				const thingsIn = async (workspaceId: string): Promise<{ kind: string; data: string; name: string }[]> => {
 					let rows = existingThings.get(workspaceId);
 					if (rows === undefined) {
 						const listed = await things.listThings(workspaceId, ctx);
-						rows = listed.map((row) => ({ kind: row.kind, data: row.data }));
+						rows = listed.map((row) => ({ kind: row.kind, data: row.data, name: row.name }));
 						existingThings.set(workspaceId, rows);
 					}
 					return rows;
@@ -417,24 +450,23 @@ export default defineFacet((_host, self) => {
 				): Promise<boolean> => {
 					const rows = await thingsIn(workspaceId);
 					const recordId = typeof record.id === "string" ? record.id : undefined;
+					const name =
+						typeof record.name === "string" && record.name.trim() !== "" ? record.name : fallbackName;
 					const serialized = JSON.stringify(record);
-					if (
-						recordId !== undefined &&
-						rows.some((row) => {
-							if (row.kind !== kind) return false;
+					const duplicate = rows.some((row) => {
+						if (row.kind !== kind) return false;
+						if (recordId !== undefined) {
 							try {
 								return (JSON.parse(row.data) as { readonly id?: unknown }).id === recordId;
 							} catch {
 								return false;
 							}
-						})
-					) {
-						return false;
-					}
-					const name =
-						typeof record.name === "string" && record.name.trim() !== "" ? record.name : fallbackName;
+						}
+						return row.name === name;
+					});
+					if (duplicate) return false;
 					await things.createThing({ workspace: workspaceId, kind, name, data: serialized }, ctx);
-					rows.push({ kind, data: serialized });
+					rows.push({ kind, data: serialized, name });
 					return true;
 				};
 
@@ -478,6 +510,28 @@ export default defineFacet((_host, self) => {
 					}
 				}
 
+				// 3.5. MCP servers (from the agent settings) become config things.
+				let mcpImported = 0;
+				let mcpSkipped = 0;
+				const settingsSourceForMcp = join(agentDir, "settings.json");
+				const mcpSettingsText = await readFile(settingsSourceForMcp, "utf8").catch(() => undefined);
+				if (mcpSettingsText !== undefined) {
+					try {
+						const parsed = JSON.parse(mcpSettingsText) as { readonly mcpServers?: unknown };
+						const servers = normalizeMcpServersForImport(parsed.mcpServers);
+						if (servers.length > 0) {
+							const workspaceId = await ensureConfig();
+							for (const server of servers) {
+								const imported = await importThing(workspaceId, "acoder.config.mcp-server", server, "MCP server");
+								if (imported) mcpImported += 1;
+								else mcpSkipped += 1;
+							}
+						}
+					} catch {
+						// Ignore a malformed settings file; the rest of the import still runs.
+					}
+				}
+
 				// 4. Settings (copy into the platform data dir if not already imported).
 				let settingsImported = false;
 				const settingsSource = join(agentDir, "settings.json");
@@ -496,6 +550,7 @@ export default defineFacet((_host, self) => {
 						sessions: sessionsReport,
 						cron: { imported: cronImported, skipped: cronSkipped },
 						office: officeImported,
+						mcp: { imported: mcpImported, skipped: mcpSkipped },
 						settings: { imported: settingsImported },
 					},
 				};

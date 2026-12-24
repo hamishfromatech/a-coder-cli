@@ -53,7 +53,16 @@ describe("legacy import", () => {
 				},
 			]),
 		);
-		await writeFile(join(agentDir, "settings.json"), JSON.stringify({ theme: "dark" }));
+		await writeFile(
+			join(agentDir, "settings.json"),
+			JSON.stringify({
+				theme: "dark",
+				mcpServers: [
+					{ name: "docs", url: "https://example.com/mcp" },
+					{ name: "local", command: "local-server" },
+				],
+			}),
+		);
 		await writeFile(join(officeDir, "coworkers.json"), JSON.stringify([{ id: "cw1", name: "Ada", handle: "ada" }]));
 		await writeFile(join(officeDir, "huddles.json"), JSON.stringify([{ id: "h1", name: "Standup" }]));
 		await writeFile(join(officeDir, "errands.json"), JSON.stringify([{ id: "e1", name: "Errand" }]));
@@ -79,14 +88,16 @@ describe("legacy import", () => {
 				readonly errands: number;
 				readonly skipped: number;
 			};
+			readonly mcp: { readonly imported: number; readonly skipped: number };
 			readonly settings: { readonly imported: boolean };
 		};
 		expect(report.sessions.imported).toEqual([expect.objectContaining({ id: "legacy1" })]);
 		expect(report.sessions.imported[0]!.workspaceId).toBeDefined();
 		expect(report.cron).toEqual({ imported: 2, skipped: 0 });
 		expect(report.office).toEqual({ coworkers: 1, huddles: 1, errands: 1, skipped: 0 });
+		expect(report.mcp).toEqual({ imported: 2, skipped: 0 });
 		expect(report.settings).toEqual({ imported: true });
-		expect(JSON.parse(await readFile(join(dataDir, "settings.json"), "utf8"))).toEqual({ theme: "dark" });
+		expect(JSON.parse(await readFile(join(dataDir, "settings.json"), "utf8"))).toMatchObject({ theme: "dark" });
 
 		const workspaces = (await (await platformFetch(platform, "/api/things/workspaces")).json()) as {
 			readonly id: string;
@@ -111,6 +122,13 @@ describe("legacy import", () => {
 			"acoder.office.errand",
 			"acoder.office.huddle",
 		]);
+		const configWorkspace = workspaces.find((row) => row.name === "Config");
+		expect(configWorkspace).toBeDefined();
+		const configThings = (await (
+			await platformFetch(platform, `/api/things/workspaces/${configWorkspace!.id}/things`)
+		).json()) as { readonly kind: string; readonly name: string }[];
+		expect(configThings.map((row) => row.kind)).toEqual(["acoder.config.mcp-server", "acoder.config.mcp-server"]);
+		expect(configThings.map((row) => row.name).sort()).toEqual(["docs", "local"]);
 
 		const sessions = (await (await platformFetch(platform, "/api/sessions")).json()) as {
 			readonly id: string;
@@ -128,6 +146,7 @@ describe("legacy import", () => {
 		expect(secondReport.sessions.skipped).toEqual(["legacy1"]);
 		expect(secondReport.cron).toEqual({ imported: 0, skipped: 2 });
 		expect(secondReport.office.skipped).toBe(3);
+		expect(secondReport.mcp).toEqual({ imported: 0, skipped: 2 });
 		expect(secondReport.settings).toEqual({ imported: false });
 
 		await platform.close();
