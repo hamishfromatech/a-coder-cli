@@ -289,6 +289,22 @@ export default defineFacet((host, self) => {
 				return { found: true, row };
 			},
 
+			updateThing: async ({ id, name, data }, ctx) => {
+				const { thing } = await requireTicks(ctx, id, "edit");
+				if (thing === undefined) throw new Error("not found");
+				const nextName = name !== undefined && name.trim() !== "" ? name.trim() : thing.name;
+				const nextData = data ?? thing.data;
+				await self.tx(async (tx) => tx.put(things, { ...thing, name: nextName, data: nextData }), ctx);
+				return true;
+			},
+
+			deleteThing: async ({ id }, ctx) => {
+				const { thing } = await requireTicks(ctx, id, "edit");
+				if (thing === undefined) throw new Error("not found");
+				await self.tx(async (tx) => tx.delete(things, { id }), ctx);
+				return true;
+			},
+
 			thing: async (id, ctx) => {
 				const caller = callerOf(ctx);
 				const access = await loadAccess(ctx);
@@ -433,6 +449,24 @@ export default defineFacet((host, self) => {
 					ctx,
 				);
 				return { kind: "json", value: { id } };
+			}),
+			"PATCH /api/things/things/:id": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.updateThing(
+					{
+						id: request.params.id ?? "",
+						...(typeof body.name === "string" ? { name: body.name } : {}),
+						...(typeof body.data === "string" ? { data: body.data } : {}),
+					},
+					ctx,
+				);
+				return { kind: "json", value: { updated: true } };
+			}),
+			"DELETE /api/things/things/:id": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.deleteThing({ id: request.params.id ?? "" }, ctx);
+				return { kind: "json", value: { deleted: true } };
 			}),
 			"GET /api/things/things/:id": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});

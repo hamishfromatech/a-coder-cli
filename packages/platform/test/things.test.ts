@@ -284,4 +284,54 @@ describe("things plugin HTTP API", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 120_000);
+
+	it("updates and deletes things", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-crud-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+
+		const createdProject = await platformFetch(platform, "/api/things/workspaces", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ kind: "acoder.coding.project", name: "CRUD Project" }),
+		});
+		const project = (await createdProject.json()) as { readonly id: string };
+
+		const createdThing = await platformFetch(platform, `/api/things/workspaces/${project.id}/things`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				kind: "acoder.coding.review-comment",
+				name: "Original",
+				data: JSON.stringify({ path: "src/a.ts", line: 1 }),
+			}),
+		});
+		const thing = (await createdThing.json()) as { readonly id: string };
+
+		const updated = await platformFetch(platform, `/api/things/things/${thing.id}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ name: "Renamed", data: JSON.stringify({ path: "src/b.ts", line: 2 }) }),
+		});
+		expect(updated.status).toBe(200);
+
+		const fetched = await platformFetch(platform, `/api/things/things/${thing.id}`);
+		const row = (await fetched.json()) as {
+			readonly found: boolean;
+			readonly row?: { readonly name: string; readonly data: string };
+		};
+		expect(row.found).toBe(true);
+		expect(row.row?.name).toBe("Renamed");
+		expect(JSON.parse(row.row!.data)).toEqual({ path: "src/b.ts", line: 2 });
+
+		const deleted = await platformFetch(platform, `/api/things/things/${thing.id}`, { method: "DELETE" });
+		expect(deleted.status).toBe(200);
+		const afterDelete = await platformFetch(platform, `/api/things/things/${thing.id}`);
+		expect(afterDelete.status).toBe(404);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
 });

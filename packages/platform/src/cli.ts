@@ -438,8 +438,27 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		);
 		return;
 	}
+	if (sub === "update-thing") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error("usage: things update-thing <id> [--name <name>] [--data <json>]");
+		const name = stringFlag(parsed, "name");
+		const data = stringFlag(parsed, "data");
+		print(
+			await serverFetch(parsed, "PATCH", `/api/things/things/${encodeURIComponent(id)}`, {
+				...(name === undefined ? {} : { name }),
+				...(data === undefined ? {} : { data }),
+			}),
+		);
+		return;
+	}
+	if (sub === "delete-thing") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error("usage: things delete-thing <id>");
+		print(await serverFetch(parsed, "DELETE", `/api/things/things/${encodeURIComponent(id)}`));
+		return;
+	}
 	throw new Error(
-		`unknown things command: ${sub} (expected kinds, list, get, ticks, create-workspace or create-thing)`,
+		`unknown things command: ${sub} (expected kinds, list, get, ticks, create-workspace, create-thing, update-thing or delete-thing)`,
 	);
 }
 
@@ -671,7 +690,7 @@ Usage:
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
   a-coder-platform session list [--json]
   a-coder-platform session status|transcript|entries|info|compact|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--mode steer|followUp|reject]
-  a-coder-platform things kinds|list|get|ticks|create-workspace|create-thing [--json]
+  a-coder-platform things kinds|list|get|ticks|create-workspace|create-thing|update-thing|delete-thing [--json]
   a-coder-platform reach status [--json]
   a-coder-platform reach on tailscale [--mode serve|funnel]
   a-coder-platform reach on cloudflare [--quick | --token <token> --hostname <host>]
