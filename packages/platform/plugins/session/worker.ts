@@ -828,10 +828,24 @@ export default defineFacet((host) => {
 				const active = await ensure();
 				if (active.kind !== "durable") return { status: "unsupported" };
 				if (active.faux !== undefined) {
-					active.faux.setResponses([() => fauxAssistantMessage("Conversation compacted.")]);
+					if (active.start.fauxHang === true && instructions !== undefined && instructions.startsWith("hang")) {
+						// Mirror the turn hang: the summary request stalls so a cancel can land mid-compaction.
+						active.faux.setResponses([hangingFauxResponse, () => fauxAssistantMessage("compacted after hang")]);
+					} else {
+						active.faux.setResponses([() => fauxAssistantMessage("Conversation compacted.")]);
+					}
 				}
 				const session = await ensureSession(active);
 				return session.compact(instructions);
+			},
+
+			cancelCompaction: async (_args, ctx) => {
+				void ctx;
+				// Never spins up a session just to report "nothing running", and is not behind the turn queue:
+				// a cancel must be deliverable while the turn that triggered compaction is still waiting.
+				const active = runtimes.get(key);
+				if (active === undefined || active.kind !== "durable") return false;
+				return (await active.session?.cancelCompaction()) ?? false;
 			},
 
 			info: async (_args, ctx) => {

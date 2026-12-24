@@ -89,7 +89,7 @@ export type SessionInfo = {
 };
 
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 6,
+	version: 7,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
 	methods: {
@@ -110,6 +110,8 @@ export const SessionConversation = remote("acoder.sessions.conversation", {
 		info: method(obj({}), SessionInfo),
 		/** Manually compact the durable conversation; returns the compaction outcome. */
 		compact: method(obj({ instructions: opt(str()) }), SessionCompactResult),
+		/** Aborts the conversation's running compaction, if any; true when something was cancelled. */
+		cancelCompaction: method(obj({}), bool()),
 		status: method(obj({}), SessionStatus),
 		abort: method(obj({}), obj({ aborted: bool() })),
 		cancel: method(obj({}), obj({ cancelled: bool() })),

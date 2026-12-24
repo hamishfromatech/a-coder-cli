@@ -789,6 +789,11 @@ export default defineFacet((_host, self) => {
 				const result = await conversation.compact(instructions === undefined ? {} : { instructions }, ctx);
 				return { kind: "json", value: { ...result } };
 			}),
+			"POST /api/sessions/:id/cancel-compaction": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const cancelled = await conversation.cancelCompaction({}, ctx);
+				return { kind: "json", value: { cancelled } };
+			}),
 			"POST /api/sessions/:id/rename": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
 				const name = typeof body.name === "string" ? body.name.trim() : "";

@@ -3,10 +3,12 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const platformCompactMock = vi.fn();
+const platformCancelCompactionMock = vi.fn();
 const platformSessionIdMock = vi.fn();
 
 vi.mock("../lib/platform-server", () => ({
 	platformCompact: (...args: unknown[]) => platformCompactMock(...args),
+	platformCancelCompaction: (...args: unknown[]) => platformCancelCompactionMock(...args),
 }));
 
 vi.mock("../lib/platform-chat", () => ({
@@ -33,6 +35,7 @@ describe("PlatformCompactAction", () => {
 		document.body.appendChild(container);
 		root = createRoot(container);
 		platformCompactMock.mockReset();
+		platformCancelCompactionMock.mockReset();
 		platformSessionIdMock.mockReset();
 		platformSessionIdMock.mockReturnValue("session-42");
 		useToastStore.getState().clear();
@@ -93,6 +96,36 @@ describe("PlatformCompactAction", () => {
 			resolveCompact({ status: "compacted" });
 		});
 		expect(container.textContent).toContain("compacted");
+	});
+
+	it("offers a cancel control while compacting and stops the compaction", async () => {
+		useSettingsStore.setState({ platformChat: true });
+		let resolveCompact!: (value: { status: string }) => void;
+		platformCompactMock.mockReturnValue(
+			new Promise((resolve) => {
+				resolveCompact = resolve;
+			}),
+		);
+		platformCancelCompactionMock.mockResolvedValue(true);
+		render();
+
+		act(() => {
+			compactButton(container).click();
+		});
+
+		const cancelButton = container.querySelector<HTMLButtonElement>(
+			"button[aria-label='Cancel platform session compaction']",
+		);
+		expect(cancelButton).not.toBeNull();
+		await act(async () => {
+			cancelButton!.click();
+		});
+		expect(platformCancelCompactionMock).toHaveBeenCalledWith("session-42");
+
+		await act(async () => {
+			resolveCompact({ status: "aborted" });
+		});
+		expect(container.textContent).toContain("aborted");
 	});
 
 	it("warns instead of claiming success when the worker cannot compact", async () => {

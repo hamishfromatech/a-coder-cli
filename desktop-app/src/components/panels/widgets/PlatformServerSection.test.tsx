@@ -9,6 +9,7 @@ const platformTranscriptMock = vi.fn();
 const platformSessionsMock = vi.fn();
 const platformSessionInfoMock = vi.fn();
 const platformCompactMock = vi.fn();
+const platformCancelCompactionMock = vi.fn();
 const platformThingKindsMock = vi.fn();
 const platformWorkspaceThingsMock = vi.fn();
 const platformCreateWorkspaceMock = vi.fn();
@@ -28,6 +29,7 @@ vi.mock("../../../lib/platform-server", () => ({
 	platformSessions: (...args: unknown[]) => platformSessionsMock(...args),
 	platformSessionInfo: (...args: unknown[]) => platformSessionInfoMock(...args),
 	platformCompact: (...args: unknown[]) => platformCompactMock(...args),
+	platformCancelCompaction: (...args: unknown[]) => platformCancelCompactionMock(...args),
 	platformThingKinds: (...args: unknown[]) => platformThingKindsMock(...args),
 	platformWorkspaceThings: (...args: unknown[]) => platformWorkspaceThingsMock(...args),
 	platformCreateWorkspace: (...args: unknown[]) => platformCreateWorkspaceMock(...args),
@@ -69,6 +71,7 @@ describe("PlatformServerSection", () => {
 		platformSessionsMock.mockReset();
 		platformSessionInfoMock.mockReset();
 		platformCompactMock.mockReset();
+		platformCancelCompactionMock.mockReset();
 		platformThingKindsMock.mockReset();
 		platformWorkspaceThingsMock.mockReset();
 		platformCreateWorkspaceMock.mockReset();
@@ -283,6 +286,36 @@ describe("PlatformServerSection", () => {
 		});
 		expect(platformCompactMock).toHaveBeenCalledWith("s1");
 		expect(container.textContent).toContain("Compact: completed");
+	});
+
+	it("cancels a running compaction from the session panel", async () => {
+		let resolveCompact!: (value: { status: string }) => void;
+		platformCompactMock.mockReturnValue(
+			new Promise((resolve) => {
+				resolveCompact = resolve;
+			}),
+		);
+		platformCancelCompactionMock.mockResolvedValue(true);
+		await renderWithSession();
+		const compactButton = Array.from(container.querySelectorAll("button")).find(
+			(button) => button.textContent?.trim() === "Compact",
+		);
+		expect(compactButton).not.toBeUndefined();
+		await act(async () => {
+			compactButton!.click();
+		});
+		const cancelButton = Array.from(container.querySelectorAll("button")).find(
+			(button) => button.textContent?.trim() === "Cancel compaction",
+		);
+		expect(cancelButton).not.toBeUndefined();
+		await act(async () => {
+			cancelButton!.click();
+		});
+		expect(platformCancelCompactionMock).toHaveBeenCalledWith("s1");
+		await act(async () => {
+			resolveCompact({ status: "aborted" });
+		});
+		expect(container.textContent).toContain("Compact: aborted");
 	});
 
 	it("shows an unsupported compact status without failing", async () => {

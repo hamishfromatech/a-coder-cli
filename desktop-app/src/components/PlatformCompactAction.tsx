@@ -1,7 +1,7 @@
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { useCallback, useState } from "react";
 import { platformSessionId } from "../lib/platform-chat";
-import { platformCompact } from "../lib/platform-server";
+import { platformCancelCompaction, platformCompact } from "../lib/platform-server";
 import { useSessionStore } from "../stores/session-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { toast } from "../stores/toast-store";
@@ -48,6 +48,14 @@ export function PlatformCompactAction() {
 		}
 	}, [compacting]);
 
+	const cancel = useCallback(async () => {
+		try {
+			await platformCancelCompaction(platformSessionId());
+		} catch {
+			// The pending compact call settles with the aborted status and reports it inline.
+		}
+	}, []);
+
 	// Platform chat off means the engine owns compaction: stay invisible rather
 	// than offer a control that would hit the wrong backend.
 	if (!platformMode) return null;
@@ -79,6 +87,17 @@ export function PlatformCompactAction() {
 				{compacting && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-pi-accent" aria-hidden />}
 				{compacting ? "compacting" : "compact"}
 			</button>
+			{compacting && (
+				<button
+					type="button"
+					onClick={() => void cancel()}
+					title="Cancel the running compaction"
+					aria-label="Cancel platform session compaction"
+					className="flex shrink-0 items-center rounded px-1 py-0.5 font-medium text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+				>
+					cancel
+				</button>
+			)}
 			{status !== null && (
 				<span
 					className={`flex min-w-0 items-center gap-1 ${

@@ -967,6 +967,10 @@ async function sessionCommand(parsed: Parsed): Promise<void> {
 		);
 		return;
 	}
+	if (sub === "cancel-compaction") {
+		printJson(await serverFetch(parsed, "POST", `${base}/cancel-compaction`, {}));
+		return;
+	}
 	if (sub === "deliver") {
 		const prompt = parsed.positional.slice(3).join(" ");
 		if (prompt.trim() === "")
@@ -993,7 +997,7 @@ async function sessionCommand(parsed: Parsed): Promise<void> {
 		return;
 	}
 	throw new Error(
-		`unknown session command: ${sub} (expected list, status, transcript, entries, info, compact, turn, deliver, resume, rename, delete, abort or cancel)`,
+		`unknown session command: ${sub} (expected list, status, transcript, entries, info, compact, cancel-compaction, turn, deliver, resume, rename, delete, abort or cancel)`,
 	);
 }
 
@@ -1055,7 +1059,7 @@ Usage:
   a-coder-platform import sessions [--from <sessions-dir>] [--json]
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
   a-coder-platform session list [--workspace <id>] [--q <text>] [--json]
-  a-coder-platform session status|transcript|entries|info|compact|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--mode steer|followUp|reject]
+  a-coder-platform session status|transcript|entries|info|compact|cancel-compaction|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--mode steer|followUp|reject]
   a-coder-platform things kinds|list|tree|roles|get|ticks|marked|records|policy|create-workspace|rename-workspace|create-thing|update-thing|delete-thing|move-thing|delete-workspace|unarchive|request-status|respond|set-switch|switch|elevate|take-back|elevations|mark|unmark|add-record|set-policy [--json]
   a-coder-platform things list|tree [--archived]   include archived workspaces
   a-coder-platform things set-switch <thing-id> [--shown true|false]   omit --shown to reset a thing to the shown default

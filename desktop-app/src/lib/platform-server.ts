@@ -268,6 +268,18 @@ export async function platformCompact(sessionId: string, instructions?: string):
 	);
 }
 
+/** Aborts the platform session's running compaction; false when nothing was cancelling. */
+export async function platformCancelCompaction(sessionId: string): Promise<boolean> {
+	const result = await expectOk<{ readonly cancelled: boolean }>(
+		await platformRequest<{ readonly cancelled: boolean }>(
+			"POST",
+			`/api/sessions/${encodeURIComponent(sessionId)}/cancel-compaction`,
+			{},
+		),
+	);
+	return result.cancelled;
+}
+
 export interface PlatformSessionInfo {
 	readonly model: string;
 	readonly cwd: string;

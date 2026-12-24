@@ -417,4 +417,76 @@ describe("durable session worker mode", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 180_000);
+
+	it("cancels a hanging compaction through the session API", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-durable-cancel-compact-test-"));
+		const cwd = join(base, "workspace");
+		const agentDir = join(base, "agent");
+		await mkdir(cwd, { recursive: true });
+		await mkdir(agentDir, { recursive: true });
+		const platform = await startPlatform({
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false,
+			session: {
+				cwd,
+				agentDir,
+				faux: true,
+				durable: true,
+				fauxHang: true,
+				compaction: { enabled: false, reserveTokens: 1000, keepRecentTokens: 10, backgroundTokens: 0 },
+			},
+		});
+		platforms.push(platform);
+
+		for (const prompt of ["u1", "u2"]) {
+			const turn = await platformFetch(platform, "/api/sessions/cc1/turn", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ prompt }),
+			});
+			expect(turn.status).toBe(200);
+		}
+
+		// Nothing is compacting yet, so the cancel honestly reports false.
+		const idleCancel = await platformFetch(platform, "/api/sessions/cc1/cancel-compaction", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({}),
+		});
+		expect(idleCancel.status).toBe(200);
+		expect(await idleCancel.json()).toEqual({ cancelled: false });
+
+		// The hanging summary stalls the compaction mid-flight; polling cancel until it lands keeps
+		// the test off a fixed sleep.
+		const compacting = platformFetch(platform, "/api/sessions/cc1/compact", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ instructions: "hang on" }),
+		});
+		await vi.waitFor(
+			async () => {
+				const cancelled = await platformFetch(platform, "/api/sessions/cc1/cancel-compaction", {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify({}),
+				});
+				expect(cancelled.status).toBe(200);
+				expect(await cancelled.json()).toEqual({ cancelled: true });
+			},
+			{ timeout: 15_000, interval: 250 },
+		);
+
+		const result = (await (await compacting).json()) as { status: string };
+		expect(result.status).not.toBe("completed");
+
+		const entries = (await (await platformFetch(platform, "/api/sessions/cc1/entries?max=200")).json()) as {
+			readonly kind: string;
+		}[];
+		expect(entries.some((row) => row.kind === "pi.compaction")).toBe(false);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 180_000);
 });

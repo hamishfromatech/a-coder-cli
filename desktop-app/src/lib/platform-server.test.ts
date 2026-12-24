@@ -8,6 +8,7 @@ vi.mock("@tauri-apps/api/core", () => ({
 
 import {
 	platformApprovals,
+	platformCancelCompaction,
 	platformEvents,
 	platformSessions,
 	platformHealth,
@@ -138,5 +139,16 @@ describe("platform client", () => {
 
 		invokeMock.mockResolvedValueOnce({ status: 403, body: { message: "denied" } });
 		await expect(platformWorkspaceThings("w1")).rejects.toThrow("denied");
+	});
+
+	it("cancels a running compaction", async () => {
+		invokeMock.mockResolvedValueOnce({ status: 200, body: { cancelled: true } });
+		expect(await platformCancelCompaction("s1")).toBe(true);
+		expect(invokeMock).toHaveBeenLastCalledWith("platform_request", {
+			args: { method: "POST", path: "/api/sessions/s1/cancel-compaction", body: {} },
+		});
+
+		invokeMock.mockResolvedValueOnce({ status: 200, body: { cancelled: false } });
+		expect(await platformCancelCompaction("s1")).toBe(false);
 	});
 });

@@ -18,6 +18,7 @@ import {
 import { openPlatformSession } from "../../../lib/platform-chat";
 import {
 	platformArchiveWorkspace,
+	platformCancelCompaction,
 	platformCompact,
 	platformCreateWorkspace,
 	platformDeleteWorkspace,
@@ -403,6 +404,15 @@ export function PlatformServerSection() {
 			setCompacting(false);
 		}
 	}, [selectedSessionId, refreshSessionInfo]);
+
+	const cancelCompact = useCallback(async () => {
+		if (selectedSessionId === null) return;
+		try {
+			await platformCancelCompaction(selectedSessionId);
+		} catch (cancelError) {
+			setCompactStatus({ tone: "error", text: messageOf(cancelError) });
+		}
+	}, [selectedSessionId]);
 
 	return (
 		<section className="space-y-3">
@@ -890,14 +900,21 @@ export function PlatformServerSection() {
 									</div>
 								) : null}
 								<div className="flex items-center justify-between gap-3 border-t border-pi-border px-3.5 py-2.5">
-									<Button
-										variant="secondary"
-										size="xs"
-										loading={compacting}
-										onClick={() => void compact()}
-									>
-										{compacting ? "Compacting…" : "Compact"}
-									</Button>
+									<div className="flex items-center gap-2">
+										<Button
+											variant="secondary"
+											size="xs"
+											loading={compacting}
+											onClick={() => void compact()}
+										>
+											{compacting ? "Compacting…" : "Compact"}
+										</Button>
+										{compacting && (
+											<Button variant="secondary" size="xs" onClick={() => void cancelCompact()}>
+												Cancel compaction
+											</Button>
+										)}
+									</div>
 									{compactStatus !== null && (
 										<span
 											className={
