@@ -395,6 +395,52 @@ describe("things plugin HTTP API", () => {
 		await rm(base, { recursive: true, force: true });
 	}, 120_000);
 
+	it("renames a workspace and refuses empty names and missing ids", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-rename-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+
+		const created = await platformFetch(platform, "/api/things/workspaces", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ kind: "acoder.coding.project", name: "Root" }),
+		});
+		expect(created.status).toBe(200);
+		const project = ((await created.json()) as { readonly id: string }).id;
+
+		const renamed = await platformFetch(platform, `/api/things/workspaces/${project}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ name: "Renamed project" }),
+		});
+		expect(renamed.status).toBe(200);
+		expect(((await renamed.json()) as { readonly renamed: boolean }).renamed).toBe(true);
+
+		const row = await platformFetch(platform, `/api/things/workspaces/${project}`);
+		const rowData = (await row.json()) as { readonly found: boolean; readonly row?: { readonly name: string } };
+		expect(rowData.found).toBe(true);
+		expect(rowData.row?.name).toBe("Renamed project");
+
+		const empty = await platformFetch(platform, `/api/things/workspaces/${project}`, {
+			method: "PATCH",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ name: "   " }),
+		});
+		expect(empty.status).toBe(400);
+
+		const missing = await platformFetch(platform, "/api/things/workspaces/nope", {
+			method: "PATCH",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ name: "Whatever" }),
+		});
+		expect(missing.status).toBe(404);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
+
 	it("updates and deletes things", async () => {
 		const base = await mkdtemp(join(tmpdir(), "acoder-things-crud-test-"));
 		const dataDir = join(base, "data");

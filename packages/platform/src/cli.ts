@@ -576,6 +576,15 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		);
 		return;
 	}
+	if (sub === "rename-workspace") {
+		const id = parsed.positional[2];
+		const name = stringFlag(parsed, "name");
+		if (id === undefined || name === undefined) {
+			throw new Error("usage: things rename-workspace <workspace-id> --name <name>");
+		}
+		print(await serverFetch(parsed, "PATCH", `/api/things/workspaces/${encodeURIComponent(id)}`, { name }));
+		return;
+	}
 	if (sub === "update-thing") {
 		const id = parsed.positional[2];
 		if (id === undefined) throw new Error("usage: things update-thing <id> [--name <name>] [--data <json>]");
@@ -710,8 +719,100 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		print(await serverFetch(parsed, "GET", "/api/things/marked"));
 		return;
 	}
+	if (sub === "records") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error("usage: things records <workspace-or-thing-id>");
+		const rows = await serverFetch(parsed, "GET", `/api/things/${encodeURIComponent(id)}/records`);
+		if (asJson || !Array.isArray(rows)) {
+			print(rows);
+			return;
+		}
+		for (const item of rows) {
+			if (item !== null && typeof item === "object") {
+				const row = item as {
+					readonly party?: string;
+					readonly action?: string;
+					readonly detail?: string;
+					readonly createdAt?: number;
+				};
+				const detail = row.detail === undefined || row.detail === "" ? "" : `  ${row.detail}`;
+				console.log(
+					`${new Date(row.createdAt ?? 0).toISOString()}  ${row.party ?? "?"}  ${row.action ?? "?"}${detail}`,
+				);
+			} else console.log(String(item));
+		}
+		return;
+	}
+	if (sub === "add-record") {
+		const id = parsed.positional[2];
+		const action = stringFlag(parsed, "action");
+		if (id === undefined || action === undefined) {
+			throw new Error("usage: things add-record <workspace-or-thing-id> --action <action> [--detail <text>]");
+		}
+		const detail = stringFlag(parsed, "detail");
+		print(
+			await serverFetch(parsed, "POST", `/api/things/${encodeURIComponent(id)}/records`, {
+				action,
+				...(detail === undefined ? {} : { detail }),
+			}),
+		);
+		return;
+	}
+	if (sub === "policy") {
+		const rows = await serverFetch(parsed, "GET", "/api/things/kinds/policy");
+		if (asJson || !Array.isArray(rows)) {
+			print(rows);
+			return;
+		}
+		for (const item of rows) {
+			if (item !== null && typeof item === "object") {
+				const row = item as { readonly kind?: string; readonly denied?: boolean; readonly locked?: unknown };
+				const locked =
+					row.locked !== null && typeof row.locked === "object" && Object.keys(row.locked).length > 0
+						? `  locked=${JSON.stringify(row.locked)}`
+						: "";
+				console.log(`${row.kind ?? "?"}  denied=${row.denied === true}${locked}`);
+			} else console.log(String(item));
+		}
+		return;
+	}
+	if (sub === "set-policy") {
+		const kind = parsed.positional[2];
+		if (kind === undefined) {
+			throw new Error("usage: things set-policy <kind> [--denied true|false] [--locked <json object>]");
+		}
+		const denied = stringFlag(parsed, "denied");
+		const locked = stringFlag(parsed, "locked");
+		if (denied === undefined && locked === undefined) {
+			throw new Error("set-policy needs --denied true|false and/or --locked <json object>");
+		}
+		if (denied !== undefined && denied !== "true" && denied !== "false") {
+			throw new Error("--denied must be true or false");
+		}
+		let lockedValue: Record<string, unknown> | undefined;
+		if (locked !== undefined) {
+			let parsedLocked: unknown;
+			try {
+				parsedLocked = JSON.parse(locked);
+			} catch {
+				throw new Error("--locked must be valid JSON");
+			}
+			if (parsedLocked === null || typeof parsedLocked !== "object" || Array.isArray(parsedLocked)) {
+				throw new Error("--locked must be a JSON object");
+			}
+			lockedValue = parsedLocked as Record<string, unknown>;
+		}
+		print(
+			await serverFetch(parsed, "POST", "/api/things/kinds/policy", {
+				kind,
+				...(denied === undefined ? {} : { denied: denied === "true" }),
+				...(lockedValue === undefined ? {} : { locked: lockedValue }),
+			}),
+		);
+		return;
+	}
 	throw new Error(
-		`unknown things command: ${sub} (expected kinds, list, tree, roles, get, ticks, marked, create-workspace, create-thing, update-thing, delete-thing, move-thing, delete-workspace, unarchive, request-status, respond, set-switch, switch, elevate, take-back, elevations, mark or unmark)`,
+		`unknown things command: ${sub} (expected kinds, list, tree, roles, get, ticks, marked, records, add-record, policy, set-policy, create-workspace, rename-workspace, create-thing, update-thing, delete-thing, move-thing, delete-workspace, unarchive, request-status, respond, set-switch, switch, elevate, take-back, elevations, mark or unmark)`,
 	);
 }
 
@@ -951,9 +1052,11 @@ Usage:
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
   a-coder-platform session list [--workspace <id>] [--q <text>] [--json]
   a-coder-platform session status|transcript|entries|info|compact|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--mode steer|followUp|reject]
-  a-coder-platform things kinds|list|tree|roles|get|ticks|marked|create-workspace|create-thing|update-thing|delete-thing|move-thing|delete-workspace|unarchive|request-status|respond|set-switch|switch|elevate|take-back|elevations|mark|unmark [--json]
+  a-coder-platform things kinds|list|tree|roles|get|ticks|marked|records|policy|create-workspace|rename-workspace|create-thing|update-thing|delete-thing|move-thing|delete-workspace|unarchive|request-status|respond|set-switch|switch|elevate|take-back|elevations|mark|unmark|add-record|set-policy [--json]
   a-coder-platform things list|tree [--archived]   include archived workspaces
   a-coder-platform things set-switch <thing-id> [--shown true|false]   omit --shown to reset a thing to the shown default
+  a-coder-platform things records <id>   the target's activity log, oldest first; add-record <id> --action <action> [--detail <text>] appends a line
+  a-coder-platform things set-policy <kind> [--denied true|false] [--locked <json object>]   replaces the kind's policy row (omitted fields reset)
   a-coder-platform reach status [--json]
   a-coder-platform reach on tailscale [--mode serve|funnel]
   a-coder-platform reach on cloudflare [--quick | --token <token> --hostname <host>]

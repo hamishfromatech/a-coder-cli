@@ -11,6 +11,13 @@ const platformSessionInfoMock = vi.fn();
 const platformCompactMock = vi.fn();
 const platformThingKindsMock = vi.fn();
 const platformWorkspaceThingsMock = vi.fn();
+const platformCreateWorkspaceMock = vi.fn();
+const platformRenameWorkspaceMock = vi.fn();
+const platformArchiveWorkspaceMock = vi.fn();
+const platformMoveWorkspaceMock = vi.fn();
+const platformDeleteWorkspaceMock = vi.fn();
+const platformRolesMock = vi.fn();
+const platformSetRoleMock = vi.fn();
 const openPlatformSessionMock = vi.fn();
 
 vi.mock("../../../lib/platform-server", () => ({
@@ -23,6 +30,13 @@ vi.mock("../../../lib/platform-server", () => ({
 	platformCompact: (...args: unknown[]) => platformCompactMock(...args),
 	platformThingKinds: (...args: unknown[]) => platformThingKindsMock(...args),
 	platformWorkspaceThings: (...args: unknown[]) => platformWorkspaceThingsMock(...args),
+	platformCreateWorkspace: (...args: unknown[]) => platformCreateWorkspaceMock(...args),
+	platformRenameWorkspace: (...args: unknown[]) => platformRenameWorkspaceMock(...args),
+	platformArchiveWorkspace: (...args: unknown[]) => platformArchiveWorkspaceMock(...args),
+	platformMoveWorkspace: (...args: unknown[]) => platformMoveWorkspaceMock(...args),
+	platformDeleteWorkspace: (...args: unknown[]) => platformDeleteWorkspaceMock(...args),
+	platformRoles: (...args: unknown[]) => platformRolesMock(...args),
+	platformSetRole: (...args: unknown[]) => platformSetRoleMock(...args),
 }));
 
 vi.mock("../../../lib/platform-chat", () => ({
@@ -57,11 +71,25 @@ describe("PlatformServerSection", () => {
 		platformCompactMock.mockReset();
 		platformThingKindsMock.mockReset();
 		platformWorkspaceThingsMock.mockReset();
+		platformCreateWorkspaceMock.mockReset();
+		platformRenameWorkspaceMock.mockReset();
+		platformArchiveWorkspaceMock.mockReset();
+		platformMoveWorkspaceMock.mockReset();
+		platformDeleteWorkspaceMock.mockReset();
+		platformRolesMock.mockReset();
+		platformSetRoleMock.mockReset();
 		openPlatformSessionMock.mockReset();
 		platformSessionsMock.mockResolvedValue([]);
 		platformWorkspacesMock.mockResolvedValue([]);
 		platformThingKindsMock.mockResolvedValue([]);
 		platformWorkspaceThingsMock.mockResolvedValue([]);
+		platformCreateWorkspaceMock.mockResolvedValue({ id: "w9" });
+		platformRenameWorkspaceMock.mockResolvedValue(undefined);
+		platformArchiveWorkspaceMock.mockResolvedValue(undefined);
+		platformMoveWorkspaceMock.mockResolvedValue(undefined);
+		platformDeleteWorkspaceMock.mockResolvedValue(undefined);
+		platformRolesMock.mockResolvedValue([]);
+		platformSetRoleMock.mockResolvedValue(undefined);
 		platformSessionInfoMock.mockResolvedValue({
 			model: "claude-test",
 			cwd: "/tmp/workspace",
@@ -78,6 +106,12 @@ describe("PlatformServerSection", () => {
 		act(() => root.unmount());
 		container.remove();
 	});
+
+	function buttonByText(text: string): HTMLButtonElement | undefined {
+		return Array.from(container.querySelectorAll("button")).find(
+			(button) => button.textContent?.trim() === text,
+		);
+	}
 
 	it("shows the connected server and its workspaces", async () => {
 		platformInfoMock.mockResolvedValue({
@@ -296,5 +330,105 @@ describe("PlatformServerSection", () => {
 		await renderWithSession();
 		expect(container.textContent).toContain("Could not read session info: info unavailable");
 		expect(container.textContent).toContain("Compact");
+	});
+
+	it("creates a workspace through the New form", async () => {
+		platformInfoMock.mockResolvedValue({
+			found: true,
+			dataDir: "/tmp/a-coder",
+			url: "http://127.0.0.1:4931",
+			healthy: true,
+			error: null,
+		});
+		platformThingKindsMock.mockResolvedValue([
+			{ name: "acoder.coding.project", title: "Project", workspace: true, leaf: false, agent: false, ticks: [] },
+		]);
+		await act(async () => {
+			root.render(<PlatformServerSection />);
+		});
+		const newButton = buttonByText("New");
+		expect(newButton).not.toBeUndefined();
+		await act(async () => {
+			newButton!.click();
+		});
+		const nameInput = container.querySelector<HTMLInputElement>('input[aria-label="Name for the new workspace"]');
+		expect(nameInput).not.toBeNull();
+		act(() => setInputValue(nameInput!, "Second project"));
+		const createButton = buttonByText("Create");
+		expect(createButton).not.toBeUndefined();
+		await act(async () => {
+			createButton!.click();
+		});
+		expect(platformCreateWorkspaceMock).toHaveBeenCalledWith({
+			kind: "acoder.coding.project",
+			name: "Second project",
+		});
+		expect(platformWorkspacesMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("archives a workspace", async () => {
+		platformInfoMock.mockResolvedValue({
+			found: true,
+			dataDir: "/tmp/a-coder",
+			url: "http://127.0.0.1:4931",
+			healthy: true,
+			error: null,
+		});
+		platformWorkspacesMock.mockResolvedValue([
+			{ id: "w1", kind: "acoder.coding.project", name: "Demo project", parent: "", path: "/w1", private: false, createdAt: 1, archived: false },
+		]);
+		await act(async () => {
+			root.render(<PlatformServerSection />);
+		});
+		const archiveButton = container.querySelector<HTMLButtonElement>('button[aria-label="Archive Demo project"]');
+		expect(archiveButton).not.toBeUndefined();
+		await act(async () => {
+			archiveButton!.click();
+		});
+		expect(platformArchiveWorkspaceMock).toHaveBeenCalledWith("w1", true);
+		expect(platformWorkspacesMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("grants and revokes roles from the expanded workspace panel", async () => {
+		platformInfoMock.mockResolvedValue({
+			found: true,
+			dataDir: "/tmp/a-coder",
+			url: "http://127.0.0.1:4931",
+			healthy: true,
+			error: null,
+		});
+		platformWorkspacesMock.mockResolvedValue([
+			{ id: "w1", kind: "acoder.coding.project", name: "Demo project", parent: "", path: "/w1", private: false, createdAt: 1 },
+		]);
+		platformRolesMock.mockResolvedValue([{ at: "w1", party: "person:alice", role: "editor" }]);
+		await act(async () => {
+			root.render(<PlatformServerSection />);
+		});
+		const expandButton = container.querySelector<HTMLButtonElement>('button[aria-label="Open Demo project details"]');
+		expect(expandButton).not.toBeUndefined();
+		await act(async () => {
+			expandButton!.click();
+		});
+		expect(platformRolesMock).toHaveBeenCalledWith("w1");
+		expect(container.textContent).toContain("person:alice");
+		expect(container.textContent).toContain("editor");
+		const partyInput = container.querySelector<HTMLInputElement>(
+			'input[aria-label="Party to grant a role at Demo project"]',
+		);
+		expect(partyInput).not.toBeNull();
+		act(() => setInputValue(partyInput!, "person:bob"));
+		const grantButton = buttonByText("Grant");
+		expect(grantButton).not.toBeUndefined();
+		await act(async () => {
+			grantButton!.click();
+		});
+		expect(platformSetRoleMock).toHaveBeenCalledWith("w1", "person:bob", "viewer");
+		const revokeButton = buttonByText("Revoke");
+		expect(revokeButton).not.toBeUndefined();
+		await act(async () => {
+			revokeButton!.click();
+		});
+		expect(platformSetRoleMock).toHaveBeenCalledWith("w1", "person:alice", "none");
+		expect(platformRolesMock).toHaveBeenCalledTimes(3);
 	});
 });

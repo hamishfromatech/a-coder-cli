@@ -517,6 +517,18 @@ export default defineFacet((host, self) => {
 				return true;
 			},
 
+			renameWorkspace: async ({ id, name }, ctx) => {
+				const { workspace } = await requireTicks(ctx, id, "configure");
+				if (workspace === undefined) throw new Error("not found");
+				const locked = await requireKindAllowed(ctx, workspace.kind);
+				const trimmed = name.trim();
+				if (trimmed === "") throw new Error("name must not be empty");
+				const refusal = lockRefusal(workspace.kind, locked, "name", workspace.name, trimmed);
+				if (refusal !== undefined) throw new Error(refusal);
+				await self.tx(async (tx) => tx.put(workspaces, { ...workspace, name: trimmed }), ctx);
+				return true;
+			},
+
 			setArchived: async ({ id, archived }, ctx) => {
 				const { workspace } = await requireTicks(ctx, id, "archive");
 				if (workspace === undefined) throw new Error("not found");
@@ -962,6 +974,12 @@ export default defineFacet((host, self) => {
 				const thingsObject = await ctx.get(Things, {});
 				await thingsObject.moveWorkspace({ id: request.params.id ?? "", ...(parent === undefined ? {} : { parent }) }, ctx);
 				return { kind: "json", value: { moved: true } };
+			}),
+			"PATCH /api/things/workspaces/:id": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.renameWorkspace({ id: request.params.id ?? "", name: bodyString(body, "name") }, ctx);
+				return { kind: "json", value: { renamed: true } };
 			}),
 			"DELETE /api/things/workspaces/:id": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});

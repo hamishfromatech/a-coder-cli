@@ -43,6 +43,8 @@ export interface PlatformWorkspace {
 	readonly createdAt: number;
 	/** Working directory for coding workspaces (empty when none). */
 	readonly cwd?: string;
+	/** Archived workspaces stay in the tree but leave the default listings. */
+	readonly archived?: boolean;
 }
 
 export interface PlatformTranscriptRow {
@@ -137,8 +139,19 @@ export async function platformHealth(): Promise<boolean> {
 	return response.status >= 200 && response.status < 300 && response.body?.ok !== false;
 }
 
-export async function platformWorkspaces(): Promise<PlatformWorkspace[]> {
-	return await expectOk(await platformRequest<PlatformWorkspace[]>("GET", "/api/things/workspaces"));
+export interface PlatformWorkspacesQuery {
+	readonly parent?: string;
+	readonly includeArchived?: boolean;
+	readonly q?: string;
+}
+
+export async function platformWorkspaces(query?: PlatformWorkspacesQuery): Promise<PlatformWorkspace[]> {
+	const search: string[] = [];
+	if (query?.parent !== undefined) search.push(`parent=${encodeURIComponent(query.parent)}`);
+	if (query?.includeArchived === true) search.push("includeArchived=1");
+	if (query?.q !== undefined && query.q !== "") search.push(`q=${encodeURIComponent(query.q)}`);
+	const suffix = search.length === 0 ? "" : `?${search.join("&")}`;
+	return await expectOk(await platformRequest<PlatformWorkspace[]>("GET", `/api/things/workspaces${suffix}`));
 }
 
 export async function platformSessionStatus(sessionId: string): Promise<PlatformSessionStatus> {
@@ -343,5 +356,119 @@ export async function platformWorkspaceThings(workspaceId: string, q?: string): 
 			"GET",
 			`/api/things/workspaces/${encodeURIComponent(workspaceId)}/things${query}`,
 		),
+	);
+}
+
+export async function platformCreateWorkspace(input: {
+	readonly kind: string;
+	readonly name: string;
+	readonly parent?: string;
+	readonly private?: boolean;
+	readonly cwd?: string;
+}): Promise<{ readonly id: string }> {
+	return await expectOk(await platformRequest<{ readonly id: string }>("POST", "/api/things/workspaces", input));
+}
+
+export async function platformRenameWorkspace(id: string, name: string): Promise<void> {
+	await expectOk(
+		await platformRequest("PATCH", `/api/things/workspaces/${encodeURIComponent(id)}`, { name }),
+	);
+}
+
+export async function platformArchiveWorkspace(id: string, archived: boolean): Promise<void> {
+	await expectOk(
+		await platformRequest("POST", `/api/things/workspaces/${encodeURIComponent(id)}/archive`, { archived }),
+	);
+}
+
+export async function platformMoveWorkspace(id: string, parent?: string): Promise<void> {
+	await expectOk(
+		await platformRequest("POST", `/api/things/workspaces/${encodeURIComponent(id)}/move`, {
+			...(parent === undefined ? {} : { parent }),
+		}),
+	);
+}
+
+export async function platformDeleteWorkspace(id: string): Promise<void> {
+	await expectOk(await platformRequest("DELETE", `/api/things/workspaces/${encodeURIComponent(id)}`));
+}
+
+export interface PlatformRoleRow {
+	readonly at: string;
+	readonly party: string;
+	readonly role: string;
+}
+
+export async function platformRoles(workspaceId: string): Promise<PlatformRoleRow[]> {
+	return await expectOk(
+		await platformRequest<PlatformRoleRow[]>(
+			"GET",
+			`/api/things/workspaces/${encodeURIComponent(workspaceId)}/roles`,
+		),
+	);
+}
+
+export async function platformSetRole(workspaceId: string, party: string, role: string): Promise<void> {
+	await expectOk(
+		await platformRequest("POST", `/api/things/workspaces/${encodeURIComponent(workspaceId)}/roles`, {
+			party,
+			role,
+		}),
+	);
+}
+
+export async function platformCreateThing(
+	workspaceId: string,
+	input: { readonly kind: string; readonly name: string; readonly data?: string },
+): Promise<{ readonly id: string }> {
+	return await expectOk(
+		await platformRequest<{ readonly id: string }>(
+			"POST",
+			`/api/things/workspaces/${encodeURIComponent(workspaceId)}/things`,
+			{ data: "{}", ...input },
+		),
+	);
+}
+
+export async function platformUpdateThing(
+	id: string,
+	input: { readonly name?: string; readonly data?: string },
+): Promise<void> {
+	await expectOk(await platformRequest("PATCH", `/api/things/things/${encodeURIComponent(id)}`, input));
+}
+
+export async function platformDeleteThing(id: string): Promise<void> {
+	await expectOk(await platformRequest("DELETE", `/api/things/things/${encodeURIComponent(id)}`));
+}
+
+export async function platformMoveThing(id: string, workspaceId: string): Promise<void> {
+	await expectOk(
+		await platformRequest("POST", `/api/things/things/${encodeURIComponent(id)}/move`, {
+			workspace: workspaceId,
+		}),
+	);
+}
+
+export interface PlatformRecordRow {
+	readonly id: string;
+	readonly at: string;
+	readonly party: string;
+	readonly action: string;
+	readonly detail: string;
+	readonly createdAt: number;
+}
+
+export async function platformThingRecords(at: string): Promise<PlatformRecordRow[]> {
+	return await expectOk(
+		await platformRequest<PlatformRecordRow[]>("GET", `/api/things/${encodeURIComponent(at)}/records`),
+	);
+}
+
+export async function platformAddRecord(
+	at: string,
+	input: { readonly action: string; readonly detail?: string },
+): Promise<{ readonly id: string }> {
+	return await expectOk(
+		await platformRequest<{ readonly id: string }>("POST", `/api/things/${encodeURIComponent(at)}/records`, input),
 	);
 }

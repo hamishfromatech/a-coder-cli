@@ -568,7 +568,7 @@ export function ticksAt(caller: ThingsCaller | undefined, at: string, data: Acce
 }
 
 export const Things = local("acoder.things", {
-	version: 11,
+	version: 12,
 	params: {},
 	members: {
 		createWorkspace: method(
@@ -583,6 +583,8 @@ export const Things = local("acoder.things", {
 		tree: method(obj({ includeArchived: opt(bool()) }), arr(WorkspaceNode)),
 		setArchived: method(obj({ id: str(), archived: bool() }), bool()),
 		moveWorkspace: method(obj({ id: str(), parent: opt(str()) }), bool()),
+		/** Renames a workspace; needs `configure` at it, and the kind's name lock (if any) must still hold. */
+		renameWorkspace: method(obj({ id: str(), name: str() }), bool()),
 		deleteWorkspace: method(obj({ id: str() }), bool()),
 		/** A workspace id, or `{ workspace, q, includeHidden }` to search that workspace's things by name. */
 		listThings: method(
