@@ -557,6 +557,37 @@ async function sessionCommand(parsed: Parsed): Promise<void> {
 		else console.log("(nothing to resume)");
 		return;
 	}
+	if (sub === "entries") {
+		const rawMax = stringFlag(parsed, "max");
+		const max = rawMax === undefined ? undefined : Number.parseInt(rawMax, 10);
+		const query = max === undefined ? "" : `?max=${encodeURIComponent(String(max))}`;
+		const rows = (await serverFetch(parsed, "GET", `${base}/entries${query}`)) as {
+			readonly id?: string;
+			readonly kind?: string;
+			readonly text?: string;
+		}[];
+		if (asJson) {
+			printJson(rows);
+		} else {
+			for (const row of rows) console.log(`${row.kind ?? "?"}  ${(row.text ?? "").replace(/\n/g, " ")}`);
+		}
+		return;
+	}
+	if (sub === "info") {
+		printJson(await serverFetch(parsed, "GET", `${base}/info`));
+		return;
+	}
+	if (sub === "deliver") {
+		const prompt = parsed.positional.slice(3).join(" ");
+		if (prompt.trim() === "")
+			throw new Error("usage: session deliver <session-id> [--mode steer|followUp|reject] <prompt...>");
+		const mode = stringFlag(parsed, "mode") ?? "followUp";
+		if (mode !== "steer" && mode !== "followUp" && mode !== "reject") {
+			throw new Error("mode must be steer, followUp or reject");
+		}
+		printJson(await serverFetch(parsed, "POST", `${base}/deliver`, { prompt, mode }));
+		return;
+	}
 	if (sub === "rename") {
 		const name = parsed.positional.slice(3).join(" ").trim();
 		if (name === "") throw new Error("usage: session rename <session-id> <name...>");
@@ -572,7 +603,7 @@ async function sessionCommand(parsed: Parsed): Promise<void> {
 		return;
 	}
 	throw new Error(
-		`unknown session command: ${sub} (expected list, status, transcript, turn, resume, rename, delete, abort or cancel)`,
+		`unknown session command: ${sub} (expected list, status, transcript, entries, info, turn, deliver, resume, rename, delete, abort or cancel)`,
 	);
 }
 
@@ -632,7 +663,7 @@ Usage:
   a-coder-platform import sessions [--from <sessions-dir>] [--json]
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
   a-coder-platform session list [--json]
-  a-coder-platform session status|transcript|turn|resume|rename|delete|abort|cancel <id> [--json]
+  a-coder-platform session status|transcript|entries|info|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--mode steer|followUp|reject]
   a-coder-platform things kinds|list|get|ticks|create-workspace|create-thing [--json]
   a-coder-platform reach status [--json]
   a-coder-platform reach on tailscale [--mode serve|funnel]
