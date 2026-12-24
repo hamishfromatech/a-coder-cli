@@ -51,6 +51,11 @@
 			"types": "./dist/sqlite/cloudflare.d.ts",
 			"import": "./dist/sqlite/cloudflare.js"
 		},
+		"./store": {
+			"source": "./src/store/index.ts",
+			"types": "./dist/store/index.d.ts",
+			"import": "./dist/store/index.js"
+		},
 		"./telemetry-sqlite": {
 			"source": "./src/telemetry-sqlite/index.ts",
 			"types": "./dist/telemetry-sqlite/index.d.ts",

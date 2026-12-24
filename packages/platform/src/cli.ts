@@ -546,6 +546,16 @@ async function sessionCommand(parsed: Parsed): Promise<void> {
 		else console.log(result.reply ?? "");
 		return;
 	}
+	if (sub === "resume") {
+		const result = (await serverFetch(parsed, "POST", `${base}/resume`, {})) as {
+			readonly resumed?: boolean;
+			readonly reply?: string;
+		};
+		if (asJson) printJson(result);
+		else if (result.resumed === true) console.log(result.reply ?? "");
+		else console.log("(nothing to resume)");
+		return;
+	}
 	if (sub === "rename") {
 		const name = parsed.positional.slice(3).join(" ").trim();
 		if (name === "") throw new Error("usage: session rename <session-id> <name...>");
@@ -561,7 +571,7 @@ async function sessionCommand(parsed: Parsed): Promise<void> {
 		return;
 	}
 	throw new Error(
-		`unknown session command: ${sub} (expected list, status, transcript, turn, rename, delete, abort or cancel)`,
+		`unknown session command: ${sub} (expected list, status, transcript, turn, resume, rename, delete, abort or cancel)`,
 	);
 }
 
@@ -621,7 +631,7 @@ Usage:
   a-coder-platform import sessions [--from <sessions-dir>] [--json]
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
   a-coder-platform session list [--json]
-  a-coder-platform session status|transcript|turn|rename|delete|abort|cancel <id> [--json]
+  a-coder-platform session status|transcript|turn|resume|rename|delete|abort|cancel <id> [--json]
   a-coder-platform things kinds|list|get|ticks|create-workspace|create-thing [--json]
   a-coder-platform reach status [--json]
   a-coder-platform reach on tailscale [--mode serve|funnel]

@@ -56,12 +56,14 @@ export type ApprovalRow = {
 };
 
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 1,
+	version: 2,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
 	methods: {
 		/** Runs one prompt turn on the session's AgentSession and returns the last assistant text. */
 		turn: method(obj({ prompt: str() }), SessionTurnResult),
+		/** Resumes an interrupted durable run and returns its last assistant text, when it has one. */
+		resume: method(obj({}), obj({ resumed: bool(), reply: str(), messages: int() })),
 		/** The session's messages as `{ role, text }` rows, restored from the JSONL file when the worker starts. */
 		transcript: method(obj({}), arr(TranscriptMessage)),
 		status: method(obj({}), SessionStatus),

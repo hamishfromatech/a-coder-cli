@@ -3,7 +3,7 @@
 // `durable: true` the worker uses the Durable harness runner for the turns (mid-turn kill/resume), while still
 // appending legacy JSONL message entries so transcript/list/desktop hydration stay compatible.
 
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
@@ -14,6 +14,14 @@ import {
 	type SessionEventRow,
 	type TranscriptMessage,
 } from "@earendil-works/a-coder-platform/v1";
+import {
+	BACKGROUND_CONTEXT,
+	openNodeSqliteDatabase,
+	openStore,
+	privateStore,
+	sqliteBackend,
+	type Store,
+} from "@earendil-works/a-coder-platform/v1/worker";
 import {
 	createModels,
 	fauxAssistantMessage,
@@ -40,6 +48,8 @@ import {
 import {
 	createRegistryModels,
 	openDurableRun,
+	resumeDurableRun,
+	StoreStorage,
 	type DurableRunHandle,
 	type DurableSubmissionHandle,
 } from "@earendil-works/pi-coding-agent/durable";
@@ -56,6 +66,7 @@ type StartData = {
 	readonly agentDir?: string;
 	readonly faux?: boolean;
 	readonly durable?: boolean;
+	readonly fauxHang?: boolean;
 	readonly model?: { readonly provider: string; readonly id: string };
 };
 
@@ -86,7 +97,9 @@ type DurableRuntime = {
 	readonly faux: FauxProviderHandle | undefined;
 	readonly model: { readonly provider: string; readonly id: string };
 	readonly services: AgentSessionServices | undefined;
-	readonly storageDir: string;
+	readonly storePath: string;
+	readonly store: Store;
+	readonly storage: StoreStorage;
 	readonly runId: string;
 	lastEntryId: string | null;
 	current: DurableRunHandle | undefined;
@@ -116,11 +129,13 @@ function parseStart(value: unknown): StartData {
 			agentDir?: string;
 		faux?: boolean;
 		durable?: boolean;
+		fauxHang?: boolean;
 		model?: { readonly provider: string; readonly id: string };
 	} = { session, sessionFile, cwd };
 	if (typeof record.agentDir === "string") start.agentDir = record.agentDir;
 	if (record.faux === true) start.faux = true;
 	if (record.durable === true) start.durable = true;
+	if (record.fauxHang === true) start.fauxHang = true;
 	const model = record.model;
 	if (model !== null && typeof model === "object" && !Array.isArray(model)) {
 		const provider = (model as Record<string, unknown>).provider;
@@ -178,6 +193,15 @@ function assistantEventMessage(text: string, provider: string, model: string, ti
 		stopReason: "stop",
 		timestamp,
 	};
+}
+
+function hangingFauxResponse(
+	_context: unknown,
+	options: { readonly signal?: AbortSignal } | undefined,
+): Promise<never> {
+	return new Promise((_resolve, reject) => {
+		options?.signal?.addEventListener("abort", () => reject(options?.signal?.reason), { once: true });
+	});
 }
 
 function pushEvent(eventLog: EventLog, event: Record<string, unknown>): void {
@@ -290,8 +314,14 @@ async function resolveDurableModel(
 
 async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
 	await mkdir(dirname(start.sessionFile), { recursive: true });
-	const storageDir = join(dirname(start.sessionFile), "durable");
 	const runId = basename(start.sessionFile).replace(/\.jsonl$/i, "");
+	const storeDir = join(dirname(start.sessionFile), "durable-stores");
+	await mkdir(storeDir, { recursive: true });
+	const storePath = join(storeDir, `${runId}.sqlite`);
+	await privateStore(storePath);
+	const store = await openStore(sqliteBackend(await openNodeSqliteDatabase(storePath)), BACKGROUND_CONTEXT);
+	const owner = `acoder.session.${createHash("sha256").update(start.sessionFile).digest("hex").slice(0, 16)}`;
+	const storage = await StoreStorage.open(store, owner, BACKGROUND_CONTEXT);
 	let faux: FauxProviderHandle | undefined;
 	let models: Models;
 	let model: { provider: string; id: string };
@@ -323,7 +353,9 @@ async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
 		faux,
 		model,
 		services,
-		storageDir,
+		storePath,
+		store,
+		storage,
 		runId,
 		lastEntryId,
 		current: undefined,
@@ -484,12 +516,19 @@ export default defineFacet((host) => {
 						await appendLegacyMessage(active, "user", prompt);
 						active.transcript.push({ role: "user", text: prompt });
 						if (active.faux !== undefined) {
-							active.faux.setResponses([
-								(context) => fauxAssistantMessage(`Echo: ${lastUserText(context.messages)}`),
-							]);
+							if (active.start.fauxHang === true && prompt.startsWith("hang")) {
+								active.faux.setResponses([
+									hangingFauxResponse,
+									() => fauxAssistantMessage("resumed after hang"),
+								]);
+							} else {
+								active.faux.setResponses([
+									(context) => fauxAssistantMessage(`Echo: ${lastUserText(context.messages)}`),
+								]);
+							}
 						}
 						const handle = await openDurableRun({
-							storageDir: active.storageDir,
+							storage: active.storage,
 							runId: active.runId,
 							models: active.models,
 							model: active.model,
@@ -564,6 +603,41 @@ export default defineFacet((host) => {
 						messages: visible.length,
 						sessionFile: active.session.sessionFile ?? active.start.sessionFile,
 					};
+				}),
+
+			resume: (_args, ctx) =>
+				serial(async () => {
+					void ctx;
+					const active = await ensure();
+					if (active.kind !== "durable") return { resumed: false, reply: "", messages: 0 };
+					const last = active.transcript.at(-1);
+					if (last === undefined || last.role !== "user") {
+						return { resumed: false, reply: "", messages: active.transcript.length };
+					}
+					if (active.faux !== undefined) {
+						active.faux.setResponses([() => fauxAssistantMessage("resumed after hang")]);
+					}
+					const result = await resumeDurableRun({
+						storage: active.storage,
+						runId: active.runId,
+						models: active.models,
+						model: active.model,
+						cwd: active.start.cwd,
+					});
+					const reply = result?.text ?? "";
+					if (reply === "") return { resumed: false, reply: "", messages: active.transcript.length };
+					const assistantMessage = assistantEventMessage(reply, active.model.provider, active.model.id);
+					pushEvent(active.eventLog, { type: "message_start", message: assistantMessage });
+					pushEvent(active.eventLog, { type: "message_update", message: assistantMessage });
+					pushEvent(active.eventLog, { type: "message_end", message: assistantMessage });
+					pushEvent(active.eventLog, {
+						type: "agent_end",
+						messages: [{ role: "user", content: last.text, timestamp: Date.now() }, assistantMessage],
+						willRetry: false,
+					});
+					await appendLegacyMessage(active, "assistant", reply);
+					active.transcript.push({ role: "assistant", text: reply });
+					return { resumed: true, reply, messages: active.transcript.length };
 				}),
 
 			transcript: (_args, ctx) =>
@@ -665,7 +739,11 @@ export default defineFacet((host) => {
 					if (existing === undefined) return { cancelled: false };
 					for (const pending of [...existing.approvals.values()]) pending.resolve(false);
 					if (existing.kind === "agent") existing.session.dispose();
-					else await existing.current?.close().catch(() => {});
+					else {
+						await existing.current?.close().catch(() => {});
+						await existing.storage.close(BACKGROUND_CONTEXT).catch(() => {});
+						await existing.store.close(BACKGROUND_CONTEXT).catch(() => {});
+					}
 					unregisterFaux(existing);
 					runtimes.delete(key);
 					return { cancelled: true };

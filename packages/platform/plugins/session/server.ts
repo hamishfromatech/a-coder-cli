@@ -608,6 +608,11 @@ export default defineFacet((_host, self) => {
 				);
 				return { kind: "json", value: { ...result } };
 			}),
+			"POST /api/sessions/:id/resume": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const result = await conversation.resume({}, ctx);
+				return { kind: "json", value: { ...result } };
+			}),
 			"POST /api/sessions/:id/abort": route(async (request, ctx) => {
 				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
 				const result = await conversation.abort({}, ctx);

@@ -24,6 +24,7 @@ import {
 	Harness as DurableHarness,
 	type Harness,
 	type Registry,
+	type Storage,
 } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/node";
@@ -39,6 +40,7 @@ import { createDurableExecutionEnv, type DurableEnvSpec } from "./env.ts";
 import { createRegistryModels } from "./models.ts";
 
 export { createDurableApprovalGate, DurableApprovalSignal };
+export { StoreStorage } from "@earendil-works/pi-durable/storage/store";
 export type { DurableApprovalGate, DurableApprovalOptions, DurableApprovalRequest } from "./approvals.ts";
 export { createRegistryModels } from "./models.ts";
 
@@ -46,9 +48,11 @@ export { createRegistryModels } from "./models.ts";
 const context: Context = BACKGROUND_CONTEXT;
 
 export interface DurableRunOptions {
-	/** Directory holding one storage file per run. */
-	storageDir: string;
-	/** Stable run id; the storage file name. Reopening the same id resumes that run. */
+	/** Directory holding one JSONL storage file per run; ignored when `storage` is given. */
+	storageDir?: string;
+	/** Pre-opened Durable storage (e.g. `StoreStorage`); takes precedence over `storageDir`. */
+	storage?: Storage;
+	/** Stable run id; the JSONL storage file name when using `storageDir`. Reopening the same id resumes that run. */
 	runId: string;
 	/** pi-ai models; omit and pass `registry` to run through the engine registry. */
 	models?: Models;
@@ -108,7 +112,10 @@ async function openHarness(
 ): Promise<{ harness: Harness; registry: Registry; closeEnv: () => Promise<void> }> {
 	const models = options.models ?? (options.registry ? createRegistryModels(options.registry) : undefined);
 	if (models === undefined) throw new Error("Durable run needs `models` or `registry`");
-	await mkdir(options.storageDir, { recursive: true });
+	if (options.storage === undefined && options.storageDir === undefined) {
+		throw new Error("Durable run needs `storage` or `storageDir`");
+	}
+	if (options.storageDir !== undefined) await mkdir(options.storageDir, { recursive: true });
 	const registry = createDurableRegistry(gate);
 	// Remote execution environments are created lazily on first use and closed with the harness.
 	let remoteEnv: ReturnType<typeof createDurableExecutionEnv>;
@@ -121,7 +128,7 @@ async function openHarness(
 				}
 			: (target: { readonly cwd?: string }) => new NodeExecutionEnv({ cwd: target.cwd ?? options.cwd });
 	const harness = await DurableHarness.open(
-		await openNodeJsonlStorage(durableStoragePath(options.storageDir, options.runId), context),
+		options.storage ?? (await openNodeJsonlStorage(durableStoragePath(options.storageDir!, options.runId), context)),
 		{
 			models,
 			registry,

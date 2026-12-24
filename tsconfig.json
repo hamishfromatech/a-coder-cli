@@ -68,6 +68,7 @@
 			"@earendil-works/chord/output": ["./packages/chord/src/output.ts"],
 			"@earendil-works/chord/sqlite": ["./packages/chord/src/sqlite/index.ts"],
 			"@earendil-works/chord/sqlite/node": ["./packages/chord/src/sqlite/node.ts"],
+			"@earendil-works/chord/store": ["./packages/chord/src/store/index.ts"],
 			"@earendil-works/chord/sqlite/cloudflare": ["./packages/chord/src/sqlite/cloudflare.ts"],
 			"@earendil-works/chord/telemetry-sqlite": ["./packages/chord/src/telemetry-sqlite/index.ts"],
 			"@earendil-works/chord/telemetry-sqlite/node": ["./packages/chord/src/telemetry-sqlite/node.ts"],

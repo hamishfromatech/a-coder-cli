@@ -92,6 +92,8 @@ export type SessionWorkerOptions = {
 	readonly faux?: boolean;
 	/** Use the Durable harness (mid-turn kill/resume storage) instead of the wrapped AgentSession. */
 	readonly durable?: boolean;
+	/** Test hook: the first durable faux turn whose prompt starts with "hang" never answers until aborted. */
+	readonly fauxHang?: boolean;
 	/** Model pin for durable sessions; defaults to the agent settings default or the only available model. */
 	readonly model?: { readonly provider: string; readonly id: string };
 };
@@ -291,6 +293,7 @@ export async function startPlatform(
 							...(sessionOptions.agentDir === undefined ? {} : { agentDir: sessionOptions.agentDir }),
 							...(sessionOptions.faux === true ? { faux: true } : {}),
 							...(sessionOptions.durable === true ? { durable: true } : {}),
+							...(sessionOptions.fauxHang === true ? { fauxHang: true } : {}),
 							...(sessionOptions.model === undefined ? {} : { model: sessionOptions.model }),
 						};
 					},

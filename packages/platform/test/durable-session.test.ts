@@ -1,7 +1,7 @@
-import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { type PlatformServer, platformFetch, startPlatform } from "../src/index.ts";
 
 const platforms: PlatformServer[] = [];
@@ -47,8 +47,8 @@ describe("durable session worker mode", () => {
 		expect(types).toContain("message_end");
 		expect(types).toContain("agent_end");
 
-		const durableEntries = await readdir(join(options.dataDir, "sessions", "durable"));
-		expect(durableEntries).toContain("d1");
+		const durableStore = await stat(join(options.dataDir, "sessions", "durable-stores", "d1.sqlite"));
+		expect(durableStore.isFile()).toBe(true);
 		const fileText = await readFile(join(options.dataDir, "sessions", "d1.jsonl"), "utf8");
 		expect(fileText).toContain("durable hello");
 		expect(fileText).toContain("Echo: durable hello");
@@ -75,6 +75,74 @@ describe("durable session worker mode", () => {
 			readonly model: string;
 		};
 		expect(status).toMatchObject({ loaded: true, messages: 4, model: "faux/faux-1" });
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 180_000);
+
+	it("resumes a durable turn after the session worker is killed mid-turn", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-durable-kill-test-"));
+		const cwd = join(base, "workspace");
+		const agentDir = join(base, "agent");
+		await mkdir(cwd, { recursive: true });
+		await mkdir(agentDir, { recursive: true });
+		const options = {
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false as const,
+			session: { cwd, agentDir, faux: true, durable: true, fauxHang: true },
+		};
+		let platform = await startPlatform(options);
+		platforms.push(platform);
+		const sessionFile = join(options.dataDir, "sessions", "k1.jsonl");
+
+		void platformFetch(platform, "/api/sessions/k1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "hang please" }),
+		}).catch(() => {});
+
+		await vi.waitFor(
+			async () => {
+				const text = await readFile(sessionFile, "utf8").catch(() => "");
+				expect(text).toContain("hang please");
+				const durableStore = join(options.dataDir, "sessions", "durable-stores", "k1.sqlite");
+				await stat(durableStore);
+			},
+			{ timeout: 30_000 },
+		);
+		// Let the interrupted model request reach the provider before the kill.
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		const workers = platform.app.workers.get("session");
+		const state = workers?.state.value as unknown as
+			| Readonly<Record<string, { readonly status?: string; readonly pid?: number }>>
+			| undefined;
+		const pid = Object.values(state ?? {}).find((entry) => entry.status === "running")?.pid;
+		expect(pid).toBeTypeOf("number");
+		process.kill(pid!, "SIGKILL");
+
+		await platform.close();
+		platform = await startPlatform(options);
+		platforms.push(platform);
+
+		const resumed = await platformFetch(platform, "/api/sessions/k1/resume", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({}),
+		});
+		expect(resumed.status).toBe(200);
+		expect(await resumed.json()).toMatchObject({
+			resumed: true,
+			reply: "resumed after hang",
+			messages: 2,
+		});
+		const transcript = await platformFetch(platform, "/api/sessions/k1/transcript");
+		expect(await transcript.json()).toEqual([
+			{ role: "user", text: "hang please" },
+			{ role: "assistant", text: "resumed after hang" },
+		]);
 
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
