@@ -30,6 +30,7 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/node";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { ModelRegistry } from "../model-registry.ts";
+import { createDurableExecutionEnv, type DurableEnvSpec } from "./env.ts";
 import { createRegistryModels } from "./models.ts";
 
 /** The harness context every call takes; background work is not bound to a UI request. */
@@ -52,6 +53,8 @@ export interface DurableRunOptions {
 	prompt: string;
 	/** Extra instructions prepended to the durable agent prompt. */
 	instructions?: string;
+	/** Where the run's tools execute: local (default), the local pi-env daemon, or SSH. */
+	env?: DurableEnvSpec;
 }
 
 export type DurableRunStatus = "done" | "unanswered";
@@ -87,17 +90,29 @@ function createDurableRegistry(): Registry {
 	return registry;
 }
 
-async function openHarness(options: DurableRunOptions): Promise<{ harness: Harness; registry: Registry }> {
+async function openHarness(
+	options: DurableRunOptions,
+): Promise<{ harness: Harness; registry: Registry; closeEnv: () => Promise<void> }> {
 	const models = options.models ?? (options.registry ? createRegistryModels(options.registry) : undefined);
 	if (models === undefined) throw new Error("Durable run needs `models` or `registry`");
 	await mkdir(options.storageDir, { recursive: true });
 	const registry = createDurableRegistry();
+	// Remote execution environments are created lazily on first use and closed with the harness.
+	let remoteEnv: ReturnType<typeof createDurableExecutionEnv>;
+	const env =
+		options.env && options.env.kind !== "local"
+			? () => {
+					remoteEnv ??= createDurableExecutionEnv(options.env, { id: options.runId, cwd: options.cwd });
+					if (!remoteEnv) throw new Error(`No execution environment for durable run "${options.runId}"`);
+					return remoteEnv.env;
+				}
+			: (target: { readonly cwd?: string }) => new NodeExecutionEnv({ cwd: target.cwd ?? options.cwd });
 	const harness = await DurableHarness.open(
 		await openNodeJsonlStorage(durableStoragePath(options.storageDir, options.runId), context),
 		{
 			models,
 			registry,
-			env: (target) => new NodeExecutionEnv({ cwd: target.cwd ?? options.cwd }),
+			env,
 			onReport: (report) => {
 				// Unattended runs have no UI; surface faults on the run log only.
 				console.error(`[durable:${report.kind}]`, report.error);
@@ -105,7 +120,13 @@ async function openHarness(options: DurableRunOptions): Promise<{ harness: Harne
 		},
 		context,
 	);
-	return { harness, registry };
+	return {
+		harness,
+		registry,
+		closeEnv: async () => {
+			await remoteEnv?.close().catch(() => {});
+		},
+	};
 }
 
 /** Text of the assistant message an answer entry points at. */
@@ -120,7 +141,7 @@ function answerText(entry: { model?: readonly unknown[] } | undefined): string |
 
 /** Run a prompt to completion under durable storage; safe to retry by reopening. */
 export async function runDurablePrompt(options: DurableRunOptions): Promise<DurableRunResult> {
-	const { harness } = await openHarness(options);
+	const { harness, closeEnv } = await openHarness(options);
 	try {
 		const root = await harness.root(context, {
 			agent: {
@@ -139,7 +160,39 @@ export async function runDurablePrompt(options: DurableRunOptions): Promise<Dura
 				: await root.commit((tx) => tx.entry(AssistantEntry, settled.answer!), context);
 		return { status: "done", text: answerText(entry) };
 	} finally {
-		await harness.close(context);
+		await harness.close(context).catch(() => {});
+		await closeEnv();
+	}
+}
+
+/**
+ * Continue an existing durable run with a follow-up prompt: reopens the run's
+ * storage, waits for any interrupted step to settle, then submits the prompt to
+ * the same conversation. Creates the run when its storage does not exist yet.
+ */
+export async function continueDurableRun(options: DurableRunOptions): Promise<DurableRunResult> {
+	const { harness, closeEnv } = await openHarness(options);
+	try {
+		const root = await harness.root(context, {
+			agent: {
+				model: { provider: options.model.provider, modelId: options.model.id },
+				cwd: options.cwd,
+				...(options.instructions === undefined ? {} : { instructions: options.instructions }),
+			},
+		});
+		harness.resume();
+		await harness.waitForIdle(context).catch(() => {});
+		const submission = await root.submit({ type: "input", content: options.prompt }, context);
+		const settled = await submission.wait(context);
+		if (settled.status !== "done") return { status: settled.status };
+		const entry =
+			settled.answer === undefined
+				? undefined
+				: await root.commit((tx) => tx.entry(AssistantEntry, settled.answer!), context);
+		return { status: "done", text: answerText(entry) };
+	} finally {
+		await harness.close(context).catch(() => {});
+		await closeEnv();
 	}
 }
 
@@ -151,7 +204,7 @@ export async function runDurablePrompt(options: DurableRunOptions): Promise<Dura
 export async function resumeDurableRun(
 	options: Omit<DurableRunOptions, "prompt">,
 ): Promise<DurableRunResult | undefined> {
-	const { harness } = await openHarness({ ...options, prompt: "" });
+	const { harness, closeEnv } = await openHarness({ ...options, prompt: "" });
 	try {
 		harness.resume();
 		const root = await harness.root(context);
@@ -163,6 +216,7 @@ export async function resumeDurableRun(
 	} catch {
 		return undefined;
 	} finally {
-		await harness.close(context);
+		await harness.close(context).catch(() => {});
+		await closeEnv();
 	}
 }

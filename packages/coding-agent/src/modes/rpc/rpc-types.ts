@@ -26,6 +26,7 @@ import type {
 	CronSnapshot,
 	CronVariable,
 } from "../../core/cron/types.ts";
+import type { DurableEnvSpec } from "../../core/durable/env.ts";
 import type { InProcessSubAgentRecord } from "../../core/extensions/types.ts";
 import type { LearnLessonSummary, LearnProgress } from "../../core/learn/types.ts";
 import type { McpAppCatalogEntry } from "../../core/mcp/builtin-app-servers.ts";
@@ -1460,13 +1461,23 @@ export interface CronRpcJobInput {
 	catchUpPolicy?: CronCatchUpPolicy;
 	variables?: CronVariable[];
 	isolated?: boolean;
+	/** Where the job's tools execute (durable runs): local, the local pi-env daemon, or SSH. */
+	env?: DurableEnvSpec;
 }
 
 /** Cron job update patch. */
 export type CronRpcJobPatch = Partial<
 	Pick<
 		CronJob,
-		"name" | "prompt" | "schedule" | "enabled" | "concurrencyPolicy" | "catchUpPolicy" | "variables" | "isolated"
+		| "name"
+		| "prompt"
+		| "schedule"
+		| "enabled"
+		| "concurrencyPolicy"
+		| "catchUpPolicy"
+		| "variables"
+		| "isolated"
+		| "env"
 	>
 >;
 

@@ -11,6 +11,8 @@
  * (cwd) they were created from.
  */
 
+import type { DurableEnvSpec } from "../durable/env.ts";
+
 /** Same schedule family as office errands — the math is shared — plus
  *  event triggers fired by the host (a turn ending, a commit landing). */
 export type CronEventTrigger = "turn_end" | "git_commit";
@@ -93,6 +95,8 @@ export interface CronJob {
 	variables?: CronVariable[];
 	/** Run each fire in an isolated background subagent (default true). */
 	isolated?: boolean;
+	/** Where the job's tools execute: local (default), the local pi-env daemon, or SSH. Durable runs honor this. */
+	env?: DurableEnvSpec;
 	/** Monotonic configuration revision; starts at 1. */
 	revision?: number;
 }
@@ -107,6 +111,7 @@ export interface CronJobConfig {
 	catchUpPolicy: CronCatchUpPolicy;
 	variables: CronVariable[];
 	isolated: boolean;
+	env?: DurableEnvSpec;
 }
 
 export type CronRevisionReason = "create" | "update" | "restore";
