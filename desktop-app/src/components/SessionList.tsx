@@ -26,13 +26,12 @@ import {
 import { Tip } from "./ui/Tip";
 import { useSettingsStore } from "../stores/settings-store";
 import {
+	newPlatformSession,
 	openPlatformSession,
-	openPlatformWorkspace,
-	platformChatSessionOverride,
 	platformSessionId,
 	platformWorkspace,
-	setPlatformChatSession,
 } from "../lib/platform-chat";
+import { usePlatformSessionStore } from "../stores/platform-session-store";
 import {
 	platformDeleteSession,
 	platformRenameSession,
@@ -231,7 +230,9 @@ export function SessionList() {
 	const engineActivePath = useTabsStore((s) => s.activePath);
 	const workspaceCurrent = useWorkspaceStore((s) => s.current);
 	const platformMode = useSettingsStore((s) => s.platformChat);
-	const [platformActiveId, setPlatformActiveId] = useState<string | null>(() => platformChatSessionOverride());
+	// Reactive: any surface that opens a platform session (rail, platform server
+	// panel, project switcher) moves the rail's active row with it.
+	const platformActiveId = usePlatformSessionStore((s) => s.activeId);
 	const [filterWorkspace, setFilterWorkspace] = useState<boolean>(() => {
 		try {
 			return localStorage.getItem("a-coder-platform-session-filter") !== "all";
@@ -241,8 +242,7 @@ export function SessionList() {
 	});
 	const activeWorkspace = platformMode ? platformWorkspace() : null;
 	const activePath = platformMode
-		? (sessions.find((s) => s.id === (platformActiveId ?? platformChatSessionOverride() ?? platformSessionId()))
-				?.path ?? null)
+		? (sessions.find((s) => s.id === (platformActiveId ?? platformSessionId()))?.path ?? null)
 		: engineActivePath;
 
 	const refetch = async () => {
@@ -266,7 +266,6 @@ export function SessionList() {
 	// interval keeps modified-time/message-count fresh without polling per
 	// status tick.
 	useEffect(() => {
-		setPlatformActiveId(platformMode ? (platformChatSessionOverride() ?? platformSessionId()) : null);
 		void refetch();
 	}, [sessionFile, workspaceCurrent, platformMode]);
 
@@ -367,7 +366,6 @@ export function SessionList() {
 			const session = sessions.find((entry) => entry.path === path);
 			if (platformMode) {
 				if (!session || session.path === activePath) return;
-				setPlatformActiveId(session.id);
 				try {
 					const workspace =
 						session.workspaceId !== undefined
@@ -395,12 +393,10 @@ export function SessionList() {
 		try {
 			triggerHaptic("selection");
 			if (platformMode) {
-				if (activeWorkspace !== null) {
-					await openPlatformWorkspace(activeWorkspace);
-					return;
-				}
-				setPlatformChatSession(null);
-				setPlatformActiveId(null);
+				await newPlatformSession();
+				// The prepared session is only in the list after a refetch.
+				void refetch();
+				return;
 			}
 			await startNewSession();
 		} catch (e) {

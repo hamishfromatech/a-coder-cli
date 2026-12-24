@@ -3,12 +3,14 @@
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
+import { usePlatformSessionStore } from "../stores/platform-session-store";
 import type { UiRequest } from "../stores/session-store";
 import { useSessionStore } from "../stores/session-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { toast } from "../stores/toast-store";
 import { useToolProgressStore } from "../stores/tool-progress-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import { startNewSession } from "./new-session";
 import {
 	platformApprovals,
 	platformDeliver,
@@ -97,7 +99,9 @@ function readSessionOverride(): string | null {
 	}
 }
 
-let platformSessionOverride: string | null = readSessionOverride();
+// The override lives in a store so every session surface (sidebar highlight,
+// titlebar tab) re-renders on a switch, wherever it was triggered from.
+usePlatformSessionStore.getState().setActiveId(readSessionOverride());
 
 export function platformChatEnabled(): boolean {
 	return useSettingsStore.getState().platformChat;
@@ -105,7 +109,7 @@ export function platformChatEnabled(): boolean {
 
 /** Choose a listed platform session to chat in (null returns to the engine session id mapping). */
 export function setPlatformChatSession(sessionId: string | null): void {
-	platformSessionOverride = sessionId;
+	usePlatformSessionStore.getState().setActiveId(sessionId);
 	try {
 		if (typeof globalThis.localStorage === "undefined") return;
 		if (sessionId === null) globalThis.localStorage.removeItem(SESSION_OVERRIDE_KEY);
@@ -116,12 +120,13 @@ export function setPlatformChatSession(sessionId: string | null): void {
 }
 
 export function platformChatSessionOverride(): string | null {
-	return platformSessionOverride;
+	return usePlatformSessionStore.getState().activeId;
 }
 
 /** Stable session id for the platform worker: the engine session id if known, else the session file stem. */
 export function platformSessionId(): string {
-	if (platformSessionOverride !== null) return platformSessionOverride;
+	const override = platformChatSessionOverride();
+	if (override !== null) return override;
 	const state = useSessionStore.getState();
 	if (state.sessionId) return state.sessionId;
 	const file = state.sessionFile;
@@ -471,6 +476,22 @@ export async function openPlatformWorkspace(workspace: {
 	store.setAbortRequested(false);
 	store.setSessionLoading(false);
 	if (workspace.cwd) useWorkspaceStore.getState().setCurrent(workspace.cwd);
+}
+
+/**
+ * Start a fresh platform chat from any surface (titlebar tab strip, session
+ * rail): a newly prepared session in the active workspace, or — with no
+ * workspace selected — a fresh engine session, whose id the platform id
+ * derivation follows.
+ */
+export async function newPlatformSession(): Promise<void> {
+	const workspace = platformWorkspace();
+	if (workspace !== null) {
+		await openPlatformWorkspace(workspace);
+		return;
+	}
+	setPlatformChatSession(null);
+	await startNewSession();
 }
 
 /** Return to the engine session id mapping and hydrate that session's platform transcript. */

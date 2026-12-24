@@ -8,6 +8,7 @@ const platformEventsMock = vi.fn();
 const platformApprovalsMock = vi.fn();
 const platformPrepareSessionMock = vi.fn();
 const platformRespondApprovalMock = vi.fn();
+const startNewSessionMock = vi.fn();
 
 vi.mock("./platform-server", () => ({
 	platformTurn: (...args: unknown[]) => platformTurnMock(...args),
@@ -20,12 +21,18 @@ vi.mock("./platform-server", () => ({
 	platformRespondApproval: (...args: unknown[]) => platformRespondApprovalMock(...args),
 }));
 
+vi.mock("./new-session", () => ({
+	startNewSession: (...args: unknown[]) => startNewSessionMock(...args),
+}));
+
+import { usePlatformSessionStore } from "../stores/platform-session-store";
 import { useSessionStore } from "../stores/session-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useToastStore } from "../stores/toast-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import {
 	hydratePlatformTranscript,
+	newPlatformSession,
 	openPlatformSession,
 	openPlatformWorkspace,
 	platformChatAbort,
@@ -49,6 +56,7 @@ describe("platform chat adapter", () => {
 		platformApprovalsMock.mockReset();
 		platformPrepareSessionMock.mockReset();
 		platformRespondApprovalMock.mockReset();
+		startNewSessionMock.mockReset();
 		useToastStore.getState().clear();
 		useSettingsStore.setState({ platformChat: false });
 		setPlatformChatSession(null);
@@ -318,5 +326,37 @@ describe("platform chat adapter", () => {
 		expect(platformRequestMock).toHaveBeenCalledWith("POST", "/api/sessions/s1/abort", {});
 		platformRequestMock.mockRejectedValueOnce(new Error("offline"));
 		await expect(platformChatAbort()).resolves.toBeUndefined();
+	});
+
+	it("mirrors the session override into the reactive platform-session store", async () => {
+		expect(usePlatformSessionStore.getState().activeId).toBeNull();
+		setPlatformChatSession("session_abc");
+		expect(usePlatformSessionStore.getState().activeId).toBe("session_abc");
+		platformTranscriptMock.mockResolvedValue([]);
+		await openPlatformSession("session_def", "Other");
+		expect(usePlatformSessionStore.getState().activeId).toBe("session_def");
+		setPlatformChatSession(null);
+		expect(usePlatformSessionStore.getState().activeId).toBeNull();
+	});
+
+	it("starts a new platform session in the active workspace", async () => {
+		platformPrepareSessionMock.mockResolvedValue({ prepared: true, id: "prepared" });
+		setPlatformWorkspace({ id: "ws1", name: "Project One", cwd: "/tmp/project-one" });
+		await newPlatformSession();
+		expect(platformPrepareSessionMock).toHaveBeenCalledWith(expect.any(String), {
+			cwd: "/tmp/project-one",
+			workspaceId: "ws1",
+		});
+		expect(startNewSessionMock).not.toHaveBeenCalled();
+		expect(usePlatformSessionStore.getState().activeId).not.toBeNull();
+	});
+
+	it("starts a new platform session on the engine session when no workspace is active", async () => {
+		setPlatformChatSession("session_abc");
+		await newPlatformSession();
+		expect(startNewSessionMock).toHaveBeenCalledTimes(1);
+		// Dropping the override lets the platform id follow the new engine session.
+		expect(usePlatformSessionStore.getState().activeId).toBeNull();
+		expect(platformSessionId()).toBe("s1");
 	});
 });

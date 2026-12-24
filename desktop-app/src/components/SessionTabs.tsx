@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, Loader2, Plus, X } from "lucide-react";
 import { startNewSession } from "../lib/new-session";
+import { newPlatformSession } from "../lib/platform-chat";
 import { useTabsStore } from "../stores/tabs-store";
 import { useSessionStore } from "../stores/session-store";
+import { useSettingsStore } from "../stores/settings-store";
 import { performSessionSwitch } from "../lib/session-switch";
 import { useRuntimeStatusStore } from "../stores/runtime-status-store";
 import { useSessionTranscriptsStore } from "../stores/session-transcripts-store";
@@ -27,6 +29,8 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 	const closeTab = useTabsStore((s) => s.closeTab);
 	const moveTab = useTabsStore((s) => s.moveTab);
 	const isStreaming = useSessionStore((s) => s.isStreaming);
+	const sessionName = useSessionStore((s) => s.sessionName);
+	const platformMode = useSettingsStore((s) => s.platformChat);
 	const pending = useSwitchStore((s) => s.pending);
 	const bgRunning = useRuntimeStatusStore((s) => s.running);
 	const finishedWhileAway = useRuntimeStatusStore((s) => s.finishedWhileAway);
@@ -71,7 +75,9 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 
 	const startNew = async () => {
 		try {
-			await startNewSession();
+			// In platform mode "new" means a fresh platform session (a newly
+			// prepared session in the active workspace), not an engine session.
+			await (platformMode ? newPlatformSession() : startNewSession());
 		} catch (e) {
 			toast.error("Failed to start new session", e instanceof Error ? e.message : String(e));
 		}
@@ -89,6 +95,50 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 			await startNew();
 		}
 	};
+
+	if (platformMode) {
+		// Platform chat runs one session at a time (the platform override), so the
+		// strip reflects that session instead of the engine's tab list: one tab, no
+		// close (a platform session always exists) and no engine actions caret.
+		return (
+			<div className="relative flex h-full min-w-0 flex-1 items-center">
+				<div className="flex h-full min-w-0 flex-1 items-stretch gap-0.5">
+					<div
+						role="tablist"
+						aria-label="Open sessions"
+						className="flex min-w-0 shrink items-stretch gap-0.5 overflow-x-auto"
+					>
+						<div
+							role="tab"
+							aria-selected
+							data-platform-session-tab
+							className="my-1 flex h-7 min-w-0 shrink items-center gap-1.5 rounded-md bg-pi-surface-raised px-2.5 text-xs text-pi-text"
+						>
+							<span className="min-w-0 truncate">{sessionName?.trim() || "Platform session"}</span>
+							{isStreaming && (
+								<span
+									className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-pi-accent"
+									aria-label="streaming"
+								/>
+							)}
+							<span className="shrink-0 rounded-sm bg-pi-surface-overlay px-1 font-mono text-4xs uppercase tracking-[0.14em] text-pi-text-faint">
+								platform
+							</span>
+						</div>
+					</div>
+					<button
+						type="button"
+						onClick={() => void startNew()}
+						className="my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-pi-text-muted hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						aria-label="New session"
+						title="New platform session"
+					>
+						<Plus className="h-3.5 w-3.5" />
+					</button>
+				</div>
+			</div>
+		);
+	}
 
 	if (tabs.length === 0) return null;
 
