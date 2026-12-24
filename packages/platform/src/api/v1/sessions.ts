@@ -55,8 +55,11 @@ export type ApprovalRow = {
 	readonly workflow?: string;
 };
 
+export const SessionEntryRow = obj({ id: str(), kind: str(), text: str() });
+export type SessionEntryRow = { readonly id: string; readonly kind: string; readonly text: string };
+
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 3,
+	version: 4,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
 	methods: {
@@ -71,6 +74,8 @@ export const SessionConversation = remote("acoder.sessions.conversation", {
 		),
 		/** The session's messages as `{ role, text }` rows, restored from the JSONL file when the worker starts. */
 		transcript: method(obj({}), arr(TranscriptMessage)),
+		/** Durable conversation entries (oldest first) for the session's harness run. */
+		entries: method(obj({ max: opt(int()) }), arr(SessionEntryRow)),
 		status: method(obj({}), SessionStatus),
 		abort: method(obj({}), obj({ aborted: bool() })),
 		cancel: method(obj({}), obj({ cancelled: bool() })),

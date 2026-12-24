@@ -47,6 +47,12 @@ export interface DurableSessionOptions {
 	readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
 }
 
+export interface DurableEntryRow {
+	readonly id: string;
+	readonly kind: string;
+	readonly text: string;
+}
+
 export interface DurableSubmission {
 	readonly id: string;
 	wait(): Promise<{ readonly status: string; readonly text?: string }>;
@@ -66,12 +72,30 @@ export interface DurableSession {
 	idle(): Promise<void>;
 	/** The last assistant text committed to the conversation, if any. */
 	lastAnswer(): Promise<string | undefined>;
+	/** Conversation entries, oldest first, as `{ id, kind, text }` rows. */
+	entries(max?: number): Promise<DurableEntryRow[]>;
 	/** Abort the conversation's ordinary ownership scope and wait until it is idle. */
 	abort(): Promise<boolean>;
 	/** Deliver an approval decision to a parked tool call. */
 	respondApproval(id: string, allow: boolean, reason?: string): Promise<boolean>;
 	/** Close the harness (and its remote env). The caller owns `storage` separately. */
 	close(): Promise<void>;
+}
+
+function entryText(entry: { model?: readonly unknown[] } | undefined): string {
+	const message = entry?.model?.[0];
+	if (message === undefined) return "";
+	const content = (message as { content?: unknown }).content;
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	return content
+		.flatMap((block) =>
+			block !== null && typeof block === "object" && (block as { type?: unknown }).type === "text"
+				? [(block as { text?: unknown }).text]
+				: [],
+		)
+		.flatMap((text) => (typeof text === "string" ? [text] : []))
+		.join("");
 }
 
 function answerText(entry: { model?: readonly unknown[] } | undefined): string | undefined {
@@ -165,6 +189,15 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 			const page = await root.entries({}, 200, undefined, context);
 			const last = page.items.find((entry) => entry.kind === "pi.assistant");
 			return answerText(last);
+		},
+		async entries(max) {
+			const page = await root.entries({}, max ?? 200, undefined, context);
+			// `entries()` pages newest first; the contract exposes oldest first.
+			return [...page.items].reverse().map((entry) => ({
+				id: String(entry.id),
+				kind: entry.kind,
+				text: entryText(entry),
+			}));
 		},
 		async abort() {
 			await root.abort(context);

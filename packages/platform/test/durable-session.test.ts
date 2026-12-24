@@ -235,6 +235,15 @@ describe("durable session worker mode", () => {
 		expect(body.delivered).toBe(true);
 		expect(typeof body.id).toBe("string");
 
+		await vi.waitFor(
+			async () => {
+				const response = await platformFetch(platform, "/api/sessions/del1/entries?max=50");
+				const rows = (await response.json()) as { readonly kind: string; readonly text: string }[];
+				expect(rows.some((row) => row.kind === "pi.user" && row.text.includes("delivered hello"))).toBe(true);
+			},
+			{ timeout: 60_000 },
+		);
+
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 180_000);

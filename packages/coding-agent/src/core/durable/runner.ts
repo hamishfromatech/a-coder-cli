@@ -44,6 +44,7 @@ export { StoreStorage } from "@earendil-works/pi-durable/storage/store";
 export type { DurableApprovalGate, DurableApprovalOptions, DurableApprovalRequest } from "./approvals.ts";
 export { createRegistryModels } from "./models.ts";
 export {
+	type DurableEntryRow,
 	type DurableSession,
 	type DurableSessionOptions,
 	type DurableSubmission,

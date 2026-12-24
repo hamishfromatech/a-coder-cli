@@ -239,6 +239,19 @@ export async function platformTurn(sessionId: string, prompt: string): Promise<P
 	);
 }
 
+export interface PlatformSessionEntry {
+	readonly id: string;
+	readonly kind: string;
+	readonly text: string;
+}
+
+export async function platformEntries(sessionId: string, max?: number): Promise<PlatformSessionEntry[]> {
+	const query = max === undefined ? "" : `?max=${encodeURIComponent(String(max))}`;
+	return await expectOk(
+		await platformRequest<PlatformSessionEntry[]>("GET", `/api/sessions/${encodeURIComponent(sessionId)}/entries${query}`),
+	);
+}
+
 export type PlatformDeliveryMode = "steer" | "followUp" | "reject";
 
 export interface PlatformDeliverResult {

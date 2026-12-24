@@ -670,6 +670,14 @@ export default defineFacet((host) => {
 				return { delivered: true, id: submission.id };
 			},
 
+			entries: async ({ max }, ctx) => {
+				void ctx;
+				const active = await ensure();
+				if (active.kind !== "durable") return [];
+				const session = await ensureSession(active);
+				return session.entries(max);
+			},
+
 			transcript: (_args, ctx) =>
 				serial(async () => {
 					void ctx;

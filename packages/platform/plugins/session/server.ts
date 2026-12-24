@@ -575,6 +575,14 @@ export default defineFacet((_host, self) => {
 				const status = await conversation.status({}, ctx);
 				return { kind: "json", value: { ...status } };
 			}),
+			"GET /api/sessions/:id/entries": route(async (request, ctx) => {
+				const rawMax = request.query.get("max");
+				const max = rawMax === null ? undefined : Number.parseInt(rawMax, 10);
+				if (max !== undefined && (!Number.isFinite(max) || max <= 0)) throw new Error("max must be a positive integer");
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const rows = await conversation.entries(max === undefined ? {} : { max }, ctx);
+				return { kind: "json", value: rows.map((row) => ({ ...row })) };
+			}),
 			"GET /api/sessions/:id/transcript": route(async (request, ctx) => {
 				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
 				const transcript = await conversation.transcript({}, ctx);

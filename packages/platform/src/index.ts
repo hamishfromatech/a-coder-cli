@@ -349,7 +349,7 @@ export async function startPlatform(
 			sessionPreparations.delete(sessionId);
 			const address = Session({ id: sessionId });
 			const workers = app.workers.get("session");
-			if (workers !== undefined) await workers.stop(address, ctx as Context);
+			if (workers !== undefined) await workers.stop(address as Parameters<typeof workers.stop>[0], ctx as Context);
 			await app.deleteData(address, ctx as Context);
 		},
 	});
