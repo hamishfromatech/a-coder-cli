@@ -43,6 +43,16 @@ export { createDurableApprovalGate, DurableApprovalSignal };
 export { StoreStorage } from "@earendil-works/pi-durable/storage/store";
 export type { DurableApprovalGate, DurableApprovalOptions, DurableApprovalRequest } from "./approvals.ts";
 export { buildDurableInstructions } from "./instructions.ts";
+export {
+	type DurableMcpInstallation,
+	type DurableMcpOptions,
+	type DurableMcpReport,
+	type DurableMcpToolSource,
+	type DurableMcpToolSourceFactory,
+	durableMcpToolName,
+	durableMcpTools,
+	installDurableMcpTools,
+} from "./mcp-tools.ts";
 export { createRegistryModels } from "./models.ts";
 export {
 	type DurableEntryRow,

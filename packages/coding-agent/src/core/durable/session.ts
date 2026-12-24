@@ -19,9 +19,11 @@ import {
 } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
+import type { McpServerConfig } from "../mcp/types.ts";
 import type { ModelRegistry } from "../model-registry.ts";
 import { createDurableApprovalGate, type DurableApprovalOptions, DurableApprovalSignal } from "./approvals.ts";
 import { createDurableExecutionEnv, type DurableEnvSpec } from "./env.ts";
+import { type DurableMcpReport, type DurableMcpToolSourceFactory, installDurableMcpTools } from "./mcp-tools.ts";
 import { createRegistryModels } from "./models.ts";
 
 const context: Context = BACKGROUND_CONTEXT;
@@ -45,8 +47,16 @@ export interface DurableSessionOptions {
 	readonly env?: DurableEnvSpec;
 	/** Park side-effecting tool calls until the host approves them. */
 	readonly approvals?: DurableApprovalOptions;
+	/**
+	 * MCP servers whose tools are installed into the session's registry beside the coding tools (as
+	 * `mcp__<server>__<tool>`). Their tool lists are discovered once, when the session opens; a server that cannot be
+	 * reached is reported and contributes nothing.
+	 */
+	readonly mcpServers?: readonly McpServerConfig[];
+	/** Test seam: how a server's tools are discovered and called; defaults to a live `McpClient`. */
+	readonly createMcpToolSource?: DurableMcpToolSourceFactory;
 	/** Fault report sink; defaults to the process log. */
-	readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
+	readonly onReport?: DurableMcpReport;
 	/** Harness-wide run policy (compaction, steering/follow-up modes, retry, etc.). */
 	readonly settings?: HarnessSettings;
 }
@@ -127,6 +137,11 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 	const models = options.models ?? (options.registry ? createRegistryModels(options.registry) : undefined);
 	if (models === undefined) throw new Error("Durable session needs `models` or `registry`");
 	const gate = options.approvals === undefined ? undefined : createDurableApprovalGate(options.approvals);
+	const report: DurableMcpReport =
+		options.onReport ??
+		((fault) => {
+			console.error(`[durable:${fault.kind}]`, fault.error);
+		});
 	const registry: Registry = createRegistry();
 	const coding = createCodingTools();
 	registry.install({
@@ -134,6 +149,11 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 		tools: (coding.tools ?? []).map((tool) => (tool.name === "read" ? { ...tool, replay: "safe" as const } : tool)),
 	});
 	if (gate !== undefined) registry.install(gate.extension);
+	const mcp = await installDurableMcpTools(registry, options.mcpServers ?? [], {
+		...(options.createMcpToolSource === undefined ? {} : { createSource: options.createMcpToolSource }),
+		workspaceRoots: [options.cwd],
+		onReport: report,
+	});
 	let remoteEnv: ReturnType<typeof createDurableExecutionEnv>;
 	const env =
 		options.env && options.env.kind !== "local"
@@ -150,11 +170,7 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 			registry,
 			env,
 			...(options.settings === undefined ? {} : { settings: options.settings }),
-			onReport:
-				options.onReport ??
-				((report) => {
-					console.error(`[durable:${report.kind}]`, report.error);
-				}),
+			onReport: report,
 		},
 		context,
 	);
@@ -266,6 +282,7 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 			if (closed) return;
 			closed = true;
 			await harness.close(context).catch(() => {});
+			await mcp.close();
 			await remoteEnv?.close().catch(() => {});
 		},
 	};
