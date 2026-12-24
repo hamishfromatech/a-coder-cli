@@ -382,8 +382,54 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 	}
 	if (sub === "list") {
 		const parent = stringFlag(parsed, "parent");
-		const suffix = parent === undefined ? "" : `?parent=${encodeURIComponent(parent)}`;
+		const q = stringFlag(parsed, "q");
+		const search: string[] = [];
+		if (parent !== undefined) search.push(`parent=${encodeURIComponent(parent)}`);
+		if (q !== undefined) search.push(`q=${encodeURIComponent(q)}`);
+		const suffix = search.length === 0 ? "" : `?${search.join("&")}`;
 		print(await serverFetch(parsed, "GET", `/api/things/workspaces${suffix}`));
+		return;
+	}
+	if (sub === "tree") {
+		const nodes = await serverFetch(parsed, "GET", "/api/things/tree");
+		if (asJson || !Array.isArray(nodes)) {
+			print(nodes);
+			return;
+		}
+		const walk = (list: readonly unknown[], depth: number): void => {
+			for (const item of list) {
+				if (item === null || typeof item !== "object") {
+					console.log(String(item));
+					continue;
+				}
+				const node = item as {
+					readonly id?: string;
+					readonly kind?: string;
+					readonly name?: string;
+					readonly children?: readonly unknown[];
+				};
+				const indent = "  ".repeat(depth);
+				console.log(`${indent}${node.id ?? "?"}  ${node.kind ?? "?"}  ${node.name ?? ""}`);
+				if (Array.isArray(node.children)) walk(node.children, depth + 1);
+			}
+		};
+		walk(nodes, 0);
+		return;
+	}
+	if (sub === "roles") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error("usage: things roles <workspace-id>");
+		const rows = await serverFetch(parsed, "GET", `/api/things/workspaces/${encodeURIComponent(id)}/roles`);
+		if (asJson || !Array.isArray(rows)) {
+			print(rows);
+			return;
+		}
+		for (const item of rows) {
+			if (item !== null && typeof item === "object") {
+				const row = item as { readonly at?: string; readonly party?: string; readonly role?: string };
+				console.log(`${row.at ?? "?"}  ${row.party ?? "?"}  ${row.role ?? "?"}`);
+			} else console.log(String(item));
+		}
 		return;
 	}
 	if (sub === "get") {
@@ -464,7 +510,7 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		return;
 	}
 	throw new Error(
-		`unknown things command: ${sub} (expected kinds, list, get, ticks, create-workspace, create-thing, update-thing, delete-thing or delete-workspace)`,
+		`unknown things command: ${sub} (expected kinds, list, tree, roles, get, ticks, create-workspace, create-thing, update-thing, delete-thing or delete-workspace)`,
 	);
 }
 
@@ -696,7 +742,7 @@ Usage:
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
   a-coder-platform session list [--json]
   a-coder-platform session status|transcript|entries|info|compact|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--mode steer|followUp|reject]
-  a-coder-platform things kinds|list|get|ticks|create-workspace|create-thing|update-thing|delete-thing|delete-workspace [--json]
+  a-coder-platform things kinds|list|tree|roles|get|ticks|create-workspace|create-thing|update-thing|delete-thing|delete-workspace [--json]
   a-coder-platform reach status [--json]
   a-coder-platform reach on tailscale [--mode serve|funnel]
   a-coder-platform reach on cloudflare [--quick | --token <token> --hostname <host>]

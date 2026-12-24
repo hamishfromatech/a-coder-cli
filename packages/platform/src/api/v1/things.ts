@@ -4,7 +4,20 @@
 // capped at Participant above it. The owner and the server have every tick. Lookups deny missing and hidden
 // targets alike (no existence oracle).
 
-import { arr, bool, int, local, method, obj, oneOf, opt, str } from "@earendil-works/chord";
+import {
+	arr,
+	bool,
+	int,
+	local,
+	method,
+	obj,
+	oneOf,
+	opt,
+	type Schema,
+	str,
+	union,
+	unknown,
+} from "@earendil-works/chord";
 
 export const RUNGS = ["viewer", "participant", "editor", "admin"] as const;
 export const Rung = oneOf(...RUNGS);
@@ -214,6 +227,25 @@ export type WorkspaceRow = {
 	archived: boolean;
 };
 
+/** A workspace and its children, as `tree` returns them (a node carries only what a listing needs). */
+export type WorkspaceNode = {
+	id: string;
+	kind: string;
+	name: string;
+	path: string;
+	parent: string;
+	children: WorkspaceNode[];
+};
+/** Chord schemas cannot be recursive, so `children` is declared loosely and the type carries the nesting. */
+export const WorkspaceNode = obj({
+	id: str(),
+	kind: str(),
+	name: str(),
+	path: str(),
+	parent: str(),
+	children: arr(unknown()),
+}) as unknown as Schema<WorkspaceNode>;
+
 export const ThingRow = obj({
 	id: str(),
 	workspace: str(),
@@ -376,7 +408,7 @@ export function ticksAt(caller: ThingsCaller | undefined, at: string, data: Acce
 }
 
 export const Things = local("acoder.things", {
-	version: 5,
+	version: 6,
 	params: {},
 	members: {
 		createWorkspace: method(
@@ -384,11 +416,16 @@ export const Things = local("acoder.things", {
 			str(),
 		),
 		createThing: method(obj({ workspace: str(), kind: str(), name: str(), data: str() }), str()),
-		listWorkspaces: method(obj({ parent: opt(str()), includeArchived: opt(bool()) }), arr(WorkspaceRow)),
+		listWorkspaces: method(
+			obj({ parent: opt(str()), includeArchived: opt(bool()), q: opt(str()) }),
+			arr(WorkspaceRow),
+		),
+		tree: method(obj({ includeArchived: opt(bool()) }), arr(WorkspaceNode)),
 		setArchived: method(obj({ id: str(), archived: bool() }), bool()),
 		moveWorkspace: method(obj({ id: str(), parent: opt(str()) }), bool()),
 		deleteWorkspace: method(obj({ id: str() }), bool()),
-		listThings: method(str(), arr(ThingRow)),
+		/** A workspace id, or `{ workspace, q }` to search that workspace's things by name. */
+		listThings: method(union([str(), obj({ workspace: str(), q: opt(str()) })]), arr(ThingRow)),
 		workspace: method(str(), obj({ found: bool(), row: opt(WorkspaceRow) })),
 		thing: method(str(), obj({ found: bool(), row: opt(ThingRow) })),
 		updateThing: method(obj({ id: str(), name: opt(str()), data: opt(str()) }), bool()),
@@ -396,6 +433,7 @@ export const Things = local("acoder.things", {
 		setRole: method(obj({ at: str(), party: str(), role: Role })),
 		removeRole: method(obj({ at: str(), party: str() })),
 		roleOf: method(obj({ at: str(), party: str() }), Role),
+		roles: method(str(), arr(RoleRow)),
 		ticks: method(str(), arr(str())),
 		can: method(obj({ at: str(), tick: str() }), bool()),
 	},

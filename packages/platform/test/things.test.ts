@@ -335,6 +335,115 @@ describe("things plugin HTTP API", () => {
 		await rm(base, { recursive: true, force: true });
 	}, 120_000);
 
+	it("searches workspaces and things by name, returns the workspace tree, and lists a workspace's roles", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-search-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+
+		const create = async (kind: string, name: string, parent?: string) => {
+			const response = await platformFetch(platform, "/api/things/workspaces", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ kind, name, ...(parent === undefined ? {} : { parent }) }),
+			});
+			expect(response.status).toBe(200);
+			return ((await response.json()) as { readonly id: string }).id;
+		};
+		const createThing = async (workspace: string, name: string) => {
+			const response = await platformFetch(platform, `/api/things/workspaces/${workspace}/things`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ kind: "acoder.coding.review-comment", name, data: "{}" }),
+			});
+			expect(response.status).toBe(200);
+			return ((await response.json()) as { readonly id: string }).id;
+		};
+		const search = async (path: string) =>
+			(await (await platformFetch(platform, path)).json()) as {
+				readonly id: string;
+				readonly name?: string;
+				readonly children?: readonly { readonly id: string }[];
+				readonly party?: string;
+				readonly role?: string;
+			}[];
+
+		const root = await create("acoder.coding.project", "A-Coder");
+		const alpha = await create("acoder.coding.project", "Alpha Project", root);
+		const beta = await create("acoder.coding.project", "Beta Project", root);
+		const session = await create("acoder.sessions.session", "Fix login", alpha);
+		const archived = await create("acoder.coding.project", "Old Alpha", root);
+		const archivedResponse = await platformFetch(platform, `/api/things/workspaces/${archived}/archive`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ archived: true }),
+		});
+		expect(archivedResponse.status).toBe(200);
+
+		// q is a case-insensitive substring match on the workspace name.
+		const byName = await search("/api/things/workspaces?q=ALPHA");
+		expect(byName.map((row) => row.id)).toEqual([alpha]);
+		const noMatch = await search("/api/things/workspaces?q=nothing-matches");
+		expect(noMatch).toEqual([]);
+		// Archived rows stay out of a search unless asked for.
+		const withArchived = await search("/api/things/workspaces?q=alpha&includeArchived=1");
+		expect(withArchived.map((row) => row.id).sort()).toEqual([alpha, archived].sort());
+		// q narrows within a parent listing.
+		const scoped = await search(`/api/things/workspaces?parent=${root}&q=beta`);
+		expect(scoped.map((row) => row.id)).toEqual([beta]);
+
+		// The tree nests children under their parent, hidden rows excluded.
+		const tree = await search("/api/things/tree");
+		const rootNode = tree.find((node) => node.id === root);
+		expect(rootNode?.name).toBe("A-Coder");
+		expect(rootNode?.children?.map((node) => node.id).sort()).toEqual([alpha, beta].sort());
+		const alphaNode = rootNode?.children?.find((node) => node.id === alpha) as
+			| { readonly children?: readonly { readonly id: string }[] }
+			| undefined;
+		expect(alphaNode?.children?.map((node) => node.id)).toEqual([session]);
+		expect(tree.map((node) => node.id)).not.toContain(archived);
+		const treeWithArchived = await search("/api/things/tree?includeArchived=1");
+		const allRootChildren = treeWithArchived.find((node) => node.id === root)?.children ?? [];
+		expect(allRootChildren.map((node) => node.id)).toContain(archived);
+
+		// Things are searched the same way inside their workspace.
+		const missing = await createThing(session, "Missing test");
+		const flaky = await createThing(session, "Flaky test");
+		const all = await search(`/api/things/workspaces/${session}/things`);
+		expect(all.map((row) => row.id).sort()).toEqual([missing, flaky].sort());
+		const flakyOnly = await search(`/api/things/workspaces/${session}/things?q=FLAKY`);
+		expect(flakyOnly.map((row) => row.id)).toEqual([flaky]);
+		expect(await search(`/api/things/workspaces/${session}/things?q=missing`)).toHaveLength(1);
+		expect(await search(`/api/things/workspaces/${session}/things?q=absent`)).toEqual([]);
+
+		// Roles lists the grants on a workspace.
+		expect(await search(`/api/things/workspaces/${root}/roles`)).toEqual([]);
+		for (const [party, role] of [
+			["person:bob", "viewer"],
+			["person:alice", "editor"],
+		] as const) {
+			const granted = await platformFetch(platform, `/api/things/workspaces/${root}/roles`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ party, role }),
+			});
+			expect(granted.status).toBe(200);
+		}
+		const roles = await search(`/api/things/workspaces/${root}/roles`);
+		expect(roles.map((row) => [row.party, row.role])).toEqual([
+			["person:alice", "editor"],
+			["person:bob", "viewer"],
+		]);
+		// A workspace with no grants of its own lists none, and a missing one is a 404 for the owner.
+		expect(await search(`/api/things/workspaces/${session}/roles`)).toEqual([]);
+		const missingRoles = await platformFetch(platform, "/api/things/workspaces/does-not-exist/roles");
+		expect(missingRoles.status).toBe(404);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
+
 	it("deletes a workspace and cascades to descendants, things and roles", async () => {
 		const base = await mkdtemp(join(tmpdir(), "acoder-things-delete-test-"));
 		const dataDir = join(base, "data");

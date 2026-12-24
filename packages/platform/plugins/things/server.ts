@@ -21,6 +21,7 @@ import {
 	type RoleRow,
 	type ThingRow,
 	type ThingsCaller,
+	type WorkspaceNode,
 	type WorkspaceRow,
 } from "@earendil-works/a-coder-platform/v1";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
@@ -67,6 +68,14 @@ const RoleRows = defineTable("acoder.things.roles", {
 
 function denied(): never {
 	throw new Error("denied");
+}
+
+/** Whether `name` contains `q` (case-insensitive); an absent or blank query matches everything. */
+function nameMatches(name: string, q: string | undefined): boolean {
+	if (q === undefined) return true;
+	const needle = q.trim().toLowerCase();
+	if (needle === "") return true;
+	return name.toLowerCase().includes(needle);
 }
 
 function callerOf(ctx: Ctx): ThingsCaller | undefined {
@@ -214,15 +223,44 @@ export default defineFacet((host, self) => {
 				return row.id;
 			},
 
-			listWorkspaces: async ({ parent, includeArchived }, ctx) => {
+			listWorkspaces: async ({ parent, includeArchived, q }, ctx) => {
 				const caller = callerOf(ctx);
 				const access = await loadAccess(ctx);
 				const rows = access.workspaceRows.filter((row) => {
 					if (parent !== undefined && row.parent !== parent) return false;
 					if (includeArchived !== true && row.archived) return false;
+					if (!nameMatches(row.name, q)) return false;
 					return isAdminCaller(caller) || roleAt(caller, row.id, access.data) !== "none";
 				});
 				return rows.sort((a, b) => b.createdAt - a.createdAt);
+			},
+
+			tree: async ({ includeArchived }, ctx) => {
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				const visible = access.workspaceRows
+					.filter((row) => includeArchived === true || !row.archived)
+					.filter((row) => isAdminCaller(caller) || roleAt(caller, row.id, access.data) !== "none")
+					.sort((a, b) => b.createdAt - a.createdAt);
+				const nodes = new Map<string, WorkspaceNode>();
+				for (const row of visible) {
+					nodes.set(row.id, {
+						id: row.id,
+						kind: row.kind,
+						name: row.name,
+						path: row.path,
+						parent: row.parent,
+						children: [],
+					});
+				}
+				const roots: WorkspaceNode[] = [];
+				for (const row of visible) {
+					const node = nodes.get(row.id)!;
+					const parent = row.parent === "" ? undefined : nodes.get(row.parent);
+					if (parent === undefined) roots.push(node);
+					else parent.children.push(node);
+				}
+				return roots;
 			},
 
 			deleteWorkspace: async ({ id }, ctx) => {
@@ -284,12 +322,15 @@ export default defineFacet((host, self) => {
 				return true;
 			},
 
-			listThings: async (workspaceId, ctx) => {
+			listThings: async (input, ctx) => {
+				const workspaceId = typeof input === "string" ? input : input.workspace;
+				const q = typeof input === "string" ? undefined : input.q;
 				await requireTicks(ctx, workspaceId, "read");
 				const caller = callerOf(ctx);
 				const access = await loadAccess(ctx);
 				return access.thingRows
 					.filter((row) => row.workspace === workspaceId)
+					.filter((row) => nameMatches(row.name, q))
 					.filter((row) => {
 						if (isAdminCaller(caller)) return true;
 						const role = roleAt(caller, row.id, access.data);
@@ -380,6 +421,17 @@ export default defineFacet((host, self) => {
 				return row?.role ?? "none";
 			},
 
+			roles: async (at, ctx) => {
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				if (!access.data.workspaces.has(at)) {
+					if (isAdminCaller(caller)) throw new Error("not found");
+					return denied();
+				}
+				if (!isAdminCaller(caller) && roleAt(caller, at, access.data) === "none") return denied();
+				return access.roleRows.filter((row) => row.at === at).sort((a, b) => a.party.localeCompare(b.party));
+			},
+
 			ticks: async (at, ctx) => [...ticksAt(callerOf(ctx), at, await loadAccess(ctx).then((access) => access.data))],
 
 			can: async ({ at, tick }, ctx) => {
@@ -407,14 +459,22 @@ export default defineFacet((host, self) => {
 				const thingsObject = await ctx.get(Things, {});
 				const parent = request.query.get("parent");
 				const includeArchived = request.query.get("includeArchived") === "1";
+				const q = request.query.get("q");
 				const rows = await thingsObject.listWorkspaces(
 					{
 						...(parent === null ? {} : { parent }),
 						...(includeArchived ? { includeArchived: true } : {}),
+						...(q === null ? {} : { q }),
 					},
 					ctx,
 				);
 				return { kind: "json", value: rows.map((row) => ({ ...row })) };
+			}),
+			"GET /api/things/tree": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				const includeArchived = request.query.get("includeArchived") === "1";
+				const nodes = await thingsObject.tree(includeArchived ? { includeArchived: true } : {}, ctx);
+				return { kind: "json", value: nodes };
 			}),
 			"POST /api/things/workspaces": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
@@ -459,7 +519,11 @@ export default defineFacet((host, self) => {
 			}),
 			"GET /api/things/workspaces/:id/things": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});
-				const rows = await thingsObject.listThings(request.params.id ?? "", ctx);
+				const q = request.query.get("q");
+				const rows = await thingsObject.listThings(
+					{ workspace: request.params.id ?? "", ...(q === null ? {} : { q }) },
+					ctx,
+				);
 				return { kind: "json", value: rows.map((row) => ({ ...row })) };
 			}),
 			"POST /api/things/workspaces/:id/things": route(async (request, ctx) => {
@@ -500,6 +564,11 @@ export default defineFacet((host, self) => {
 				return found.found
 					? { kind: "json", value: { found: true, row: { ...found.row! } } }
 					: { kind: "error", status: 404, message: "not found" };
+			}),
+			"GET /api/things/workspaces/:id/roles": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				const rows = await thingsObject.roles(request.params.id ?? "", ctx);
+				return { kind: "json", value: rows.map((row) => ({ ...row })) };
 			}),
 			"POST /api/things/workspaces/:id/roles": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
