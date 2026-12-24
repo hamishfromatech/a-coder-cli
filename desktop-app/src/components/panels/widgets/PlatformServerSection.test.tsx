@@ -7,6 +7,8 @@ const platformWorkspacesMock = vi.fn();
 const platformTurnMock = vi.fn();
 const platformTranscriptMock = vi.fn();
 const platformSessionsMock = vi.fn();
+const platformSessionInfoMock = vi.fn();
+const platformCompactMock = vi.fn();
 const openPlatformSessionMock = vi.fn();
 
 vi.mock("../../../lib/platform-server", () => ({
@@ -15,6 +17,8 @@ vi.mock("../../../lib/platform-server", () => ({
 	platformTurn: (...args: unknown[]) => platformTurnMock(...args),
 	platformTranscript: (...args: unknown[]) => platformTranscriptMock(...args),
 	platformSessions: (...args: unknown[]) => platformSessionsMock(...args),
+	platformSessionInfo: (...args: unknown[]) => platformSessionInfoMock(...args),
+	platformCompact: (...args: unknown[]) => platformCompactMock(...args),
 }));
 
 vi.mock("../../../lib/platform-chat", () => ({
@@ -45,9 +49,20 @@ describe("PlatformServerSection", () => {
 		platformTurnMock.mockReset();
 		platformTranscriptMock.mockReset();
 		platformSessionsMock.mockReset();
+		platformSessionInfoMock.mockReset();
+		platformCompactMock.mockReset();
 		openPlatformSessionMock.mockReset();
 		platformSessionsMock.mockResolvedValue([]);
 		platformWorkspacesMock.mockResolvedValue([]);
+		platformSessionInfoMock.mockResolvedValue({
+			model: "claude-test",
+			cwd: "/tmp/workspace",
+			entries: 7,
+			input: 120,
+			output: 30,
+			totalTokens: 150,
+			cost: 0.0123,
+		});
 		useSettingsStore.setState({ platformChat: false });
 	});
 
@@ -178,5 +193,100 @@ describe("PlatformServerSection", () => {
 		expect(useSettingsStore.getState().platformChat).toBe(false);
 		act(() => toggle!.click());
 		expect(useSettingsStore.getState().platformChat).toBe(true);
+	});
+
+	async function renderWithSession(): Promise<void> {
+		platformInfoMock.mockResolvedValue({
+			found: true,
+			dataDir: "/tmp/a-coder",
+			url: "http://127.0.0.1:4931",
+			healthy: true,
+			error: null,
+		});
+		platformSessionsMock.mockResolvedValue([
+			{
+				id: "s1",
+				sessionFile: "/tmp/a-coder/sessions/s1.jsonl",
+				name: "Fix login",
+				cwd: "/tmp/workspace",
+				createdAt: "2026-01-01T00:00:00.000Z",
+				updatedAt: 1767225600000,
+				messageCount: 4,
+			},
+		]);
+		await act(async () => {
+			root.render(<PlatformServerSection />);
+		});
+	}
+
+	it("shows the active session info", async () => {
+		await renderWithSession();
+		expect(platformSessionInfoMock).toHaveBeenCalledWith("s1");
+		expect(container.textContent).toContain("claude-test");
+		expect(container.textContent).toContain("/tmp/workspace");
+		expect(container.textContent).toContain("120 in · 30 out · 150 total");
+		expect(container.textContent).toContain("$0.0123");
+		expect(container.textContent).toContain("Fix login");
+	});
+
+	it("compacts the active session and shows the status inline", async () => {
+		platformCompactMock.mockResolvedValue({ status: "completed", entryId: "e1" });
+		await renderWithSession();
+		const compactButton = Array.from(container.querySelectorAll("button")).find(
+			(button) => button.textContent?.trim() === "Compact",
+		);
+		expect(compactButton).not.toBeUndefined();
+		await act(async () => {
+			compactButton!.click();
+		});
+		expect(platformCompactMock).toHaveBeenCalledWith("s1");
+		expect(container.textContent).toContain("Compact: completed");
+	});
+
+	it("shows an unsupported compact status without failing", async () => {
+		platformCompactMock.mockResolvedValue({ status: "unsupported" });
+		await renderWithSession();
+		const compactButton = Array.from(container.querySelectorAll("button")).find(
+			(button) => button.textContent?.trim() === "Compact",
+		);
+		await act(async () => {
+			compactButton!.click();
+		});
+		expect(container.textContent).toContain("Compact: unsupported");
+	});
+
+	it("reports a compact failure inline", async () => {
+		platformCompactMock.mockRejectedValue(new Error("compact exploded"));
+		await renderWithSession();
+		const compactButton = Array.from(container.querySelectorAll("button")).find(
+			(button) => button.textContent?.trim() === "Compact",
+		);
+		await act(async () => {
+			compactButton!.click();
+		});
+		expect(container.textContent).toContain("compact exploded");
+	});
+
+	it("hints when there is no active session and no session info", async () => {
+		platformInfoMock.mockResolvedValue({
+			found: true,
+			dataDir: "/tmp/a-coder",
+			url: "http://127.0.0.1:4931",
+			healthy: true,
+			error: null,
+		});
+		platformSessionsMock.mockResolvedValue([]);
+		await act(async () => {
+			root.render(<PlatformServerSection />);
+		});
+		expect(container.textContent).toContain("No active platform session");
+		expect(platformSessionInfoMock).not.toHaveBeenCalled();
+	});
+
+	it("shows a muted hint when session info cannot be read", async () => {
+		platformSessionInfoMock.mockRejectedValue(new Error("info unavailable"));
+		await renderWithSession();
+		expect(container.textContent).toContain("Could not read session info: info unavailable");
+		expect(container.textContent).toContain("Compact");
 	});
 });

@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertCircle, Check, Loader2, RefreshCw, Server } from "lucide-react";
 import { openPlatformSession } from "../../../lib/platform-chat";
 import {
+	platformCompact,
 	platformInfo,
+	platformSessionInfo,
 	platformSessions,
 	platformTranscript,
 	platformTurn,
 	platformWorkspaces,
 	type PlatformInfo,
+	type PlatformSessionInfo,
 	type PlatformSessionSummary,
 	type PlatformTranscriptRow,
 	type PlatformWorkspace,
@@ -20,6 +23,40 @@ import { Switch } from "../../ui/Switch";
 
 function messageOf(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
+}
+
+function formatCount(value: number | undefined): string {
+	return typeof value === "number" && Number.isFinite(value) ? value.toLocaleString("en-US") : "—";
+}
+
+function formatCost(value: number | undefined): string {
+	return typeof value === "number" && Number.isFinite(value) ? `$${value.toFixed(4)}` : "—";
+}
+
+type CompactTone = "success" | "warning" | "error";
+
+interface CompactStatus {
+	readonly tone: CompactTone;
+	readonly text: string;
+}
+
+function SessionStat({
+	label,
+	value,
+	wide,
+}: {
+	label: string;
+	value: string;
+	wide?: boolean;
+}) {
+	return (
+		<div className={wide ? "col-span-2 min-w-0" : "min-w-0"}>
+			<div className="text-4xs font-medium uppercase tracking-wide text-pi-text-faint">{label}</div>
+			<div className="mt-0.5 truncate font-mono text-2xs text-pi-text-secondary" title={value}>
+				{value}
+			</div>
+		</div>
+	);
 }
 
 /**
@@ -43,6 +80,12 @@ export function PlatformServerSection() {
 	const [reply, setReply] = useState<string | null>(null);
 	const [transcript, setTranscript] = useState<PlatformTranscriptRow[]>([]);
 	const [sessionError, setSessionError] = useState<string | null>(null);
+
+	const [sessionInfo, setSessionInfo] = useState<PlatformSessionInfo | null>(null);
+	const [sessionInfoLoading, setSessionInfoLoading] = useState(false);
+	const [sessionInfoError, setSessionInfoError] = useState<string | null>(null);
+	const [compacting, setCompacting] = useState(false);
+	const [compactStatus, setCompactStatus] = useState<CompactStatus | null>(null);
 
 	const refresh = useCallback(async () => {
 		setLoading(true);
@@ -120,6 +163,52 @@ export function PlatformServerSection() {
 
 	const connected = info?.found === true && info.healthy;
 	const lastApply = info?.lastApply;
+
+	// The panel mirrors the active session, falling back to the most recent one in the list.
+	const selectedSession = sessions.find((session) => session.id === activeSessionId) ?? sessions[0] ?? null;
+	const selectedSessionId = selectedSession?.id ?? null;
+
+	const refreshSessionInfo = useCallback(async () => {
+		if (selectedSessionId === null) {
+			setSessionInfo(null);
+			setSessionInfoError(null);
+			return;
+		}
+		setSessionInfoLoading(true);
+		setSessionInfoError(null);
+		try {
+			setSessionInfo(await platformSessionInfo(selectedSessionId));
+		} catch (infoError) {
+			setSessionInfo(null);
+			setSessionInfoError(messageOf(infoError));
+		} finally {
+			setSessionInfoLoading(false);
+		}
+	}, [selectedSessionId]);
+
+	useEffect(() => {
+		setCompactStatus(null);
+		void refreshSessionInfo();
+	}, [refreshSessionInfo]);
+
+	const compact = useCallback(async () => {
+		if (selectedSessionId === null) return;
+		setCompacting(true);
+		setCompactStatus(null);
+		try {
+			const result = await platformCompact(selectedSessionId);
+			const status = result.status === "" ? "completed" : result.status;
+			setCompactStatus({
+				tone: status === "unsupported" ? "warning" : "success",
+				text: status,
+			});
+			await refreshSessionInfo();
+		} catch (compactError) {
+			setCompactStatus({ tone: "error", text: messageOf(compactError) });
+		} finally {
+			setCompacting(false);
+		}
+	}, [selectedSessionId, refreshSessionInfo]);
 
 	return (
 		<section className="space-y-3">
@@ -264,6 +353,72 @@ export function PlatformServerSection() {
 									</div>
 								))}
 							</div>
+						)}
+					</div>
+
+					<div className="overflow-hidden rounded-lg border border-pi-border bg-pi-surface-raised">
+						<div className="flex items-center justify-between gap-3 border-b border-pi-border px-3.5 py-2">
+							<span className="text-2xs font-medium text-pi-text">Session</span>
+							<span className="min-w-0 truncate font-mono text-2xs text-pi-text-faint">
+								{selectedSessionId ?? "no active session"}
+							</span>
+						</div>
+						{selectedSessionId === null ? (
+							<div className="px-3.5 py-3 text-2xs text-pi-text-muted">
+								No active platform session. Open one from the list above to inspect its model, usage and compaction.
+							</div>
+						) : (
+							<>
+								{sessionInfoLoading && sessionInfo === null ? (
+									<div className="px-3.5 py-3 text-2xs text-pi-text-muted">Loading session info…</div>
+								) : sessionInfoError !== null ? (
+									<div className="flex items-start gap-2 px-3.5 py-3 text-2xs text-pi-text-muted">
+										<AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-pi-warning" />
+										<span className="break-words">Could not read session info: {sessionInfoError}</span>
+									</div>
+								) : sessionInfo !== null ? (
+									<div className="grid grid-cols-2 gap-3 px-3.5 py-2.5">
+										<SessionStat label="Model" value={sessionInfo.model || "—"} />
+										<SessionStat label="Entries" value={formatCount(sessionInfo.entries)} />
+										<SessionStat label="Working directory" value={sessionInfo.cwd || "—"} wide />
+										<SessionStat
+											label="Usage"
+											value={`${formatCount(sessionInfo.input)} in · ${formatCount(sessionInfo.output)} out · ${formatCount(sessionInfo.totalTokens)} total`}
+											wide
+										/>
+										<SessionStat label="Cost" value={formatCost(sessionInfo.cost)} />
+										<SessionStat label="Name" value={selectedSession?.name ?? "—"} />
+									</div>
+								) : null}
+								<div className="flex items-center justify-between gap-3 border-t border-pi-border px-3.5 py-2.5">
+									<Button
+										variant="secondary"
+										size="xs"
+										loading={compacting}
+										onClick={() => void compact()}
+									>
+										{compacting ? "Compacting…" : "Compact"}
+									</Button>
+									{compactStatus !== null && (
+										<span
+											className={
+												compactStatus.tone === "error"
+													? "flex min-w-0 items-start gap-1.5 text-2xs text-pi-error"
+													: "flex min-w-0 items-center gap-1.5 text-2xs text-pi-text-muted"
+											}
+										>
+											{compactStatus.tone === "success" ? (
+												<Check className="h-3 w-3 shrink-0 text-pi-success" />
+											) : compactStatus.tone === "warning" ? (
+												<AlertCircle className="h-3 w-3 shrink-0 text-pi-warning" />
+											) : (
+												<AlertCircle className="h-3 w-3 shrink-0" />
+											)}
+											<span className="break-words">Compact: {compactStatus.text}</span>
+										</span>
+									)}
+								</div>
+							</>
 						)}
 					</div>
 
