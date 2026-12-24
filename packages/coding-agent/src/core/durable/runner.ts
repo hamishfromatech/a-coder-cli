@@ -42,6 +42,7 @@ import { createDurableExecutionEnv, type DurableEnvSpec } from "./env.ts";
 import { type DurableMcpToolSourceFactory, installDurableMcpTools } from "./mcp-tools.ts";
 import { createRegistryModels } from "./models.ts";
 import { installDurableSubagent } from "./subagent.ts";
+import { installDurableTasks } from "./tasks.ts";
 import { type DurableWorkflowOptions, installDurableWorkflow } from "./workflow.ts";
 
 export { createDurableApprovalGate, DurableApprovalSignal };
@@ -77,6 +78,18 @@ export {
 	type DurableSubagentInstallation,
 	installDurableSubagent,
 } from "./subagent.ts";
+export {
+	DURABLE_TASK_CREATE_TOOL,
+	DURABLE_TASK_GET_TOOL,
+	DURABLE_TASK_LIST_TOOL,
+	DURABLE_TASK_TOOLS,
+	DURABLE_TASK_UPDATE_TOOL,
+	DURABLE_TASKS_EXTENSION,
+	type DurableTaskRow,
+	type DurableTaskStatus,
+	type DurableTasksInstallation,
+	installDurableTasks,
+} from "./tasks.ts";
 export {
 	DURABLE_WORKFLOW_EXTENSION,
 	DURABLE_WORKFLOW_TOOL,
@@ -135,6 +148,12 @@ export interface DurableRunOptions {
 	 * `agent()` invocations each run on their own child conversation. Defaults to on; `false` leaves the tool out.
 	 */
 	workflows?: boolean | DurableWorkflowOptions;
+	/**
+	 * Install the durable `task_create`/`task_get`/`task_list`/`task_update` tools beside the coding tools, storing
+	 * the task graph as a rewindable per-conversation document that the system prompt renders before every request.
+	 * Defaults to on; `false` leaves the tools out.
+	 */
+	tasks?: boolean;
 }
 
 export type DurableRunStatus = "done" | "unanswered";
@@ -184,6 +203,7 @@ async function openHarness(
 	const registry = createDurableRegistry(gate);
 	installDurableSubagent(registry, options.subagent !== false);
 	installDurableWorkflow(registry, options.workflows ?? true);
+	installDurableTasks(registry, options.tasks !== false);
 	// Code mode and MCP tools go in beside the coding tools, before the harness opens: code mode lists the callable
 	// tools in its prompt section, and an interrupted MCP call is reported rather than replayed on recovery.
 	const codemode = installDurableCodemode(registry, options.codemode);
