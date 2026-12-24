@@ -111,6 +111,11 @@ export type SessionWorkerOptions = {
 	 * shape (`{ name, transport, commandOrUrl, ... }`). The worker validates each entry before installing it.
 	 */
 	readonly mcpServers?: readonly JsonValue[];
+	/**
+	 * Install durable code mode beside the coding (and MCP) tools, so the model can write one script that calls them.
+	 * Opt-in: omitted or `false` installs nothing.
+	 */
+	readonly codemode?: boolean;
 };
 
 export type PlatformOptions = {
@@ -345,6 +350,7 @@ export async function startPlatform(
 							...(sessionOptions.model === undefined ? {} : { model: sessionOptions.model }),
 							...(sessionOptions.compaction === undefined ? {} : { compaction: sessionOptions.compaction }),
 							...(sessionOptions.mcpServers === undefined ? {} : { mcpServers: [...sessionOptions.mcpServers] }),
+							...(sessionOptions.codemode === true ? { codemode: true } : {}),
 						};
 					},
 					authorize: (principal) => principal.kind === "owner" || principal.kind === "server",

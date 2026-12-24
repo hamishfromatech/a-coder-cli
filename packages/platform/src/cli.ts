@@ -171,6 +171,7 @@ async function startCommand(parsed: Parsed): Promise<void> {
 		...(sessionAgentDir === undefined ? {} : { agentDir: resolve(sessionAgentDir) }),
 		...(parsed.flags.has("session-faux") ? { faux: true } : {}),
 		...(parsed.flags.has("session-durable") ? { durable: true } : {}),
+		...(parsed.flags.has("session-codemode") ? { codemode: true } : {}),
 		...(parsed.flags.has("session-auto-resume") ? { autoResume: true } : {}),
 		...(sessionMcp === undefined ? {} : { mcpServers: mcpServersFlag(sessionMcp) }),
 		...(sessionModelProvider === undefined || sessionModelId === undefined
@@ -783,7 +784,7 @@ function printHelp(): void {
 
 Usage:
   a-coder-platform [start] [--data-dir <dir>] [--root <plugins-dir>] [--port <port>]
-                   [--session-cwd <dir>] [--session-agent-dir <dir>] [--session-faux] [--session-durable] [--session-auto-resume] [--session-model-provider <provider>] [--session-model-id <id>] [--session-mcp <json>] [--json]
+                   [--session-cwd <dir>] [--session-agent-dir <dir>] [--session-faux] [--session-durable] [--session-codemode] [--session-auto-resume] [--session-model-provider <provider>] [--session-model-id <id>] [--session-mcp <json>] [--json]
   a-coder-platform status [--data-dir <dir>] [--json]
   a-coder-platform stop [--data-dir <dir>]
   a-coder-platform apply [--data-dir <dir>] [--json]

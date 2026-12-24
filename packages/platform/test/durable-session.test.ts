@@ -298,6 +298,33 @@ describe("durable session worker mode", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 180_000);
+	it("runs durable turns when code mode is enabled", async () => {
+		// Code mode is installed beside the coding tools, but the faux model never calls it, so a plain turn still answers.
+		const base = await mkdtemp(join(tmpdir(), "acoder-durable-codemode-test-"));
+		const cwd = join(base, "workspace");
+		const agentDir = join(base, "agent");
+		await mkdir(cwd, { recursive: true });
+		await mkdir(agentDir, { recursive: true });
+		const platform = await startPlatform({
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false,
+			session: { cwd, agentDir, faux: true, durable: true, codemode: true },
+		});
+		platforms.push(platform);
+
+		const first = await platformFetch(platform, "/api/sessions/cm1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "codemode hello" }),
+		});
+		expect(first.status).toBe(200);
+		expect(await first.json()).toMatchObject({ reply: "Echo: codemode hello", messages: 2 });
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 180_000);
 
 	it("compacts a durable conversation through the session API", async () => {
 		const base = await mkdtemp(join(tmpdir(), "acoder-durable-compact-test-"));

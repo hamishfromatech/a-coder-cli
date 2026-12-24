@@ -81,6 +81,7 @@ type StartData = {
 	readonly model?: { readonly provider: string; readonly id: string };
 	readonly compaction?: CompactionPolicy;
 	readonly mcpServers?: readonly McpServerConfig[];
+	readonly codemode?: boolean;
 };
 
 type ApprovalEntry = {
@@ -146,6 +147,7 @@ function parseStart(value: unknown): StartData {
 		model?: { readonly provider: string; readonly id: string };
 		compaction?: CompactionPolicy;
 		mcpServers?: readonly McpServerConfig[];
+		codemode?: boolean;
 	} = { session, sessionFile, cwd };
 	if (typeof record.agentDir === "string") start.agentDir = record.agentDir;
 	if (record.faux === true) start.faux = true;
@@ -174,6 +176,7 @@ function parseStart(value: unknown): StartData {
 	}
 	const mcpServers = mcpServerConfigs(record.mcpServers);
 	if (mcpServers.length > 0) start.mcpServers = mcpServers;
+	if (record.codemode === true) start.codemode = true;
 	return start;
 }
 
@@ -569,6 +572,7 @@ export default defineFacet((host) => {
 				...(instructions === undefined ? {} : { instructions }),
 				...(active.start.compaction === undefined ? {} : { settings: { compaction: active.start.compaction } }),
 				...(active.start.mcpServers === undefined ? {} : { mcpServers: active.start.mcpServers }),
+				...(active.start.codemode === true ? { codemode: true } : {}),
 				approvals: {
 					request: (request) => {
 						const row: ApprovalRow = {
