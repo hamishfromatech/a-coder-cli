@@ -234,6 +234,7 @@ import { OutputStyleSelectorComponent } from "./components/output-style-selector
 import { PermissionModeSelectorComponent } from "./components/permission-mode-selector.ts";
 import { type PermissionRuleAction, PermissionRulesSelectorComponent } from "./components/permission-rules-selector.ts";
 import { PlanExitDialogComponent } from "./components/plan-exit-dialog.ts";
+import { ProjectsViewerComponent } from "./components/projects-viewer.ts";
 import { QuestionPromptComponent } from "./components/question-prompt.ts";
 import { RunningTasksViewerComponent } from "./components/running-tasks-viewer.ts";
 import { ScopedModelsSelectorComponent } from "./components/scoped-models-selector.ts";
@@ -650,6 +651,7 @@ export class InteractiveMode {
 	private unsubscribeSubAgents?: () => void;
 	private unsubscribeBackgroundProcesses?: () => void;
 	private runningTasksViewer?: RunningTasksViewerComponent;
+	private projectsViewer?: ProjectsViewerComponent;
 
 	// Auto-compaction state
 	private autoCompactionEscapeHandler?: () => void;
@@ -822,7 +824,12 @@ export class InteractiveMode {
 		project: async ({ arg, rawText }) => {
 			this.editor.setText("");
 			this.editor.addToHistory?.(rawText);
-			await this.projectTui.handle(arg?.trim() || undefined);
+			const trimmed = arg?.trim();
+			if (!trimmed || trimmed === "ui") {
+				await this.showProjectsViewer();
+				return;
+			}
+			await this.projectTui.handle(trimmed);
 		},
 		schedule: async ({ arg, rawText }) => {
 			this.editor.setText("");
@@ -1211,6 +1218,7 @@ export class InteractiveMode {
 		const projectCommand = slashCommands.find((command) => command.name === "project");
 		if (projectCommand) {
 			const projectVerbs: Array<{ value: string; description: string }> = [
+				{ value: "ui", description: "Open the interactive durable-projects dashboard (/project)" },
 				{
 					value: "start",
 					description: "Create a durable project from this session's plan file (/project start <goal>)",
@@ -7337,6 +7345,46 @@ export class InteractiveMode {
 
 	private async handleSubagentsCommand(): Promise<void> {
 		this.showRunningTasksViewer();
+	}
+
+	/**
+	 * Open the interactive durable-projects dashboard (`/project`): a live list
+	 * of projects and an attached detail view with plan, pending requests and
+	 * transcript. Replaces the editor until closed (Esc) like the task viewer.
+	 */
+	private async showProjectsViewer(): Promise<void> {
+		if (this.projectsViewer) {
+			this.ui.requestRender();
+			return;
+		}
+		const service = await this.projectTui.getProjectService();
+		let viewer: ProjectsViewerComponent;
+		const close = () => {
+			viewer.dispose();
+			if (this.projectsViewer === viewer) this.projectsViewer = undefined;
+			this.editorContainer.clear();
+			this.editorContainer.addChild(this.editor);
+			this.ui.setFocus(this.editor);
+			this.ui.requestRender();
+		};
+		viewer = new ProjectsViewerComponent({
+			service,
+			cwd: this.session.cwd,
+			tui: { requestRender: () => this.ui.requestRender(), terminal: this.ui.terminal },
+			onClose: close,
+			actions: {
+				run: (id, prompt) => this.projectTui.runInBackground(id, prompt),
+				answer: (id, key, answer) => service.resolvePending(id, key, answer),
+				stop: (id) => service.stop(id),
+				remove: async (id) => service.remove(id),
+				create: (goal) => this.projectTui.createAndRun(goal),
+			},
+		});
+		this.projectsViewer = viewer;
+		this.editorContainer.clear();
+		this.editorContainer.addChild(viewer);
+		this.ui.setFocus(viewer);
+		this.ui.requestRender();
 	}
 
 	/**

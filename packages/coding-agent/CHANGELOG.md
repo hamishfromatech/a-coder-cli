@@ -4,6 +4,8 @@
 
 ### Added
 
+- **Interactive durable-projects dashboard (`/project`) and live desktop projects page.** Running `/project` (or `/project ui`) in the TUI now opens a live dashboard instead of a text list: projects are sorted with active/waiting runs first and show status, plan progress, pending badges and usage; Enter attaches to a project's detail view with goal, plan checklist, parked approvals/questions with inline approve/deny/answer actions, run/resume/stop/remove/new-project controls, and a live tail of the durable transcript (polls while open, so new entries, plan ticks and parked requests appear as the project is being made). The text subcommands (`/project list`, `status`, `fit`, `start`, `run`, `approve`, `answer`, `stop`, `remove`) still work. RPC now also pushes `project_activity` periodically while a subscribed project is running/waiting, so desktop transcripts update between durable checkpoints; the desktop right-sidebar Projects page gains live polling, plan progress bars, status filters (All/Active/Needs you/Done), a live transcript indicator and working state, and surfaces pending approvals/questions inside the project detail view. The Projects tab also widens automatically and shows a live indicator while a project runs.
+
 - **Durable projects: `project_update_plan` no longer asks for approval.** The project permission gate exempts every control tool (`ask_user`, `project_update_plan`, `project_finish`) from gating.
 
 - **Remote execution environments and durable continuations for durable runs.** `core/durable/env.ts` defines the shared `DurableEnvSpec` (`local`, `daemon`, `ssh`) and `createDurableExecutionEnv` (pi-env daemon over a pipe or SSH with strict host keys), now used by both durable projects (`core/project/env.ts`) and durable cron runs: `DurableRunOptions.env` runs the coding tools in the chosen environment; `CronJob.env` (validated by `validateCronEnv`, included in config revisions/snapshots, `cron_create`/`cron_update` RPC inputs and the `schedule_task` tool) is honored by durable fires and interrupted-run resume. `continueDurableRun()` reopens an existing durable run, waits for any interrupted step, and submits a follow-up prompt to the same conversation.
@@ -142,6 +144,8 @@
 - **Extension providers get a normalized transcript.** `registerProvider`'s `streamSimple` now receives a `TranscriptContext` (read the prompt/tools with `getCurrentSystemPrompt(context.messages)`/`getCurrentTools(context.messages)`).
 
 ### Fixed
+
+- **Durable project plans count checkboxes, not prose bullets.** When a plan uses `- [ ]`/`- [x]` checkboxes, plain bullets in notes or data-model sections are no longer parsed as extra plan items (and `project_update_plan` indices only count checkbox items); plans without checkboxes still treat every list item as a task. `project status` and `/project status` also print a compact preview of the final summary instead of the full multi-paragraph report drowning the status block.
 
 - **macOS exits no longer hang in Bun's FSEvents teardown.** Under Bun on macOS, git branch watching and custom-theme reload now poll instead of using `fs.watch`. Bun's macOS watcher runs a `CFThreadLoop`; its shutdown could abort in pthread thread-local cleanup with `pointer being freed was not allocated`, while the main thread waited forever in `_pthread_join`. Avoiding that watcher removes the thread entirely; Node/dev and non-Darwin runtimes keep the event-driven path.
 

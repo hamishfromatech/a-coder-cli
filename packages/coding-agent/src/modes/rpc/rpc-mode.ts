@@ -1148,10 +1148,58 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 	// project_update snapshot; subscribed projects also get their transcript.
 	let projectServicePromise: Promise<ProjectService> | undefined;
 	const projectSubscriptions = new Set<string>();
+	const projectActivitySignatures = new Map<string, string>();
+	let projectActivityTimer: ReturnType<typeof setInterval> | undefined;
+	let projectActivityPolling = false;
+	const transcriptSignature = (entries: readonly { id: string; role: string; text: string }[]): string => {
+		const last = entries.at(-1);
+		return `${entries.length}:${last?.id ?? ""}:${last?.role ?? ""}:${last?.text.length ?? 0}`;
+	};
+	const stopProjectActivityPolling = (): void => {
+		if (projectActivityTimer) {
+			clearInterval(projectActivityTimer);
+			projectActivityTimer = undefined;
+		}
+	};
+	const startProjectActivityPolling = (): void => {
+		if (projectActivityTimer) return;
+		projectActivityTimer = setInterval(() => {
+			if (projectActivityPolling || projectSubscriptions.size === 0) return;
+			projectActivityPolling = true;
+			void (async () => {
+				try {
+					const service = await projectServicePromise?.catch(() => undefined);
+					if (!service) return;
+					for (const projectId of [...projectSubscriptions]) {
+						const summary = service.summary(projectId);
+						if (!summary) {
+							projectSubscriptions.delete(projectId);
+							projectActivitySignatures.delete(projectId);
+							continue;
+						}
+						// Only live runs need transcript tailing; finished projects are static.
+						if (summary.status !== "running" && summary.status !== "waiting") continue;
+						const entries = await service.getTranscript(projectId, 200).catch(() => []);
+						if (!projectSubscriptions.has(projectId)) continue;
+						const signature = transcriptSignature(entries);
+						if (projectActivitySignatures.get(projectId) === signature) continue;
+						projectActivitySignatures.set(projectId, signature);
+						output({ type: "project_activity", projectId, entries } satisfies RpcProjectActivityEvent);
+					}
+				} finally {
+					projectActivityPolling = false;
+					if (projectSubscriptions.size === 0) stopProjectActivityPolling();
+				}
+			})();
+		}, 800);
+		projectActivityTimer.unref?.();
+	};
+	signalCleanupHandlers.push(stopProjectActivityPolling);
 	const pushProjectActivity = async (service: ProjectService, projectId: string): Promise<void> => {
 		if (!projectSubscriptions.has(projectId)) return;
 		const entries = await service.getTranscript(projectId, 200).catch(() => []);
 		if (!projectSubscriptions.has(projectId)) return;
+		projectActivitySignatures.set(projectId, transcriptSignature(entries));
 		output({ type: "project_activity", projectId, entries } satisfies RpcProjectActivityEvent);
 	};
 	const getProjectService = (): Promise<ProjectService> => {
@@ -1171,8 +1219,11 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 									type: "project_update",
 									projects: service.summaries(),
 								} satisfies RpcProjectUpdateEvent);
-								if (event.type === "removed") projectSubscriptions.delete(event.id);
-								else void pushProjectActivity(service, event.record.id);
+								if (event.type === "removed") {
+									projectSubscriptions.delete(event.id);
+									projectActivitySignatures.delete(event.id);
+									if (projectSubscriptions.size === 0) stopProjectActivityPolling();
+								} else void pushProjectActivity(service, event.record.id);
 							})
 							.catch(() => {});
 					},
@@ -2751,11 +2802,14 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				}
 				projectSubscriptions.add(command.projectId);
 				await pushProjectActivity(service, command.projectId);
+				startProjectActivityPolling();
 				return success(id, "project_subscribe");
 			}
 
 			case "project_unsubscribe":
 				projectSubscriptions.delete(command.projectId);
+				projectActivitySignatures.delete(command.projectId);
+				if (projectSubscriptions.size === 0) stopProjectActivityPolling();
 				return success(id, "project_unsubscribe");
 
 			case "project_fit": {

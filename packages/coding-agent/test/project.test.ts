@@ -14,6 +14,7 @@ import { decideProjectFit, localProjectFit } from "../src/core/project/fit.ts";
 import { markPlanItem, parsePlanItems, resolvePlanItemIndex, rewritePlanItems } from "../src/core/project/plan.ts";
 import { ProjectService } from "../src/core/project/service.ts";
 import { ProjectStore } from "../src/core/project/store.ts";
+import { briefProjectSummary } from "../src/core/project/summary.ts";
 import type { ProjectFitAssessment } from "../src/core/project/types.ts";
 import type { SettingsManager } from "../src/core/settings-manager.ts";
 import { createPlanModeToolDefinition, type PlanModeToolCallbacks } from "../src/core/tools/plan-mode.ts";
@@ -108,16 +109,26 @@ const QUICK_FIT: ProjectFitAssessment = {
 };
 
 describe("project plan + fit", () => {
+	it("briefs long summaries to a compact status preview", () => {
+		const brief = briefProjectSummary("First line.\n\nSecond line.\nThird line.", 2, 100);
+		expect(brief).toBe("First line. Second line.\u2026");
+		expect(briefProjectSummary("A very long sentence that gets clipped", 2, 10)).toBe("A very lon\u2026");
+		expect(briefProjectSummary("Short summary")).toBe("Short summary");
+		expect(briefProjectSummary(undefined)).toBeUndefined();
+	});
+
 	it("parses checklist and numbered plan items", () => {
 		const items = parsePlanItems(`${LONG_PLAN}\n1. Final review\n- [x] Already done`);
-		expect(items).toHaveLength(12);
+		// With a checklist present, the plain numbered bullet is prose, not a task.
+		expect(items).toHaveLength(11);
 		expect(items[0]).toMatchObject({
 			index: 0,
 			text: "Inventory the modules that import the legacy client",
 			done: false,
 		});
-		expect(items[10]).toMatchObject({ text: "Final review", done: false });
-		expect(items[11]).toMatchObject({ text: "Already done", done: true });
+		expect(items[10]).toMatchObject({ text: "Already done", done: true });
+		const numbered = parsePlanItems("1. Final review\n2. Ship it");
+		expect(numbered.map((item) => item.text)).toEqual(["Final review", "Ship it"]);
 	});
 
 	it("falls back to a local heuristic without a decision model", () => {
@@ -812,16 +823,25 @@ describe("project stopWhenParked, deadlines, and daemon resume", () => {
 
 describe("project plan checkbox sync", () => {
 	it("rewrites checkboxes by index and text snippet", () => {
-		const plan = "# Plan\n\n- [ ] first\n- second\n3. [x] third";
-		expect(rewritePlanItems(plan, new Map([[0, true]]))).toBe("# Plan\n\n- [x] first\n- second\n3. [x] third");
-		expect(rewritePlanItems(plan, new Map([[1, true]]))).toContain("- [x] second");
+		const plan = "# Plan\n\n- [ ] first\n3. [x] third\n\n## Notes\n- keep this bullet as prose";
+		expect(rewritePlanItems(plan, new Map([[0, true]]))).toBe(
+			"# Plan\n\n- [x] first\n3. [x] third\n\n## Notes\n- keep this bullet as prose",
+		);
 		expect(markPlanItem(plan, "first")).toMatchObject({ index: 0, text: "first", done: true });
 		expect(markPlanItem(plan, "first")?.plan).toContain("- [x] first");
-		const reopened = markPlanItem(plan, "2", false);
-		expect(reopened).toMatchObject({ index: 2, text: "third", done: false });
+		const reopened = markPlanItem(plan, "third", false);
+		expect(reopened).toMatchObject({ index: 1, text: "third", done: false });
 		expect(reopened?.plan).toContain("3. [ ] third");
 		expect(markPlanItem(plan, "missing")).toBeUndefined();
-		expect(resolvePlanItemIndex(plan, "SEC")).toBe(1);
+		expect(resolvePlanItemIndex(plan, "third")).toBe(1);
+		// Bullet notes are not plan items when the plan has a checklist.
+		expect(parsePlanItems(plan).map((item) => item.text)).toEqual(["first", "third"]);
+	});
+
+	it("falls back to every list item when a plan has no checkboxes", () => {
+		const plan = "# Steps\n\n- scaffold\n2. build\n- test";
+		expect(parsePlanItems(plan).map((item) => item.text)).toEqual(["scaffold", "build", "test"]);
+		expect(rewritePlanItems(plan, new Map([[1, true]]))).toBe("# Steps\n\n- scaffold\n2. [x] build\n- test");
 	});
 
 	it("checks off plan items via project_update_plan, syncs the plan file, and completes the rest on finish", async () => {

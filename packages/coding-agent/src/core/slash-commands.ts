@@ -203,7 +203,8 @@ export const SLASH_COMMANDS: ReadonlyArray<SlashCommandDefinition> = [
 		name: "project",
 		args: "optional",
 		handler: "project",
-		description: "Durable projects — /project start <goal>, run <id>, status, approve <key>",
+		description:
+			"Durable projects — /project opens the live dashboard; start <goal>, run <id>, status, approve <key>",
 	},
 	{
 		name: "schedule",

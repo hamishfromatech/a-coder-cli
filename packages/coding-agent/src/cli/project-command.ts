@@ -22,6 +22,7 @@ import { scanProjectDaemon } from "../core/project/daemon.ts";
 import { parsePlanItems } from "../core/project/plan.ts";
 import { agentProjectsDir, createProjectService } from "../core/project/runtime.ts";
 import type { ProjectService } from "../core/project/service.ts";
+import { briefProjectSummary } from "../core/project/summary.ts";
 import type { ProjectEnv, ProjectFitAssessment, ProjectPendingRequest, ProjectRecord } from "../core/project/types.ts";
 import { SettingsManager } from "../core/settings-manager.ts";
 
@@ -119,7 +120,8 @@ function printProject(record: ProjectRecord): void {
 		console.log(`  plan: ${planItems.length - open.length}/${planItems.length} items done`);
 		if (open.length > 0) console.log(`  next: ${open[0]!.text}`);
 	}
-	if (record.summary) console.log(`  summary: ${record.summary}`);
+	const summary = briefProjectSummary(record.summary);
+	if (summary) console.log(`  summary: ${summary}`);
 	if (record.waitingQuestion) console.log(`  waiting: ${record.waitingQuestion}`);
 	for (const pending of record.pending) {
 		if (pending.kind === "approval") {

@@ -170,6 +170,112 @@ describe("ProjectsPanel", () => {
 		);
 	});
 
+	it("filters projects by status and shows live plan progress", async () => {
+		const running = project("run1", {
+			title: "Build the booking site",
+			status: "running",
+			usage: { rounds: 2, inputTokens: 3000, outputTokens: 500, costUsd: 0 },
+			plan: {
+				total: 4,
+				done: 2,
+				next: "Appointments API",
+				items: [
+					{ index: 0, text: "Scaffold", done: true },
+					{ index: 1, text: "Patients API", done: true },
+					{ index: 2, text: "Appointments API", done: false },
+					{ index: 3, text: "Dashboard", done: false },
+				],
+			},
+		});
+		const finished = project("done1", { title: "Fix the typo", status: "done" });
+		const idle = project("idle1", { title: "Waiting in the queue", status: "idle" });
+		rpc.projectList.mockResolvedValue({ projects: [running, finished, idle] });
+		rpc.projectGet.mockResolvedValue({ project: running, entries: [] });
+		rpc.projectSubscribe.mockResolvedValue({});
+
+		await act(async () => {
+			root.render(<ProjectsPanel />);
+			await flush();
+		});
+		expect(container.textContent).toContain("1 live");
+		expect(container.textContent).not.toContain("2 live");
+		expect(container.textContent).toContain("All 3");
+		expect(container.textContent).toContain("2/4");
+		expect(container.textContent).toContain("Appointments API");
+
+		const doneFilter = [...container.querySelectorAll('[role="tab"]')].find((tab) =>
+			tab.textContent?.startsWith("Done"),
+		) as HTMLButtonElement | undefined;
+		expect(doneFilter).toBeTruthy();
+		await act(async () => {
+			doneFilter!.click();
+			await flush();
+		});
+		expect(container.textContent).toContain("Fix the typo");
+		expect(container.textContent).not.toContain("Build the booking site");
+
+		const allFilter = [...container.querySelectorAll('[role="tab"]')].find((tab) =>
+			tab.textContent?.startsWith("All"),
+		) as HTMLButtonElement | undefined;
+		await act(async () => {
+			allFilter!.click();
+			await flush();
+		});
+		const row = [...container.querySelectorAll("button")].find((b) =>
+			b.textContent?.includes("Build the booking site"),
+		);
+		await act(async () => {
+			row!.click();
+			await flush();
+			await flush();
+		});
+		expect(container.textContent).toContain("Agent is working");
+		// Plan progress bar is exposed for assistive tech.
+		expect(container.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow")).toBe("2");
+	});
+
+	it("shows pending approvals inside an attached project and resolves them", async () => {
+		const waiting = project("p4", {
+			title: "Deploy the site",
+			pending: [
+				{
+					kind: "approval",
+					key: "k4",
+					taskId: 4,
+					createdAt: 1,
+					tool: "bash",
+					argsPreview: '{"command":"deploy"}',
+					reason: "Deploy to production",
+				},
+			],
+		});
+		rpc.projectList.mockResolvedValue({ projects: [waiting] });
+		rpc.projectGet.mockResolvedValue({ project: waiting, entries: [] });
+		rpc.projectSubscribe.mockResolvedValue({});
+		rpc.projectAnswer.mockResolvedValue({ resolved: true });
+
+		await act(async () => {
+			root.render(<ProjectsPanel />);
+			await flush();
+		});
+		const row = [...container.querySelectorAll("button")].find((b) => b.textContent?.includes("Deploy the site"));
+		await act(async () => {
+			row!.click();
+			await flush();
+			await flush();
+		});
+		// Detail view shows the pending request controls as well as the inbox.
+		const approvals = [...container.querySelectorAll("button")].filter(
+			(b) => b.textContent?.trim() === "Approve",
+		);
+		expect(approvals.length).toBeGreaterThan(0);
+		await act(async () => {
+			approvals[approvals.length - 1]!.click();
+			await flush();
+		});
+		expect(rpc.projectAnswer).toHaveBeenCalledWith("p4", "k4", { allow: true });
+	});
+
 	it("answers a parked question and attaches to a project's transcript", async () => {
 		const asking = project("p2", {
 			pending: [{ kind: "question", key: "q1", taskId: 2, createdAt: 1, question: "Which port should it use?" }],

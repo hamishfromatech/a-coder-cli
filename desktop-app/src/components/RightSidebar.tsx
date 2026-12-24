@@ -69,6 +69,7 @@ export function RightSidebar({ projectPath }: Props) {
 		useUiStore();
 	const attention = useActivityAttentionCount();
 	const pendingProjects = useProjectsStore((s) => s.projects.reduce((count, project) => count + project.pending.length, 0));
+	const runningProjects = useProjectsStore((s) => s.projects.filter((project) => project.status === "running").length);
 	const callActive = useVoiceCallStore((s) => s.active);
 	const officeCallActive = useHuddleCallStore((s) => s.active);
 	const activeLabel = TABS.find(({ id }) => id === rightSidebarTab)?.label ?? "";
@@ -82,6 +83,9 @@ export function RightSidebar({ projectPath }: Props) {
 		}
 		if (rightSidebarTab === "review" && rightSidebarWidth < 440) {
 			setRightSidebarWidth(472);
+		}
+		if (rightSidebarTab === "projects" && rightSidebarWidth < 360) {
+			setRightSidebarWidth(380);
 		}
 	}, [rightSidebarTab, rightSidebarWidth, setRightSidebarWidth]);
 
@@ -122,6 +126,12 @@ export function RightSidebar({ projectPath }: Props) {
 							)}
 							{id === "office" && officeCallActive && !active && (
 								<span className="absolute right-0.5 top-0 h-1 w-1 animate-pulse rounded-full bg-emerald-400" />
+							)}
+							{id === "projects" && runningProjects > 0 && pendingProjects === 0 && (
+								<span
+									className="h-1.5 w-1.5 animate-pulse rounded-full bg-pi-accent"
+									aria-label={`${runningProjects} project${runningProjects === 1 ? "" : "s"} running`}
+								/>
 							)}
 							{id === "projects" && pendingProjects > 0 && (
 								<span

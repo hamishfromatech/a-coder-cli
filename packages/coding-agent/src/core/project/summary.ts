@@ -17,6 +17,21 @@ import type {
 	ProjectUsage,
 } from "./types.ts";
 
+/** One-line preview of a project's final summary for CLI/TUI status views. */
+export function briefProjectSummary(summary: string | undefined, maxLines = 2, maxChars = 280): string | undefined {
+	if (!summary) return undefined;
+	const lines = summary
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean);
+	if (lines.length === 0) return undefined;
+	let text = lines.slice(0, maxLines).join(" ");
+	if (lines.length > maxLines || text.length > maxChars) {
+		text = `${text.slice(0, maxChars).trimEnd()}\u2026`;
+	}
+	return text;
+}
+
 /** Plan progress for a project summary. */
 export interface ProjectPlanProgress {
 	readonly total: number;

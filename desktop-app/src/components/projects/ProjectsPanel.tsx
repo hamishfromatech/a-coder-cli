@@ -65,6 +65,31 @@ function formatTokens(n: number): string {
 	return `${(n / 1_000_000).toFixed(1)}M`;
 }
 
+function PlanBar({ done, total, className = "" }: { done: number; total: number; className?: string }) {
+	const pct = total > 0 ? Math.max(0, Math.min(100, Math.round((done / total) * 100))) : 0;
+	return (
+		<div
+			className={`h-1 overflow-hidden rounded-full bg-pi-border ${className}`}
+			role="progressbar"
+			aria-label={`Plan progress ${done} of ${total}`}
+			aria-valuemin={0}
+			aria-valuemax={total}
+			aria-valuenow={done}
+		>
+			<div className="h-full rounded-full bg-pi-success transition-[width] duration-500" style={{ width: `${pct}%` }} />
+		</div>
+	);
+}
+
+export type ProjectFilter = "all" | "active" | "waiting" | "done";
+
+function matchesFilter(project: ProjectSummary, filter: ProjectFilter): boolean {
+	if (filter === "all") return true;
+	if (filter === "active") return project.status === "running" || project.status === "idle" || project.status === "paused";
+	if (filter === "waiting") return project.status === "waiting" || project.pending.length > 0;
+	return project.status === "done";
+}
+
 function StatusDot({ status }: { status: ProjectStatus }) {
 	if (status === "running") {
 		return <Loader2 className={`h-3 w-3 shrink-0 animate-spin ${STATUS_TONE[status]}`} aria-hidden />;
@@ -196,6 +221,7 @@ function TranscriptRow({ entry }: { entry: ProjectTranscriptEntry }) {
 function ProjectDetail({ project }: { project: ProjectSummary }) {
 	const entries = useProjectsStore((s) => s.entries);
 	const busy = useProjectsStore((s) => s.busyId === project.id);
+	const answer = useProjectsStore((s) => s.answer);
 	const store = useProjectsStore.getState();
 	const [prompt, setPrompt] = useState("");
 	const [confirmRemove, setConfirmRemove] = useState(false);
@@ -261,7 +287,16 @@ function ProjectDetail({ project }: { project: ProjectSummary }) {
 						{project.usage.costUsd > 0 && <span>${project.usage.costUsd.toFixed(3)}</span>}
 						{planLine(project) && <span>{planLine(project)}</span>}
 						{project.env && project.env.kind !== "local" && <span>env {project.env.kind}</span>}
+						<span>updated {relativeTime(project.updatedAt)}</span>
 					</div>
+					{project.plan && project.plan.total > 0 && (
+						<div className="mt-2 flex items-center gap-2">
+							<PlanBar done={project.plan.done} total={project.plan.total} className="flex-1" />
+							<span className="shrink-0 font-mono text-4xs text-pi-text-faint">
+								{project.plan.done}/{project.plan.total}
+							</span>
+						</div>
+					)}
 					{project.summary && (
 						<div className="mt-1.5 whitespace-pre-wrap text-2xs leading-relaxed text-pi-text-muted">
 							{project.summary}
@@ -273,6 +308,22 @@ function ProjectDetail({ project }: { project: ProjectSummary }) {
 						</div>
 					)}
 				</div>
+
+				{project.pending.length > 0 && (
+					<div className="border-b border-pi-border">
+						<div className="px-3 pb-0.5 pt-2 font-mono text-4xs uppercase tracking-[0.2em] text-pi-warning">
+							Waiting for you · {project.pending.length}
+						</div>
+						{project.pending.map((request) => (
+							<PendingCard
+								key={request.key}
+								project={project}
+								request={request}
+								onAnswer={(allow, text) => answer(project.id, request.key, { allow, text })}
+							/>
+						))}
+					</div>
+				)}
 
 				{project.plan && project.plan.items.length > 0 && (
 					<div className="border-b border-pi-border py-1.5">
@@ -297,16 +348,35 @@ function ProjectDetail({ project }: { project: ProjectSummary }) {
 				)}
 
 				<div className="border-b border-pi-border py-1.5">
-					<div className="px-3 pb-1 font-mono text-4xs uppercase tracking-[0.2em] text-pi-text-faint">
-						Transcript{entries.length > 0 ? ` · ${entries.length}` : ""}
+					<div className="flex items-center gap-1.5 px-3 pb-1 font-mono text-4xs uppercase tracking-[0.2em] text-pi-text-faint">
+						<span>Transcript{entries.length > 0 ? ` · ${entries.length}` : ""}</span>
+						{project.status === "running" && (
+							<span className="flex items-center gap-1 text-pi-accent" aria-label="Live transcript">
+								<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pi-accent" aria-hidden />
+								live
+							</span>
+						)}
 					</div>
 					{entries.length === 0 ? (
-						<div className="px-3 py-1 text-3xs text-pi-text-faint">No durable entries yet.</div>
+						project.status === "running" ? (
+							<div className="flex items-center gap-1.5 px-3 py-1.5 text-3xs text-pi-accent">
+								<Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden />
+								Agent is working…
+							</div>
+						) : (
+							<div className="px-3 py-1 text-3xs text-pi-text-faint">No durable entries yet.</div>
+						)
 					) : (
 						<div ref={scrollRef} className="max-h-72 overflow-auto">
 							{entries.map((entry) => (
 								<TranscriptRow key={entry.id} entry={entry} />
 							))}
+							{project.status === "running" && (
+								<div className="flex items-center gap-1.5 px-3 py-1.5 text-3xs text-pi-accent">
+									<Loader2 className="h-2.5 w-2.5 animate-spin" aria-hidden />
+									Agent is working…
+								</div>
+							)}
 						</div>
 					)}
 				</div>
@@ -365,10 +435,25 @@ function ProjectRow({
 				<span className={STATUS_TONE[project.status]}>{STATUS_LABEL[project.status]}</span>
 				{planLine(project) && <span>{planLine(project)}</span>}
 				<span>{project.usage.rounds} rounds</span>
-				<span>{relativeTime(project.updatedAt)}</span>
+				<span>{project.status === "running" ? "updated" : relativeTime(project.updatedAt)}</span>
 			</div>
-			{project.plan?.next && project.status !== "done" && (
-				<div className="mt-0.5 truncate text-3xs text-pi-text-muted">Next: {project.plan.next}</div>
+			{project.plan && project.plan.total > 0 && (
+				<div className="mt-1 flex items-center gap-2">
+					<PlanBar done={project.plan.done} total={project.plan.total} className="flex-1" />
+					<span className="shrink-0 font-mono text-4xs text-pi-text-faint">
+						{project.plan.done}/{project.plan.total}
+					</span>
+				</div>
+			)}
+			{project.plan?.next && project.status !== "done" ? (
+				<div className="mt-0.5 truncate text-3xs text-pi-text-muted">
+					<span className="text-pi-accent">→</span> {project.plan.next}
+				</div>
+			) : (
+				project.status === "done" &&
+				project.pending.length === 0 && (
+					<div className="mt-0.5 truncate text-3xs text-pi-text-faint">{project.goal}</div>
+				)
 			)}
 		</button>
 	);
@@ -388,6 +473,7 @@ export function ProjectsPanel() {
 	const sessionThinking = useSessionStore((s) => s.thinkingLevel);
 
 	const [showNew, setShowNew] = useState(false);
+	const [filter, setFilter] = useState<ProjectFilter>("all");
 	const [goal, setGoal] = useState("");
 	const [plan, setPlan] = useState("");
 	const [worktree, setWorktree] = useState(false);
@@ -411,6 +497,39 @@ export function ProjectsPanel() {
 		() => projects.flatMap((project) => project.pending.map((request) => ({ project, request }))),
 		[projects],
 	);
+	const counts = useMemo(
+		() => ({
+			all: projects.length,
+			active: projects.filter((p) => matchesFilter(p, "active")).length,
+			waiting: projects.filter((p) => matchesFilter(p, "waiting")).length,
+			done: projects.filter((p) => matchesFilter(p, "done")).length,
+		}),
+		[projects],
+	);
+	const liveCount = useMemo(
+		() => projects.filter((project) => project.status === "running").length,
+		[projects],
+	);
+	const visibleProjects = useMemo(
+		() => projects.filter((project) => matchesFilter(project, filter)),
+		[projects, filter],
+	);
+
+	// Live follow: while anything is running or parked, poll summaries and the
+	// attached transcript so progress appears even between durable checkpoints.
+	const hasLiveProject =
+		projects.some((project) => project.status === "running" || project.status === "waiting") ||
+		detail?.status === "running" ||
+		detail?.status === "waiting";
+	useEffect(() => {
+		if (!hasLiveProject) return;
+		const timer = window.setInterval(() => {
+			const state = useProjectsStore.getState();
+			void state.refresh();
+			if (state.selectedId) void state.refreshDetail(state.selectedId);
+		}, 1200);
+		return () => window.clearInterval(timer);
+	}, [hasLiveProject]);
 
 	const onStart = async () => {
 		const trimmed = goal.trim();
@@ -469,6 +588,12 @@ export function ProjectsPanel() {
 			<div className="flex shrink-0 items-center gap-1.5 border-b border-pi-border px-3 py-1.5">
 				<ListChecks className="h-3.5 w-3.5 text-pi-text-faint" aria-hidden />
 				<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">Durable projects</span>
+				{liveCount > 0 && (
+					<span className="flex items-center gap-1 rounded-full bg-pi-accent/10 px-1.5 py-0.5 font-mono text-4xs uppercase tracking-[0.12em] text-pi-accent">
+						<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pi-accent" aria-hidden />
+						{liveCount} live
+					</span>
+				)}
 				<span className="flex-1" />
 				<IconButton
 					icon={RefreshCw}
@@ -489,6 +614,38 @@ export function ProjectsPanel() {
 			{error && (
 				<div className="shrink-0 border-b border-pi-border px-3 py-1.5 text-3xs text-pi-error">{error}</div>
 			)}
+
+			<div
+				role="tablist"
+				aria-label="Project filters"
+				className="flex shrink-0 items-center gap-1 border-b border-pi-border px-2 py-1.5"
+			>
+				{(["all", "active", "waiting", "done"] as const).map((id) => {
+					const active = filter === id;
+					const labels: Record<ProjectFilter, string> = {
+						all: `All ${counts.all}`,
+						active: `Active ${counts.active}`,
+						waiting: `Needs you ${counts.waiting}`,
+						done: `Done ${counts.done}`,
+					};
+					return (
+						<button
+							key={id}
+							type="button"
+							role="tab"
+							aria-selected={active}
+							onClick={() => setFilter(id)}
+							className={`rounded-md px-1.5 py-0.5 font-mono text-4xs transition-hover focus-visible:outline-none ${
+								active
+									? "bg-pi-surface-raised text-pi-text"
+									: "text-pi-text-faint hover:text-pi-text-secondary"
+							}`}
+						>
+							{labels[id]}
+						</button>
+					);
+				})}
+			</div>
 
 			{showNew && (
 				<form
@@ -604,16 +761,17 @@ export function ProjectsPanel() {
 
 				<div className="flex items-center justify-between px-3 pb-1 pt-2">
 					<span className="font-mono text-4xs uppercase tracking-[0.2em] text-pi-text-faint">
-						Projects{projects.length > 0 ? ` · ${projects.length}` : ""}
+						Projects{visibleProjects.length > 0 ? ` · ${visibleProjects.length}` : ""}
 					</span>
 				</div>
-				{projects.length === 0 ? (
+				{visibleProjects.length === 0 ? (
 					<div className="px-3 py-3 text-3xs leading-relaxed text-pi-text-faint">
-						No durable projects yet. Start one from a plan or goal; it keeps running across restarts and parks here
-						when it needs approval or an answer.
+						{projects.length === 0
+							? "No durable projects yet. Start one from a plan or goal; it keeps running across restarts and parks here when it needs approval or an answer."
+							: "No projects match this filter."}
 					</div>
 				) : (
-					projects.map((project) => (
+					visibleProjects.map((project) => (
 						<ProjectRow
 							key={project.id}
 							project={project}

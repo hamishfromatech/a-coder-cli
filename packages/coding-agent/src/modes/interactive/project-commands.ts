@@ -13,6 +13,7 @@ import type { AgentSession } from "../../core/agent-session.ts";
 import { parsePlanItems } from "../../core/project/plan.ts";
 import { agentProjectsDir, createProjectService } from "../../core/project/runtime.ts";
 import type { ProjectService } from "../../core/project/service.ts";
+import { briefProjectSummary } from "../../core/project/summary.ts";
 import type { ProjectFitAssessment, ProjectPendingRequest, ProjectRecord } from "../../core/project/types.ts";
 import type { SettingsManager } from "../../core/settings-manager.ts";
 import { theme } from "./theme/theme.ts";
@@ -63,7 +64,8 @@ function formatRecord(record: ProjectRecord): string {
 			),
 		);
 	}
-	if (record.summary) lines.push(`  summary: ${record.summary}`);
+	const summary = briefProjectSummary(record.summary);
+	if (summary) lines.push(`  summary: ${summary}`);
 	if (record.waitingQuestion) lines.push(`  waiting: ${record.waitingQuestion}`);
 	if (record.fit) lines.push(dim(`  fit: ${record.fit.recommendation} (${record.fit.confidence.toFixed(2)})`));
 	for (const pending of record.pending)
@@ -106,6 +108,11 @@ export class ProjectTui {
 		return this.service;
 	}
 
+	/** The shared ProjectService backing /project and the interactive viewer. */
+	async getProjectService(): Promise<ProjectService> {
+		return await this.getService();
+	}
+
 	/** Running background project ids (for tests). */
 	getRunningIds(): string[] {
 		return [...this.running.keys()];
@@ -125,7 +132,46 @@ export class ProjectTui {
 		);
 	}
 
-	private attach(service: ProjectService, projectId: string, rounds?: number): void {
+	/** Create a project from this session's plan/goal/model, start it in the background, and return its id. */
+	async createAndRun(goal: string): Promise<{ id?: string; error?: string }> {
+		const service = await this.getService();
+		try {
+			const { record, fit } = await this.createFromGoal(service, goal);
+			this.attach(service, record.id);
+			this.options.print(formatFit(fit));
+			return { id: record.id };
+		} catch (error) {
+			return { error: error instanceof Error ? error.message : String(error) };
+		}
+	}
+
+	/** Start or continue a project in the background (viewer action). */
+	async runInBackground(projectId: string, prompt?: string): Promise<void> {
+		const service = await this.getService();
+		if (!service.get(projectId)) throw new Error(`Unknown project "${projectId}"`);
+		this.attach(service, projectId, undefined, prompt);
+	}
+
+	private async createFromGoal(
+		service: ProjectService,
+		goal: string,
+	): Promise<{ record: ProjectRecord; fit: ProjectFitAssessment }> {
+		const model = this.options.session.model;
+		if (!model) throw new Error("No model selected; set a model before starting a project.");
+		const planPath = this.options.session.getPlanFilePath();
+		const plan = existsSync(planPath) ? readFileSync(planPath, "utf-8") : undefined;
+		return await service.startFromPlan({
+			goal,
+			...(plan !== undefined ? { plan } : {}),
+			...(plan !== undefined ? { planFile: planPath } : {}),
+			cwd: this.options.session.cwd,
+			provider: model.provider,
+			modelId: model.id,
+			thinkingLevel: this.options.session.thinkingLevel as ModelThinkingLevel,
+		});
+	}
+
+	private attach(service: ProjectService, projectId: string, rounds?: number, prompt?: string): void {
 		const existing = this.running.get(projectId);
 		if (existing) {
 			this.options.print(dim(`Project ${projectId} is already running in this session.`));
@@ -135,6 +181,7 @@ export class ProjectTui {
 			try {
 				const result = await service.run(projectId, {
 					...(rounds !== undefined ? { maxRounds: rounds } : {}),
+					...(prompt !== undefined ? { prompt } : {}),
 					onPending: (request) => this.printPending(projectId, request),
 				});
 				this.options.print(
@@ -161,7 +208,9 @@ export class ProjectTui {
 			}
 		})();
 		this.running.set(projectId, promise);
-		this.options.print(dim(`[project ${projectId}] attached — the run continues in the background.`));
+		this.options.print(
+			dim(`[project ${projectId}] attached — the run continues in the background (open /project to watch).`),
+		);
 	}
 
 	async handle(arg: string | undefined): Promise<void> {
@@ -242,30 +291,19 @@ export class ProjectTui {
 				this.options.print(errorText("Usage: /project start <goal>"));
 				return;
 			}
-			const model = this.options.session.model;
-			if (!model) {
-				this.options.print(errorText("No model selected; set a model before starting a project."));
-				return;
+			try {
+				const { record, fit } = await this.createFromGoal(service, goal);
+				const openItems = parsePlanItems(record.plan).filter((item) => !item.done).length;
+				this.options.print(
+					[
+						formatFit(fit),
+						`${bold("Started project")} ${record.id} — ${openItems} open plan item${openItems === 1 ? "" : "s"}.`,
+						dim(`  Run it with: /project run ${record.id}`),
+					].join("\n"),
+				);
+			} catch (error) {
+				this.options.print(errorText(error instanceof Error ? error.message : String(error)));
 			}
-			const planPath = this.options.session.getPlanFilePath();
-			const plan = existsSync(planPath) ? readFileSync(planPath, "utf-8") : undefined;
-			const { record, fit } = await service.startFromPlan({
-				goal,
-				...(plan !== undefined ? { plan } : {}),
-				...(plan !== undefined ? { planFile: planPath } : {}),
-				cwd,
-				provider: model.provider,
-				modelId: model.id,
-				thinkingLevel: this.options.session.thinkingLevel as ModelThinkingLevel,
-			});
-			const openItems = parsePlanItems(record.plan).filter((item) => !item.done).length;
-			this.options.print(
-				[
-					formatFit(fit),
-					`${bold("Started project")} ${record.id} — ${openItems} open plan item${openItems === 1 ? "" : "s"}.`,
-					dim(`  Run it with: /project run ${record.id}`),
-				].join("\n"),
-			);
 			return;
 		}
 
@@ -343,7 +381,7 @@ export class ProjectTui {
 		this.options.print(
 			errorText(`Unknown project subcommand "${verb}"`) +
 				dim(
-					"\n  /project [list] · pending · status <id> · fit · start <goal> · run <id> · resume · approve <key> · deny <key> · answer <key> <text> · stop <id> · remove <id>",
+					"\n  /project [ui] · list · pending · status <id> · fit · start <goal> · run <id> · resume · approve <key> · deny <key> · answer <key> <text> · stop <id> · remove <id>",
 				),
 		);
 	}
