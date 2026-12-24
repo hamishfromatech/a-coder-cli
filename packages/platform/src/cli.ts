@@ -509,8 +509,35 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		print(await serverFetch(parsed, "DELETE", `/api/things/things/${encodeURIComponent(id)}`));
 		return;
 	}
+	if (sub === "request-status") {
+		const id = parsed.positional[2];
+		const status = stringFlag(parsed, "status");
+		if (id === undefined || status === undefined) {
+			throw new Error("usage: things request-status <id> --status open|accepted|declined");
+		}
+		print(
+			await serverFetch(parsed, "POST", `/api/things/things/${encodeURIComponent(id)}/request-status`, { status }),
+		);
+		return;
+	}
+	if (sub === "mark") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error("usage: things mark <id>");
+		print(await serverFetch(parsed, "POST", `/api/things/${encodeURIComponent(id)}/mark`));
+		return;
+	}
+	if (sub === "unmark") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error("usage: things unmark <id>");
+		print(await serverFetch(parsed, "DELETE", `/api/things/${encodeURIComponent(id)}/mark`));
+		return;
+	}
+	if (sub === "marked") {
+		print(await serverFetch(parsed, "GET", "/api/things/marked"));
+		return;
+	}
 	throw new Error(
-		`unknown things command: ${sub} (expected kinds, list, tree, roles, get, ticks, create-workspace, create-thing, update-thing, delete-thing or delete-workspace)`,
+		`unknown things command: ${sub} (expected kinds, list, tree, roles, get, ticks, marked, create-workspace, create-thing, update-thing, delete-thing, delete-workspace, request-status, mark or unmark)`,
 	);
 }
 
@@ -742,7 +769,7 @@ Usage:
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
   a-coder-platform session list [--json]
   a-coder-platform session status|transcript|entries|info|compact|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--mode steer|followUp|reject]
-  a-coder-platform things kinds|list|tree|roles|get|ticks|create-workspace|create-thing|update-thing|delete-thing|delete-workspace [--json]
+  a-coder-platform things kinds|list|tree|roles|get|ticks|marked|create-workspace|create-thing|update-thing|delete-thing|delete-workspace|request-status|mark|unmark [--json]
   a-coder-platform reach status [--json]
   a-coder-platform reach on tailscale [--mode serve|funnel]
   a-coder-platform reach on cloudflare [--quick | --token <token> --hostname <host>]

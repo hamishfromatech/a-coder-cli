@@ -91,6 +91,15 @@ export const THING_KINDS: Readonly<Record<string, ThingKindDef>> = {
 			{ id: "edit", label: "Edit", atLeast: "editor", for: "all" },
 		],
 	},
+	"acoder.collab.request": {
+		workspace: false,
+		title: "Request",
+		ticks: [
+			read,
+			{ id: "edit", label: "Edit", atLeast: "editor", for: "all" },
+			{ id: "respond", label: "Respond", atLeast: "participant", for: "all" },
+		],
+	},
 	"acoder.office.coworker": {
 		workspace: false,
 		title: "Coworker",
@@ -269,6 +278,23 @@ export type ThingRow = {
 export const RoleRow = obj({ at: str(), party: str(), role: Role });
 export type RoleRow = { at: string; party: string; role: Role };
 
+/** A party's bookmark of a workspace or thing (the marks table's row). */
+export const MarkRow = obj({ at: str(), party: str(), createdAt: int() });
+export type MarkRow = { at: string; party: string; createdAt: number };
+
+/** The ids `party` marked, most recently marked first; the marks table keeps every party's rows in one place. */
+export function markedAt(rows: readonly MarkRow[], party: string): string[] {
+	return rows
+		.filter((row) => row.party === party)
+		.sort((a, b) => b.createdAt - a.createdAt)
+		.map((row) => row.at);
+}
+
+/** What a collab request's `data` JSON holds, besides whatever else its maker put there. */
+export const REQUEST_STATUSES = ["open", "accepted", "declined"] as const;
+export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+export const RequestStatus = oneOf(...REQUEST_STATUSES);
+
 /** Who is asking. Mirrors PlatformPrincipal; kept here so kinds and pure helpers do not import the server. */
 export type ThingsCaller =
 	| { readonly kind: "server" }
@@ -408,7 +434,7 @@ export function ticksAt(caller: ThingsCaller | undefined, at: string, data: Acce
 }
 
 export const Things = local("acoder.things", {
-	version: 6,
+	version: 7,
 	params: {},
 	members: {
 		createWorkspace: method(
@@ -430,6 +456,13 @@ export const Things = local("acoder.things", {
 		thing: method(str(), obj({ found: bool(), row: opt(ThingRow) })),
 		updateThing: method(obj({ id: str(), name: opt(str()), data: opt(str()) }), bool()),
 		deleteThing: method(obj({ id: str() }), bool()),
+		/** Rewrites a thing's `data.status` (a collab request's open/accepted/declined), keeping its other fields. */
+		setRequestStatus: method(obj({ id: str(), status: RequestStatus }), bool()),
+		/** Bookmarks a workspace or thing for the caller's party. */
+		mark: method(obj({ at: str() }), bool()),
+		unmark: method(obj({ at: str() }), bool()),
+		/** The caller's marked ids, most recently marked first. */
+		marked: method(undefined, arr(str())),
 		setRole: method(obj({ at: str(), party: str(), role: Role })),
 		removeRole: method(obj({ at: str(), party: str() })),
 		roleOf: method(obj({ at: str(), party: str() }), Role),

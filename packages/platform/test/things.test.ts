@@ -4,6 +4,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	type AccessData,
+	type MarkRow,
+	markedAt,
+	partyOf,
 	type RoleRow,
 	roleAt,
 	type ThingsCaller,
@@ -485,6 +488,112 @@ describe("things plugin HTTP API", () => {
 		}
 		const thingResponse = await platformFetch(platform, `/api/things/things/${thingId}`);
 		expect(thingResponse.status).toBe(404);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
+
+	it("moves a collab request's status and keeps each party's marks apart", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-collab-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+
+		const json = async (path: string, body: unknown): Promise<Response> =>
+			platformFetch(platform, path, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(body),
+			});
+		const dataOf = async (id: string): Promise<unknown> => {
+			const fetched = (await (await platformFetch(platform, `/api/things/things/${id}`)).json()) as {
+				readonly row?: { readonly data: string };
+			};
+			return JSON.parse(fetched.row!.data);
+		};
+		const marked = async (): Promise<string[]> =>
+			(await (await platformFetch(platform, "/api/things/marked")).json()) as string[];
+
+		// The request kind: read, edit and a participant-level respond tick, for people and agents alike.
+		const kinds = (await (await platformFetch(platform, "/api/things/kinds")).json()) as {
+			readonly name: string;
+			readonly title: string;
+			readonly ticks: readonly { readonly id: string; readonly atLeast: string; readonly for: string }[];
+		}[];
+		const requestKind = kinds.find((kind) => kind.name === "acoder.collab.request");
+		expect(requestKind?.title).toBe("Request");
+		expect(requestKind?.ticks.map((tick) => [tick.id, tick.atLeast, tick.for])).toEqual([
+			["read", "viewer", "all"],
+			["edit", "editor", "all"],
+			["respond", "participant", "all"],
+		]);
+
+		const createdProject = await json("/api/things/workspaces", { kind: "acoder.coding.project", name: "Collab" });
+		expect(createdProject.status).toBe(200);
+		const project = (await createdProject.json()) as { readonly id: string };
+		const created = await json(`/api/things/workspaces/${project.id}/things`, {
+			kind: "acoder.collab.request",
+			name: "Pair on the parser",
+			data: JSON.stringify({ status: "open", from: "person:alice" }),
+		});
+		expect(created.status).toBe(200);
+		const request = (await created.json()) as { readonly id: string };
+		expect(await dataOf(request.id)).toEqual({ status: "open", from: "person:alice" });
+
+		// A new status replaces `data.status` and leaves the request's other fields alone.
+		const accepted = await json(`/api/things/things/${request.id}/request-status`, { status: "accepted" });
+		expect(accepted.status).toBe(200);
+		expect(await accepted.json()).toEqual({ status: "accepted" });
+		expect(await dataOf(request.id)).toEqual({ status: "accepted", from: "person:alice" });
+		const declined = await json(`/api/things/things/${request.id}/request-status`, { status: "declined" });
+		expect(declined.status).toBe(200);
+		expect(await dataOf(request.id)).toEqual({ status: "declined", from: "person:alice" });
+
+		// Only the three statuses pass; a bad body and a missing thing are refused and change nothing.
+		for (const body of [{ status: "maybe" }, { status: 3 }, {}]) {
+			expect((await json(`/api/things/things/${request.id}/request-status`, body)).status).toBe(400);
+		}
+		expect(await dataOf(request.id)).toEqual({ status: "declined", from: "person:alice" });
+		expect((await json("/api/things/things/does-not-exist/request-status", { status: "open" })).status).toBe(404);
+
+		// The owner's marks: things and workspaces alike, unmarking twice is no error.
+		expect(await marked()).toEqual([]);
+		expect((await json(`/api/things/${request.id}/mark`, {})).status).toBe(200);
+		expect(await marked()).toEqual([request.id]);
+		expect((await json(`/api/things/${project.id}/mark`, {})).status).toBe(200);
+		expect((await marked()).sort()).toEqual([project.id, request.id].sort());
+		expect((await platformFetch(platform, `/api/things/${request.id}/mark`, { method: "DELETE" })).status).toBe(200);
+		expect(await marked()).toEqual([project.id]);
+		expect((await platformFetch(platform, `/api/things/${request.id}/mark`, { method: "DELETE" })).status).toBe(200);
+		expect(await marked()).toEqual([project.id]);
+
+		// A granted person reads the request and marks it for themselves: the ticks say so, and a mark is that party's.
+		const granted = await json(`/api/things/workspaces/${project.id}/roles`, {
+			party: "person:alice",
+			role: "participant",
+		});
+		expect(granted.status).toBe(200);
+		const alice: ThingsCaller = { kind: "user", id: "alice", name: "Alice" };
+		expect(partyOf(alice)).toBe("person:alice");
+		expect(ticksForKind("acoder.collab.request", "participant", alice)).toEqual(["read", "respond"]);
+		expect(ticksForKind("acoder.collab.request", "editor", alice)).toEqual(["read", "edit", "respond"]);
+		const marks: MarkRow[] = [
+			{ at: "request-1", party: "person:alice", createdAt: 1 },
+			{ at: "request-2", party: "person:alice", createdAt: 3 },
+			{ at: "request-2", party: "owner", createdAt: 2 },
+		];
+		expect(markedAt(marks, "person:alice")).toEqual(["request-2", "request-1"]);
+		expect(markedAt(marks, "person:bob")).toEqual([]);
+		expect(markedAt(marks, partyOf({ kind: "owner" })!)).toEqual(["request-2"]);
+
+		// Deleting the workspace takes the marks on its things with it.
+		await json(`/api/things/${request.id}/mark`, {});
+		expect((await marked()).sort()).toEqual([project.id, request.id].sort());
+		expect((await platformFetch(platform, `/api/things/workspaces/${project.id}`, { method: "DELETE" })).status).toBe(
+			200,
+		);
+		expect(await marked()).toEqual([]);
 
 		await platform.close();
 		await rm(base, { recursive: true, force: true });

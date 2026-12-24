@@ -6,18 +6,22 @@ import { randomUUID } from "node:crypto";
 import {
 	Things,
 	THING_KINDS,
+	REQUEST_STATUSES,
 	bool,
 	defineFacet,
 	defineTable,
 	evolveTable,
 	int,
 	isAdminCaller,
+	markedAt,
 	query,
 	roleAt,
 	str,
 	ticksAt,
 	ticksForKind,
 	type Ctx,
+	type MarkRow,
+	type RequestStatus,
 	type RoleRow,
 	type ThingRow,
 	type ThingsCaller,
@@ -66,6 +70,13 @@ const RoleRows = defineTable("acoder.things.roles", {
 	key: ["at", "party"],
 });
 
+/** One row per (workspace or thing, party): a party's bookmarks, kept apart from anyone else's. */
+const Marks = defineTable("acoder.things.marks", {
+	version: 1,
+	columns: { at: str(), party: str(), createdAt: int() },
+	key: ["at", "party"],
+});
+
 function denied(): never {
 	throw new Error("denied");
 }
@@ -106,6 +117,18 @@ function bodyString(body: Record<string, unknown>, key: string): string {
 	return value;
 }
 
+/** A collab request's `data` JSON, with `status` replaced; other fields and unreadable data are kept as they are. */
+function withRequestStatus(data: string, status: string): string {
+	let parsed: Record<string, unknown> = {};
+	try {
+		const value: unknown = JSON.parse(data.trim() === "" ? "{}" : data);
+		if (value !== null && typeof value === "object" && !Array.isArray(value)) parsed = value as Record<string, unknown>;
+	} catch {
+		// Unreadable data becomes a bare status instead of failing the status change.
+	}
+	return JSON.stringify({ ...parsed, status });
+}
+
 function route(
 	handler: (request: Parameters<HttpRoute>[0], ctx: Parameters<HttpRoute>[1]) => Promise<HttpResponse>,
 ): HttpRoute {
@@ -125,6 +148,7 @@ export default defineFacet((host, self) => {
 		const workspaces = self.table(Workspaces);
 		const things = self.table(ThingRows);
 		const roles = self.table(RoleRows);
+		const marks = self.table(Marks);
 
 		const loadAccess = async (ctx: Ctx) => {
 			const workspaceRows: WorkspaceRow[] = [];
@@ -143,6 +167,21 @@ export default defineFacet((host, self) => {
 					roles: roleRows,
 				},
 			};
+		};
+
+		/** The caller's mark rows (the table holds every party's, so a listing scopes to one). */
+		const loadMarks = async (ctx: Ctx): Promise<MarkRow[]> => {
+			const rows: MarkRow[] = [];
+			for await (const row of marks.rows(query(Marks), ctx)) rows.push(row as MarkRow);
+			return rows;
+		};
+
+		/** The party marks belong to: the caller's, and never another's. */
+		const markParty = (ctx: Ctx): string => {
+			const caller = callerOf(ctx);
+			const party = caller === undefined ? undefined : partyOfCaller(caller);
+			if (party === undefined) return denied();
+			return party;
 		};
 
 		const requireTicks = async (
@@ -272,10 +311,16 @@ export default defineFacet((host, self) => {
 				const doomedWorkspaceIds = new Set(doomed.map((row) => row.id));
 				const doomedThings = access.thingRows.filter((row) => doomedWorkspaceIds.has(row.workspace));
 				const doomedThingIds = new Set(doomedThings.map((row) => row.id));
+				const markRows = await loadMarks(ctx);
 				await self.tx(async (tx) => {
 					for (const role of access.roleRows) {
 						if (doomedWorkspaceIds.has(role.at) || doomedThingIds.has(role.at)) {
 							await tx.delete(roles, { at: role.at, party: role.party });
+						}
+					}
+					for (const mark of markRows) {
+						if (doomedWorkspaceIds.has(mark.at) || doomedThingIds.has(mark.at)) {
+							await tx.delete(marks, { at: mark.at, party: mark.party });
 						}
 					}
 					for (const thing of doomedThings) await tx.delete(things, { id: thing.id });
@@ -365,6 +410,34 @@ export default defineFacet((host, self) => {
 				if (thing === undefined) throw new Error("not found");
 				await self.tx(async (tx) => tx.delete(things, { id }), ctx);
 				return true;
+			},
+
+			setRequestStatus: async ({ id, status }, ctx) => {
+				if (!(REQUEST_STATUSES as readonly string[]).includes(status)) {
+					throw new Error(`status must be one of ${REQUEST_STATUSES.join(", ")}`);
+				}
+				const { thing } = await requireTicks(ctx, id, "edit");
+				if (thing === undefined) throw new Error("not found");
+				await self.tx(async (tx) => tx.put(things, { ...thing, data: withRequestStatus(thing.data, status) }), ctx);
+				return true;
+			},
+
+			mark: async ({ at }, ctx) => {
+				await requireTicks(ctx, at, "read");
+				const party = markParty(ctx);
+				await self.tx(async (tx) => tx.put(marks, { at, party, createdAt: Date.now() }), ctx);
+				return true;
+			},
+
+			unmark: async ({ at }, ctx) => {
+				const party = markParty(ctx);
+				await self.tx(async (tx) => tx.delete(marks, { at, party }), ctx);
+				return true;
+			},
+
+			marked: async (ctx) => {
+				const party = markParty(ctx);
+				return markedAt(await loadMarks(ctx), party);
 			},
 
 			thing: async (id, ctx) => {
@@ -557,6 +630,33 @@ export default defineFacet((host, self) => {
 				const thingsObject = await ctx.get(Things, {});
 				await thingsObject.deleteThing({ id: request.params.id ?? "" }, ctx);
 				return { kind: "json", value: { deleted: true } };
+			}),
+			"POST /api/things/things/:id/request-status": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const status = bodyString(body, "status");
+				if (!(REQUEST_STATUSES as readonly string[]).includes(status)) {
+					throw new Error(`status must be one of ${REQUEST_STATUSES.join(", ")}`);
+				}
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.setRequestStatus(
+					{ id: request.params.id ?? "", status: status as RequestStatus },
+					ctx,
+				);
+				return { kind: "json", value: { status } };
+			}),
+			"POST /api/things/:id/mark": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.mark({ at: request.params.id ?? "" }, ctx);
+				return { kind: "json", value: { marked: true } };
+			}),
+			"DELETE /api/things/:id/mark": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.unmark({ at: request.params.id ?? "" }, ctx);
+				return { kind: "json", value: { marked: false } };
+			}),
+			"GET /api/things/marked": route(async (_request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				return { kind: "json", value: [...(await thingsObject.marked(ctx))] };
 			}),
 			"GET /api/things/things/:id": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});
