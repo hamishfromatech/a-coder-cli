@@ -2,7 +2,7 @@
 // A kind declares its ticks (verbs) and the lowest rung that gives each; a grant is a role row at a workspace or
 // thing for a party (`person:<id>`, `agent:<session>`). A session's agent is an Editor of its own session and is
 // capped at Participant above it. The owner and the server have every tick. Lookups deny missing and hidden
-// targets alike (no existence oracle).
+// targets alike (no existence oracle). Workspaces and things also carry an append-only activity log of records.
 
 import {
 	arr,
@@ -282,6 +282,29 @@ export type RoleRow = { at: string; party: string; role: Role };
 export const MarkRow = obj({ at: str(), party: str(), createdAt: int() });
 export type MarkRow = { at: string; party: string; createdAt: number };
 
+/**
+ * One line of a workspace's or thing's activity log: who did what, when. Records are append-only, so a row is
+ * never rewritten; `detail` is kind-specific JSON, empty when there is none.
+ */
+export const RecordRow = obj({
+	id: str(),
+	/** The workspace or thing the record is about. */
+	at: str(),
+	/** The party that appended it (`person:<id>`, `agent:<session>`, `owner` or `server`). */
+	party: str(),
+	action: str(),
+	detail: str(),
+	createdAt: int(),
+});
+export type RecordRow = {
+	id: string;
+	at: string;
+	party: string;
+	action: string;
+	detail: string;
+	createdAt: number;
+};
+
 /** The ids `party` marked, most recently marked first; the marks table keeps every party's rows in one place. */
 export function markedAt(rows: readonly MarkRow[], party: string): string[] {
 	return rows
@@ -434,7 +457,7 @@ export function ticksAt(caller: ThingsCaller | undefined, at: string, data: Acce
 }
 
 export const Things = local("acoder.things", {
-	version: 7,
+	version: 8,
 	params: {},
 	members: {
 		createWorkspace: method(
@@ -463,6 +486,10 @@ export const Things = local("acoder.things", {
 		unmark: method(obj({ at: str() }), bool()),
 		/** The caller's marked ids, most recently marked first. */
 		marked: method(undefined, arr(str())),
+		/** Appends a line to the target's activity log as the caller's party; returns the new record's id. */
+		addRecord: method(obj({ at: str(), action: str(), detail: opt(str()) }), str()),
+		/** A target's records, oldest first. */
+		records: method(obj({ at: str() }), arr(RecordRow)),
 		setRole: method(obj({ at: str(), party: str(), role: Role })),
 		removeRole: method(obj({ at: str(), party: str() })),
 		roleOf: method(obj({ at: str(), party: str() }), Role),

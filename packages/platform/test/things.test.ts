@@ -644,4 +644,99 @@ describe("things plugin HTTP API", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 120_000);
+
+	it("appends activity records to a thing and lists them oldest first, denying what cannot be read or edited", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-records-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+
+		const json = async (path: string, body: unknown): Promise<Response> =>
+			platformFetch(platform, path, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(body),
+			});
+		const recordsAt = async (id: string) => {
+			const response = await platformFetch(platform, `/api/things/${id}/records`);
+			expect(response.status).toBe(200);
+			return (await response.json()) as {
+				readonly id: string;
+				readonly at: string;
+				readonly party: string;
+				readonly action: string;
+				readonly detail: string;
+				readonly createdAt: number;
+			}[];
+		};
+
+		const createdProject = await json("/api/things/workspaces", { kind: "acoder.coding.project", name: "Records" });
+		expect(createdProject.status).toBe(200);
+		const project = (await createdProject.json()) as { readonly id: string };
+		const createdThing = await json(`/api/things/workspaces/${project.id}/things`, {
+			kind: "acoder.coding.review-comment",
+			name: "Missing test",
+			data: "{}",
+		});
+		expect(createdThing.status).toBe(200);
+		const thing = (await createdThing.json()) as { readonly id: string };
+
+		// A fresh log is empty.
+		expect(await recordsAt(thing.id)).toEqual([]);
+
+		// Each append is its own row, attributed to the caller's party, with `detail` carried verbatim (empty by default).
+		const first = await json(`/api/things/${thing.id}/records`, {
+			action: "comment.created",
+			detail: JSON.stringify({ path: "src/a.ts" }),
+		});
+		expect(first.status).toBe(200);
+		const firstId = ((await first.json()) as { readonly id: string }).id;
+		expect(firstId.length).toBeGreaterThan(0);
+		// Let the clock advance so the two appends order by `createdAt` and not by chance.
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		const second = await json(`/api/things/${thing.id}/records`, { action: "comment.resolved" });
+		expect(second.status).toBe(200);
+		const secondId = ((await second.json()) as { readonly id: string }).id;
+		expect(secondId).not.toBe(firstId);
+
+		const rows = await recordsAt(thing.id);
+		expect(rows.map((row) => row.id)).toEqual([firstId, secondId]);
+		expect(rows.map((row) => row.action)).toEqual(["comment.created", "comment.resolved"]);
+		// The owner token's HTTP caller is the server party, so it is the party the records belong to.
+		expect(rows.map((row) => row.party)).toEqual(["server", "server"]);
+		expect(rows.map((row) => row.at)).toEqual([thing.id, thing.id]);
+		expect(rows[0]!.createdAt).toBeLessThanOrEqual(rows[1]!.createdAt);
+		expect(JSON.parse(rows[0]!.detail)).toEqual({ path: "src/a.ts" });
+		expect(rows[1]!.detail).toBe("");
+
+		// The log is the target's own: another thing and its workspace have none.
+		const sibling = await json(`/api/things/workspaces/${project.id}/things`, {
+			kind: "acoder.coding.review-comment",
+			name: "Flaky test",
+			data: "{}",
+		});
+		expect(sibling.status).toBe(200);
+		expect(await recordsAt(((await sibling.json()) as { readonly id: string }).id)).toEqual([]);
+		expect(await recordsAt(project.id)).toEqual([]);
+
+		// A missing target is a 404 for the owner, an empty action is a bad request, and a kind without the
+		// `edit` tick (a project workspace) denies even the owner: no existence oracle, no way round the ticks.
+		expect((await json("/api/things/does-not-exist/records", { action: "x" })).status).toBe(404);
+		expect((await platformFetch(platform, "/api/things/does-not-exist/records")).status).toBe(404);
+		expect((await json(`/api/things/${thing.id}/records`, { action: "   " })).status).toBe(400);
+		expect((await json(`/api/things/${thing.id}/records`, { detail: "x" })).status).toBe(400);
+		expect((await json(`/api/things/${project.id}/records`, { action: "workspace.note" })).status).toBe(403);
+		expect((await platformFetch(platform, `/api/things/${project.id}/records`)).status).toBe(200);
+		expect(await recordsAt(thing.id)).toHaveLength(2);
+
+		// The same rule from the access side: a viewer reads the log but may not append to it.
+		const data = accessData();
+		const bob: ThingsCaller = { kind: "user", id: "bob" };
+		expect(ticksForKind("acoder.coding.review-comment", roleAt(bob, "c1", data), bob)).toEqual(["read"]);
+		expect(ticksForKind("acoder.coding.review-comment", "editor", bob)).toContain("edit");
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
 });

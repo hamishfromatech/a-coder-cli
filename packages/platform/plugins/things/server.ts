@@ -1,6 +1,7 @@
-// The things plugin's server facet: workspaces, things, roles and ticks. Rows live in the server's Chord store
-// (three tables); access is computed from role rows by walking workspace parents, with the session agent as Editor
-// of its own session and capped at Participant above it. HTTP routes under /api/things expose the same object.
+// The things plugin's server facet: workspaces, things, roles, ticks, marks and the activity log. Rows live in the
+// server's Chord store (five tables); access is computed from role rows by walking workspace parents, with the session
+// agent as Editor of its own session and capped at Participant above it. HTTP routes under /api/things expose the same
+// object; records are append-only lines saying who did what, when.
 
 import { randomUUID } from "node:crypto";
 import {
@@ -14,6 +15,7 @@ import {
 	int,
 	isAdminCaller,
 	markedAt,
+	partyOf,
 	query,
 	roleAt,
 	str,
@@ -21,6 +23,7 @@ import {
 	ticksForKind,
 	type Ctx,
 	type MarkRow,
+	type RecordRow,
 	type RequestStatus,
 	type RoleRow,
 	type ThingRow,
@@ -75,6 +78,16 @@ const Marks = defineTable("acoder.things.marks", {
 	version: 1,
 	columns: { at: str(), party: str(), createdAt: int() },
 	key: ["at", "party"],
+});
+
+/**
+ * The activity log: append-only rows about a workspace or thing, one per (id), carrying who did what and when.
+ * `detail` is kind-specific JSON, empty when there is none.
+ */
+const RecordRows = defineTable("acoder.things.records", {
+	version: 1,
+	columns: { id: str(), at: str(), party: str(), action: str(), detail: str(), createdAt: int() },
+	key: ["id"],
 });
 
 function denied(): never {
@@ -149,6 +162,7 @@ export default defineFacet((host, self) => {
 		const things = self.table(ThingRows);
 		const roles = self.table(RoleRows);
 		const marks = self.table(Marks);
+		const recordRows = self.table(RecordRows);
 
 		const loadAccess = async (ctx: Ctx) => {
 			const workspaceRows: WorkspaceRow[] = [];
@@ -176,10 +190,17 @@ export default defineFacet((host, self) => {
 			return rows;
 		};
 
+		/** Every record row (the table holds every target's, so a listing scopes to one). */
+		const loadRecords = async (ctx: Ctx): Promise<RecordRow[]> => {
+			const rows: RecordRow[] = [];
+			for await (const row of recordRows.rows(query(RecordRows), ctx)) rows.push(row as RecordRow);
+			return rows;
+		};
+
 		/** The party marks belong to: the caller's, and never another's. */
 		const markParty = (ctx: Ctx): string => {
 			const caller = callerOf(ctx);
-			const party = caller === undefined ? undefined : partyOfCaller(caller);
+			const party = caller === undefined ? undefined : partyOf(caller);
 			if (party === undefined) return denied();
 			return party;
 		};
@@ -255,7 +276,7 @@ export default defineFacet((host, self) => {
 					kind,
 					name: trimmed,
 					data,
-					createdBy: caller === undefined ? "unknown" : (partyOfCaller(caller) ?? "unknown"),
+					createdBy: caller === undefined ? "unknown" : (partyOf(caller) ?? "unknown"),
 					createdAt: Date.now(),
 				};
 				await self.tx(async (tx) => tx.put(things, row), ctx);
@@ -312,6 +333,7 @@ export default defineFacet((host, self) => {
 				const doomedThings = access.thingRows.filter((row) => doomedWorkspaceIds.has(row.workspace));
 				const doomedThingIds = new Set(doomedThings.map((row) => row.id));
 				const markRows = await loadMarks(ctx);
+				const recordLog = await loadRecords(ctx);
 				await self.tx(async (tx) => {
 					for (const role of access.roleRows) {
 						if (doomedWorkspaceIds.has(role.at) || doomedThingIds.has(role.at)) {
@@ -321,6 +343,11 @@ export default defineFacet((host, self) => {
 					for (const mark of markRows) {
 						if (doomedWorkspaceIds.has(mark.at) || doomedThingIds.has(mark.at)) {
 							await tx.delete(marks, { at: mark.at, party: mark.party });
+						}
+					}
+					for (const record of recordLog) {
+						if (doomedWorkspaceIds.has(record.at) || doomedThingIds.has(record.at)) {
+							await tx.delete(recordRows, { id: record.id });
 						}
 					}
 					for (const thing of doomedThings) await tx.delete(things, { id: thing.id });
@@ -438,6 +465,26 @@ export default defineFacet((host, self) => {
 			marked: async (ctx) => {
 				const party = markParty(ctx);
 				return markedAt(await loadMarks(ctx), party);
+			},
+
+			/** Appends a line to the target's log as the caller's party. Needs `edit` at the target. */
+			addRecord: async ({ at, action, detail }, ctx) => {
+				await requireTicks(ctx, at, "edit");
+				const trimmed = action.trim();
+				if (trimmed === "") throw new Error("action must not be empty");
+				const party = partyOf(callerOf(ctx));
+				if (party === undefined) return denied();
+				const id = randomUUID();
+				const row = { id, at, party, action: trimmed, detail: detail ?? "", createdAt: Date.now() };
+				await self.tx(async (tx) => tx.put(recordRows, row), ctx);
+				return id;
+			},
+
+			/** The target's log, oldest first. Needs `read` at the target. */
+			records: async ({ at }, ctx) => {
+				await requireTicks(ctx, at, "read");
+				const rows = await loadRecords(ctx);
+				return rows.filter((row) => row.at === at).sort((a, b) => a.createdAt - b.createdAt);
 			},
 
 			thing: async (id, ctx) => {
@@ -658,6 +705,24 @@ export default defineFacet((host, self) => {
 				const thingsObject = await ctx.get(Things, {});
 				return { kind: "json", value: [...(await thingsObject.marked(ctx))] };
 			}),
+			"POST /api/things/:id/records": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const thingsObject = await ctx.get(Things, {});
+				const id = await thingsObject.addRecord(
+					{
+						at: request.params.id ?? "",
+						action: bodyString(body, "action"),
+						...(typeof body.detail === "string" ? { detail: body.detail } : {}),
+					},
+					ctx,
+				);
+				return { kind: "json", value: { id } };
+			}),
+			"GET /api/things/:id/records": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				const rows = await thingsObject.records({ at: request.params.id ?? "" }, ctx);
+				return { kind: "json", value: rows.map((row) => ({ ...row })) };
+			}),
 			"GET /api/things/things/:id": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});
 				const found = await thingsObject.thing(request.params.id ?? "", ctx);
@@ -691,16 +756,3 @@ export default defineFacet((host, self) => {
 		},
 	});
 });
-
-function partyOfCaller(caller: ThingsCaller): string | undefined {
-	switch (caller.kind) {
-		case "owner":
-			return "owner";
-		case "server":
-			return "server";
-		case "user":
-			return `person:${caller.id}`;
-		case "worker":
-			return `agent:${caller.session}`;
-	}
-}
