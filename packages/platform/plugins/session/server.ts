@@ -19,6 +19,12 @@ function bodyObject(value: unknown): Record<string, unknown> {
 	return value as Record<string, unknown>;
 }
 
+function bodyString(body: Record<string, unknown>, key: string): string {
+	const value = body[key];
+	if (typeof value !== "string") throw new Error(`${key} must be a string`);
+	return value;
+}
+
 function route(
 	handler: (request: Parameters<HttpRoute>[0], ctx: Parameters<HttpRoute>[1]) => Promise<HttpResponse>,
 ): HttpRoute {
@@ -606,6 +612,17 @@ export default defineFacet((_host, self) => {
 					},
 					ctx,
 				);
+				return { kind: "json", value: { ...result } };
+			}),
+			"POST /api/sessions/:id/deliver": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const prompt = bodyString(body, "prompt");
+				const mode = body.mode;
+				if (mode !== "steer" && mode !== "followUp" && mode !== "reject") {
+					throw new Error("mode must be steer, followUp or reject");
+				}
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const result = await conversation.deliver({ prompt, mode }, ctx);
 				return { kind: "json", value: { ...result } };
 			}),
 			"POST /api/sessions/:id/resume": route(async (request, ctx) => {

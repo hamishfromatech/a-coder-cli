@@ -656,6 +656,20 @@ export default defineFacet((host) => {
 					return { resumed: true, reply, messages: active.transcript.length };
 				}),
 
+			deliver: async ({ prompt, mode }, ctx) => {
+				void ctx;
+				const active = await ensure();
+				if (active.kind !== "durable") return { delivered: false };
+				if (active.faux !== undefined) {
+					active.faux.setResponses([
+						(context) => fauxAssistantMessage(`Echo: ${lastUserText(context.messages)}`),
+					]);
+				}
+				const session = await ensureSession(active);
+				const submission = await session.submit(prompt, { whenBusy: mode });
+				return { delivered: true, id: submission.id };
+			},
+
 			transcript: (_args, ctx) =>
 				serial(async () => {
 					void ctx;

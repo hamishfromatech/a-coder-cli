@@ -2,7 +2,7 @@
 // The worker wraps today's coding-agent AgentSession over its legacy JSONL session file, so the existing transcript
 // format is preserved while the server/desktop gains a worker-isolated session API.
 
-import { arr, bool, type Ctx, int, method, obj, opt, remote, str } from "@earendil-works/chord";
+import { arr, bool, type Ctx, int, method, obj, oneOf, opt, remote, str } from "@earendil-works/chord";
 import { Session } from "../v1.ts";
 
 export const SessionTurnResult = obj({
@@ -56,7 +56,7 @@ export type ApprovalRow = {
 };
 
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 2,
+	version: 3,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
 	methods: {
@@ -64,6 +64,11 @@ export const SessionConversation = remote("acoder.sessions.conversation", {
 		turn: method(obj({ prompt: str() }), SessionTurnResult),
 		/** Resumes an interrupted durable run and returns its last assistant text, when it has one. */
 		resume: method(obj({}), obj({ resumed: bool(), reply: str(), messages: int() })),
+		/** Delivers a prompt to the active conversation without starting a full turn: steer, follow-up, or reject. */
+		deliver: method(
+			obj({ prompt: str(), mode: oneOf("steer", "followUp", "reject") }),
+			obj({ delivered: bool(), id: opt(str()) }),
+		),
 		/** The session's messages as `{ role, text }` rows, restored from the JSONL file when the worker starts. */
 		transcript: method(obj({}), arr(TranscriptMessage)),
 		status: method(obj({}), SessionStatus),

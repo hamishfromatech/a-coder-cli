@@ -102,4 +102,50 @@ describe("session-scoped durable harness", () => {
 			await rm(cwd, { recursive: true, force: true });
 		}
 	});
+
+	it("queues a follow-up while a run is active and answers it after the first run", async () => {
+		const dir = await tempDir();
+		const cwd = await tempDir();
+		directories.add(cwd);
+		const store = await openStore(
+			sqliteBackend(await openNodeSqliteDatabase(join(dir, "store.sqlite"))),
+			BACKGROUND_CONTEXT,
+		);
+		const storage = await StoreStorage.open(store, "test.followup", BACKGROUND_CONTEXT);
+		const faux = fauxProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+		let releaseFirst: (() => void) | undefined;
+		const gate = new Promise<void>((resolve) => {
+			releaseFirst = resolve;
+		});
+		faux.setResponses([
+			async () => {
+				await gate;
+				return fauxAssistantMessage("first answer");
+			},
+			() => fauxAssistantMessage("second answer"),
+		]);
+		const session = await openDurableSession({
+			storage,
+			runId: "session-followup",
+			models,
+			model: { provider: "faux", id: "faux-1" },
+			cwd,
+		});
+		try {
+			const first = await session.submit("first prompt");
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			const second = await session.submit("second prompt", { whenBusy: "followUp" });
+			releaseFirst!();
+			expect((await first.wait()).text).toContain("first answer");
+			expect((await second.wait()).text).toContain("second answer");
+		} finally {
+			await session.close();
+			await storage.close(BACKGROUND_CONTEXT);
+			await store.close(BACKGROUND_CONTEXT);
+			await rm(dir, { recursive: true, force: true });
+			await rm(cwd, { recursive: true, force: true });
+		}
+	});
 });

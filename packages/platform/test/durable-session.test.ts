@@ -208,4 +208,34 @@ describe("durable session worker mode", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 180_000);
+
+	it("delivers a follow-up prompt to the active conversation", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-durable-deliver-test-"));
+		const cwd = join(base, "workspace");
+		const agentDir = join(base, "agent");
+		await mkdir(cwd, { recursive: true });
+		await mkdir(agentDir, { recursive: true });
+		const options = {
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false as const,
+			session: { cwd, agentDir, faux: true, durable: true },
+		};
+		const platform = await startPlatform(options);
+		platforms.push(platform);
+
+		const delivered = await platformFetch(platform, "/api/sessions/del1/deliver", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "delivered hello", mode: "followUp" }),
+		});
+		expect(delivered.status).toBe(200);
+		const body = (await delivered.json()) as { readonly delivered: boolean; readonly id?: string };
+		expect(body.delivered).toBe(true);
+		expect(typeof body.id).toBe("string");
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 180_000);
 });

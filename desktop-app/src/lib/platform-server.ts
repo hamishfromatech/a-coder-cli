@@ -238,3 +238,24 @@ export async function platformTurn(sessionId: string, prompt: string): Promise<P
 		),
 	);
 }
+
+export type PlatformDeliveryMode = "steer" | "followUp" | "reject";
+
+export interface PlatformDeliverResult {
+	readonly delivered: boolean;
+	readonly id?: string;
+}
+
+export async function platformDeliver(
+	sessionId: string,
+	prompt: string,
+	mode: PlatformDeliveryMode,
+): Promise<PlatformDeliverResult> {
+	return await expectOk(
+		await platformRequest<PlatformDeliverResult>(
+			"POST",
+			`/api/sessions/${encodeURIComponent(sessionId)}/deliver`,
+			{ prompt, mode },
+		),
+	);
+}
