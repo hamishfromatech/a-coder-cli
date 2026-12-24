@@ -1,5 +1,6 @@
-// The things plugin's server facet: workspaces, things, roles, ticks, marks, the kind deny-policy, the activity
-// log, per-thing show/hide switches and Admin elevations. Rows live in the server's Chord store (eight tables);
+// The things plugin's server facet: workspaces, things, roles, ticks, marks, the kind policy (denials and
+// device-policy field locks), the activity log, per-thing show/hide switches and Admin elevations. Rows live in
+// the server's Chord store (eight tables);
 // access is computed from role rows by walking workspace parents, with the session agent as Editor of its own
 // session and capped at Participant above it; an elevation row on the walk grants Admin instead. HTTP routes under
 // /api/things expose the same object; records are append-only lines saying who did what, when.
@@ -17,6 +18,8 @@ import {
 	int,
 	isAdminCaller,
 	kindDenied,
+	lockedFieldsOf,
+	lockRefusal,
 	markedAt,
 	partyOf,
 	query,
@@ -37,6 +40,7 @@ import {
 	type WorkspaceRow,
 } from "@earendil-works/a-coder-platform/v1";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
+import { type JsonValue } from "@earendil-works/chord/json";
 
 const WorkspacesV1 = defineTable("acoder.things.workspaces", {
 	version: 1,
@@ -116,14 +120,20 @@ const RecordRows = defineTable("acoder.things.records", {
 });
 
 /**
- * The admin-managed kind deny-policy: one row per kind, `denied` true while new workspaces and things of it are
- * refused (an un-deny upserts the row back to false). A kind with no row is allowed.
+ * The admin-managed kind policy: one row per kind, `denied` true while new workspaces and things of it are
+ * refused (an un-deny upserts the row back to false) and `locked` a JSON object of the kind's field → value
+ * pairs device policy holds fixed (an un-lock upserts the row back to `{}`). A kind with no row is allowed and
+ * unlocked.
  */
-const KindPolicies = defineTable("acoder.things.kind-policy", {
+const KindPoliciesV1 = defineTable("acoder.things.kind-policy", {
 	version: 1,
 	columns: { kind: str(), denied: bool() },
 	key: ["kind"],
 });
+
+// v2: a kind's row can lock its fields to device-policy values. The `locked` column holds JSON text (the
+// records table's idiom) and "{}" — the default for rows written before the migration — means no lock.
+const KindPolicies = evolveTable(KindPoliciesV1, (t) => t.add("locked", str({ default: "{}" })));
 
 function denied(): never {
 	throw new Error("denied");
@@ -177,6 +187,33 @@ function withRequestStatus(data: string, status: string): string {
 	return JSON.stringify({ ...parsed, status });
 }
 
+/**
+ * A policy row's `locked` JSON text as a field → value map: empty text means no lock, and anything unreadable
+ * fails closed with a visible error instead of silently unlocking the kind.
+ */
+function parseLocked(row: { readonly kind: string; readonly locked: string }): Record<string, unknown> {
+	if (row.locked === "") return {};
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(row.locked);
+	} catch {
+		throw new Error(`the kind policy for ${row.kind} is corrupt`);
+	}
+	if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+		throw new Error(`the kind policy for ${row.kind} is corrupt`);
+	}
+	return parsed as Record<string, unknown>;
+}
+
+/** A thing's `data` text as the value a lock compares: parsed JSON when it parses, the raw text otherwise. */
+function dataValue(data: string): unknown {
+	try {
+		return JSON.parse(data);
+	} catch {
+		return data;
+	}
+}
+
 function route(
 	handler: (request: Parameters<HttpRoute>[0], ctx: Parameters<HttpRoute>[1]) => Promise<HttpResponse>,
 ): HttpRoute {
@@ -185,9 +222,13 @@ function route(
 			return await handler(request, ctx);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			// A deny-policy refusal is a denial too, not a bad request.
+			// A deny-policy or device-policy-lock refusal is a denial too, not a bad request.
 			const status =
-				message === "denied" || message.startsWith("kind denied:") ? 403 : message === "not found" ? 404 : 400;
+				message === "denied" || message.startsWith("kind denied:") || message.startsWith("policy-locked:")
+					? 403
+					: message === "not found"
+						? 404
+						: 400;
 			return { kind: "error", status, message };
 		}
 	};
@@ -241,10 +282,13 @@ export default defineFacet((host, self) => {
 			return rows;
 		};
 
-		/** Every deny-policy row (the table holds every kind's, so a listing sorts them). */
+		/** Every policy row (the table holds every kind's, so a listing sorts them); `locked` parses from JSON text. */
 		const loadKindPolicy = async (ctx: Ctx): Promise<KindPolicyRow[]> => {
 			const rows: KindPolicyRow[] = [];
-			for await (const row of kindPolicies.rows(query(KindPolicies), ctx)) rows.push(row as KindPolicyRow);
+			for await (const row of kindPolicies.rows(query(KindPolicies), ctx)) {
+				const value = row as { kind: string; denied: boolean; locked: string };
+				rows.push({ kind: value.kind, denied: value.denied, locked: parseLocked(value) });
+			}
 			return rows;
 		};
 
@@ -258,9 +302,14 @@ export default defineFacet((host, self) => {
 			return rows;
 		};
 
-		/** Refuses a kind the admin deny-policy denies: no new workspace or thing of it, whatever the caller's ticks. */
-		const requireKindAllowed = async (ctx: Ctx, kind: string): Promise<void> => {
-			if (kindDenied(await loadKindPolicy(ctx), kind)) throw new Error(`kind denied: ${kind}`);
+		/**
+		 * Refuses a kind the admin policy denies and returns the kind's locked fields (empty when unlocked): no new
+		 * workspace or thing of a denied kind, whatever the caller's ticks.
+		 */
+		const requireKindAllowed = async (ctx: Ctx, kind: string): Promise<Readonly<Record<string, unknown>>> => {
+			const rows = await loadKindPolicy(ctx);
+			if (kindDenied(rows, kind)) throw new Error(`kind denied: ${kind}`);
+			return lockedFieldsOf(rows, kind) ?? {};
 		};
 
 		/** The party marks belong to: the caller's, and never another's. */
@@ -334,10 +383,14 @@ export default defineFacet((host, self) => {
 				const caller = callerOf(ctx);
 				const definition = THING_KINDS[kind];
 				if (definition === undefined || definition.workspace) throw new Error(`unknown thing kind: ${kind}`);
-				await requireKindAllowed(ctx, kind);
+				const locked = await requireKindAllowed(ctx, kind);
 				const trimmed = name.trim();
 				if (trimmed === "") throw new Error("name must not be empty");
 				await requireTicks(ctx, workspaceId, "create");
+				const refusal =
+					lockRefusal(kind, locked, "name", undefined, trimmed) ??
+					lockRefusal(kind, locked, "data", undefined, dataValue(data));
+				if (refusal !== undefined) throw new Error(refusal);
 				const row = {
 					id: randomUUID(),
 					workspace: workspaceId,
@@ -508,6 +561,11 @@ export default defineFacet((host, self) => {
 				if (thing === undefined) throw new Error("not found");
 				const nextName = name !== undefined && name.trim() !== "" ? name.trim() : thing.name;
 				const nextData = data ?? thing.data;
+				const locked = lockedFieldsOf(await loadKindPolicy(ctx), thing.kind) ?? {};
+				const refusal =
+					lockRefusal(thing.kind, locked, "name", thing.name, nextName) ??
+					lockRefusal(thing.kind, locked, "data", dataValue(thing.data), dataValue(nextData));
+				if (refusal !== undefined) throw new Error(refusal);
 				await self.tx(async (tx) => tx.put(things, { ...thing, name: nextName, data: nextData }), ctx);
 				return true;
 			},
@@ -541,6 +599,14 @@ export default defineFacet((host, self) => {
 				if (thing === undefined) throw new Error("not found");
 				const party = partyOf(callerOf(ctx));
 				if (party === undefined) return denied();
+				if (shown === false) {
+					const locked = lockedFieldsOf(await loadKindPolicy(ctx), thing.kind);
+					if (locked !== undefined && Object.keys(locked).length > 0) {
+						throw new Error(
+							`policy-locked: a thing of ${thing.kind} is locked by device policy and cannot be hidden`,
+						);
+					}
+				}
 				if (shown === undefined) {
 					await self.tx(async (tx) => tx.delete(switchRows, { at: id }), ctx);
 					return true;
@@ -562,7 +628,11 @@ export default defineFacet((host, self) => {
 				}
 				const { thing } = await requireTicks(ctx, id, "edit");
 				if (thing === undefined) throw new Error("not found");
-				await self.tx(async (tx) => tx.put(things, { ...thing, data: withRequestStatus(thing.data, status) }), ctx);
+				const nextData = withRequestStatus(thing.data, status);
+				const locked = lockedFieldsOf(await loadKindPolicy(ctx), thing.kind) ?? {};
+				const refusal = lockRefusal(thing.kind, locked, "data", dataValue(thing.data), dataValue(nextData));
+				if (refusal !== undefined) throw new Error(refusal);
+				await self.tx(async (tx) => tx.put(things, { ...thing, data: nextData }), ctx);
 				return true;
 			},
 
@@ -770,12 +840,19 @@ export default defineFacet((host, self) => {
 				return ticksAt(caller, at, data).includes(tick);
 			},
 
-			/** Admin-only: denies a kind (or allows it again) by upserting its row; a non-admin is denied. */
-			setKindPolicy: async ({ kind, denied: isDenied }, ctx) => {
+			/**
+			 * Admin-only: replaces a kind's policy row — its deny flag and its device-policy field locks; omitted
+			 * fields reset the row. A non-admin is denied.
+			 */
+			setKindPolicy: async ({ kind, denied: isDenied, locked }, ctx) => {
 				if (!isAdminCaller(callerOf(ctx))) return denied();
 				const name = kind.trim();
 				if (name === "") throw new Error("kind must not be empty");
-				await self.tx(async (tx) => tx.put(kindPolicies, { kind: name, denied: isDenied }), ctx);
+				await self.tx(
+					async (tx) =>
+						tx.put(kindPolicies, { kind: name, denied: isDenied ?? false, locked: JSON.stringify(locked ?? {}) }),
+					ctx,
+				);
 				return true;
 			},
 
@@ -800,16 +877,41 @@ export default defineFacet((host, self) => {
 			}),
 			"POST /api/things/kinds/policy": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
-				const kind = bodyString(body, "kind");
-				if (typeof body.denied !== "boolean") throw new Error("denied must be a boolean");
+				const kind = bodyString(body, "kind").trim();
+				if (kind === "") throw new Error("kind must not be empty");
+				if (body.denied !== undefined && typeof body.denied !== "boolean") {
+					throw new Error("denied must be a boolean");
+				}
+				if (
+					body.locked !== undefined &&
+					(typeof body.locked !== "object" || body.locked === null || Array.isArray(body.locked))
+				) {
+					throw new Error("locked must be an object");
+				}
+				if (body.denied === undefined && body.locked === undefined) {
+					throw new Error("denied or locked must be given");
+				}
 				const thingsObject = await ctx.get(Things, {});
-				await thingsObject.setKindPolicy({ kind, denied: body.denied }, ctx);
-				return { kind: "json", value: { kind, denied: body.denied } };
+				await thingsObject.setKindPolicy(
+					{
+						kind,
+						...(body.denied === undefined ? {} : { denied: body.denied }),
+						...(body.locked === undefined ? {} : { locked: body.locked as Record<string, unknown> }),
+					},
+					ctx,
+				);
+				return {
+					kind: "json",
+					value: { kind, denied: body.denied ?? false, locked: (body.locked ?? {}) as Record<string, JsonValue> },
+				};
 			}),
 			"GET /api/things/kinds/policy": route(async (_request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});
 				const rows = await thingsObject.kindPolicy(ctx);
-				return { kind: "json", value: rows.map((row) => ({ ...row })) };
+				return {
+					kind: "json",
+					value: rows.map((row) => ({ ...row, locked: row.locked as Record<string, JsonValue> })),
+				};
 			}),
 			"GET /api/things/workspaces": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});

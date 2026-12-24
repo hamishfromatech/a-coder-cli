@@ -4,14 +4,15 @@
 // workspace or thing for a party (`person:<id>`, `agent:<session>`). A session's agent is an Editor of its own
 // session and is capped at Participant above it; an elevation is not capped. The owner and the server have every
 // tick. Lookups deny missing and hidden targets alike (no existence oracle). Workspaces and things also carry an
-// append-only activity log of records, and an admin-managed kind deny-policy can lock a kind against new
-// workspaces and things of it.
+// append-only activity log of records, and an admin-managed kind policy can deny a kind against new workspaces
+// and things of it and lock the kind's fields to device-policy values every write must preserve.
 
 import {
 	arr,
 	bool,
 	int,
 	local,
+	map,
 	method,
 	obj,
 	oneOf,
@@ -329,15 +330,61 @@ export type RecordRow = {
 };
 
 /**
- * One row of the admin-managed kind deny-policy: `kind` is denied (no new workspaces or things of it) or, after an
- * un-deny, explicitly allowed again. A kind with no row is allowed.
+ * One row of the admin-managed kind policy: `kind` is denied (no new workspaces or things of it) or, after an
+ * un-deny, explicitly allowed again, and `locked` maps the kind's writable fields (`name`, `data`) to the exact
+ * JSON values device policy holds them at — a write that sets any other value is refused, and a locked kind's
+ * things cannot be hidden. A kind with no row is allowed and unlocked.
  */
-export const KindPolicyRow = obj({ kind: str(), denied: bool() });
-export type KindPolicyRow = { kind: string; denied: boolean };
+export const KindPolicyRow = obj({ kind: str(), denied: bool(), locked: map(unknown()) });
+export type KindPolicyRow = { kind: string; denied: boolean; locked: Readonly<Record<string, unknown>> };
 
 /** Whether the deny-policy rows deny `kind`: a row with `denied` true does, and a missing row allows it. */
 export function kindDenied(rows: readonly KindPolicyRow[], kind: string): boolean {
 	return rows.some((row) => row.kind === kind && row.denied);
+}
+
+/** The device-policy lock on `kind`'s fields: the policy row's `locked` map, or undefined when the kind has no row. */
+export function lockedFieldsOf(
+	rows: readonly KindPolicyRow[],
+	kind: string,
+): Readonly<Record<string, unknown>> | undefined {
+	return rows.find((row) => row.kind === kind)?.locked;
+}
+
+/** Deep equality of two JSON values: objects and arrays compare structurally (key order does not matter) and
+ * primitives compare by identity. The comparison a device-policy lock makes. */
+export function sameJson(a: unknown, b: unknown): boolean {
+	if (a === b) return true;
+	if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return false;
+	if (Array.isArray(a) || Array.isArray(b)) {
+		if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) return false;
+		return a.every((value, index) => sameJson(value, b[index]));
+	}
+	const left = a as Record<string, unknown>;
+	const right = b as Record<string, unknown>;
+	const keys = Object.keys(left);
+	return (
+		keys.length === Object.keys(right).length &&
+		keys.every((key) => Object.hasOwn(right, key) && sameJson(left[key], right[key]))
+	);
+}
+
+/**
+ * A device-policy lock's refusal of writing `field` from `from` to `to` on a kind whose `locked` map names that
+ * field: the write passes when it changes nothing or when it sets exactly the locked value; any other value is
+ * refused (mirrors Roam's `lockRefusal`, which gates every write of a locked field).
+ */
+export function lockRefusal(
+	kind: string,
+	locked: Readonly<Record<string, unknown>>,
+	field: string,
+	from: unknown,
+	to: unknown,
+): string | undefined {
+	if (sameJson(from, to)) return undefined;
+	if (!Object.hasOwn(locked, field)) return undefined;
+	if (sameJson(to, locked[field])) return undefined;
+	return `policy-locked: ${kind}'s ${field} is locked by device policy`;
 }
 
 /** The ids `party` marked, most recently marked first; the marks table keeps every party's rows in one place. */
@@ -521,7 +568,7 @@ export function ticksAt(caller: ThingsCaller | undefined, at: string, data: Acce
 }
 
 export const Things = local("acoder.things", {
-	version: 10,
+	version: 11,
 	params: {},
 	members: {
 		createWorkspace: method(
@@ -577,8 +624,11 @@ export const Things = local("acoder.things", {
 		roles: method(str(), arr(RoleRow)),
 		ticks: method(str(), arr(str())),
 		can: method(obj({ at: str(), tick: str() }), bool()),
-		/** Admin-only: denies (or, after an un-deny, allows) new workspaces and things of `kind`. */
-		setKindPolicy: method(obj({ kind: str(), denied: bool() }), bool()),
+		/**
+		 * Admin-only: replaces a kind's policy row — its deny flag and its device-policy field locks. Omitted
+		 * fields reset the row (`denied` false, `locked` {}).
+		 */
+		setKindPolicy: method(obj({ kind: str(), denied: opt(bool()), locked: opt(map(unknown())) }), bool()),
 		/** Every deny-policy row, sorted by kind; a kind with no row is allowed. */
 		kindPolicy: method(undefined, arr(KindPolicyRow)),
 	},
