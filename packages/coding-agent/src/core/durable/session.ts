@@ -13,6 +13,7 @@ import {
 	Harness as DurableHarness,
 	type Harness,
 	type HarnessSettings,
+	LiveDoc,
 	type Registry,
 	type Storage,
 } from "@earendil-works/pi-durable";
@@ -83,6 +84,12 @@ export interface DurableSession {
 	compact(
 		instructions?: string,
 	): Promise<{ readonly status: string; readonly entryId?: string; readonly submissionId?: string }>;
+	/**
+	 * Abort the conversation's running compaction, if there is one, and resolve `true`. Conversation-owned (manual or
+	 * threshold) compactions cancel; a compaction a generation is waiting for (`blocking`) is left alone, so `false`
+	 * means nothing was cancelled.
+	 */
+	cancelCompaction(): Promise<boolean>;
 	/** Abort the conversation's ordinary ownership scope and wait until it is idle. */
 	abort(): Promise<boolean>;
 	/** Deliver an approval decision to a parked tool call. */
@@ -214,6 +221,19 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 				...(result.entryId === undefined ? {} : { entryId: String(result.entryId) }),
 				...(result.submissionId === undefined ? {} : { submissionId: String(result.submissionId) }),
 			};
+		},
+		async cancelCompaction() {
+			// `pi.live` lists the conversation's live compaction tasks; only conversation-owned ones cancel without
+			// cutting off the run that waits for a blocking summary.
+			const live = await harness.snapshot(LiveDoc, root.id, context);
+			const running = (live?.compactions ?? []).filter((status) => !status.blocking);
+			if (running.length === 0) return false;
+			let cancelled = false;
+			for (const status of running) {
+				const result = await harness.abortTask(status.taskId, context);
+				cancelled = cancelled || result === "marked" || result === "terminal";
+			}
+			return cancelled;
 		},
 		async entries(max) {
 			const page = await root.entries({}, max ?? 200, undefined, context);

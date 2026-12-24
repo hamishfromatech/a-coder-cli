@@ -149,6 +149,109 @@ describe("session-scoped durable harness", () => {
 		}
 	});
 
+	it("steers a running turn with a second prompt", async () => {
+		const dir = await tempDir();
+		const cwd = await tempDir();
+		directories.add(cwd);
+		const store = await openStore(
+			sqliteBackend(await openNodeSqliteDatabase(join(dir, "store.sqlite"))),
+			BACKGROUND_CONTEXT,
+		);
+		const storage = await StoreStorage.open(store, "test.steer", BACKGROUND_CONTEXT);
+		const faux = fauxProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+		let releaseFirst: (() => void) | undefined;
+		const gate = new Promise<void>((resolve) => {
+			releaseFirst = resolve;
+		});
+		let seenContext = "";
+		faux.setResponses([
+			async () => {
+				await gate;
+				return fauxAssistantMessage("first answer");
+			},
+			(context) => {
+				seenContext = JSON.stringify(context.messages);
+				return fauxAssistantMessage("steered answer");
+			},
+		]);
+		const session = await openDurableSession({
+			storage,
+			runId: "session-steer",
+			models,
+			model: { provider: "faux", id: "faux-1" },
+			cwd,
+		});
+		try {
+			const first = await session.submit("first prompt");
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			const steer = await session.submit("steer this turn", { whenBusy: "steer" });
+			releaseFirst!();
+			expect((await first.wait()).text).toContain("first answer");
+			expect((await steer.wait()).text).toContain("steered answer");
+			expect(seenContext).toContain("steer this turn");
+			expect(seenContext).toContain("first answer");
+		} finally {
+			await session.close();
+			await storage.close(BACKGROUND_CONTEXT);
+			await store.close(BACKGROUND_CONTEXT);
+			await rm(dir, { recursive: true, force: true });
+			await rm(cwd, { recursive: true, force: true });
+		}
+	});
+
+	it("honours the harness steering and follow-up queue modes", async () => {
+		const dir = await tempDir();
+		const cwd = await tempDir();
+		directories.add(cwd);
+		const store = await openStore(
+			sqliteBackend(await openNodeSqliteDatabase(join(dir, "store.sqlite"))),
+			BACKGROUND_CONTEXT,
+		);
+		const storage = await StoreStorage.open(store, "test.queue-modes", BACKGROUND_CONTEXT);
+		const faux = fauxProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+		let releaseFirst: (() => void) | undefined;
+		const gate = new Promise<void>((resolve) => {
+			releaseFirst = resolve;
+		});
+		faux.setResponses([
+			async () => {
+				await gate;
+				return fauxAssistantMessage("first answer");
+			},
+			() => fauxAssistantMessage("second answer"),
+			() => fauxAssistantMessage("third answer"),
+		]);
+		const session = await openDurableSession({
+			storage,
+			runId: "session-queue-modes",
+			models,
+			model: { provider: "faux", id: "faux-1" },
+			cwd,
+			settings: { steeringMode: "all", followUpMode: "all" },
+		});
+		try {
+			const first = await session.submit("first prompt");
+			await new Promise((resolve) => setTimeout(resolve, 20));
+			const a = await session.submit("follow-up a", { whenBusy: "followUp" });
+			const b = await session.submit("follow-up b", { whenBusy: "followUp" });
+			releaseFirst!();
+			expect((await first.wait()).text).toContain("first answer");
+			// `followUpMode: "all"` places both queued prompts in one run, which one answer settles.
+			expect((await a.wait()).text).toContain("second answer");
+			expect((await b.wait()).text).toContain("second answer");
+		} finally {
+			await session.close();
+			await storage.close(BACKGROUND_CONTEXT);
+			await store.close(BACKGROUND_CONTEXT);
+			await rm(dir, { recursive: true, force: true });
+			await rm(cwd, { recursive: true, force: true });
+		}
+	});
+
 	it("manually compacts the conversation and places a summary entry", async () => {
 		const dir = await tempDir();
 		const cwd = await tempDir();
@@ -185,6 +288,61 @@ describe("session-scoped durable harness", () => {
 			expect(outcome.status).toBe("completed");
 			const entries = await session.entries(200);
 			expect(entries.some((entry) => entry.kind === "pi.compaction")).toBe(true);
+		} finally {
+			await session.close();
+			await storage.close(BACKGROUND_CONTEXT);
+			await store.close(BACKGROUND_CONTEXT);
+			await rm(dir, { recursive: true, force: true });
+			await rm(cwd, { recursive: true, force: true });
+		}
+	});
+
+	it("cancels a running compaction and reports false when none runs", async () => {
+		const dir = await tempDir();
+		const cwd = await tempDir();
+		directories.add(cwd);
+		const store = await openStore(
+			sqliteBackend(await openNodeSqliteDatabase(join(dir, "store.sqlite"))),
+			BACKGROUND_CONTEXT,
+		);
+		const storage = await StoreStorage.open(store, "test.cancel-compact", BACKGROUND_CONTEXT);
+		const faux = fauxProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+		faux.setResponses([
+			() => fauxAssistantMessage("a1"),
+			() => fauxAssistantMessage("a2"),
+			() => fauxAssistantMessage("a3"),
+		]);
+		const session = await openDurableSession({
+			storage,
+			runId: "session-cancel-compact",
+			models,
+			model: { provider: "faux", id: "faux-1" },
+			cwd,
+			settings: {
+				compaction: { enabled: false, reserveTokens: 1000, keepRecentTokens: 10, backgroundTokens: 0 },
+			},
+		});
+		try {
+			for (const prompt of ["u1", "u2", "u3"]) {
+				await (await session.submit(prompt)).wait();
+			}
+			expect(await session.cancelCompaction()).toBe(false);
+			faux.setResponses([
+				async () => {
+					await new Promise((resolve) => setTimeout(resolve, 150));
+					return fauxAssistantMessage("SUMMARY TEXT");
+				},
+			]);
+			const pending = session.compact("focus on files");
+			let cancelled = false;
+			for (let attempt = 0; attempt < 100 && !cancelled; attempt += 1) {
+				await new Promise((resolve) => setTimeout(resolve, 10));
+				cancelled = await session.cancelCompaction();
+			}
+			expect(cancelled).toBe(true);
+			expect((await pending).status).toBe("aborted");
 		} finally {
 			await session.close();
 			await storage.close(BACKGROUND_CONTEXT);
