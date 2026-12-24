@@ -384,6 +384,7 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		const parent = stringFlag(parsed, "parent");
 		const q = stringFlag(parsed, "q");
 		const search: string[] = [];
+		if (parsed.flags.has("archived")) search.push("includeArchived=1");
 		if (parent !== undefined) search.push(`parent=${encodeURIComponent(parent)}`);
 		if (q !== undefined) search.push(`q=${encodeURIComponent(q)}`);
 		const suffix = search.length === 0 ? "" : `?${search.join("&")}`;
@@ -391,7 +392,11 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		return;
 	}
 	if (sub === "tree") {
-		const nodes = await serverFetch(parsed, "GET", "/api/things/tree");
+		const nodes = await serverFetch(
+			parsed,
+			"GET",
+			`/api/things/tree${parsed.flags.has("archived") ? "?includeArchived=1" : ""}`,
+		);
 		if (asJson || !Array.isArray(nodes)) {
 			print(nodes);
 			return;
@@ -490,6 +495,16 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		print(await serverFetch(parsed, "DELETE", `/api/things/workspaces/${encodeURIComponent(id)}`));
 		return;
 	}
+	if (sub === "unarchive") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error("usage: things unarchive <workspace-id>");
+		print(
+			await serverFetch(parsed, "POST", `/api/things/workspaces/${encodeURIComponent(id)}/archive`, {
+				archived: false,
+			}),
+		);
+		return;
+	}
 	if (sub === "update-thing") {
 		const id = parsed.positional[2];
 		if (id === undefined) throw new Error("usage: things update-thing <id> [--name <name>] [--data <json>]");
@@ -537,7 +552,7 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		return;
 	}
 	throw new Error(
-		`unknown things command: ${sub} (expected kinds, list, tree, roles, get, ticks, marked, create-workspace, create-thing, update-thing, delete-thing, delete-workspace, request-status, mark or unmark)`,
+		`unknown things command: ${sub} (expected kinds, list, tree, roles, get, ticks, marked, create-workspace, create-thing, update-thing, delete-thing, delete-workspace, unarchive, request-status, mark or unmark)`,
 	);
 }
 
@@ -769,7 +784,8 @@ Usage:
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
   a-coder-platform session list [--json]
   a-coder-platform session status|transcript|entries|info|compact|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--mode steer|followUp|reject]
-  a-coder-platform things kinds|list|tree|roles|get|ticks|marked|create-workspace|create-thing|update-thing|delete-thing|delete-workspace|request-status|mark|unmark [--json]
+  a-coder-platform things kinds|list|tree|roles|get|ticks|marked|create-workspace|create-thing|update-thing|delete-thing|delete-workspace|unarchive|request-status|mark|unmark [--json]
+  a-coder-platform things list|tree [--archived]   include archived workspaces
   a-coder-platform reach status [--json]
   a-coder-platform reach on tailscale [--mode serve|funnel]
   a-coder-platform reach on cloudflare [--quick | --token <token> --hostname <host>]

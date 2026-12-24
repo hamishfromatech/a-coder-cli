@@ -240,6 +240,52 @@ describe("things plugin HTTP API", () => {
 		await rm(base, { recursive: true, force: true });
 	}, 120_000);
 
+	it("lists archived workspaces alongside the parent and name filters", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-archive-filter-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+
+		const create = async (kind: string, name: string, parent?: string): Promise<string> => {
+			const response = await platformFetch(platform, "/api/things/workspaces", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ kind, name, ...(parent === undefined ? {} : { parent }) }),
+			});
+			expect(response.status).toBe(200);
+			return ((await response.json()) as { readonly id: string }).id;
+		};
+		const ids = async (path: string): Promise<string[]> => {
+			const response = await platformFetch(platform, path);
+			expect(response.status).toBe(200);
+			return ((await response.json()) as { readonly id: string }[]).map((row) => row.id);
+		};
+
+		const root = await create("acoder.coding.project", "Filter Root");
+		const live = await create("acoder.coding.project", "Keeper", root);
+		const retired = await create("acoder.coding.project", "Retired", root);
+		const archived = await platformFetch(platform, `/api/things/workspaces/${retired}/archive`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ archived: true }),
+		});
+		expect(archived.status).toBe(200);
+
+		// The default listing at a parent hides the archived child.
+		expect(await ids(`/api/things/workspaces?parent=${root}`)).toEqual([live]);
+		// `--archived` combines with `--parent`, and both rows come back.
+		expect((await ids(`/api/things/workspaces?includeArchived=1&parent=${root}`)).sort()).toEqual(
+			[live, retired].sort(),
+		);
+		// ...and with `--q`, which still matches on name.
+		expect(await ids("/api/things/workspaces?includeArchived=1&q=retired")).toContain(retired);
+		expect(await ids("/api/things/workspaces?q=retired")).not.toContain(retired);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
+
 	it("moves a workspace to a new parent and re-paths descendants", async () => {
 		const base = await mkdtemp(join(tmpdir(), "acoder-things-move-test-"));
 		const dataDir = join(base, "data");
