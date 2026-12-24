@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { Container, TuiMainScreen } from "../src/index.ts";
+import { Container, TuiAltScreen, TuiMainScreen } from "../src/index.ts";
 import { TestTerminal } from "./terminal-colors.test.ts";
 
 /** Focusable recorder: remembers every handleInput payload. */
@@ -98,5 +98,26 @@ describe("TuiMainScreen mouse wheel handling", () => {
 		tui.stop();
 		const internal = tui as unknown as { simpleMouseEnabled: boolean };
 		assert.equal(internal.simpleMouseEnabled, false);
+	});
+});
+
+describe("TuiAltScreen mouse report coalescing", () => {
+	it("consumes coalesced wheel reports without typing them into the focused component", async () => {
+		const terminal = new TestTerminal();
+		const tui = new TuiAltScreen(terminal);
+		const component = new InputRecorder();
+		tui.setLayoutRoot(component);
+		tui.setFocus(component);
+		tui.start();
+		try {
+			await feed(terminal, "\x1b[<65;38;12M\x1b[<65;38;12M");
+			assert.deepEqual(component.inputs, []);
+			const handle = tui.showOverlay(component, {});
+			await feed(terminal, "\x1b[<65;39;14M\x1b[<65;39;14M");
+			assert.deepEqual(component.inputs, []);
+			handle.hide();
+		} finally {
+			tui.stop();
+		}
 	});
 });

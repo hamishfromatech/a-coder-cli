@@ -25,8 +25,6 @@ export function CompletionSoundPicker() {
 	const setVolume = useSettingsStore((s) => s.setCompletionSoundVolume);
 	const hapticsEnabled = useSettingsStore((s) => s.hapticsEnabled);
 	const setHapticsEnabled = useSettingsStore((s) => s.setHapticsEnabled);
-	const chatBackdrop = useSettingsStore((s) => s.chatBackdrop);
-	const setChatBackdrop = useSettingsStore((s) => s.setChatBackdrop);
 
 	const previewSound = useCallback(() => {
 		// Preview bypasses the enable toggle so a chime can be auditioned even
@@ -108,19 +106,6 @@ export function CompletionSoundPicker() {
 				>
 					Try it
 				</Button>
-			</div>
-			<div className="h-px bg-pi-border" />
-
-			<div className="space-y-1">
-				<ToggleRow
-					id="chat-backdrop-enable"
-					label="Chat Backdrop"
-					checked={chatBackdrop}
-					onChange={() => setChatBackdrop(!chatBackdrop)}
-				/>
-				<p className="text-2xs leading-relaxed text-pi-text-muted">
-					The faint image behind the conversation.
-				</p>
 			</div>
 		</div>
 	);

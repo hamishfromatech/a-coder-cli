@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 type MiddlewareHandler = (next: (args: unknown) => Promise<unknown>) => (args: unknown) => Promise<unknown>;
 
@@ -54,11 +55,11 @@ vi.mock("@aws-sdk/client-bedrock-runtime", () => {
 import type { BedrockOptions } from "../src/api/bedrock-converse-stream.ts";
 import { stream as streamBedrock, streamSimple as streamSimpleBedrock } from "../src/api/bedrock-converse-stream.ts";
 import { getModel } from "../src/compat.ts";
-import type { Context, Model } from "../src/types.ts";
+import type { Model, TranscriptContext } from "../src/types.ts";
 
-const context: Context = {
+const context: TranscriptContext = normalizeContext({
 	messages: [{ role: "user", content: "hello", timestamp: Date.now() }],
-};
+});
 
 const MIDDLEWARE_NAME = "pi-ai-custom-headers";
 

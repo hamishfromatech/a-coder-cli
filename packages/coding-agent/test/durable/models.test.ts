@@ -2,6 +2,7 @@ import {
 	type Context,
 	createAssistantMessageEventStream,
 	fauxAssistantMessage,
+	getCurrentSystemPrompt,
 	type Model,
 	type ModelsSimpleStreamOptions,
 } from "@earendil-works/pi-ai";
@@ -63,10 +64,10 @@ describe("durable Models bridge", () => {
 		for await (const event of stream) events.push(event.type);
 		expect(events).toEqual(["start", "done"]);
 		expect(await stream.result()).toMatchObject({ role: "assistant" });
-		// System entries travel as `systemPrompt`, appended to the existing prompt.
-		expect(seen[0]?.messages.map((message) => message.role)).toEqual(["user"]);
-		expect(seen[0]?.systemPrompt).toContain("durable system");
-		expect(seen[0]?.systemPrompt).toContain("from durable");
+		// System entries travel inline: the context prompt leads, then the existing system message, then the user turn.
+		expect(seen[0]?.messages.map((message) => message.role)).toEqual(["system", "system", "user"]);
+		expect(getCurrentSystemPrompt(seen[0]?.messages ?? [])).toContain("durable system");
+		expect(getCurrentSystemPrompt(seen[0]?.messages ?? [])).toContain("from durable");
 	});
 
 	it("turns a failed request into an error event on the piped stream", async () => {

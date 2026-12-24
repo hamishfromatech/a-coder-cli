@@ -1,7 +1,17 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type RightSidebarTab = "files" | "git" | "office" | "cron" | "activity" | "browser" | "voice" | "learn";
+export type RightSidebarTab =
+	| "review"
+	| "files"
+	| "tasks"
+	| "projects"
+	| "office"
+	| "cron"
+	| "activity"
+	| "browser"
+	| "voice"
+	| "learn";
 export type ArtifactViewMode = "raw" | "preview";
 export type InterfaceMode = "simple" | "advanced" | "ide";
 
@@ -17,9 +27,6 @@ export interface UiState {
 	rightSidebarTab: RightSidebarTab;
 	interfaceMode: InterfaceMode;
 
-	selectedGitFile: string | null;
-	selectedGitStaged: boolean;
-
 	selectedArtifactPath: string | null;
 	/** Lesson opened from a Learn card; the Learn panel renders it. */
 	selectedLessonPath: string | null;
@@ -32,7 +39,6 @@ export interface UiState {
 	setRightSidebarWidth: (width: number) => void;
 	setRightSidebarTab: (tab: RightSidebarTab) => void;
 	setInterfaceMode: (mode: InterfaceMode) => void;
-	setSelectedGitFile: (path: string | null, staged?: boolean) => void;
 	setSelectedArtifactPath: (path: string | null) => void;
 	setSelectedLessonPath: (path: string | null) => void;
 	setSelectedArtifactViewMode: (mode: ArtifactViewMode) => void;
@@ -52,8 +58,6 @@ export const useUiStore = create<UiState>()(
 			rightSidebarTab: "files",
 			interfaceMode: "advanced",
 
-			selectedGitFile: null,
-			selectedGitStaged: false,
 			selectedArtifactPath: null,
 			selectedLessonPath: null,
 			selectedArtifactViewMode: "preview",
@@ -65,8 +69,6 @@ export const useUiStore = create<UiState>()(
 			setRightSidebarWidth: (width) => set({ rightSidebarWidth: width }),
 			setRightSidebarTab: (tab) => set({ rightSidebarTab: tab, rightSidebarOpen: true }),
 			setInterfaceMode: (interfaceMode) => set({ interfaceMode }),
-			setSelectedGitFile: (path, staged) =>
-				set({ selectedGitFile: path, selectedGitStaged: staged ?? false }),
 			setSelectedArtifactPath: (path) => set({ selectedArtifactPath: path }),
 			setSelectedLessonPath: (path) =>
 				set(
@@ -89,9 +91,14 @@ export const useUiStore = create<UiState>()(
 				// Check against the real union rather than a hand-maintained subset: this whitelist
 				// knew only files/git/activity, so the next version bump would have reset every user
 				// with the office, browser, voice or learn tab open back to Files on first run.
+				// Git changes merged into Review; old persisted states land there.
+				if (state.rightSidebarTab === ("git" as string)) {
+					state.rightSidebarTab = "review" as RightSidebarTab;
+				}
 				const validTabs = new Set<RightSidebarTab>([
+					"review",
 					"files",
-					"git",
+					"tasks",
 					"office",
 					"cron",
 					"activity",

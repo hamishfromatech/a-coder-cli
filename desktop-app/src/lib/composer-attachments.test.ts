@@ -9,6 +9,7 @@ import {
 	countLines,
 	preparingAttachment,
 	resolveAttachmentDataUrl,
+	reviewCommentAttachment,
 	type ComposerAttachment,
 } from "./composer-attachments";
 import {
@@ -268,5 +269,25 @@ describe("composer thumbnail cache", () => {
 			cacheThumbnail(`attachment-${index}`, `data:image/webp;base64,${index}`);
 		}
 		expect(cachedThumbnailCount()).toBeLessThanOrEqual(16);
+	});
+});
+
+describe("review comment attachments", () => {
+	it("serializes a comment as a review_comment block alongside the prompt", async () => {
+		const comment = reviewCommentAttachment({
+			path: "src/stores/tabs-store.ts",
+			line: 10,
+			body: "Rename this to persistTabs",
+		});
+		expect(comment.kind).toBe("comment");
+		expect(comment.name).toBe("src/stores/tabs-store.ts:10");
+		expect(attachmentMetaLine(comment)).toBe("line 10");
+
+		const payload = await buildAttachmentPrompt("Apply that and re-run tests.", [comment]);
+		expect(payload.text).toContain(
+			'<review_comment path="src/stores/tabs-store.ts" line="10">\nRename this to persistTabs\n</review_comment>',
+		);
+		expect(payload.text.endsWith("Apply that and re-run tests.")).toBe(true);
+		expect(payload.images).toEqual([]);
 	});
 });

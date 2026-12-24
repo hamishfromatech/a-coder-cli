@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { ImageIcon } from "lucide-react";
 import { inlineDataUrl, loadAttachmentDataUrl } from "../../lib/attachment-cache";
-import { ModalBackdrop } from "../ui/Modal";
 import type { ResultImageRef } from "./toolResult";
 
 /**
@@ -43,7 +42,7 @@ export function ToolResultImage({ image, index }: { image: ResultImageRef; index
 		<>
 			<button
 				type="button"
-				onClick={() => src && setOpen(true)}
+				onClick={() => src && setOpen((value) => !value)}
 				disabled={!src}
 				aria-label={`Open result image ${index + 1}`}
 				className="group relative overflow-hidden rounded-md border border-pi-border bg-pi-bg/60 hover-paint hover:border-pi-accent/40 focus-visible:shadow-focus focus-visible:outline-none"
@@ -63,17 +62,13 @@ export function ToolResultImage({ image, index }: { image: ResultImageRef; index
 				</span>
 			</button>
 			{open && src && (
-				<ModalBackdrop
-					className="z-zoom bg-black/85"
-					onClick={() => setOpen(false)}
-				>
+				<div className="mt-1.5 w-full">
 					<img
 						src={src}
 						alt={`Tool result ${index + 1} full size`}
-						className="max-h-full max-w-full rounded-lg shadow-overlay"
-						onClick={(event) => event.stopPropagation()}
+						className="block max-h-[70vh] max-w-full rounded-pi-lg shadow-ring"
 					/>
-				</ModalBackdrop>
+				</div>
 			)}
 		</>
 	);

@@ -48,11 +48,14 @@ async function basicPrompt(model: Model<string>) {
 	await agent.prompt("What is 2+2? Answer with just the number.");
 
 	expect(agent.state.isStreaming).toBe(false);
-	expect(agent.state.messages.length).toBe(2);
-	expect(agent.state.messages[0].role).toBe("user");
-	expect(agent.state.messages[1].role).toBe("assistant");
+	// The transcript carries a leading system message for the prompt; conversation messages follow.
+	const conversation = agent.state.messages.filter((message) => message.role !== "system");
+	expect(agent.state.messages[0]?.role).toBe("system");
+	expect(conversation.length).toBe(2);
+	expect(conversation[0].role).toBe("user");
+	expect(conversation[1].role).toBe("assistant");
 
-	const assistantMessage = agent.state.messages[1];
+	const assistantMessage = conversation[1];
 	if (assistantMessage.role !== "assistant") throw new Error("Expected assistant message");
 	expect(getTextContent(assistantMessage)).toContain("4");
 }
@@ -152,7 +155,7 @@ async function stateUpdates(model: Model<string>) {
 	expect(events.indexOf("message_end")).toBeLessThan(events.lastIndexOf("agent_end"));
 
 	expect(agent.state.isStreaming).toBe(false);
-	expect(agent.state.messages.length).toBe(2);
+	expect(agent.state.messages.filter((message) => message.role !== "system").length).toBe(2);
 }
 
 async function multiTurnConversation(model: Model<string>) {
@@ -166,12 +169,13 @@ async function multiTurnConversation(model: Model<string>) {
 	});
 
 	await agent.prompt("My name is Alice.");
-	expect(agent.state.messages.length).toBe(2);
+	expect(agent.state.messages.filter((message) => message.role !== "system").length).toBe(2);
 
 	await agent.prompt("What is my name?");
-	expect(agent.state.messages.length).toBe(4);
+	const conversation = agent.state.messages.filter((message) => message.role !== "system");
+	expect(conversation.length).toBe(4);
 
-	const lastMessage = agent.state.messages[3];
+	const lastMessage = conversation[3];
 	if (lastMessage.role !== "assistant") throw new Error("Expected assistant message");
 	expect(getTextContent(lastMessage).toLowerCase()).toContain("alice");
 }
@@ -248,7 +252,7 @@ describe("Agent integration with faux provider", () => {
 
 		await agent.prompt("What is 2+2?");
 
-		const assistantMessage = agent.state.messages[1];
+		const assistantMessage = agent.state.messages.find((message) => message.role === "assistant");
 		if (assistantMessage?.role !== "assistant") throw new Error("Expected assistant message");
 		expect(assistantMessage.content).toEqual([
 			{ type: "thinking", thinking: "step by step" },
@@ -327,11 +331,12 @@ describe("Agent.continue() with faux provider", () => {
 			await agent.continue();
 
 			expect(agent.state.isStreaming).toBe(false);
-			expect(agent.state.messages.length).toBe(2);
-			expect(agent.state.messages[0].role).toBe("user");
-			expect(agent.state.messages[1].role).toBe("assistant");
+			const conversation = agent.state.messages.filter((message) => message.role !== "system");
+			expect(conversation.length).toBe(2);
+			expect(conversation[0].role).toBe("user");
+			expect(conversation[1].role).toBe("assistant");
 
-			const assistantMsg = agent.state.messages[1];
+			const assistantMsg = conversation[1];
 			if (assistantMsg.role !== "assistant") throw new Error("Expected assistant message");
 			expect(getTextContent(assistantMsg).toUpperCase()).toContain("HELLO WORLD");
 		});

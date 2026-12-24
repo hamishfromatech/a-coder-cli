@@ -30,6 +30,7 @@ import type {
 	MarkdownTheme,
 	OverlayHandle,
 	OverlayOptions,
+	ProgramResumeCommand,
 	SlashCommand,
 	Terminal,
 } from "@earendil-works/pi-tui";
@@ -133,6 +134,7 @@ import {
 import { type SessionEntry, SessionManager, sessionEntryToContextMessages } from "../../core/session-manager.ts";
 import type { FullscreenExitOutput, TuiMode } from "../../core/settings-manager.ts";
 import { stripAnsi } from "../../utils/ansi.ts";
+import { ProgramResumeReporter } from "./program-resume-reporter.ts";
 import { createInteractiveTui, createInteractiveTuiReference } from "./tui-renderer.ts";
 
 export { createInteractiveTui, createInteractiveTuiReference } from "./tui-renderer.ts";
@@ -232,6 +234,7 @@ import { OutputStyleSelectorComponent } from "./components/output-style-selector
 import { PermissionModeSelectorComponent } from "./components/permission-mode-selector.ts";
 import { type PermissionRuleAction, PermissionRulesSelectorComponent } from "./components/permission-rules-selector.ts";
 import { PlanExitDialogComponent } from "./components/plan-exit-dialog.ts";
+import { ProjectsViewerComponent } from "./components/projects-viewer.ts";
 import { QuestionPromptComponent } from "./components/question-prompt.ts";
 import { RunningTasksViewerComponent } from "./components/running-tasks-viewer.ts";
 import { ScopedModelsSelectorComponent } from "./components/scoped-models-selector.ts";
@@ -266,6 +269,7 @@ import { CronTui } from "./cron-commands.ts";
 import { runDiffCommand } from "./diff-command.ts";
 import { getModelSearchText } from "./model-search.ts";
 import { OfficeTui } from "./office-commands.ts";
+import { ProjectTui } from "./project-commands.ts";
 import { suggestSlashCommandName } from "./slash-command-suggestions.ts";
 import {
 	getAvailableThemes,
@@ -374,8 +378,8 @@ function quoteIfNeeded(value: string): string {
 	return `'${value.replace(/'/g, `'\\''`)}'`;
 }
 
-export function formatResumeCommand(sessionManager: SessionManager): string | undefined {
-	if (!process.stdout.isTTY) return undefined;
+/** Arguments that open the session in a new process, or undefined while the session has no file to open. */
+function getResumeArgs(sessionManager: SessionManager): string[] | undefined {
 	if (!sessionManager.isPersisted()) return undefined;
 
 	const sessionFile = sessionManager.getSessionFile();
@@ -383,10 +387,34 @@ export function formatResumeCommand(sessionManager: SessionManager): string | un
 
 	const args = [APP_NAME];
 	if (!sessionManager.usesDefaultSessionDir()) {
-		args.push("--session-dir", quoteIfNeeded(sessionManager.getSessionDir()));
+		args.push("--session-dir", sessionManager.getSessionDir());
 	}
 	args.push("--session", sessionManager.getSessionId());
-	return args.join(" ");
+	return args;
+}
+
+/** The resume command as shell text for the user to copy. */
+export function formatResumeCommand(sessionManager: SessionManager): string | undefined {
+	if (!process.stdout.isTTY) return undefined;
+	return getResumeArgs(sessionManager)?.map(quoteIfNeeded).join(" ");
+}
+
+/**
+ * The command a terminal runs to bring this session back (OSC 7577): the command printed on exit plus the
+ * restriction and resource flags pi was started with, run in the session's directory. Undefined, so the terminal
+ * clears it, when there is no session file, or when flags were typed in another directory than the session's:
+ * a relative path in them would point elsewhere, and a session without its restrictions must not come back.
+ */
+export function getProgramResumeCommand(
+	sessionManager: SessionManager,
+	resumeFlags: readonly string[],
+): ProgramResumeCommand | undefined {
+	const argv = getResumeArgs(sessionManager);
+	if (!argv) return undefined;
+	const cwd = sessionManager.getCwd();
+	// pi never changes its working directory, so it is still the one the flags were typed in.
+	if (resumeFlags.length > 0 && path.resolve(cwd) !== path.resolve(process.cwd())) return undefined;
+	return { argv: [...argv, ...resumeFlags], cwd };
 }
 
 function hasDefaultModelProvider(providerId: string): providerId is keyof typeof defaultModelPerProvider {
@@ -443,12 +471,20 @@ export interface InteractiveModeOptions {
 	tuiMode?: TuiMode;
 	/** Terminal implementation. Defaults to the current process terminal. */
 	terminal?: Terminal;
+	/**
+	 * Token the terminal set in `OSC7577_TOKEN`, taken out of the environment before any child process starts.
+	 * When set, pi tells the terminal how to resume the session after the terminal restarts.
+	 */
+	programResumeToken?: string;
+	/** Restriction and resource flags as typed (`Args.resumeFlags`), repeated in the OSC 7577 resume command. */
+	programResumeFlags?: readonly string[];
 }
 
 export class InteractiveMode {
 	private runtimeHost: AgentSessionRuntime;
 	private renderer: TuiMainScreen | TuiAltScreen;
 	private ui: TUI;
+	private programResume: ProgramResumeReporter | undefined;
 	private mainScreenRenderState: TuiMainScreenRenderState | undefined;
 	private loadedResourcesContainer: Container;
 	private chatContainer: Container;
@@ -615,6 +651,7 @@ export class InteractiveMode {
 	private unsubscribeSubAgents?: () => void;
 	private unsubscribeBackgroundProcesses?: () => void;
 	private runningTasksViewer?: RunningTasksViewerComponent;
+	private projectsViewer?: ProjectsViewerComponent;
 
 	// Auto-compaction state
 	private autoCompactionEscapeHandler?: () => void;
@@ -671,6 +708,7 @@ export class InteractiveMode {
 	private themeController: InteractiveThemeController;
 	private readonly officeTui: OfficeTui;
 	private readonly cronTui: CronTui;
+	private readonly projectTui: ProjectTui;
 
 	/**
 	 * Dispatch table: one implementation per handler id. Typed as a Record over
@@ -782,6 +820,16 @@ export class InteractiveMode {
 			this.editor.setText("");
 			this.editor.addToHistory?.(rawText);
 			await this.cronTui.handle(arg?.trim() || undefined);
+		},
+		project: async ({ arg, rawText }) => {
+			this.editor.setText("");
+			this.editor.addToHistory?.(rawText);
+			const trimmed = arg?.trim();
+			if (!trimmed || trimmed === "ui") {
+				await this.showProjectsViewer();
+				return;
+			}
+			await this.projectTui.handle(trimmed);
 		},
 		schedule: async ({ arg, rawText }) => {
 			this.editor.setText("");
@@ -947,6 +995,13 @@ export class InteractiveMode {
 		});
 		// Stable reference for components while InteractiveMode replaces the active renderer.
 		this.ui = createInteractiveTuiReference(() => this.renderer as TUI);
+		if (options.programResumeToken) {
+			this.programResume = new ProgramResumeReporter(
+				options.programResumeToken,
+				() => this.ui.terminal,
+				() => getProgramResumeCommand(this.sessionManager, options.programResumeFlags ?? []),
+			);
+		}
 		// Notices auto-expire after a few seconds; re-render when they do.
 		this.notices.onExpire = () => this.ui.requestRender();
 		this.officeTui = new OfficeTui(runtimeHost, (text) => this.printOfficeText(text));
@@ -962,6 +1017,11 @@ export class InteractiveMode {
 				}
 			},
 		);
+		this.projectTui = new ProjectTui({
+			session: runtimeHost.session,
+			settingsManager: this.settingsManager,
+			print: (text) => this.printCronText(text),
+		});
 		this.ui.setClearOnShrink(this.settingsManager.getClearOnShrink());
 		setReducedMotion(this.settingsManager.getReducedMotion());
 		this.headerContainer = new Container();
@@ -1150,6 +1210,35 @@ export class InteractiveMode {
 			officeCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null => {
 				const prefixLower = prefix.toLowerCase();
 				const filtered = officeVerbs.filter((v) => v.value.startsWith(prefixLower));
+				if (filtered.length === 0) return null;
+				return filtered.map((v) => ({ value: v.value, label: v.value, description: v.description }));
+			};
+		}
+
+		const projectCommand = slashCommands.find((command) => command.name === "project");
+		if (projectCommand) {
+			const projectVerbs: Array<{ value: string; description: string }> = [
+				{ value: "ui", description: "Open the interactive durable-projects dashboard (/project)" },
+				{
+					value: "start",
+					description: "Create a durable project from this session's plan file (/project start <goal>)",
+				},
+				{ value: "run", description: "Run or attach to a project (/project run <id>)" },
+				{
+					value: "status",
+					description: "Show a project, budget, usage, and pending requests (/project status <id>)",
+				},
+				{ value: "list", description: "List durable projects" },
+				{ value: "pending", description: "List pending approvals and questions" },
+				{ value: "approve", description: "Approve a parked tool call (/project approve <key>)" },
+				{ value: "deny", description: "Deny a parked tool call (/project deny <key>)" },
+				{ value: "answer", description: "Answer a parked ask_user question (/project answer <key> <text>)" },
+				{ value: "resume", description: "Resume parked or running projects" },
+				{ value: "stop", description: "Stop a project (/project stop <id>)" },
+			];
+			projectCommand.getArgumentCompletions = (prefix: string): AutocompleteItem[] | null => {
+				const prefixLower = prefix.toLowerCase();
+				const filtered = projectVerbs.filter((v) => v.value.startsWith(prefixLower));
 				if (filtered.length === 0) return null;
 				return filtered.map((v) => ({ value: v.value, label: v.value, description: v.description }));
 			};
@@ -1470,6 +1559,7 @@ export class InteractiveMode {
 
 		// Start the UI before initializing extensions so session_start handlers can use interactive dialogs
 		this.ui.start();
+		this.programResume?.report();
 		this.cronTui.start();
 		this.isInitialized = true;
 
@@ -2433,6 +2523,7 @@ export class InteractiveMode {
 	private async rebindCurrentSession(options: { renderBeforeBind?: boolean } = {}): Promise<void> {
 		this.unsubscribe?.();
 		this.unsubscribe = undefined;
+		this.programResume?.report();
 		this.applyRuntimeSettings();
 		if (options.renderBeforeBind) {
 			this.renderCurrentSessionState();
@@ -3797,6 +3888,9 @@ export class InteractiveMode {
 		}
 
 		this.footer.invalidate();
+		// The session file, and with it the resume command, appears when the first prompt is written, which
+		// happens after its message_end reaches listeners. The reply's message_start or the run's end sees it.
+		if (event.type === "message_start" || event.type === "agent_end") this.programResume?.reportIfNone();
 
 		switch (event.type) {
 			case "agent_start":
@@ -4202,6 +4296,14 @@ export class InteractiveMode {
 				break;
 			}
 
+			case "project_fit_assessed": {
+				const fit = event.assessment;
+				this.showStatus(
+					`Project fit: ${fit.recommendation} (confidence ${fit.confidence.toFixed(2)}, budget ${fit.budgetTier})`,
+				);
+				this.ui.requestRender();
+				break;
+			}
 			case "auto_continue_decision": {
 				const p = event.probabilities.continue;
 				const probability = typeof p === "number" ? ` p=${p.toFixed(2)}` : "";
@@ -4212,7 +4314,9 @@ export class InteractiveMode {
 					event.action === "continue"
 						? "Auto-continuing"
 						: event.action === "ask_user"
-							? "Auto-continue paused for input"
+							? event.blocker
+								? `Auto-continue paused for input (${event.blocker.replace(/_/g, " ")})`
+								: "Auto-continue paused for input"
 							: "Auto-continue stopped";
 				this.showStatus(`${label}${probability}${progress}${completion}${model}`);
 				this.ui.requestRender();
@@ -4628,6 +4732,8 @@ export class InteractiveMode {
 		// This prevents escape sequences from leaking to the parent shell over slow SSH.
 		this.themeController.disableAutoSync();
 		await this.ui.terminal.drainInput(1000);
+		// The user ended pi, so the terminal must not bring it back. Signal shutdowns above keep the command.
+		this.programResume?.clear();
 
 		this.stop();
 		await this.runtimeHost.dispose();
@@ -4761,6 +4867,7 @@ export class InteractiveMode {
 			clearInterval(suspendKeepAlive);
 			process.removeListener("SIGINT", ignoreSigint);
 			this.ui.start();
+			this.programResume?.reportAgain();
 			this.ui.requestRender(true);
 		});
 
@@ -7238,6 +7345,46 @@ export class InteractiveMode {
 
 	private async handleSubagentsCommand(): Promise<void> {
 		this.showRunningTasksViewer();
+	}
+
+	/**
+	 * Open the interactive durable-projects dashboard (`/project`): a live list
+	 * of projects and an attached detail view with plan, pending requests and
+	 * transcript. Replaces the editor until closed (Esc) like the task viewer.
+	 */
+	private async showProjectsViewer(): Promise<void> {
+		if (this.projectsViewer) {
+			this.ui.requestRender();
+			return;
+		}
+		const service = await this.projectTui.getProjectService();
+		let viewer: ProjectsViewerComponent;
+		const close = () => {
+			viewer.dispose();
+			if (this.projectsViewer === viewer) this.projectsViewer = undefined;
+			this.editorContainer.clear();
+			this.editorContainer.addChild(this.editor);
+			this.ui.setFocus(this.editor);
+			this.ui.requestRender();
+		};
+		viewer = new ProjectsViewerComponent({
+			service,
+			cwd: this.session.cwd,
+			tui: { requestRender: () => this.ui.requestRender(), terminal: this.ui.terminal },
+			onClose: close,
+			actions: {
+				run: (id, prompt) => this.projectTui.runInBackground(id, prompt),
+				answer: (id, key, answer) => service.resolvePending(id, key, answer),
+				stop: (id) => service.stop(id),
+				remove: async (id) => service.remove(id),
+				create: (goal) => this.projectTui.createAndRun(goal),
+			},
+		});
+		this.projectsViewer = viewer;
+		this.editorContainer.clear();
+		this.editorContainer.addChild(viewer);
+		this.ui.setFocus(viewer);
+		this.ui.requestRender();
 	}
 
 	/**

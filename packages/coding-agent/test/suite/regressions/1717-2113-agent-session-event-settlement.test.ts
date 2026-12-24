@@ -50,8 +50,7 @@ describe("regressions #1717/#2113: agent session event settlement", () => {
 
 		const branchMessages = harness.sessionManager
 			.getBranch()
-			.filter((entry) => entry.type === "message")
-			.map((entry) => entry.message);
+			.flatMap((entry) => (entry.type === "message" && entry.message.role !== "system" ? [entry.message] : []));
 		expect(branchMessages.map((message) => message.role)).toEqual([
 			"user",
 			"assistant",
@@ -75,8 +74,9 @@ describe("regressions #1717/#2113: agent session event settlement", () => {
 						branchRolesAtToolCall.push(
 							harness.sessionManager
 								.getBranch()
-								.filter((entry) => entry.type === "message")
-								.map((entry) => entry.message.role),
+								.flatMap((entry) =>
+									entry.type === "message" && entry.message.role !== "system" ? [entry.message.role] : [],
+								),
 						);
 					});
 				},

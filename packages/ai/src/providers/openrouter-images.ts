@@ -1,4 +1,4 @@
-import { openrouterImagesApi } from "../api/openrouter-images.lazy.ts";
+import { openrouterImageApi } from "../api/openrouter-images.lazy.ts";
 import { envApiKeyAuth, lazyOAuth } from "../auth/helpers.ts";
 import { loadOpenRouterOAuth } from "../auth/oauth/load.ts";
 import { IMAGE_MODELS } from "../image-models.generated.ts";
@@ -17,6 +17,6 @@ export function openrouterImagesProvider(): ImagesProvider {
 			}),
 		},
 		models: Object.values(IMAGE_MODELS.openrouter),
-		api: openrouterImagesApi(),
+		api: openrouterImageApi(),
 	});
 }

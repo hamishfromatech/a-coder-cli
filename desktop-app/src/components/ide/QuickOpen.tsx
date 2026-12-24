@@ -137,9 +137,9 @@ export function QuickOpen({ root, onClose }: QuickOpenProps): ReactNode {
 	}
 
 	return (
-		<div className="fixed inset-0 z-[85] flex items-start justify-center bg-black/25 pt-[12vh]" onClick={onClose}>
+		<div className="fixed inset-0 z-[85] flex items-start justify-center bg-black/60 pt-[12vh]" onClick={onClose}>
 			<div
-				className="w-[560px] max-w-[86vw] overflow-hidden rounded-xl border border-pi-border-strong bg-pi-surface-raised shadow-2xl"
+				className="pi-card-overlay w-[560px] max-w-[86vw]"
 				onClick={(e) => e.stopPropagation()}
 			>
 				<div className="flex items-center gap-2 border-b border-pi-border px-4">

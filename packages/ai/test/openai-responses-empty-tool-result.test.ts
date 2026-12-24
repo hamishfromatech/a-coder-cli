@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { convertResponsesMessages } from "../src/api/openai-responses-shared.ts";
 import { getModel } from "../src/compat.ts";
 import type { AssistantMessage, Context, ToolResultMessage, Usage } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 const usage: Usage = {
 	input: 0,
@@ -46,7 +47,11 @@ describe("OpenAI Responses convertResponsesMessages empty tool result", () => {
 			],
 		};
 
-		const input = convertResponsesMessages(model, context, new Set(["openai", "openai-codex", "opencode"]));
+		const input = convertResponsesMessages(
+			model,
+			normalizeContext(context),
+			new Set(["openai", "openai-codex", "opencode"]),
+		);
 		const functionCallOutput = input.find((item) => item.type === "function_call_output") as
 			| { type: "function_call_output"; output: string }
 			| undefined;

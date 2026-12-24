@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { streamSimple as streamSimpleOpenAICodexResponses } from "../src/api/openai-codex-responses.ts";
 import { clampThinkingLevel, getModel, getSupportedThinkingLevels } from "../src/compat.ts";
-import type { Context, Model } from "../src/types.ts";
+import type { Model, TranscriptContext } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 function mockToken(): string {
 	const payload = Buffer.from(
@@ -71,10 +72,10 @@ describe("max thinking level", () => {
 		"sends max to the Codex Responses API for %s",
 		async (modelId) => {
 			const model = getModel("openai-codex", modelId)!;
-			const context: Context = {
+			const context: TranscriptContext = normalizeContext({
 				systemPrompt: "You are a helpful assistant.",
 				messages: [{ role: "user", content: "Hello", timestamp: Date.now() }],
-			};
+			});
 			let payload: unknown;
 
 			await streamSimpleOpenAICodexResponses(model, context, {

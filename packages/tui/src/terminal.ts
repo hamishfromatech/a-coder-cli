@@ -3,7 +3,14 @@ import * as path from "node:path";
 import { setKittyProtocolActive } from "./keys.ts";
 import { isNativeModifierPressed } from "./native-modifiers.ts";
 import { getNativePlatformHelper } from "./native-platform.ts";
+import {
+	formatProgramStatus,
+	isProgramStatusReply,
+	PROGRAM_STATUS_QUERY,
+	type ProgramStatus,
+} from "./program-status.ts";
 import { StdinBuffer } from "./stdin-buffer.ts";
+import { replaceControlCharacters } from "./utils.ts";
 
 const TERMINAL_PROGRESS_KEEPALIVE_MS = 1000;
 const TERMINAL_PROGRESS_ACTIVE_SEQUENCE = "\x1b]9;4;3\x07";
@@ -11,7 +18,8 @@ const TERMINAL_PROGRESS_CLEAR_SEQUENCE = "\x1b]9;4;0\x07";
 const NATIVE_SHIFT_ENTER_SEQUENCE = "\x1b[13;2u";
 const DESIRED_KITTY_KEYBOARD_PROTOCOL_FLAGS = 7;
 const KEYBOARD_PROTOCOL_RESPONSE_FRAGMENT_TIMEOUT_MS = 150;
-const KITTY_KEYBOARD_PROTOCOL_QUERY = `\x1b[>${DESIRED_KITTY_KEYBOARD_PROTOCOL_FLAGS}u\x1b[?u\x1b[c`;
+const KITTY_KEYBOARD_PROTOCOL_QUERY = `\x1b[>${DESIRED_KITTY_KEYBOARD_PROTOCOL_FLAGS}u\x1b[?u`;
+const DEVICE_ATTRIBUTES_QUERY = "\x1b[c";
 
 export type KeyboardProtocolNegotiationSequence =
 	| { type: "kitty-flags"; flags: number }
@@ -52,38 +60,24 @@ export function refreshTerminalDimensions(): void {
 	}
 }
 
+// Some Apple Terminal setups send ESC+CR (Alt+Enter) for Shift+Enter (#11559).
+function isNativeShiftEnterCandidate(data: string): boolean {
+	return data === "\r" || data === "\x1b\r";
+}
+
 export function normalizeNativeShiftEnterInput(
 	data: string,
 	shouldDetectNativeShiftEnter: boolean,
 	isShiftPressed: boolean,
 ): string {
-	if (shouldDetectNativeShiftEnter && data === "\r" && isShiftPressed) return NATIVE_SHIFT_ENTER_SEQUENCE;
-	return data;
-}
-
-export function normalizeAppleTerminalInput(data: string, isAppleTerminal: boolean, isShiftPressed: boolean): string {
-	if (!isAppleTerminal) return data;
-	if (data === "\r" && isShiftPressed) return NATIVE_SHIFT_ENTER_SEQUENCE;
-	// Apple Terminal supports neither the kitty keyboard protocol nor xterm
-	// modifyOtherKeys, so ctrl+shift+<letter> arrives as the exact same legacy
-	// byte as ctrl+<letter> and the shift is unrecoverable from the stream.
-	// When the native Shift probe reports Shift is held, rewrite the byte to
-	// its kitty CSI-u ctrl+shift encoding so bindings like ctrl+shift+o match.
-	if (isShiftPressed && isLegacyCtrlLetterByte(data)) {
-		const code = data.charCodeAt(0);
-		return `\x1b[${code + 0x60};6u`;
+	if (shouldDetectNativeShiftEnter && isNativeShiftEnterCandidate(data) && isShiftPressed) {
+		return NATIVE_SHIFT_ENTER_SEQUENCE;
 	}
 	return data;
 }
 
-/**
- * Legacy ctrl+<letter> byte (0x01-0x1a maps to ctrl+a..ctrl+z), excluding
- * Tab (0x09), LF (0x0a) and CR (0x0d) which carry their own meanings.
- */
-function isLegacyCtrlLetterByte(data: string): boolean {
-	if (data.length !== 1) return false;
-	const code = data.charCodeAt(0);
-	return code >= 0x01 && code <= 0x1a && code !== 0x09 && code !== 0x0a && code !== 0x0d;
+export function normalizeAppleTerminalInput(data: string, isAppleTerminal: boolean, isShiftPressed: boolean): string {
+	return normalizeNativeShiftEnterInput(data, isAppleTerminal, isShiftPressed);
 }
 
 /**
@@ -97,16 +91,10 @@ export interface Terminal {
 	stop(): void;
 
 	/**
-	 * Re-assert raw input mode on the controlling terminal.
-	 *
-	 * A child process spawned during a session replacement (e.g. by an
-	 * extension hook or tool) can reset the TTY line discipline, re-enabling
-	 * ICRNL so the Enter key arrives as "\n" instead of "\r". Node's cached
-	 * `isRaw` flag does not reflect such external resets, so this cannot be
-	 * detected from the editor. Re-issuing setRawMode(true) applies raw mode
-	 * to the kernel TTY again, restoring "\r" for Enter.
+	 * Synchronously restore terminal modes from a process `exit` handler when stop() did not run.
+	 * Writes `before`, then this terminal's own mode resets, then `after`.
 	 */
-	ensureRawMode?(): void;
+	restoreOnExit?(before: string, after: string): void;
 
 	/**
 	 * Drain stdin before exiting to prevent Kitty key release events from
@@ -143,12 +131,28 @@ export interface Terminal {
 
 	// Progress indicator (OSC 9;4)
 	setProgress(active: boolean): void;
+
+	/**
+	 * Report what the program is doing (OSC 7501). Sent only to terminals that support it; the latest
+	 * status is re-sent when support is confirmed or the terminal restarts.
+	 */
+	setProgramStatus(status: ProgramStatus): void;
+
+	/**
+	 * Re-assert raw input mode on the controlling terminal.
+	 *
+	 * A child process spawned during a session replacement (e.g. by an
+	 * extension hook or tool) can reset the TTY line discipline, re-enabling
+	 * ICRNL so the Enter key arrives as "\n" instead of "\r". Node's cached
+	 * `isRaw` flag does not reflect such external resets, so this cannot be
+	 * detected from the editor. Re-issuing setRawMode(true) applies raw mode
+	 * to the kernel TTY again, restoring "\r" for Enter.
+	 */
+	ensureRawMode?(): void;
 }
 
 const DEFAULT_ESCAPE_TIMEOUT_MS = 10;
 const DEFAULT_SSH_ESCAPE_TIMEOUT_MS = 100;
-
-/** How often the raw-mode watchdog re-asserts the kernel TTY line discipline. */
 const RAW_MODE_WATCHDOG_INTERVAL_MS = 100;
 
 /**
@@ -184,6 +188,13 @@ export class ProcessTerminal implements Terminal {
 	private stdinBuffer?: StdinBuffer;
 	private stdinDataHandler?: (data: string) => void;
 	private progressInterval?: ReturnType<typeof setInterval>;
+	private rawModeWatchdogInterval: ReturnType<typeof setInterval> | undefined;
+	/** Latest program status, kept across stop() so start() can report it again. */
+	private programStatus?: ProgramStatus;
+	/** Whether the terminal confirmed OSC 7501 support since the last start(), or `PI_PROGRAM_STATUS=1`. */
+	private programStatusSupported = false;
+	/** The support query was sent and its DA1 sentinel has not arrived yet. */
+	private programStatusQueryPending = false;
 	private writeLogPath = (() => {
 		const env = process.env.PI_TUI_WRITE_LOG || "";
 		if (!env) return "";
@@ -251,8 +262,6 @@ export class ProcessTerminal implements Terminal {
 		process.stdout.write("\x1b[?2004h");
 	}
 
-	private rawModeWatchdogInterval: ReturnType<typeof setInterval> | undefined;
-
 	/**
 	 * While the TUI owns the terminal, keep stdin in raw mode.
 	 *
@@ -300,6 +309,14 @@ export class ProcessTerminal implements Terminal {
 
 		// Forward individual sequences to the input handler
 		this.stdinBuffer.on("data", (sequence) => {
+			if (isProgramStatusReply(sequence)) {
+				if (this.programStatusQueryPending) {
+					this.programStatusQueryPending = false;
+					this.programStatusSupported = true;
+					this.writeProgramStatus();
+				}
+				return;
+			}
 			const negotiation = this.readKeyboardProtocolNegotiationSequence(sequence);
 			if (negotiation === "pending") {
 				this.scheduleKeyboardProtocolNegotiationBufferFlush();
@@ -337,6 +354,9 @@ export class ProcessTerminal implements Terminal {
 	 * - 1 = disambiguate escape codes
 	 * - 2 = report event types (press/repeat/release)
 	 * - 4 = report alternate keys (shifted key, base layout key)
+	 *
+	 * The OSC 7501 program status query shares the DA sentinel: a terminal that supports it replies
+	 * before DA. `PI_PROGRAM_STATUS=1` or `0` skips the query.
 	 */
 	private queryAndEnableKittyProtocol(): void {
 		this.setupStdinBuffer();
@@ -344,7 +364,12 @@ export class ProcessTerminal implements Terminal {
 		this.keyboardProtocolPushed = true;
 		this.pendingKeyboardProtocolDeviceAttributes += 1;
 		this.clearKeyboardProtocolNegotiationBuffer();
-		process.stdout.write(KITTY_KEYBOARD_PROTOCOL_QUERY);
+		const programStatusOverride = process.env.PI_PROGRAM_STATUS;
+		this.programStatusSupported = programStatusOverride === "1";
+		this.programStatusQueryPending = programStatusOverride !== "1" && programStatusOverride !== "0";
+		const programStatusQuery = this.programStatusQueryPending ? PROGRAM_STATUS_QUERY : "";
+		process.stdout.write(`${KITTY_KEYBOARD_PROTOCOL_QUERY}${programStatusQuery}${DEVICE_ATTRIBUTES_QUERY}`);
+		this.writeProgramStatus();
 	}
 
 	private handleKeyboardProtocolNegotiationSequence(
@@ -354,6 +379,9 @@ export class ProcessTerminal implements Terminal {
 		if (negotiationSequence.type === "device-attributes") {
 			if (this.pendingKeyboardProtocolDeviceAttributes === 0) return false;
 			this.pendingKeyboardProtocolDeviceAttributes -= 1;
+			// The last owed DA answers the latest query, which got no program status reply first. Earlier DA
+			// replies belong to queries from before a restart.
+			if (this.pendingKeyboardProtocolDeviceAttributes === 0) this.programStatusQueryPending = false;
 		}
 		if (negotiationSequence.type === "kitty-flags") {
 			if (negotiationSequence.flags !== 0) {
@@ -434,14 +462,8 @@ export class ProcessTerminal implements Terminal {
 
 	private forwardInputSequence(sequence: string): void {
 		if (!this.inputHandler) return;
-		if (isAppleTerminalSession()) {
-			// Probe the native modifier state so legacy bytes that cannot encode
-			// Shift (ctrl+letter, Return) can be disambiguated.
-			const input = normalizeAppleTerminalInput(sequence, true, isNativeModifierPressed("shift"));
-			this.inputHandler(input);
-			return;
-		}
-		const shouldDetectNativeShiftEnter = sequence === "\r" && process.platform === "win32";
+		const shouldDetectNativeShiftEnter =
+			isNativeShiftEnterCandidate(sequence) && (isAppleTerminalSession() || process.platform === "win32");
 		const input = normalizeNativeShiftEnterInput(
 			sequence,
 			shouldDetectNativeShiftEnter,
@@ -517,10 +539,15 @@ export class ProcessTerminal implements Terminal {
 
 	stop(): void {
 		this.stopRawModeWatchdog();
-
 		if (this.clearProgressInterval()) {
 			process.stdout.write(TERMINAL_PROGRESS_CLEAR_SEQUENCE);
 		}
+		// Remove the status while stopped, for example after exit or while suspended. start() reports it again.
+		if (this.programStatusSupported && this.programStatus) {
+			process.stdout.write(formatProgramStatus({ state: "clear" }));
+		}
+		this.programStatusSupported = false;
+		this.programStatusQueryPending = false;
 
 		// Disable bracketed paste mode
 		process.stdout.write("\x1b[?2004l");
@@ -562,6 +589,21 @@ export class ProcessTerminal implements Terminal {
 		// Restore raw mode state
 		if (process.stdin.setRawMode) {
 			process.stdin.setRawMode(this.wasRaw);
+		}
+	}
+
+	restoreOnExit(before: string, after: string): void {
+		let sequence = before;
+		if (this.progressInterval) sequence += TERMINAL_PROGRESS_CLEAR_SEQUENCE;
+		sequence += "\x1b[?2004l";
+		if (this.keyboardProtocolPushed || this._kittyProtocolActive) sequence += "\x1b[<u";
+		if (this._modifyOtherKeysActive) sequence += "\x1b[>4;0m";
+		sequence += after;
+		try {
+			// process.stdout.write() may be asynchronous (e.g. Windows TTYs) and would not flush during exit.
+			fs.writeSync(process.stdout.fd, sequence);
+		} catch {
+			// The terminal may already be gone.
 		}
 	}
 
@@ -616,8 +658,20 @@ export class ProcessTerminal implements Terminal {
 	}
 
 	setTitle(title: string): void {
-		// OSC 0;title BEL - set terminal window title
-		process.stdout.write(`\x1b]0;${title}\x07`);
+		// OSC 0;title BEL - set terminal window title. A BEL or ESC in the title would end the sequence early and
+		// send the rest to the terminal as escape sequences (session names come from session files).
+		process.stdout.write(`\x1b]0;${replaceControlCharacters(title)}\x07`);
+	}
+
+	setProgramStatus(status: ProgramStatus): void {
+		this.programStatus = status.state === "clear" ? undefined : status;
+		if (this.programStatusSupported) process.stdout.write(formatProgramStatus(status));
+	}
+
+	private writeProgramStatus(): void {
+		if (this.programStatusSupported && this.programStatus) {
+			process.stdout.write(formatProgramStatus(this.programStatus));
+		}
 	}
 
 	setProgress(active: boolean): void {

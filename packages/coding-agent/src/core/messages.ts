@@ -182,9 +182,9 @@ export function convertToLlm(messages: AgentMessage[]): Message[] {
 						timestamp: m.timestamp,
 					};
 				case "system":
-					// System entries live only in durable transcripts; session
-					// messages never carry them.
-					return undefined;
+					// The leading system message carries the prompt and tool declarations; later ones
+					// carry prompt section updates and tool loadout changes.
+					return m;
 				case "user":
 				case "assistant":
 				case "toolResult":

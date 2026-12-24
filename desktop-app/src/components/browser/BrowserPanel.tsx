@@ -831,6 +831,9 @@ export function BrowserPanel({ onClose }: { onClose: () => void }) {
 				) : null}
 			</div>
 
+			<ExternalHandoffDialog />
+			<AgentAskDialog />
+
 			{/* Page area: native webviews are placed here by Rust; the start
 			    surface and in-page overlays paint above it. */}
 			<div ref={pageAreaRef} className="relative min-h-0 flex-1 bg-pi-bg">
@@ -959,8 +962,6 @@ export function BrowserPanel({ onClose }: { onClose: () => void }) {
 				top={contextTab?.top ?? 0}
 				onClose={() => setContextTab(null)}
 			/>
-			<ExternalHandoffDialog />
-			<AgentAskDialog />
 		</div>
 	);
 }

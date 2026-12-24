@@ -2,7 +2,8 @@ import { Type } from "typebox";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { stream as streamAzureOpenAIResponses } from "../src/api/azure-openai-responses.ts";
 import { getModel } from "../src/compat.ts";
-import type { Context, Model } from "../src/types.ts";
+import type { Model, TranscriptContext } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 interface CapturedAzureClientOptions {
 	apiKey: string;
@@ -40,9 +41,9 @@ vi.mock("openai", () => {
 	return { AzureOpenAI };
 });
 
-const context: Context = {
+const context: TranscriptContext = normalizeContext({
 	messages: [{ role: "user", content: "hello", timestamp: Date.now() }],
-};
+});
 
 const originalAzureOpenAIBaseUrl = process.env.AZURE_OPENAI_BASE_URL;
 const originalAzureOpenAIResourceName = process.env.AZURE_OPENAI_RESOURCE_NAME;
@@ -176,7 +177,7 @@ describe("azure-openai-responses base URL normalization", () => {
 
 		await streamAzureOpenAIResponses(
 			model,
-			{
+			normalizeContext({
 				...context,
 				tools: [
 					{
@@ -186,7 +187,7 @@ describe("azure-openai-responses base URL normalization", () => {
 						constrainedSampling: { type: "json_schema", strict: "prefer" },
 					},
 				],
-			},
+			}),
 			{ apiKey: "test-api-key", azureBaseUrl: "https://my-resource.openai.azure.com" },
 		).result();
 

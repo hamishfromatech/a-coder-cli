@@ -217,38 +217,38 @@ export function CommandPalette({ open, commands, onClose, onDismiss }: CommandPa
 		>
 			{/* Backdrop */}
 			<div
-				className="fixed inset-0 bg-black/50"
+				className="fixed inset-0 bg-black/60"
 				onClick={dismiss}
 			/>
 			{/* Panel */}
 			<div
 				data-tour-id="tour-command-palette"
-				className="relative w-full max-w-lg overflow-hidden rounded-pi-xl border border-[var(--pi-border)] bg-[var(--pi-surface-overlay)] shadow-2xl"
+				className="pi-card-overlay relative w-full max-w-lg"
 				role="dialog"
 				aria-label="Command palette"
 			>
 				{/* Input */}
-				<div className="flex items-center gap-2 border-b border-[var(--pi-border)] px-3 py-2.5">
+				<div className="flex items-center gap-2 border-b border-pi-border px-4 py-3">
 					{pages.length > 0 ? (
 						<button
 							type="button"
 							onClick={goBack}
-							className="flex size-5 shrink-0 items-center justify-center rounded-pi-sm text-[var(--pi-text-muted)] transition-colors hover:bg-[var(--pi-surface-raised)] hover:text-[var(--pi-text)]"
+							className="flex size-5 shrink-0 items-center justify-center rounded-pi-sm text-pi-text-muted hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 							aria-label="Back to commands"
 						>
 							<ChevronLeft className="size-3.5" />
 						</button>
 					) : (
-						<Search className="size-4 shrink-0 text-[var(--pi-text-muted)]" />
+						<Search className="size-4 shrink-0 text-pi-text-muted" aria-hidden />
 					)}
 					{pages.length > 0 && (
-						<span className="shrink-0 text-xs text-[var(--pi-text-faint)]">
+						<span className="shrink-0 font-mono text-3xs uppercase tracking-[0.14em] text-pi-text-faint">
 							{pages.map((entry) => entry.title).join(" / ")}
 						</span>
 					)}
 					<input
 						ref={inputRef}
-						className="min-w-0 flex-1 bg-transparent text-sm text-[var(--pi-text)] outline-none placeholder:text-[var(--pi-text-muted)]"
+						className="min-w-0 flex-1 bg-transparent text-[13px] text-pi-text outline-none placeholder:text-pi-text-faint"
 						onChange={(e) => setQuery(e.target.value)}
 						onKeyDown={handleKeyDown}
 						aria-label="Command search"
@@ -268,13 +268,13 @@ export function CommandPalette({ open, commands, onClose, onDismiss }: CommandPa
 					id="command-palette-list"
 				>
 					{flat.length === 0 ? (
-						<div className="px-3 py-6 text-center text-sm text-[var(--pi-text-muted)]">
+						<div className="px-4 py-8 text-center text-xs text-pi-text-faint">
 							No commands found for "{query}"
 						</div>
 					) : (
 						sections.map(({ key, label, items }) => (
 							<div key={key}>
-								<div className="px-3 pb-0.5 pt-2 text-[0.625rem] font-medium uppercase tracking-[0.08em] text-[var(--pi-text-faint)]">
+								<div className="px-4 pb-1 pt-2.5 font-mono text-4xs uppercase tracking-[0.18em] text-pi-text-faint">
 									{label}
 								</div>
 								{items.map((item) => {
@@ -287,11 +287,9 @@ export function CommandPalette({ open, commands, onClose, onDismiss }: CommandPa
 											role="option"
 											aria-selected={selected}
 											data-index={index}
-											className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm transition-colors"
-											style={{
-												background: selected ? 'var(--pi-accent-soft)' : 'transparent',
-												color: selected ? 'var(--pi-text)' : 'var(--pi-text-secondary)',
-											}}
+											className={`flex w-full items-center gap-2.5 px-4 py-1.5 text-left text-[13px] hover-paint ${
+												selected ? 'bg-pi-accent-soft text-pi-text' : 'text-pi-text-secondary'
+											}`}
 											onClick={() => execute(item)}
 											onMouseEnter={() => setSelectedIndex(index)}
 											type="button"
@@ -299,13 +297,13 @@ export function CommandPalette({ open, commands, onClose, onDismiss }: CommandPa
 											{item.icon && <span className="shrink-0">{item.icon}</span>}
 											<span className="min-w-0 flex-1 truncate">{item.label}</span>
 											{item.hint && (
-												<span className="shrink-0 text-xs text-[var(--pi-text-faint)]">{item.hint}</span>
+												<span className="shrink-0 font-mono text-3xs uppercase tracking-[0.14em] text-pi-text-faint">{item.hint}</span>
 											)}
 											{item.children && item.children.length > 0 && (
-												<ChevronRight className="size-3.5 shrink-0 text-[var(--pi-text-faint)]" />
+												<ChevronRight className="size-3.5 shrink-0 text-pi-text-faint" />
 											)}
 											{item.keybinding && (
-												<kbd className="shrink-0 rounded-pi-sm border border-[var(--pi-border)] bg-[var(--pi-surface)] px-1.5 py-0.5 text-[0.625rem] text-[var(--pi-text-muted)]">
+												<kbd className="shrink-0 rounded-pi-sm border border-pi-border px-1.5 py-0.5 font-mono text-4xs text-pi-text-muted">
 													{item.keybinding}
 												</kbd>
 											)}
@@ -318,15 +316,15 @@ export function CommandPalette({ open, commands, onClose, onDismiss }: CommandPa
 				</FadeScroll>
 
 				{/* Footer */}
-				<div className="flex items-center gap-4 border-t border-[var(--pi-border)] px-3 py-2 text-[0.6875rem] text-[var(--pi-text-faint)]">
+				<div className="flex items-center gap-4 border-t border-pi-border px-4 py-2 font-mono text-3xs text-pi-text-faint">
 					<span className="flex items-center gap-1">
-						<kbd className="rounded-pi-sm border border-[var(--pi-border)] px-1">↑↓</kbd> navigate
+						<kbd className="rounded-pi-sm border border-pi-border px-1">↑↓</kbd> navigate
 					</span>
 					<span className="flex items-center gap-1">
-						<kbd className="rounded-pi-sm border border-[var(--pi-border)] px-1">↵</kbd> run
+						<kbd className="rounded-pi-sm border border-pi-border px-1">↵</kbd> run
 					</span>
 					<span className="flex items-center gap-1">
-						<kbd className="rounded-pi-sm border border-[var(--pi-border)] px-1">esc</kbd> close
+						<kbd className="rounded-pi-sm border border-pi-border px-1">esc</kbd> close
 					</span>
 				</div>
 			</div>

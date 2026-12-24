@@ -5,8 +5,10 @@ import type { Model } from "@earendil-works/pi-ai";
 import { getAgentDir } from "../config.ts";
 import { resolvePath } from "../utils/paths.ts";
 import { AuthStorage } from "./auth-storage.ts";
+import { AuthStorageCredentialStore } from "./auth-storage-credential-store.ts";
 import type { SessionStartEvent, ToolDefinition } from "./extensions/index.ts";
 import { ModelRegistry } from "./model-registry.ts";
+import { ModelRuntime } from "./model-runtime.ts";
 import {
 	DefaultResourceLoader,
 	type DefaultResourceLoaderOptions,
@@ -108,6 +110,8 @@ export interface CreateAgentSessionServicesOptions {
 	disableCache?: boolean;
 	settingsManager?: SettingsManager;
 	modelRegistry?: ModelRegistry;
+	/** Model runtime reused instead of creating one from the auth storage and models.json. */
+	modelRuntime?: ModelRuntime;
 	extensionFlagValues?: Map<string, boolean | string>;
 	resourceLoaderOptions?: Omit<DefaultResourceLoaderOptions, "cwd" | "agentDir" | "settingsManager">;
 	resourceLoaderReloadOptions?: ResourceLoaderReloadOptions;
@@ -146,6 +150,7 @@ export interface AgentSessionServices {
 	authStorage: AuthStorage;
 	settingsManager: SettingsManager;
 	modelRegistry: ModelRegistry;
+	modelRuntime?: ModelRuntime;
 	resourceLoader: ResourceLoader;
 	diagnostics: AgentSessionRuntimeDiagnostic[];
 }
@@ -227,6 +232,13 @@ export async function createAgentSessionServices(
 	const authStorage = options.authStorage ?? AuthStorage.create(join(agentDir, "auth.json"));
 	const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
 	const modelRegistry = options.modelRegistry ?? ModelRegistry.create(authStorage, join(agentDir, "models.json"));
+	const modelRuntime =
+		options.modelRuntime ??
+		(await ModelRuntime.create({
+			credentials: new AuthStorageCredentialStore(authStorage),
+			modelsPath: join(agentDir, "models.json"),
+		}));
+	modelRegistry.setModelRuntime?.(modelRuntime);
 	const resourceLoader = new DefaultResourceLoader({
 		...resourceLoaderOptions,
 		cwd,
@@ -261,6 +273,7 @@ export async function createAgentSessionServices(
 		authStorage,
 		settingsManager,
 		modelRegistry,
+		modelRuntime,
 		resourceLoader,
 		diagnostics,
 	};
@@ -295,6 +308,7 @@ export async function createAgentSessionFromServices(
 		authStorage: options.services.authStorage,
 		settingsManager: options.services.settingsManager,
 		modelRegistry: options.services.modelRegistry,
+		modelRuntime: options.services.modelRuntime,
 		resourceLoader: options.services.resourceLoader,
 		sessionManager: options.sessionManager,
 		surface: options.surface,

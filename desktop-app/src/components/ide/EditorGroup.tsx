@@ -33,8 +33,8 @@ import { ensureMonacoTheme } from "../../lib/monaco-theme.ts";
 import { toast } from "../../stores/toast-store";
 import { useIdeStore } from "../../stores/ide-store";
 import { useSettingsStore } from "../../stores/settings-store";
-import { ModalBackdrop, ModalPanel } from "../ui/Modal";
 import { Tip } from "../ui/Tip";
+import { Button } from "../ui/Button";
 import { cn } from "../../lib/cn.ts";
 
 // Monaco web workers (vite: relative-in-node_modules wrapper). TS/JS rides
@@ -576,6 +576,29 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 					{activeDirty && <span className="ml-1 size-1.5 rounded-full bg-pi-accent" title="Unsaved changes" />}
 				</div>
 			)}
+			{pendingClose && (
+				<div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-pi-border bg-pi-surface-raised px-3 py-2 text-2xs">
+					<span className="min-w-0 flex-1 truncate text-pi-text-secondary">
+						{pendingClose.length === 1
+							? `Save changes to ${displayName(pendingClose[0])}?`
+							: `Save changes to ${pendingClose.length} files?`}{" "}
+						<span className="text-pi-text-faint">Edits are lost if you close without saving.</span>
+					</span>
+					<Button variant="ghost" size="xs" onClick={() => void finishClose("cancel")}>
+						Cancel
+					</Button>
+					<Button
+						variant="ghost-danger"
+						size="xs"
+						onClick={() => void finishClose("discard")}
+					>
+						Don&apos;t save
+					</Button>
+					<Button variant="primary" size="xs" onClick={() => void finishClose("save")}>
+						Save
+					</Button>
+				</div>
+			)}
 			<div className="flex h-9 shrink-0 items-end gap-px overflow-x-auto border-b border-pi-border bg-pi-surface px-1 pt-1">
 				{openTabs.length === 0 && (
 					<div className="px-2 pb-1.5 text-xs text-pi-text-faint">
@@ -760,45 +783,6 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 				/>
 			)}
 
-			{pendingClose && (
-				<ModalBackdrop onClick={() => void finishClose("cancel")}>
-					<ModalPanel className="max-w-sm">
-						<div className="border-b border-pi-border px-4 py-2.5">
-							<h2 className="text-sm font-medium text-pi-text">
-								{pendingClose.length === 1
-									? `Save changes to ${displayName(pendingClose[0])}?`
-									: `Save changes to ${pendingClose.length} files?`}
-							</h2>
-						</div>
-						<p className="px-4 py-3 text-xs text-pi-text-muted">
-							Your edits will be lost if you close without saving.
-						</p>
-						<div className="flex justify-end gap-2 border-t border-pi-border px-4 py-2.5">
-							<button
-								type="button"
-								onClick={() => void finishClose("cancel")}
-								className="cursor-pointer rounded-md border border-pi-border px-2.5 py-1 text-xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
-							>
-								Cancel
-							</button>
-							<button
-								type="button"
-								onClick={() => void finishClose("discard")}
-								className="cursor-pointer rounded-md px-2.5 py-1 text-xs text-pi-error transition-hover hover:bg-pi-error-soft"
-							>
-								Don't save
-							</button>
-							<button
-								type="button"
-								onClick={() => void finishClose("save")}
-								className="cursor-pointer rounded-md bg-pi-accent px-2.5 py-1 text-xs font-medium text-pi-accent-foreground transition-hover hover:bg-pi-accent-hover"
-							>
-								Save
-							</button>
-						</div>
-					</ModalPanel>
-				</ModalBackdrop>
-			)}
 		</div>
 	);
 }
@@ -881,36 +865,48 @@ function QuickEdit({
 	}, []);
 
 	return (
-		<ModalBackdrop onClick={onClose}>
-			<ModalPanel className="max-w-lg">
-				<div className="px-3 pb-1 pt-2.5 text-2xs font-medium text-pi-text-muted">
+		<div
+			role="region"
+			aria-label="Quick edit"
+			className="absolute inset-x-0 bottom-2 z-30 mx-auto flex w-[min(560px,92%)] flex-col overflow-hidden rounded-pi-lg bg-pi-surface-overlay shadow-overlay"
+		>
+			<div className="flex items-center gap-2 px-3 pt-2.5">
+				<span className="font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
 					Quick edit · {hasSelection ? "selection" : "whole file"}
-				</div>
-				<input
-					ref={inputRef}
-					value={value}
-					onChange={(event) => setValue(event.target.value)}
-					onKeyDown={(event) => {
-						if (event.key === "Escape") {
-							event.preventDefault();
-							onClose();
-							return;
-						}
-						if (event.key === "Enter" && !event.shiftKey) {
-							event.preventDefault();
-							onSubmit(value);
-						}
-					}}
-					placeholder="Describe the change…"
-					aria-label="Quick edit instruction"
-					className="w-full rounded-pi-sm border border-pi-border bg-pi-bg/60 px-2.5 py-2 text-sm text-pi-text placeholder:text-pi-text-faint focus:border-pi-accent focus:outline-none"
-				/>
-				<div className="flex items-center justify-between px-3 pb-2.5 pt-2 text-3xs text-pi-text-faint">
-					<span>Sends to the agent. The change arrives as a diff to approve.</span>
-					<span>Enter · Esc</span>
-				</div>
-			</ModalPanel>
-		</ModalBackdrop>
+				</span>
+				<button
+					type="button"
+					onClick={onClose}
+					className="ml-auto flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text"
+					aria-label="Close quick edit"
+				>
+					<X className="size-3" />
+				</button>
+			</div>
+			<input
+				ref={inputRef}
+				value={value}
+				onChange={(event) => setValue(event.target.value)}
+				onKeyDown={(event) => {
+					if (event.key === "Escape") {
+						event.preventDefault();
+						onClose();
+						return;
+					}
+					if (event.key === "Enter" && !event.shiftKey) {
+						event.preventDefault();
+						onSubmit(value);
+					}
+				}}
+				placeholder="Describe the change…"
+				aria-label="Quick edit instruction"
+				className="mx-3 mt-2 rounded-pi-sm bg-pi-bg px-2.5 py-2 text-sm text-pi-text shadow-ring outline-none placeholder:text-pi-text-faint focus:shadow-focus"
+			/>
+			<div className="flex items-center justify-between px-3 pb-2.5 pt-2 font-mono text-3xs text-pi-text-faint">
+				<span>Sends to the agent. The change arrives as a diff to approve.</span>
+				<span>Enter · Esc</span>
+			</div>
+		</div>
 	);
 }
 

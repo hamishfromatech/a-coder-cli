@@ -2,6 +2,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Text } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
 import type { ToolDefinition } from "../extensions/types.ts";
+import type { ProjectBudgetTier, ProjectFitAssessment, ProjectFitRecommendation } from "../project/types.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
 const allowedPromptSchema = Type.Object(
@@ -51,6 +52,12 @@ export interface PlanModeToolDetails {
 	allowedPromptsApplied?: number;
 	/** Set when the user declined the exit and plan mode stays on. */
 	keepPlanning?: boolean;
+	/** Project-fit verdict for the persisted plan (recommendation, confidence, budget tier). */
+	projectFit?: {
+		recommendation: ProjectFitRecommendation;
+		confidence: number;
+		budgetTier: ProjectBudgetTier;
+	};
 }
 
 /**
@@ -68,7 +75,12 @@ export interface PlanModeToolCallbacks {
 	/** Absolute path of this session's plan file (created on first call if missing the parent dir). */
 	getPlanFilePath(): string;
 	/** Persist the approved plan. Called on exit when the model supplies `plan`. */
-	persistPlan?(plan: string): void;
+	persistPlan?(plan: string): void | Promise<void>;
+	/**
+	 * Assess whether the saved plan needs a long-running durable project.
+	 * Optional; when present the recommendation is included in the tool result.
+	 */
+	assessProjectFit?(plan: string): ProjectFitAssessment | undefined | Promise<ProjectFitAssessment | undefined>;
 	/** Grant explicit session-scoped allow rules on exit (easy-agent's allowedPrompts). */
 	addSessionAllowRules?(rules: string[]): void;
 	/** Current plan-file content for the approval dialog preview. */
@@ -172,9 +184,26 @@ export function createPlanModeToolDefinition(
 			if (!enabled && previousMode) {
 				const plan = params.plan?.trim();
 				if (plan && callbacks.persistPlan) {
-					callbacks.persistPlan(plan);
+					await callbacks.persistPlan(plan);
 					details.planSaved = true;
 					blocks.push(`Plan saved to ${callbacks.getPlanFilePath()}`);
+					if (callbacks.assessProjectFit) {
+						const fit = await Promise.resolve(callbacks.assessProjectFit(plan)).catch(() => undefined);
+						if (fit) {
+							details.projectFit = {
+								recommendation: fit.recommendation,
+								confidence: fit.confidence,
+								budgetTier: fit.budgetTier,
+							};
+							const hint =
+								fit.recommendation === "long_running_project"
+									? ` This looks like a long-running project: run it as a durable project with \`a-coder-cli project start --plan "${callbacks.getPlanFilePath()}" --goal "<goal>"\`.`
+									: "";
+							blocks.push(
+								`Project fit: ${fit.recommendation} (confidence ${fit.confidence.toFixed(2)}, budget ${fit.budgetTier}).${hint}`,
+							);
+						}
+					}
 				}
 				if (params.allowedPrompts?.length && callbacks.addSessionAllowRules) {
 					const rules = buildAllowRulesFromPrompts(params.allowedPrompts);

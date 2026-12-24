@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Check, Copy, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import * as rpc from "../lib/rpc";
+import { startNewSession } from "../lib/new-session";
 import { useRuntimeStatusStore } from "../stores/runtime-status-store";
 import { useSessionStore } from "../stores/session-store";
 import { useTabsStore } from "../stores/tabs-store";
@@ -305,7 +306,7 @@ export function SessionList() {
 	const startNew = async () => {
 		try {
 			triggerHaptic("selection");
-			await rpc.sendCommand({ type: "new_session" });
+			await startNewSession();
 		} catch (e) {
 			toast.error("Failed to start new session", e instanceof Error ? e.message : String(e));
 		}
@@ -462,7 +463,7 @@ export function SessionList() {
 						<button
 							type="button"
 							onClick={() => void startNew()}
-							className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pi-md bg-pi-accent text-pi-bg transition-hover hover:brightness-105 focus-visible:shadow-focus focus-visible:outline-none"
+							className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pi-md bg-pi-accent text-pi-accent-foreground hover-paint hover:bg-pi-accent-hover focus-visible:shadow-focus focus-visible:outline-none"
 							aria-label="New session"
 						>
 							<Plus className="h-4 w-4" />
@@ -738,7 +739,7 @@ function SessionRow({
 			className={`group relative flex w-full cursor-pointer items-start gap-2.5 rounded-pi-md border pl-2.5 pr-2 text-left transition-colors focus-visible:shadow-focus focus-visible:outline-none ${
 				current
 					? "border-pi-border/70 bg-pi-surface-raised/65"
-					: "border-transparent hover:border-pi-border/40 hover:bg-pi-surface-raised/35"
+					: "border-transparent hover:border-pi-border hover:bg-pi-surface-raised/60"
 			} ${density === "compact" ? "py-1.5" : density === "comfortable" ? "py-2" : "py-2.5"} ${
 				pending ? "opacity-60" : ""
 			} ${dragging ? "opacity-40" : ""}`}

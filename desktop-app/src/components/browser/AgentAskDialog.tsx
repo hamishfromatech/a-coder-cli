@@ -1,79 +1,76 @@
-// The permission gate's decision dialog: an agent tool parked on a host the
-// user has not yet approved. Allow hands the parked call through (the ordinary
-// host may also be remembered for future agent visits); deny answers it
-// rejected. Sensitive hosts (the built-in list) ask every time, so the
-// remember option stays hidden for them.
+// Permission gate for an agent tool parked on a host the user has not yet
+// approved. Rendered as a docked strip above the browser page — never a modal.
 
-import { useRef } from "react";
 import { ShieldAlert } from "lucide-react";
 import { Button } from "../ui/Button";
-import { ModalBackdrop, ModalPanel } from "../ui/Modal";
-import { useModalA11y } from "../../hooks/useModalA11y";
 import { triggerHaptic } from "../../lib/haptics";
 import { useBrowserStore } from "../../stores/browser-store";
 
 export function AgentAskDialog() {
 	const ask = useBrowserStore((state) => state.agentAsks[0] ?? null);
 	const decide = useBrowserStore((state) => state.decideAgentAsk);
-	const open = Boolean(ask);
-	const backdropRef = useRef<HTMLDivElement | null>(null);
-
-	// Escape denies, with the standard modal open/close haptics.
-	useModalA11y(backdropRef, open, () => ask && void decide(ask.id, false, false));
 
 	if (!ask) return null;
 	return (
-		<ModalBackdrop ref={backdropRef} onClick={() => void decide(ask.id, false, false)}>
-			<ModalPanel className="max-w-sm">
-				<div className="flex items-center gap-2 border-b border-pi-border px-4 py-2.5">
-					<ShieldAlert className="h-4 w-4 shrink-0 text-pi-text-secondary" />
-					<span className="text-sm font-medium text-pi-text">Let the agent drive this site?</span>
-				</div>
-				<div className="px-4 py-3 text-xs">
-					<p className="text-pi-text-secondary">
-						The agent's tool <code className="rounded bg-pi-surface-overlay px-1 py-0.5 font-mono">{ask.op}</code> wants to
-						act on a page at <span className="font-medium text-pi-text">{ask.host}</span>.
+		<div
+			role="region"
+			aria-label="Agent site permission"
+			className="shrink-0 border-b border-pi-border bg-pi-surface-raised/90 px-3.5 py-2.5"
+		>
+			<div className="flex items-start gap-2.5">
+				<ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-pi-warning" aria-hidden />
+				<div className="min-w-0 flex-1">
+					<div className="font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
+						Agent permission
+					</div>
+					<div className="mt-1 text-xs text-pi-text">
+						Let the agent drive{" "}
+						<span className="font-medium">{ask.host}</span>?
+					</div>
+					<p className="mt-1 text-2xs leading-relaxed text-pi-text-muted">
+						The agent&apos;s tool{" "}
+						<code className="rounded bg-pi-bg px-1 py-0.5 font-mono text-3xs">{ask.op}</code>{" "}
+						wants to act on a page here.
 					</p>
-					<p className="mt-2 break-all rounded border border-pi-border bg-pi-surface-raised px-2.5 py-1.5 font-mono text-[11px] text-pi-text">
+					<p className="mt-1.5 truncate rounded-pi-sm bg-pi-bg px-2 py-1 font-mono text-3xs text-pi-text-muted">
 						{ask.url}
 					</p>
-					{!ask.sensitive && (
-						<label className="mt-3 flex cursor-pointer select-none items-center gap-2 text-pi-text-muted">
-							<input
-								type="checkbox"
-								id="agent-ask-remember"
-								defaultChecked
-								className="h-3.5 w-3.5 accent-pi-accent"
-							/>
-							<span className="text-2xs">Remember for future agent visits to this site</span>
-						</label>
-					)}
-					<p className="mt-3 text-2xs leading-relaxed text-pi-text-faint">
-						Approval applies to this site's pages. Bank and email domains ask every time.
-					</p>
+					<div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+						{!ask.sensitive && (
+							<label className="flex cursor-pointer select-none items-center gap-1.5 text-2xs text-pi-text-muted">
+								<input
+									type="checkbox"
+									id="agent-ask-remember"
+									defaultChecked
+									className="h-3 w-3 accent-pi-accent"
+								/>
+								Remember for this site
+							</label>
+						)}
+						<div className="ml-auto flex items-center gap-1.5">
+							<Button
+								variant="ghost"
+								size="xs"
+								onClick={() => void decide(ask.id, false, false)}
+							>
+								Deny
+							</Button>
+							<Button
+								variant="primary"
+								size="xs"
+								onClick={() => {
+									const box = document.querySelector<HTMLInputElement>("#agent-ask-remember");
+									const remember = !ask.sensitive && Boolean(box?.checked);
+									triggerHaptic("submit");
+									void decide(ask.id, true, remember);
+								}}
+							>
+								Allow
+							</Button>
+						</div>
+					</div>
 				</div>
-				<div className="flex justify-end gap-2 border-t border-pi-border px-4 py-2.5">
-					<Button
-						variant="secondary"
-						size="sm"
-						onClick={() => void decide(ask.id, false, false)}
-					>
-						Deny
-					</Button>
-					<Button
-						variant="primary"
-						size="sm"
-						onClick={() => {
-								const box = document.querySelector<HTMLInputElement>("#agent-ask-remember");
-								const remember = !ask.sensitive && Boolean(box?.checked);
-							triggerHaptic("submit");
-							void decide(ask.id, true, remember);
-						}}
-					>
-						Allow
-					</Button>
-				</div>
-			</ModalPanel>
-		</ModalBackdrop>
+			</div>
+		</div>
 	);
 }

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { streamSimple as streamOpenAICompletions } from "../src/api/openai-completions.ts";
 import type { Context, Model } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 const mockState = vi.hoisted(() => ({
 	createCalls: [] as Array<{ params: Record<string, unknown>; options: unknown }>,
@@ -124,7 +125,7 @@ function outgoingElisionNotes(params: Record<string, unknown>): number {
 }
 
 async function consume(model: Model<"openai-completions">, context: Context) {
-	const stream = streamOpenAICompletions(model, context, { apiKey: "test" });
+	const stream = streamOpenAICompletions(model, normalizeContext(context), { apiKey: "test" });
 	for await (const _event of stream) {
 		void _event;
 	}

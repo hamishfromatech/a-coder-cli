@@ -14,6 +14,13 @@ const outputPackageJsonPath = join(outputDir, "package.json");
 const outputLockfilePath = join(outputDir, "package-lock.json");
 const internalPackagePrefix = "@earendil-works/pi-";
 const internalPackageNames = new Set(["@earendil-works/chord"]);
+// Published by Earendil Works on npm but not a workspace of this repo, so it keeps its own version (0.1.1) instead of the
+// fork's lockstep version. It is an external package: it needs an integrity hash and is not rewritten on release.
+const externalEarendilPackages = new Set(["@earendil-works/pi-images"]);
+const isInternalPackageName = (name) =>
+	name !== undefined &&
+	(name.startsWith(internalPackagePrefix) || internalPackageNames.has(name)) &&
+	!externalEarendilPackages.has(name);
 const installPackageName = "@earendil-works/pi-coding-agent-install";
 
 const args = new Set(process.argv.slice(2));
@@ -141,7 +148,7 @@ function getInternalWorkspaces(lockPackages) {
 		if (!lockPath.startsWith("packages/") || lockPath.includes("/node_modules/") || !entry.name || !entry.version) {
 			continue;
 		}
-		if (!entry.name.startsWith(internalPackagePrefix) && !internalPackageNames.has(entry.name)) {
+		if (!isInternalPackageName(entry.name)) {
 			continue;
 		}
 
@@ -311,7 +318,7 @@ function validateGeneratedFiles(installerPackageJson, installLock, internalNames
 			// Internal workspaces are regenerated before they are published, so their
 			// integrity is not knowable at release-commit time. Every external package
 			// must ship a hash.
-			const internal = packageName !== undefined && (packageName.startsWith(internalPackagePrefix) || internalPackageNames.has(packageName));
+			const internal = isInternalPackageName(packageName);
 			if (!entry.integrity && !internal) {
 				errors.push(`${lockPath} has no integrity hash for ${entry.resolved}`);
 			}
@@ -321,7 +328,7 @@ function validateGeneratedFiles(installerPackageJson, installLock, internalNames
 		}
 		if (
 			packageName !== undefined &&
-			(packageName.startsWith(internalPackagePrefix) || internalPackageNames.has(packageName)) &&
+			isInternalPackageName(packageName) &&
 			entry.version !== installerPackageJson.version
 		) {
 			errors.push(`${lockPath} internal package version ${entry.version} does not match ${installerPackageJson.version}`);

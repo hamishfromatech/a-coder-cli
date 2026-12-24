@@ -9,6 +9,7 @@ import { type ReactNode, useEffect, useState } from "react";
 import { GitBranch } from "lucide-react";
 
 import { EditorGroup } from "./EditorGroup";
+import { GitDiffView } from "./GitDiffDialog";
 import { ExplorerTree } from "./ExplorerTree";
 import { GitPanel } from "./GitPanel";
 import { IdeRail } from "./IdeRail";
@@ -41,6 +42,8 @@ export function IdeWorkspace({ projectPath, cwd }: IdeWorkspaceProps): ReactNode
 	const terminalHeight = useIdeStore((s) => s.terminalHeight);
 	const setTerminalHeight = useIdeStore((s) => s.setTerminalHeight);
 	const setSidebarTab = useIdeStore((s) => s.setSidebarTab);
+	const gitDiff = useIdeStore((s) => s.gitDiff);
+	const setGitDiff = useIdeStore((s) => s.setGitDiff);
 
 	const [quickOpenOpen, setQuickOpenOpen] = useState(false);
 	const [branch, setBranch] = useState<GitStatus | null>(null);
@@ -167,7 +170,17 @@ export function IdeWorkspace({ projectPath, cwd }: IdeWorkspaceProps): ReactNode
 
 				{/* Editor + terminal column */}
 				<div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-pi-bg">
-					<EditorGroup workspaceRoot={workspace} />
+					{gitDiff ? (
+						<GitDiffView
+							root={workspace}
+							change={gitDiff.change}
+							staged={gitDiff.staged}
+							onClose={() => setGitDiff(null)}
+							onChanged={() => {}}
+						/>
+					) : (
+						<EditorGroup workspaceRoot={workspace} />
+					)}
 					{terminalOpen && (
 						<>
 							<ResizeHandle

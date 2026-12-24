@@ -8,7 +8,7 @@ import {
 	ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ExtensionContext, ToolDefinition } from "../src/core/extensions/types.ts";
+import type { ToolDefinition, ToolNamespace } from "../src/core/extensions/types.ts";
 import { McpClient } from "../src/core/mcp/client.ts";
 import { createMcpExtensionFactory, MAX_FIRST_CLASS_TOOLS } from "../src/core/mcp/inline-extension.ts";
 import type { McpServerConfig } from "../src/core/mcp/types.ts";
@@ -28,6 +28,7 @@ interface FactoryFixture {
 	registered: Map<string, ToolDefinition>;
 	toolCalls: string[];
 	clientTransport: ReturnType<typeof InMemoryTransport.createLinkedPair>[0];
+	pendingNamespaces: Array<{ namespace: ToolNamespace; ready: Promise<unknown> }>;
 }
 
 /**
@@ -35,25 +36,37 @@ interface FactoryFixture {
  * bound to it via the createClient test seam. Discovery runs in the
  * background; wait on `registered` in each test.
  */
-async function setupFactory(toolCount: number): Promise<FactoryFixture> {
+async function setupFactory(toolCount: number, options: { structured?: boolean } = {}): Promise<FactoryFixture> {
 	const injected = new Client({ name: "test-client", version: "1.0.0" }, { capabilities: {} });
 	const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 	const server = new Server({ name: "test-server", version: "1.0.0" }, { capabilities: { tools: {} } });
 	const toolCalls: string[] = [];
+	const outputSchema = { type: "object", properties: { files: { type: "number" } }, required: ["files"] };
 	server.setRequestHandler(ListToolsRequestSchema, async () => ({
-		tools: Array.from({ length: toolCount }, (_, i) => makeMcpTool(`t${i + 1}`)),
+		tools: Array.from({ length: toolCount }, (_, i) => ({
+			...makeMcpTool(`t${i + 1}`),
+			...(options.structured ? { outputSchema } : {}),
+			annotations: { readOnlyHint: true },
+		})),
 	}));
 	server.setRequestHandler(CallToolRequestSchema, async (request) => {
 		toolCalls.push(request.params.name);
-		return { content: [{ type: "text", text: `ran ${request.params.name}` }] };
+		return {
+			content: [{ type: "text", text: `ran ${request.params.name}` }],
+			...(options.structured ? { structuredContent: { files: 1 } } : {}),
+		};
 	});
 	await server.connect(serverTransport);
 
 	const mc = new McpClient(serverConfig, { client: injected, transport: clientTransport });
 	const registered = new Map<string, ToolDefinition>();
+	const pendingNamespaces: FactoryFixture["pendingNamespaces"] = [];
 	const pi = {
 		registerTool: (tool: ToolDefinition): void => {
 			registered.set(tool.name, tool);
+		},
+		registerPendingNamespace: (namespace: ToolNamespace, ready: Promise<unknown>): void => {
+			pendingNamespaces.push({ namespace, ready });
 		},
 		on: () => {},
 	};
@@ -62,10 +75,10 @@ async function setupFactory(toolCount: number): Promise<FactoryFixture> {
 		createClient: () => mc,
 	});
 	await factory(pi as unknown as Parameters<typeof factory>[0]);
-	return { registered, toolCalls, clientTransport };
+	return { registered, toolCalls, clientTransport, pendingNamespaces };
 }
 
-const emptyCtx = {} as ExtensionContext;
+const emptyCtx = {} as never;
 
 function callStub(stub: ToolDefinition, params: unknown): Promise<unknown> {
 	return stub.execute("id", params as never, undefined, undefined, emptyCtx);
@@ -243,5 +256,30 @@ describe("gateway stub", () => {
 		const text = result.content[0]?.type === "text" ? result.content[0].text : "";
 		expect(text).toContain('Tool "nope" not found');
 		expect(text).toContain("Available: t1");
+	});
+});
+
+describe("MCP tools in codemode", () => {
+	it("puts first-class tools in the server's namespace and passes annotations and output schema", async () => {
+		const { registered, pendingNamespaces } = await setupFactory(1, { structured: true });
+		await vi.waitFor(() => expect(registered.has("mcp__testsrv__t1")).toBe(true));
+		const tool = registered.get("mcp__testsrv__t1")!;
+		expect(tool.namespace).toEqual({ name: "mcp__testsrv", aliases: ["testsrv"] });
+		expect(tool.annotations).toEqual({ readOnlyHint: true });
+		expect(tool.outputSchema).toMatchObject({ type: "object", properties: { files: { type: "number" } } });
+		expect(pendingNamespaces).toHaveLength(1);
+		expect(pendingNamespaces[0]?.namespace.name).toBe("mcp__testsrv");
+		await expect(pendingNamespaces[0]?.ready).resolves.toBeUndefined();
+	});
+
+	it("returns the server's structuredContent to programmatic callers", async () => {
+		const { registered } = await setupFactory(1, { structured: true });
+		await vi.waitFor(() => expect(registered.has("mcp__testsrv__t1")).toBe(true));
+		const result = (await registered
+			.get("mcp__testsrv__t1")!
+			.execute("id", { q: "x" } as never, undefined, undefined, emptyCtx)) as {
+			structuredContent?: unknown;
+		};
+		expect(result.structuredContent).toEqual({ files: 1 });
 	});
 });

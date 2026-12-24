@@ -12,7 +12,6 @@ import { ExternalLink, Minus, Plus, X } from "lucide-react";
 import { gitFileContent, gitStage, gitUnstage, type GitFileChange } from "../../lib/rpc.ts";
 import { languageForPath, openWorkspaceFile, readTextFile } from "../../lib/ide.ts";
 import { ensureMonacoTheme } from "../../lib/monaco-theme.ts";
-import { ModalBackdrop, ModalPanel } from "../ui/Modal";
 import { toast } from "../../stores/toast-store";
 import { cn } from "../../lib/cn.ts";
 
@@ -24,7 +23,7 @@ interface GitDiffDialogProps {
 	onChanged: () => void;
 }
 
-export function GitDiffDialog({ root, change, staged, onClose, onChanged }: GitDiffDialogProps): ReactNode {
+export function GitDiffView({ root, change, staged, onClose, onChanged }: GitDiffDialogProps): ReactNode {
 	const containerRef = useRef<HTMLDivElement | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const [loading, setLoading] = useState(true);
@@ -95,6 +94,7 @@ export function GitDiffDialog({ root, change, staged, onClose, onChanged }: GitD
 			else await gitUnstage(root, [change.path]);
 			toast.success(kind === "stage" ? "Staged" : "Unstaged", fileBase(change.path));
 			onChanged();
+			window.dispatchEvent(new CustomEvent("a-coder:agent-files-changed"));
 			onClose();
 		} catch (e) {
 			toast.error("Git action failed", e instanceof Error ? e.message : String(e));
@@ -102,58 +102,53 @@ export function GitDiffDialog({ root, change, staged, onClose, onChanged }: GitD
 	};
 
 	return (
-		<ModalBackdrop onClick={onClose}>
-			<ModalPanel
-				className="relative flex h-[80vh] w-[min(1100px,92vw)] max-w-none flex-col p-0"
-				onClick={(e) => e.stopPropagation()}
-			>
-				<div className="flex shrink-0 items-center gap-2 border-b border-pi-border px-4 py-2.5">
-					<span className="truncate font-mono text-xs text-pi-text">{change.path}</span>
-					<span className="shrink-0 rounded bg-pi-surface-raised px-1.5 py-0.5 text-3xs uppercase tracking-wide text-pi-text-muted">
-						{staged ? "staged" : "working tree"}
-					</span>
-					<div className="ml-auto flex shrink-0 items-center gap-1">
-						<button
-							type="button"
-							onClick={() => {
-								void openWorkspaceFile(root, change.path);
-								onClose();
-							}}
-							className="flex cursor-pointer items-center gap-1 rounded px-2 py-1 text-2xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
-						>
-							<ExternalLink className="size-3" /> Open file
-						</button>
-						<button
-							type="button"
-							onClick={() => void act(staged ? "unstage" : "stage")}
-							className="flex cursor-pointer items-center gap-1 rounded px-2 py-1 text-2xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
-						>
-							{staged ? <Minus className="size-3" /> : <Plus className="size-3" />}
-							{staged ? "Unstage" : "Stage"}
-						</button>
-						<button
-							type="button"
-							onClick={onClose}
-							className="flex h-6 w-6 cursor-pointer items-center justify-center rounded text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
-							aria-label="Close diff"
-						>
-							<X className="size-3.5" />
-						</button>
-					</div>
+		<div className="flex h-full min-h-0 flex-1 flex-col bg-pi-bg">
+			<div className="flex shrink-0 items-center gap-2 border-b border-pi-border px-4 py-2.5">
+				<button
+					type="button"
+					onClick={onClose}
+					className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-pi-sm text-pi-text-muted hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					aria-label="Back to editor"
+				>
+					<X className="size-3.5" />
+				</button>
+				<span className="min-w-0 truncate font-mono text-xs text-pi-text">{change.path}</span>
+				<span className="shrink-0 rounded-pi-sm bg-pi-surface-raised px-1.5 py-0.5 font-mono text-4xs uppercase tracking-[0.08em] text-pi-text-muted">
+					{staged ? "staged" : "working tree"}
+				</span>
+				<div className="ml-auto flex shrink-0 items-center gap-1">
+					<button
+						type="button"
+						onClick={() => {
+							void openWorkspaceFile(root, change.path);
+							onClose();
+						}}
+						className="flex cursor-pointer items-center gap-1 rounded-pi-sm px-2 py-1 text-2xs text-pi-text-secondary hover-paint hover:text-pi-text"
+					>
+						<ExternalLink className="size-3" /> Open file
+					</button>
+					<button
+						type="button"
+						onClick={() => void act(staged ? "unstage" : "stage")}
+						className="flex cursor-pointer items-center gap-1 rounded-pi-sm px-2 py-1 text-2xs text-pi-text-secondary hover-paint hover:text-pi-text"
+					>
+						{staged ? <Minus className="size-3" /> : <Plus className="size-3" />}
+						{staged ? "Unstage" : "Stage"}
+					</button>
 				</div>
-				<div className={cn("relative min-h-0 flex-1 bg-pi-bg", error && "hidden")} ref={containerRef} />
-				{loading && !error && (
-					<div className="absolute inset-0 flex items-center justify-center text-xs text-pi-text-faint">
-						Loading diff…
-					</div>
-				)}
-				{error && (
-					<div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-xs text-pi-error">
-						{error}
-					</div>
-				)}
-			</ModalPanel>
-		</ModalBackdrop>
+			</div>
+			<div className={cn("relative min-h-0 flex-1 bg-pi-bg", error && "hidden")} ref={containerRef} />
+			{loading && !error && (
+				<div className="absolute inset-0 flex items-center justify-center text-xs text-pi-text-faint">
+					Loading diff…
+				</div>
+			)}
+			{error && (
+				<div className="flex min-h-0 flex-1 items-center justify-center px-6 text-center text-xs text-pi-error">
+					{error}
+				</div>
+			)}
+		</div>
 	);
 }
 

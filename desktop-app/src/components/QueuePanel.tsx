@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, Clock3, CornerDownLeft, Inbox, Send, X, Zap } from "lucide-react";
+import { ChevronDown, Clock3, CornerDownLeft, Send, X, Zap } from "lucide-react";
 import { useSessionStore } from "../stores/session-store";
 import { removeQueued, followUp as followUpRpc, prompt as promptRpc, steer as steerRpc } from "../lib/rpc";
 import { toast } from "../stores/toast-store";
@@ -82,40 +82,41 @@ export function QueuePanel({ onSend }: QueuePanelProps) {
 
 	return (
 		<div className="chat-column pb-1.5">
-			<div className="rounded-xl border border-pi-border bg-pi-surface/70 backdrop-blur transition-smooth">
+			<div className="flex items-center gap-1.5 px-1.5 pb-1">
+				<Clock3 className="h-3 w-3 shrink-0 text-pi-text-faint" aria-hidden />
+				<span className="font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
+					Queued · {items.length}
+				</span>
+				<span className="pi-dot h-1 w-1 rounded-full bg-pi-accent" aria-hidden />
 				<button
 					type="button"
 					onClick={() => setCollapsed((v) => !v)}
-					className="flex w-full items-center gap-2 px-3 py-2 text-left transition-hover hover:bg-pi-surface-raised/50"
+					aria-label={collapsed ? "Show queued messages" : "Hide queued messages"}
+					aria-expanded={!collapsed}
+					className="ml-auto flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 				>
-					<Inbox className="h-3.5 w-3.5 shrink-0 text-pi-accent" />
-					<span className="min-w-0 flex-1 truncate text-2xs font-semibold uppercase tracking-wide text-pi-text-secondary">
-						Queued
-					</span>
-					<span className="font-mono pi-tabular text-3xs text-pi-text-faint">{items.length}</span>
-					<span className="pi-dot h-1 w-1 rounded-full bg-pi-accent" />
 					<ChevronDown
 						className={cn(
-							"h-3 w-3 shrink-0 text-pi-text-faint transition-smooth",
+							"h-3 w-3 transition-smooth",
 							collapsed && "-rotate-90",
 						)}
 					/>
 				</button>
-
-				{!collapsed && (
-					<div className="flex flex-col gap-0.5 px-3 pb-2">
-						{items.map((item) => (
-							<QueueRow
-								key={`${item.kind}-${item.index}`}
-								item={item}
-								onRestore={() => void restoreItem(item)}
-								onSendNow={() => void sendNow(item)}
-								onRemove={() => void removeItem(item)}
-							/>
-						))}
-					</div>
-				)}
 			</div>
+
+			{!collapsed && (
+				<div className="flex flex-col gap-1">
+					{items.map((item) => (
+						<QueueRow
+							key={`${item.kind}-${item.index}`}
+							item={item}
+							onRestore={() => void restoreItem(item)}
+							onSendNow={() => void sendNow(item)}
+							onRemove={() => void removeItem(item)}
+						/>
+					))}
+				</div>
+			)}
 		</div>
 	);
 }
@@ -143,7 +144,7 @@ function QueueRow({
 					onRestore();
 				}
 			}}
-			className="group flex min-h-6 cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-left transition-hover hover:bg-pi-surface-raised/50 focus-visible:shadow-focus focus-visible:outline-none"
+			className="group flex min-h-7 cursor-pointer items-center gap-2 rounded-pi-lg border border-pi-border bg-pi-surface-raised/70 px-2.5 py-1.5 text-left transition-hover hover:border-pi-border-strong hover:bg-pi-surface-raised focus-visible:shadow-focus focus-visible:outline-none"
 		>
 			<span className="flex size-3.5 shrink-0 items-center justify-center" aria-hidden>
 				{steering ? (
@@ -157,11 +158,11 @@ function QueueRow({
 			</span>
 			<span
 				className={cn(
-					"shrink-0 font-mono text-3xs",
+					"shrink-0 font-mono text-4xs uppercase tracking-[0.08em]",
 					steering ? "text-pi-accent" : "text-pi-success",
 				)}
 			>
-				{steering ? "steer" : "follow-up"}
+				{steering ? "steer" : "queue"}
 			</span>
 			<button
 				type="button"

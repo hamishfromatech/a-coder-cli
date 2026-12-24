@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cloudflareStreams } from "../src/providers/cloudflare-stream.ts";
 import type { Api, Context, Model } from "../src/types.ts";
 import { AssistantMessageEventStream } from "../src/utils/event-stream.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 const model: Model<Api> = {
 	id: "model",
@@ -36,8 +37,8 @@ describe("Cloudflare provider streams", () => {
 			CLOUDFLARE_GATEWAY_ID: "gateway",
 		};
 
-		streams.stream(model, context, { env });
-		streams.streamSimple(model, context, { env });
+		streams.stream(model, normalizeContext(context), { env });
+		streams.streamSimple(model, normalizeContext(context), { env });
 
 		expect(captured).toEqual([
 			"https://gateway.ai.cloudflare.com/v1/account/gateway/openai",
@@ -58,7 +59,7 @@ describe("Cloudflare provider streams", () => {
 			},
 		});
 
-		streams.streamSimple(model, context, {});
+		streams.streamSimple(model, normalizeContext(context), {});
 
 		expect(captured).toBe(model.baseUrl);
 	});

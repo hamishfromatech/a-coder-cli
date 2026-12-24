@@ -21,8 +21,8 @@ import {
 } from "../../lib/rpc.ts";
 import { openWorkspaceFile } from "../../lib/ide.ts";
 import { Tip } from "../ui/Tip";
-import { GitDiffDialog } from "./GitDiffDialog";
 import { cn } from "../../lib/cn.ts";
+import { useIdeStore } from "../../stores/ide-store";
 
 const STATUS_BADGE: Record<GitFileChange["status"], { letter: string; color: string }> = {
 	modified: { letter: "M", color: "text-pi-warning" },
@@ -46,7 +46,7 @@ export function GitPanel({ root }: GitPanelProps): ReactNode {
 	const [suggestedMessage, setSuggestedMessage] = useState<string | null>(null);
 	const [generating, setGenerating] = useState(false);
 	const [committing, setCommitting] = useState(false);
-	const [diff, setDiff] = useState<{ change: GitFileChange; staged: boolean } | null>(null);
+	const setGitDiff = useIdeStore((s) => s.setGitDiff);
 
 	const refresh = useCallback(async () => {
 		try {
@@ -207,7 +207,7 @@ export function GitPanel({ root }: GitPanelProps): ReactNode {
 									className="group flex w-full items-center gap-1 rounded pr-1 pl-3 text-xs text-pi-text-secondary transition-smooth hover:bg-pi-surface-raised hover:text-pi-text"
 								>
 									<button
-										onClick={() => setDiff({ change, staged: group === "staged" })}
+										onClick={() => setGitDiff({ change, staged: group === "staged" })}
 										title="View diff"
 										className="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 py-1 text-left"
 									>
@@ -328,15 +328,6 @@ export function GitPanel({ root }: GitPanelProps): ReactNode {
 			</div>
 		)}
 		
-			{diff && (
-				<GitDiffDialog
-					root={root}
-					change={diff.change}
-					staged={diff.staged}
-					onClose={() => setDiff(null)}
-					onChanged={() => void refresh()}
-				/>
-			)}
 		</div>
 	);
 }

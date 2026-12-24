@@ -79,7 +79,7 @@ describe("AgentSession concurrent prompt guard", () => {
 	});
 
 	function createSession() {
-		const model = getModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getModel("anthropic", "claude-sonnet-4-6")!;
 		let abortSignal: AbortSignal | undefined;
 
 		// Use a stream function that responds to abort
@@ -180,7 +180,7 @@ describe("AgentSession concurrent prompt guard", () => {
 	});
 
 	it("should queue extension-origin steering messages while streaming", async () => {
-		const model = getModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getModel("anthropic", "claude-sonnet-4-6")!;
 		let abortSignal: AbortSignal | undefined;
 		let sawSteeringMessage = false;
 		let lastInputSource: string | undefined;
@@ -291,7 +291,7 @@ describe("AgentSession concurrent prompt guard", () => {
 
 	it("should allow prompt() after previous completes", async () => {
 		// Create session with a stream that completes immediately
-		const model = getModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getModel("anthropic", "claude-sonnet-4-6")!;
 		const agent = new Agent({
 			getApiKey: () => "test-key",
 			initialState: {
@@ -335,7 +335,7 @@ describe("AgentSession concurrent prompt guard", () => {
 	});
 
 	it("should wait for queued agent events before emitting tool_call", async () => {
-		const model = getModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getModel("anthropic", "claude-sonnet-4-6")!;
 		const tool = {
 			name: "dummy",
 			description: "Dummy tool",
@@ -461,8 +461,9 @@ describe("AgentSession concurrent prompt guard", () => {
 				snapshots.push(
 					sessionManager
 						.getEntries()
-						.filter((entry) => entry.type === "message")
-						.map((entry) => entry.message.role),
+						.flatMap((entry) =>
+							entry.type === "message" && entry.message.role !== "system" ? [entry.message.role] : [],
+						),
 				);
 				return undefined;
 			},
@@ -481,7 +482,7 @@ describe("AgentSession concurrent prompt guard", () => {
 	});
 
 	it("should persist message_end events in order with slow extension handlers", async () => {
-		const model = getModel("anthropic", "claude-sonnet-4-5")!;
+		const model = getModel("anthropic", "claude-sonnet-4-6")!;
 		const tool = {
 			name: "dummy",
 			description: "Dummy tool",
@@ -616,12 +617,9 @@ describe("AgentSession concurrent prompt guard", () => {
 		await session.agent.waitForIdle();
 		await new Promise((resolve) => setTimeout(resolve, 100));
 
-		const messageEntries = sessionManager.getEntries().filter((entry) => entry.type === "message");
-		expect(messageEntries.map((entry) => entry.message.role)).toEqual([
-			"user",
-			"assistant",
-			"toolResult",
-			"assistant",
-		]);
+		const messageEntries = sessionManager
+			.getEntries()
+			.flatMap((entry) => (entry.type === "message" && entry.message.role !== "system" ? [entry.message] : []));
+		expect(messageEntries.map((entry) => entry.role)).toEqual(["user", "assistant", "toolResult", "assistant"]);
 	});
 });

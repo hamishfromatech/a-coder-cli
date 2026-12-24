@@ -1,38 +1,45 @@
-/* The empty-chat hero: the same dot-field A as the boot screen, sized to sit
-   above the wordmark. The frame is wide so the resting dissolve has particles
-   to shed on both sides. */
-.a-empty-mark {
-	width: min(540px, 80vw);
-	aspect-ratio: 16 / 10;
-	margin-bottom: 0.5rem;
-	transform: translateY(52px);
+/* The empty-chat hero. Typography-led, flat: it rises in once when a new
+   session lands, and fades away when the first message is sent so the
+   transcript can take the stage. */
+
+.empty-hero {
+	animation: empty-hero-in 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-.a-empty-mark--compact {
-	width: min(320px, 68vw);
-	margin-bottom: 0.25rem;
-	transform: translateY(24px);
+.empty-hero--compact h2 {
+	font-size: 24px;
 }
 
-.a-empty-copy {
-	transition:
-		opacity 260ms ease-out,
-		transform 260ms ease-out;
+.empty-hero--compact p {
+	margin-top: 0.375rem;
 }
 
-.a-empty-dissolving .a-empty-copy {
-	opacity: 0;
-	transform: translateY(24px);
-}
-
-/* The mark's last dots and the hero surface clear on the same clock as the
-   boot overlay (1100ms dissolve, 315ms fade), revealing the first message. */
-.a-empty-dissolving {
-	animation: a-empty-out 315ms ease-out 835ms forwards;
-}
-
-@keyframes a-empty-out {
-	to {
+@keyframes empty-hero-in {
+	from {
 		opacity: 0;
+		transform: translateY(6px);
+	}
+	to {
+		opacity: 1;
+		transform: none;
+	}
+}
+
+.empty-hero-dissolving .empty-hero {
+	opacity: 0;
+	transform: translateY(8px);
+	transition:
+		opacity 200ms ease-out,
+		transform 200ms ease-out;
+	animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.empty-hero {
+		animation: none;
+	}
+	.empty-hero-dissolving .empty-hero {
+		transition: opacity 120ms linear;
+		transform: none;
 	}
 }

@@ -8,6 +8,7 @@ function createArgs(messages: string[] = []): Args {
 		fileArgs: [],
 		unknownFlags: new Map(),
 		diagnostics: [],
+		resumeFlags: [],
 	};
 }
 

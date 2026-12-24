@@ -88,11 +88,11 @@ import { IdeEditorSection } from "./panels/widgets/IdeEditorSection";
 import { MobileAccessSection } from "./panels/widgets/MobileAccessSection";
 import { UpdatesSection } from "./panels/widgets/UpdatesSection";
 import { CompletionSoundPicker } from "./panels/widgets/CompletionSoundPicker";
+import { ChatBackdropPicker } from "./panels/widgets/ChatBackdropPicker";
 import { replayOnboarding } from "../lib/onboarding";
 import { Switch } from "./ui/Switch";
 import { Button, IconButton } from "./ui/Button";
 import { Input, Textarea, Select } from "./ui/Input";
-import { ModalBackdrop, ModalPanel } from "./ui/Modal";
 
 // ============================================================================
 // Nav configuration
@@ -630,6 +630,8 @@ function renderCustom(
 			return <BenchRunnerSection />;
 		case "completionSound":
 			return <CompletionSoundPicker />;
+		case "chatBackdrop":
+			return <ChatBackdropPicker />;
 		case "onboardingTour":
 			return <Button variant="secondary" size="md" onClick={() => replayOnboarding()}>Start guided tour</Button>;
 		case "dependencyCheck":
@@ -1272,16 +1274,12 @@ export function SettingsPanel({
 	onClose,
 	initialNavId,
 	cwd,
-	variant = "modal",
 }: {
 	onClose: () => void;
 	initialNavId?: string;
 	cwd?: string;
-	/** `page` renders Settings as a durable destination in the main column
-	 *  (rail + nav + panel); `modal` keeps the overlay for in-context jumps. */
-	variant?: "modal" | "page";
 }) {
-	const isPage = variant === "page";
+	const isPage = true;
 	const projectCwd = cwd?.trim() || undefined;
 	const projectAvailable = Boolean(projectCwd);
 	const [scope, setScope] = useState<Scope>("global");
@@ -1741,7 +1739,7 @@ export function SettingsPanel({
 						{/* Body */}
 						<div
 							ref={bodyRef}
-							className="flex-1 space-y-6 overflow-auto p-6"
+							className="flex-1 space-y-6 overflow-auto p-6 pb-12"
 						>
 							{!cliSettingsLoaded ? (
 								<div className="flex h-full items-center justify-center text-xs text-pi-text-muted">
@@ -1870,28 +1868,14 @@ export function SettingsPanel({
 		</>
 	);
 
-	if (isPage) {
-		return (
-			<div
-				ref={modalRef}
-				data-tour-id="tour-settings-panel"
-				className="flex min-h-0 flex-1 flex-col overflow-hidden bg-pi-bg"
-			>
-				{inner}
-			</div>
-		);
-	}
-
 	return (
-		<ModalBackdrop ref={modalRef} aria-label="Settings" onClick={onClose}>
-			<ModalPanel
-				data-tour-id="tour-settings-panel"
-				className="max-w-[min(1080px,calc(100vw-3rem))] bg-pi-surface"
-				onClick={(e) => e.stopPropagation()}
-			>
-				{inner}
-			</ModalPanel>
-		</ModalBackdrop>
+		<div
+			ref={modalRef}
+			data-tour-id="tour-settings-panel"
+			className="flex min-h-0 flex-1 flex-col overflow-hidden bg-pi-bg"
+		>
+			{inner}
+		</div>
 	);
 }
 

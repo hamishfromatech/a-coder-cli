@@ -12,13 +12,16 @@ import type {
 	FauxProviderRegistration,
 	FauxResponseStep,
 	Model,
+	ToolResultMessage,
 } from "@earendil-works/pi-ai/compat";
 import { registerFauxProvider } from "@earendil-works/pi-ai/compat";
 import { AgentSession, type AgentSessionEvent } from "../../src/core/agent-session.ts";
 import { AuthStorage } from "../../src/core/auth-storage.ts";
+import { AuthStorageCredentialStore } from "../../src/core/auth-storage-credential-store.ts";
 import type { ExtensionRunner } from "../../src/core/extensions/index.ts";
 import { convertToLlm } from "../../src/core/messages.ts";
 import { ModelRegistry } from "../../src/core/model-registry.ts";
+import { ModelRuntime } from "../../src/core/model-runtime.ts";
 import { SessionManager } from "../../src/core/session-manager.ts";
 import type { Settings } from "../../src/core/settings-manager.ts";
 import { SettingsManager } from "../../src/core/settings-manager.ts";
@@ -99,6 +102,14 @@ function createTempDir(): string {
 	return tempDir;
 }
 
+export function getToolResult(harness: Harness, toolName: string): ToolResultMessage {
+	const result = harness.session.messages.findLast(
+		(message): message is ToolResultMessage => message.role === "toolResult" && message.toolName === toolName,
+	);
+	if (!result) throw new Error(`No ${toolName} tool result`);
+	return result;
+}
+
 export async function createHarness(options: HarnessOptions = {}): Promise<Harness> {
 	const tempDir = createTempDir();
 	const fauxProvider: FauxProviderRegistration = registerFauxProvider({
@@ -138,6 +149,14 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
 			})),
 		});
 	}
+
+	// Session services always attach a ModelRuntime to the registry; codemode `models.*` and
+	// request-auth paths read it.
+	const modelRuntime = await ModelRuntime.create({
+		credentials: new AuthStorageCredentialStore(authStorage),
+		modelsPath: join(tempDir, "models.json"),
+	});
+	modelRegistry.setModelRuntime?.(modelRuntime);
 
 	const agent = new Agent({
 		getApiKey: () => (withConfiguredAuth ? "faux-key" : undefined),
@@ -183,6 +202,7 @@ export async function createHarness(options: HarnessOptions = {}): Promise<Harne
 		settingsManager,
 		cwd: tempDir,
 		modelRegistry,
+		modelRuntime,
 		resourceLoader,
 		baseToolsOverride: toolMap,
 		initialActiveToolNames: options.initialActiveToolNames,

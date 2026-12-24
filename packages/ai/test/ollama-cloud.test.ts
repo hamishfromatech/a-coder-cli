@@ -26,6 +26,39 @@ describe("Ollama Cloud", () => {
 		}
 	});
 
+	it("refreshes with the stored credential a models refresh passes in", async () => {
+		const fetchMock = vi.fn(async (input: unknown, _init?: RequestInit): Promise<Response> => {
+			const url = getUrl(input);
+			if (url === "https://ollama.com/api/tags") {
+				return jsonResponse({
+					models: [{ name: "llama3.3", model: "llama3.3", modified_at: "", size: 0, digest: "", details: {} }],
+				});
+			}
+			if (url === "https://ollama.com/api/show") {
+				return jsonResponse({ model_info: { "llama.context_length": 128000 }, capabilities: ["completion"] });
+			}
+			throw new Error(`Unexpected fetch: ${url}`);
+		});
+		vi.stubGlobal("fetch", fetchMock);
+		const refreshModels = builtinModels().getProvider("ollama-cloud")?.refreshModels;
+		expect(refreshModels).toBeTypeOf("function");
+		let published = false;
+		await refreshModels!({
+			credential: { type: "api_key", key: "stored-key" },
+			allowNetwork: true,
+			signal: new AbortController().signal,
+			publish: async (publication) => {
+				published = true;
+				publication.update?.();
+				return true;
+			},
+		});
+		expect(published).toBe(true);
+		expect((fetchMock.mock.calls[0]?.[1] as RequestInit | undefined)?.headers).toMatchObject({
+			Authorization: "Bearer stored-key",
+		});
+	});
+
 	it("fetchOllamaCloudModels refreshes from ollama.com/api/tags and /api/show", async () => {
 		const fetchMock = vi.fn(async (input: unknown, init?: RequestInit): Promise<Response> => {
 			const url = getUrl(input);

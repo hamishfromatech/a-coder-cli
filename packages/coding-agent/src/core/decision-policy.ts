@@ -25,6 +25,14 @@ import type { ResolvedAutoContinueSettings } from "./settings-manager.ts";
 
 export type AutoContinueCheckpoint = "length" | "compaction" | "agent_end" | "tool_pause";
 export type AutoContinueAction = "continue" | "ask_user" | "stop";
+/** Why the policy says the user's input is needed (`ask_user`). */
+export type AutoContinueBlocker =
+	| "none"
+	| "missing_information"
+	| "approval"
+	| "credentials"
+	| "ambiguity"
+	| "external_failure";
 
 /** One recorded auto-continue decision, oldest first, for trajectory judgment. */
 export interface AutoContinueHistoryEntry {
@@ -83,6 +91,8 @@ export interface AutoContinueDecision {
 	completion?: number;
 	/** True when effective progress (noul or completion trajectory) clears the threshold. */
 	progressed?: boolean;
+	/** What the decision model says is missing, when it chose `ask_user`. */
+	blocker?: Exclude<AutoContinueBlocker, "none">;
 	/** Model-reported distribution concentration (not accuracy). */
 	confidence?: number;
 	model?: string;
@@ -159,6 +169,18 @@ export function buildAutoContinueQuestions(checkpoint?: AutoContinueCheckpoint):
 			instructions:
 				"How complete is the user's request as stated in the goal, given the state so far? Judge the request itself, not the effort spent.",
 			criteria: [...COMPLETION_CRITERIA],
+		},
+		blocker: {
+			type: "choice",
+			instructions: "When the next action is ask_user, what is missing? Otherwise choose none.",
+			criteria: {
+				none: "No user input is needed; the agent can proceed on its own.",
+				missing_information: "The agent lacks information only the user has (requirements, preferences, context).",
+				approval: "The agent needs the user's approval before a risky or out-of-plan action.",
+				credentials: "A credential, login, or secret is needed.",
+				ambiguity: "The request or the plan is ambiguous and needs a decision from the user.",
+				external_failure: "An external system failed and only the user can fix it (network, quota, permissions).",
+			},
 		},
 	};
 }
@@ -405,6 +427,11 @@ export async function decideAutoContinue(
 	const choice = choiceAnswer(result);
 	const progress = noulAnswer(result);
 	if (!choice) return undefined;
+	const blockerAnswer = result.answers.blocker;
+	const blocker =
+		blockerAnswer?.type === "choice" && blockerAnswer.choice !== "none"
+			? (blockerAnswer.choice as Exclude<AutoContinueBlocker, "none">)
+			: undefined;
 
 	const probabilities = choice.probabilities ?? {};
 	const continueP = probability(choice, "continue");
@@ -433,12 +460,14 @@ export async function decideAutoContinue(
 	const latencyMs = result.durationMs ?? 0;
 	const diagnostic = `next=${choice.choice} p=${continueP.toFixed(2)} progress=${progressP.toFixed(2)}${
 		completion !== undefined ? ` completion=${completion.toFixed(2)}` : ""
-	}`;
+	}${blocker !== undefined ? ` blocker=${blocker}` : ""}`;
 	const reason =
 		action === "continue"
 			? "model detected progress"
 			: action === "ask_user"
-				? "model needs your input"
+				? blocker !== undefined
+					? `model needs your input (${blocker.replace(/_/g, " ")})`
+					: "model needs your input"
 				: "model recommended stopping";
 
 	return {
@@ -447,6 +476,7 @@ export async function decideAutoContinue(
 		probabilities,
 		progress: progressP,
 		...(completion !== undefined ? { completion } : {}),
+		...(action === "ask_user" && blocker !== undefined ? { blocker } : {}),
 		progressed: hasProgressEvidence(progressP, history, completion, settings),
 		...(typeof choice.confidence === "number" ? { confidence: choice.confidence } : {}),
 		model: modelId,

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { generateImages } from "../src/images.ts";
-import type { ImagesContext, ImagesModel } from "../src/types.ts";
+import type { ImageModel, ImagesContext } from "../src/types.ts";
 
 const mockState = vi.hoisted(() => ({
 	lastParams: undefined as unknown,
@@ -65,8 +65,9 @@ describe("openrouter images", () => {
 	});
 
 	it("returns text plus images in final output", async () => {
-		const model: ImagesModel<"openrouter-images"> = {
+		const model: ImageModel<"openrouter-images"> = {
 			id: "google/gemini-3.1-flash-image-preview",
+			type: "image",
 			name: "Gemini 3.1 Flash Image Preview",
 			api: "openrouter-images",
 			provider: "openrouter",
@@ -97,8 +98,9 @@ describe("openrouter images", () => {
 	});
 
 	it("passes through abort signal and returns aborted result", async () => {
-		const model: ImagesModel<"openrouter-images"> = {
+		const model: ImageModel<"openrouter-images"> = {
 			id: "black-forest-labs/flux.2-pro",
+			type: "image",
 			name: "FLUX.2 Pro",
 			api: "openrouter-images",
 			provider: "openrouter",
@@ -120,8 +122,9 @@ describe("openrouter images", () => {
 	});
 
 	it("generateImages resolves the final assistant images result", async () => {
-		const model: ImagesModel<"openrouter-images"> = {
+		const model: ImageModel<"openrouter-images"> = {
 			id: "black-forest-labs/flux.2-pro",
+			type: "image",
 			name: "FLUX.2 Pro",
 			api: "openrouter-images",
 			provider: "openrouter",

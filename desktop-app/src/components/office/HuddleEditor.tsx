@@ -4,7 +4,6 @@
  */
 
 import { useMemo, useState } from "react";
-import { ModalBackdrop, ModalPanel } from "../ui/Modal";
 import { Button } from "../ui/Button";
 import { Input } from "../ui/Input";
 import { useOfficeStore } from "../../stores/office-store";
@@ -77,18 +76,22 @@ export function HuddleEditor({
 	};
 
 	return (
-		<ModalBackdrop onClick={onClose}>
-			<ModalPanel className="w-full max-w-md" onClick={(e) => e.stopPropagation()}>
-				<div className="flex items-center justify-between border-b border-pi-border px-4 py-3">
-					<span className="text-sm font-semibold text-pi-text">
-						{editing ? "Edit huddle" : "New huddle"}
-					</span>
+		<div className="flex h-full min-h-0 flex-col">
+				<header className="flex shrink-0 items-start justify-between gap-3 border-b border-pi-border px-4 pb-3 pt-4">
+					<div className="min-w-0">
+						<div className="pi-eyebrow text-pi-text-faint">
+							{editing ? "Edit huddle" : "New huddle"}
+						</div>
+						<h2 className="mt-1 font-serif text-[22px] leading-tight tracking-tight text-pi-text">
+							{editing ? "Edit huddle" : "New huddle"}
+						</h2>
+					</div>
 					<Button variant="ghost" size="xs" onClick={onClose}>
-						Cancel
+						Back
 					</Button>
-				</div>
+				</header>
 
-				<div className="space-y-3 px-4 py-3">
+				<div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 py-4">
 					<Input placeholder="Huddle name (e.g. Launch room)" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
 					<div>
 						<div className="mb-1.5 flex items-center justify-between gap-2">
@@ -165,7 +168,7 @@ export function HuddleEditor({
 					{error && <div className="text-2xs text-pi-error">{error}</div>}
 				</div>
 
-				<div className="flex justify-between gap-2 border-t border-pi-border px-4 py-3">
+				<div className="flex shrink-0 justify-between gap-2 border-t border-pi-border px-4 py-3">
 					{editing ? (
 						confirmDelete ? (
 							<Button
@@ -205,7 +208,6 @@ export function HuddleEditor({
 						</Button>
 					</div>
 				</div>
-			</ModalPanel>
-		</ModalBackdrop>
+		</div>
 	);
 }

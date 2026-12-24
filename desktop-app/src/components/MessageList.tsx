@@ -15,10 +15,8 @@ import { formatMessageTimestamp } from "../lib/message-time";
 import { inlineDataUrl, loadAttachmentDataUrl } from "../lib/attachment-cache";
 import { toast } from "../stores/toast-store";
 import { Loader } from "./ui/Loader";
-import { AMarkBreeze } from "./AMarkBreeze";
-import { A_MARK_DISSOLVE_MS } from "../lib/wing-breeze/a-mark";
 import { prefersReducedMotion } from "../lib/wing-breeze/reduced-motion";
-import "./EmptyState.css";
+import { EmptyChat, EMPTY_HERO_EXIT_MS } from "./EmptyChat";
 import { useSettingsStore } from "../stores/settings-store";
 import {
 	Check,
@@ -184,7 +182,7 @@ export function MessageList({ compact = false }: { compact?: boolean } = {}) {
 
 	useEffect(() => {
 		if (hero !== "leaving") return;
-		const id = window.setTimeout(() => setHero("gone"), A_MARK_DISSOLVE_MS + 50);
+		const id = window.setTimeout(() => setHero("gone"), EMPTY_HERO_EXIT_MS + 60);
 		return () => window.clearTimeout(id);
 	}, [hero]);
 
@@ -214,7 +212,7 @@ export function MessageList({ compact = false }: { compact?: boolean } = {}) {
 			sessionLoading ? (
 				<SessionLoadingState />
 			) : hero === "gone" ? (
-				<EmptyState compact={compact} />
+				<EmptyChat compact={compact} />
 			) : (
 				<div className="flex-1" />
 			)
@@ -288,9 +286,9 @@ export function MessageList({ compact = false }: { compact?: boolean } = {}) {
 			{body}
 			{heroVisible && (
 				<div
-					className={`absolute inset-0 z-10 ${hero === "leaving" ? "pointer-events-none" : ""}`}
+					className={`absolute inset-0 z-10 flex flex-col ${hero === "leaving" ? "pointer-events-none" : ""}`}
 				>
-					<EmptyState
+					<EmptyChat
 						compact={compact}
 						dissolving={hero === "leaving"}
 						onDissolved={() => setHero("gone")}
@@ -378,40 +376,6 @@ function SessionLoadingState() {
 					<div className="ml-auto h-3 w-1/2 animate-pulse rounded-full bg-pi-text/8" />
 					<div className="h-3 w-3/5 animate-pulse rounded-full bg-pi-text/8" />
 				</div>
-			</div>
-		</div>
-	);
-}
-
-function EmptyState({
-	compact = false,
-	dissolving = false,
-	onDissolved,
-}: {
-	compact?: boolean;
-	dissolving?: boolean;
-	onDissolved?: () => void;
-}) {
-	return (
-		<div
-			className={`chat-surface flex flex-1 flex-col items-center justify-center text-center ${
-				dissolving ? "a-empty-dissolving" : ""
-			}`}
-		>
-			<div className="chat-column flex flex-col items-center">
-				<div className={`a-empty-mark ${compact ? "a-empty-mark--compact" : ""}`}>
-					<AMarkBreeze
-						className="h-full w-full"
-						dissolving={dissolving}
-						onDissolveEnd={onDissolved}
-					/>
-				</div>
-				<p
-					className="a-empty-copy m-0 max-w-md text-center text-[13px] leading-normal tracking-tight text-pi-text-muted"
-				>
-					Send a task, file, or rough idea. I&rsquo;ll inspect the repo and turn it into the
-					next concrete step.
-				</p>
 			</div>
 		</div>
 	);
@@ -529,7 +493,11 @@ function UserMessageItem({
 					)}
 					<MessageTimestamp timestamp={message.timestamp} align="end" className="pr-1" />
 				</div>
-				<div className="pi-glass w-full min-w-0 space-y-2 break-words rounded-xl border border-pi-border px-3.5 py-2.5 text-[13px] leading-relaxed text-pi-text">
+				{/* The reader's turn: a bubble that hugs its content on the right and
+				    takes the raised glass + hairline. The bottom-right corner is cut
+				    square so it points back at the actions/timestamp edge; the border
+				    warms on hover along with the action row. */}
+				<div className="pi-glass ml-auto w-fit min-w-0 max-w-[85%] space-y-2 break-words rounded-[16px] rounded-br-[5px] border border-pi-border px-3.5 py-2.5 text-[13px] leading-relaxed text-pi-text transition-hover hover:border-pi-border-strong">
 					{text.length > 0 && (
 						<MarkdownTextContent text={text} isRunning={false} />
 					)}

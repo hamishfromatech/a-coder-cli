@@ -27,9 +27,7 @@ import {
 	type CronRun,
 } from "../../lib/rpc";
 import { useCronStore } from "../../stores/cron-store";
-import { useConfirmStore } from "../../stores/confirm-store";
 import { Button } from "../ui/Button";
-import { ModalBackdrop, ModalPanel } from "../ui/Modal";
 import { CronRunDialog } from "./CronRunDialog";
 import { CronRunDetails, CronRunRow, groupRunsByDay } from "./CronRunRow";
 
@@ -96,7 +94,7 @@ export function CronDetail({
 	const refreshStore = useCronStore((state) => state.refresh);
 	const liveRuns = useCronStore((state) => state.runs);
 	const liveJob = useCronStore((state) => state.jobs.find((entry) => entry.id === initialJob.id));
-	const confirm = useConfirmStore((state) => state.ask);
+	const [confirmRestore, setConfirmRestore] = useState<CronJobRevision | null>(null);
 
 	const load = useCallback(async (silent = false) => {
 		if (!silent) setLoading(true);
@@ -165,12 +163,7 @@ export function CronDetail({
 	};
 
 	const restore = async (revision: CronJobRevision) => {
-		const confirmed = await confirm({
-			title: `Restore “${job.name}” to v${revision.revision}?`,
-			message: "This replaces the current configuration and creates a new revision. Run history is kept.",
-			confirmLabel: "Restore",
-		});
-		if (!confirmed) return;
+		setConfirmRestore(null);
 		setBusy(true);
 		setError(null);
 		try {
@@ -207,21 +200,17 @@ export function CronDetail({
 	}, [revisions, runs]);
 
 	return (
-		<>
-			<ModalBackdrop onClick={onClose}>
-				<ModalPanel className="w-full max-w-2xl" onClick={(event) => event.stopPropagation()}>
-					<div className="flex items-start justify-between gap-3 border-b border-pi-border px-4 py-3">
+		<div className="flex h-full min-h-0 flex-col">
+					<header className="flex shrink-0 items-start justify-between gap-3 border-b border-pi-border px-4 pb-3 pt-4">
 						<div className="min-w-0">
-							<div className="flex items-center gap-2">
-								<span className="truncate text-sm font-semibold text-pi-text">{job.name}</span>
-								{job.revision !== undefined && (
-									<span className="shrink-0 rounded-full bg-pi-surface-raised px-1.5 py-0.5 text-2xs text-pi-text-faint">
-										v{job.revision}
-									</span>
-								)}
-								{!job.enabled && <span className="shrink-0 text-2xs text-pi-text-faint">paused</span>}
+							<div className="pi-eyebrow text-pi-text-faint">
+								Routine{job.revision !== undefined ? ` · v${job.revision}` : ""}
+								{!job.enabled ? " · paused" : ""}
 							</div>
-							<div className="mt-0.5 text-2xs text-pi-text-muted">
+							<h2 className="mt-1 truncate font-serif text-[24px] leading-tight tracking-tight text-pi-text">
+								{job.name}
+							</h2>
+							<div className="mt-1.5 text-2xs text-pi-text-muted">
 								{scheduleLabel(job.schedule)} · {job.enabled ? `next ${job.nextRunAt ? new Date(job.nextRunAt).toLocaleString() : "awaiting event"}` : "paused"}
 							</div>
 						</div>
@@ -238,11 +227,11 @@ export function CronDetail({
 							<Button variant="primary" size="sm" icon={Bot} loading={busy} onClick={() => void runNow()}>
 								Run now
 							</Button>
-							<Button variant="ghost" size="icon-sm" icon={X} aria-label="Close routine" onClick={onClose} />
+							<Button variant="ghost" size="icon-sm" icon={X} aria-label="Back to routines" onClick={onClose} />
 						</div>
-					</div>
+					</header>
 
-					<div className="flex items-center gap-1 border-b border-pi-border px-3 py-1.5">
+					<div className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-pi-border px-2 py-1.5 [scrollbar-width:none]">
 						{(["overview", "runs", "activity", "history"] as const).map((value) => (
 							<Button
 								key={value}
@@ -256,8 +245,27 @@ export function CronDetail({
 						{loading && <Loader2 className="ml-auto h-3.5 w-3.5 animate-spin text-pi-text-faint" />}
 					</div>
 
-					<div className="max-h-[60vh] overflow-y-auto px-4 py-3">
+					<div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
 						{error && <div className="mb-2 rounded-md bg-pi-error/10 px-2.5 py-2 text-2xs text-pi-error">{error}</div>}
+						{confirmRestore && (
+							<div className="mb-3 flex flex-wrap items-center gap-2 rounded-pi-lg bg-pi-surface-raised px-3 py-2 text-2xs">
+								<span className="min-w-0 flex-1 leading-relaxed text-pi-text-muted">
+									Restore “{job.name}” to v{confirmRestore.revision}? This replaces the current
+									configuration; run history is kept.
+								</span>
+								<Button variant="ghost" size="xs" onClick={() => setConfirmRestore(null)}>
+									Cancel
+								</Button>
+								<Button
+									variant="primary"
+									size="xs"
+									loading={busy}
+									onClick={() => void restore(confirmRestore)}
+								>
+									Confirm restore
+								</Button>
+							</div>
+						)}
 
 						{tab === "overview" && (
 							<div className="space-y-3">
@@ -339,7 +347,7 @@ export function CronDetail({
 												size="sm"
 												icon={RotateCcw}
 												disabled={busy || revision.revision === job.revision}
-												onClick={() => void restore(revision)}
+												onClick={() => setConfirmRestore(revision)}
 											>
 												Restore
 											</Button>
@@ -348,28 +356,33 @@ export function CronDetail({
 								)}
 							</div>
 						)}
+						{runDialog && (
+							<div className="mt-3">
+								<CronRunDialog
+									job={job}
+									onClose={() => setRunDialog(false)}
+									onRan={() => {
+										void refreshStore();
+										void load();
+									}}
+								/>
+							</div>
+						)}
 					</div>
-				</ModalPanel>
-			</ModalBackdrop>
-			{runDialog && (
-				<CronRunDialog
-					job={job}
-					onClose={() => setRunDialog(false)}
-					onRan={() => {
-						void refreshStore();
-						void load();
-					}}
-				/>
-			)}
-		</>
+		</div>
 	);
 }
 
 function Property({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
 	return (
-		<div className="rounded-md border border-pi-border/70 px-2.5 py-1.5">
-			<div className="text-2xs text-pi-text-faint">{label}</div>
-			<div className={`mt-0.5 truncate text-xs text-pi-text ${mono ? "font-mono" : ""}`} title={value}>
+		<div className="min-w-0 border-t border-pi-border pt-2">
+			<div className="font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
+				{label}
+			</div>
+			<div
+				className={`mt-1 truncate text-xs text-pi-text ${mono ? "font-mono" : ""}`}
+				title={value}
+			>
 				{value}
 			</div>
 		</div>
