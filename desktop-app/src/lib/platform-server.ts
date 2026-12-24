@@ -239,6 +239,22 @@ export async function platformTurn(sessionId: string, prompt: string): Promise<P
 	);
 }
 
+export interface PlatformCompactResult {
+	readonly status: string;
+	readonly entryId?: string;
+	readonly submissionId?: string;
+}
+
+export async function platformCompact(sessionId: string, instructions?: string): Promise<PlatformCompactResult> {
+	return await expectOk(
+		await platformRequest<PlatformCompactResult>(
+			"POST",
+			`/api/sessions/${encodeURIComponent(sessionId)}/compact`,
+			instructions === undefined ? {} : { instructions },
+		),
+	);
+}
+
 export interface PlatformSessionInfo {
 	readonly model: string;
 	readonly cwd: string;

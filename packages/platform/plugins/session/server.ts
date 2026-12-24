@@ -555,6 +555,13 @@ export default defineFacet((_host, self) => {
 					},
 				};
 			}),
+			"POST /api/sessions/:id/compact": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const instructions = typeof body.instructions === "string" ? body.instructions : undefined;
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const result = await conversation.compact(instructions === undefined ? {} : { instructions }, ctx);
+				return { kind: "json", value: { ...result } };
+			}),
 			"POST /api/sessions/:id/rename": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
 				const name = typeof body.name === "string" ? body.name.trim() : "";

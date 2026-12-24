@@ -58,6 +58,17 @@ export type ApprovalRow = {
 export const SessionEntryRow = obj({ id: str(), kind: str(), text: str() });
 export type SessionEntryRow = { readonly id: string; readonly kind: string; readonly text: string };
 
+export const SessionCompactResult = obj({
+	status: str(),
+	entryId: opt(str()),
+	submissionId: opt(str()),
+});
+export type SessionCompactResult = {
+	readonly status: string;
+	readonly entryId?: string;
+	readonly submissionId?: string;
+};
+
 export const SessionInfo = obj({
 	model: str(),
 	cwd: str(),
@@ -78,7 +89,7 @@ export type SessionInfo = {
 };
 
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 5,
+	version: 6,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
 	methods: {
@@ -97,6 +108,8 @@ export const SessionConversation = remote("acoder.sessions.conversation", {
 		entries: method(obj({ max: opt(int()) }), arr(SessionEntryRow)),
 		/** Session info: model, cwd, entry count and aggregated usage. */
 		info: method(obj({}), SessionInfo),
+		/** Manually compact the durable conversation; returns the compaction outcome. */
+		compact: method(obj({ instructions: opt(str()) }), SessionCompactResult),
 		status: method(obj({}), SessionStatus),
 		abort: method(obj({}), obj({ aborted: bool() })),
 		cancel: method(obj({}), obj({ cancelled: bool() })),

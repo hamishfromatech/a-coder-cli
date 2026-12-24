@@ -59,6 +59,13 @@ import {
 	workflowPermissionInfo,
 } from "@earendil-works/pi-coding-agent/rpc-mode";
 
+type CompactionPolicy = {
+	readonly enabled?: boolean;
+	readonly reserveTokens?: number;
+	readonly keepRecentTokens?: number;
+	readonly backgroundTokens?: number;
+};
+
 type StartData = {
 	readonly session: string;
 	readonly sessionFile: string;
@@ -68,6 +75,7 @@ type StartData = {
 	readonly durable?: boolean;
 	readonly fauxHang?: boolean;
 	readonly model?: { readonly provider: string; readonly id: string };
+	readonly compaction?: CompactionPolicy;
 };
 
 type ApprovalEntry = {
@@ -131,6 +139,7 @@ function parseStart(value: unknown): StartData {
 		durable?: boolean;
 		fauxHang?: boolean;
 		model?: { readonly provider: string; readonly id: string };
+		compaction?: CompactionPolicy;
 	} = { session, sessionFile, cwd };
 	if (typeof record.agentDir === "string") start.agentDir = record.agentDir;
 	if (record.faux === true) start.faux = true;
@@ -141,6 +150,21 @@ function parseStart(value: unknown): StartData {
 		const provider = (model as Record<string, unknown>).provider;
 		const id = (model as Record<string, unknown>).id;
 		if (typeof provider === "string" && typeof id === "string") start.model = { provider, id };
+	}
+	const compaction = record.compaction;
+	if (compaction !== null && typeof compaction === "object" && !Array.isArray(compaction)) {
+		const source = compaction as Record<string, unknown>;
+		const policy: {
+			enabled?: boolean;
+			reserveTokens?: number;
+			keepRecentTokens?: number;
+			backgroundTokens?: number;
+		} = {};
+		if (typeof source.enabled === "boolean") policy.enabled = source.enabled;
+		if (typeof source.reserveTokens === "number") policy.reserveTokens = source.reserveTokens;
+		if (typeof source.keepRecentTokens === "number") policy.keepRecentTokens = source.keepRecentTokens;
+		if (typeof source.backgroundTokens === "number") policy.backgroundTokens = source.backgroundTokens;
+		if (Object.keys(policy).length > 0) start.compaction = policy;
 	}
 	return start;
 }
@@ -516,6 +540,7 @@ export default defineFacet((host) => {
 				model: active.model,
 				cwd: active.start.cwd,
 				...(instructions === undefined ? {} : { instructions }),
+				...(active.start.compaction === undefined ? {} : { settings: { compaction: active.start.compaction } }),
 				approvals: {
 					request: (request) => {
 						const row: ApprovalRow = {
@@ -670,6 +695,17 @@ export default defineFacet((host) => {
 				if (active.kind !== "durable") return [];
 				const session = await ensureSession(active);
 				return session.entries(max);
+			},
+
+			compact: async ({ instructions }, ctx) => {
+				void ctx;
+				const active = await ensure();
+				if (active.kind !== "durable") return { status: "unsupported" };
+				if (active.faux !== undefined) {
+					active.faux.setResponses([() => fauxAssistantMessage("Conversation compacted.")]);
+				}
+				const session = await ensureSession(active);
+				return session.compact(instructions);
 			},
 
 			info: async (_args, ctx) => {

@@ -98,6 +98,13 @@ export type SessionWorkerOptions = {
 	readonly autoResume?: boolean;
 	/** Model pin for durable sessions; defaults to the agent settings default or the only available model. */
 	readonly model?: { readonly provider: string; readonly id: string };
+	/** Durable harness compaction policy (serializable subset of Durable's CompactionSettings). */
+	readonly compaction?: {
+		readonly enabled?: boolean;
+		readonly reserveTokens?: number;
+		readonly keepRecentTokens?: number;
+		readonly backgroundTokens?: number;
+	};
 };
 
 export type PlatformOptions = {
@@ -330,6 +337,7 @@ export async function startPlatform(
 							...(sessionOptions.durable === true ? { durable: true } : {}),
 							...(sessionOptions.fauxHang === true ? { fauxHang: true } : {}),
 							...(sessionOptions.model === undefined ? {} : { model: sessionOptions.model }),
+							...(sessionOptions.compaction === undefined ? {} : { compaction: sessionOptions.compaction }),
 						};
 					},
 					authorize: (principal) => principal.kind === "owner" || principal.kind === "server",
