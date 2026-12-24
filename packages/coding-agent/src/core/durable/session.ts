@@ -22,6 +22,7 @@ import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { McpServerConfig } from "../mcp/types.ts";
 import type { ModelRegistry } from "../model-registry.ts";
 import { createDurableApprovalGate, type DurableApprovalOptions, DurableApprovalSignal } from "./approvals.ts";
+import { type DurableCodemodeOptions, installDurableCodemode } from "./codemode.ts";
 import { createDurableExecutionEnv, type DurableEnvSpec } from "./env.ts";
 import { type DurableMcpReport, type DurableMcpToolSourceFactory, installDurableMcpTools } from "./mcp-tools.ts";
 import { createRegistryModels } from "./models.ts";
@@ -55,6 +56,12 @@ export interface DurableSessionOptions {
 	readonly mcpServers?: readonly McpServerConfig[];
 	/** Test seam: how a server's tools are discovered and called; defaults to a live `McpClient`. */
 	readonly createMcpToolSource?: DurableMcpToolSourceFactory;
+	/**
+	 * Install code mode beside the coding and MCP tools, so the model can write one JavaScript script that calls them.
+	 * `true` uses the defaults (a Node `CodemodeSandbox`, `models.*` available to scripts); an object overrides them.
+	 * Omitted or `false` installs nothing: code mode is opt-in.
+	 */
+	readonly codemode?: boolean | DurableCodemodeOptions;
 	/** Fault report sink; defaults to the process log. */
 	readonly onReport?: DurableMcpReport;
 	/** Harness-wide run policy (compaction, steering/follow-up modes, retry, etc.). */
@@ -149,6 +156,8 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 		tools: (coding.tools ?? []).map((tool) => (tool.name === "read" ? { ...tool, replay: "safe" as const } : tool)),
 	});
 	if (gate !== undefined) registry.install(gate.extension);
+	// Code mode lists the conversation's callable tools, so it is installed beside them, before the harness opens.
+	const codemode = installDurableCodemode(registry, options.codemode);
 	const mcp = await installDurableMcpTools(registry, options.mcpServers ?? [], {
 		...(options.createMcpToolSource === undefined ? {} : { createSource: options.createMcpToolSource }),
 		workspaceRoots: [options.cwd],
@@ -283,6 +292,7 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 			closed = true;
 			await harness.close(context).catch(() => {});
 			await mcp.close();
+			await codemode.close();
 			await remoteEnv?.close().catch(() => {});
 		},
 	};
