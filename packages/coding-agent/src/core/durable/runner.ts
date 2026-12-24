@@ -42,6 +42,7 @@ import { createRegistryModels } from "./models.ts";
 export { createDurableApprovalGate, DurableApprovalSignal };
 export { StoreStorage } from "@earendil-works/pi-durable/storage/store";
 export type { DurableApprovalGate, DurableApprovalOptions, DurableApprovalRequest } from "./approvals.ts";
+export { buildDurableInstructions } from "./instructions.ts";
 export { createRegistryModels } from "./models.ts";
 export {
 	type DurableEntryRow,

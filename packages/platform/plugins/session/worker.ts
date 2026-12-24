@@ -46,6 +46,7 @@ import {
 	type AgentSessionServices,
 } from "@earendil-works/pi-coding-agent";
 import {
+	buildDurableInstructions,
 	createRegistryModels,
 	openDurableSession,
 	StoreStorage,
@@ -311,16 +312,6 @@ async function resolveDurableModel(
 	);
 }
 
-async function readProjectInstructions(cwd: string): Promise<string | undefined> {
-	try {
-		const text = await readFile(join(cwd, "AGENTS.md"), "utf8");
-		const trimmed = text.trim();
-		return trimmed === "" ? undefined : trimmed;
-	} catch {
-		return undefined;
-	}
-}
-
 async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
 	await mkdir(dirname(start.sessionFile), { recursive: true });
 	const runId = basename(start.sessionFile).replace(/\.jsonl$/i, "");
@@ -514,7 +505,10 @@ export default defineFacet((host) => {
 		const ensureSession = async (active: DurableRuntime): Promise<DurableSession> => {
 			if (active.session !== undefined) return Promise.resolve(active.session);
 			if (active.creatingSession !== undefined) return active.creatingSession;
-			const instructions = await readProjectInstructions(active.start.cwd);
+			const instructions = await buildDurableInstructions({
+				cwd: active.start.cwd,
+				...(active.start.agentDir === undefined ? {} : { agentDir: active.start.agentDir }),
+			});
 			const pending = openDurableSession({
 				storage: active.storage,
 				runId: active.runId,
