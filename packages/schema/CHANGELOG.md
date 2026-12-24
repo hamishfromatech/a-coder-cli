@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Initial vendored `@earendil-works/pi-schema` package (upstream v1.11.0): TypeBox-compatible schema builders, validation, coercions and static types used for tool argument validation.
+
 ## [1.11.0] - 2026-12-21
 
 ## [1.10.0] - 2026-12-11

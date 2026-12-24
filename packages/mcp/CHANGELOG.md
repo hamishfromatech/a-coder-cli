@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Initial vendored `@earendil-works/pi-mcp` package (upstream v1.11.0): MCP client, transports, OAuth provider and config schema used by the coding agent's MCP runtime.
+
 ## [1.11.0] - 2026-12-21
 
 ### Added
