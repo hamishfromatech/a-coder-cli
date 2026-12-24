@@ -1,7 +1,7 @@
-// The things plugin's server facet: workspaces, things, roles, ticks, marks and the activity log. Rows live in the
-// server's Chord store (five tables); access is computed from role rows by walking workspace parents, with the session
-// agent as Editor of its own session and capped at Participant above it. HTTP routes under /api/things expose the same
-// object; records are append-only lines saying who did what, when.
+// The things plugin's server facet: workspaces, things, roles, ticks, marks, the kind deny-policy and the activity
+// log. Rows live in the server's Chord store (six tables); access is computed from role rows by walking workspace
+// parents, with the session agent as Editor of its own session and capped at Participant above it. HTTP routes under
+// /api/things expose the same object; records are append-only lines saying who did what, when.
 
 import { randomUUID } from "node:crypto";
 import {
@@ -14,6 +14,7 @@ import {
 	evolveTable,
 	int,
 	isAdminCaller,
+	kindDenied,
 	markedAt,
 	partyOf,
 	query,
@@ -22,6 +23,7 @@ import {
 	ticksAt,
 	ticksForKind,
 	type Ctx,
+	type KindPolicyRow,
 	type MarkRow,
 	type RecordRow,
 	type RequestStatus,
@@ -90,6 +92,16 @@ const RecordRows = defineTable("acoder.things.records", {
 	key: ["id"],
 });
 
+/**
+ * The admin-managed kind deny-policy: one row per kind, `denied` true while new workspaces and things of it are
+ * refused (an un-deny upserts the row back to false). A kind with no row is allowed.
+ */
+const KindPolicies = defineTable("acoder.things.kind-policy", {
+	version: 1,
+	columns: { kind: str(), denied: bool() },
+	key: ["kind"],
+});
+
 function denied(): never {
 	throw new Error("denied");
 }
@@ -150,7 +162,9 @@ function route(
 			return await handler(request, ctx);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
-			const status = message === "denied" ? 403 : message === "not found" ? 404 : 400;
+			// A deny-policy refusal is a denial too, not a bad request.
+			const status =
+				message === "denied" || message.startsWith("kind denied:") ? 403 : message === "not found" ? 404 : 400;
 			return { kind: "error", status, message };
 		}
 	};
@@ -163,6 +177,7 @@ export default defineFacet((host, self) => {
 		const roles = self.table(RoleRows);
 		const marks = self.table(Marks);
 		const recordRows = self.table(RecordRows);
+		const kindPolicies = self.table(KindPolicies);
 
 		const loadAccess = async (ctx: Ctx) => {
 			const workspaceRows: WorkspaceRow[] = [];
@@ -195,6 +210,18 @@ export default defineFacet((host, self) => {
 			const rows: RecordRow[] = [];
 			for await (const row of recordRows.rows(query(RecordRows), ctx)) rows.push(row as RecordRow);
 			return rows;
+		};
+
+		/** Every deny-policy row (the table holds every kind's, so a listing sorts them). */
+		const loadKindPolicy = async (ctx: Ctx): Promise<KindPolicyRow[]> => {
+			const rows: KindPolicyRow[] = [];
+			for await (const row of kindPolicies.rows(query(KindPolicies), ctx)) rows.push(row as KindPolicyRow);
+			return rows;
+		};
+
+		/** Refuses a kind the admin deny-policy denies: no new workspace or thing of it, whatever the caller's ticks. */
+		const requireKindAllowed = async (ctx: Ctx, kind: string): Promise<void> => {
+			if (kindDenied(await loadKindPolicy(ctx), kind)) throw new Error(`kind denied: ${kind}`);
 		};
 
 		/** The party marks belong to: the caller's, and never another's. */
@@ -233,6 +260,7 @@ export default defineFacet((host, self) => {
 				const caller = callerOf(ctx);
 				const definition = THING_KINDS[kind];
 				if (definition === undefined || !definition.workspace) throw new Error(`unknown workspace kind: ${kind}`);
+				await requireKindAllowed(ctx, kind);
 				const trimmed = name.trim();
 				if (trimmed === "") throw new Error("name must not be empty");
 				const parentId = parent ?? "";
@@ -267,6 +295,7 @@ export default defineFacet((host, self) => {
 				const caller = callerOf(ctx);
 				const definition = THING_KINDS[kind];
 				if (definition === undefined || definition.workspace) throw new Error(`unknown thing kind: ${kind}`);
+				await requireKindAllowed(ctx, kind);
 				const trimmed = name.trim();
 				if (trimmed === "") throw new Error("name must not be empty");
 				await requireTicks(ctx, workspaceId, "create");
@@ -559,6 +588,19 @@ export default defineFacet((host, self) => {
 				const data = await loadAccess(ctx).then((access) => access.data);
 				return ticksAt(caller, at, data).includes(tick);
 			},
+
+			/** Admin-only: denies a kind (or allows it again) by upserting its row; a non-admin is denied. */
+			setKindPolicy: async ({ kind, denied: isDenied }, ctx) => {
+				if (!isAdminCaller(callerOf(ctx))) return denied();
+				const name = kind.trim();
+				if (name === "") throw new Error("kind must not be empty");
+				await self.tx(async (tx) => tx.put(kindPolicies, { kind: name, denied: isDenied }), ctx);
+				return true;
+			},
+
+			/** Every deny-policy row, sorted by kind; anyone may read the policy, admin or not. */
+			kindPolicy: async (ctx) =>
+				(await loadKindPolicy(ctx)).sort((a, b) => a.kind.localeCompare(b.kind)).map((row) => ({ ...row })),
 		};
 	});
 
@@ -574,6 +616,19 @@ export default defineFacet((host, self) => {
 					agent: kind.agent === true,
 					ticks: kind.ticks.map((tick) => ({ ...tick })),
 				})),
+			}),
+			"POST /api/things/kinds/policy": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const kind = bodyString(body, "kind");
+				if (typeof body.denied !== "boolean") throw new Error("denied must be a boolean");
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.setKindPolicy({ kind, denied: body.denied }, ctx);
+				return { kind: "json", value: { kind, denied: body.denied } };
+			}),
+			"GET /api/things/kinds/policy": route(async (_request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				const rows = await thingsObject.kindPolicy(ctx);
+				return { kind: "json", value: rows.map((row) => ({ ...row })) };
 			}),
 			"GET /api/things/workspaces": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});

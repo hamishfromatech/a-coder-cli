@@ -2,7 +2,8 @@
 // A kind declares its ticks (verbs) and the lowest rung that gives each; a grant is a role row at a workspace or
 // thing for a party (`person:<id>`, `agent:<session>`). A session's agent is an Editor of its own session and is
 // capped at Participant above it. The owner and the server have every tick. Lookups deny missing and hidden
-// targets alike (no existence oracle). Workspaces and things also carry an append-only activity log of records.
+// targets alike (no existence oracle). Workspaces and things also carry an append-only activity log of records, and
+// an admin-managed kind deny-policy can lock a kind against new workspaces and things of it.
 
 import {
 	arr,
@@ -305,6 +306,18 @@ export type RecordRow = {
 	createdAt: number;
 };
 
+/**
+ * One row of the admin-managed kind deny-policy: `kind` is denied (no new workspaces or things of it) or, after an
+ * un-deny, explicitly allowed again. A kind with no row is allowed.
+ */
+export const KindPolicyRow = obj({ kind: str(), denied: bool() });
+export type KindPolicyRow = { kind: string; denied: boolean };
+
+/** Whether the deny-policy rows deny `kind`: a row with `denied` true does, and a missing row allows it. */
+export function kindDenied(rows: readonly KindPolicyRow[], kind: string): boolean {
+	return rows.some((row) => row.kind === kind && row.denied);
+}
+
 /** The ids `party` marked, most recently marked first; the marks table keeps every party's rows in one place. */
 export function markedAt(rows: readonly MarkRow[], party: string): string[] {
 	return rows
@@ -457,7 +470,7 @@ export function ticksAt(caller: ThingsCaller | undefined, at: string, data: Acce
 }
 
 export const Things = local("acoder.things", {
-	version: 8,
+	version: 9,
 	params: {},
 	members: {
 		createWorkspace: method(
@@ -496,5 +509,9 @@ export const Things = local("acoder.things", {
 		roles: method(str(), arr(RoleRow)),
 		ticks: method(str(), arr(str())),
 		can: method(obj({ at: str(), tick: str() }), bool()),
+		/** Admin-only: denies (or, after an un-deny, allows) new workspaces and things of `kind`. */
+		setKindPolicy: method(obj({ kind: str(), denied: bool() }), bool()),
+		/** Every deny-policy row, sorted by kind; a kind with no row is allowed. */
+		kindPolicy: method(undefined, arr(KindPolicyRow)),
 	},
 });

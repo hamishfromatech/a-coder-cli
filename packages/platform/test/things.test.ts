@@ -4,6 +4,8 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	type AccessData,
+	isAdminCaller,
+	kindDenied,
 	type MarkRow,
 	markedAt,
 	partyOf,
@@ -735,6 +737,122 @@ describe("things plugin HTTP API", () => {
 		const bob: ThingsCaller = { kind: "user", id: "bob" };
 		expect(ticksForKind("acoder.coding.review-comment", roleAt(bob, "c1", data), bob)).toEqual(["read"]);
 		expect(ticksForKind("acoder.coding.review-comment", "editor", bob)).toContain("edit");
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
+
+	it("denies new workspaces and things of a kind an admin locks, until it is unlocked again", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-policy-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		let platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+
+		const json = async (path: string, body: unknown): Promise<Response> =>
+			platformFetch(platform, path, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(body),
+			});
+		const policy = async (): Promise<{ readonly kind: string; readonly denied: boolean }[]> => {
+			const response = await platformFetch(platform, "/api/things/kinds/policy");
+			expect(response.status).toBe(200);
+			return (await response.json()) as { readonly kind: string; readonly denied: boolean }[];
+		};
+		const createThing = (workspace: string, kind: string, name: string) =>
+			json(`/api/things/workspaces/${workspace}/things`, { kind, name, data: "{}" });
+		const thingNames = async (workspace: string): Promise<string[]> => {
+			const response = await platformFetch(platform, `/api/things/workspaces/${workspace}/things`);
+			expect(response.status).toBe(200);
+			return ((await response.json()) as { readonly name: string }[]).map((row) => row.name);
+		};
+
+		const createdProject = await json("/api/things/workspaces", { kind: "acoder.coding.project", name: "Policy" });
+		expect(createdProject.status).toBe(200);
+		const project = (await createdProject.json()) as { readonly id: string };
+
+		// Nothing is denied out of the box, and a kind the policy has no row for is allowed.
+		expect(await policy()).toEqual([]);
+		const before = await createThing(project.id, "acoder.coding.review-comment", "Before the lock");
+		expect(before.status).toBe(200);
+
+		// Setting the policy is the admin's (owner/server) to do; a person or an agent is not an admin.
+		expect(isAdminCaller({ kind: "owner" })).toBe(true);
+		expect(isAdminCaller({ kind: "server" })).toBe(true);
+		expect(isAdminCaller({ kind: "user", id: "alice" })).toBe(false);
+		expect(isAdminCaller({ kind: "worker", session: "s1" })).toBe(false);
+
+		// The owner denies the review-comment kind: the row is listed and new things of that kind are refused.
+		const deniedComment = await json("/api/things/kinds/policy", {
+			kind: "acoder.coding.review-comment",
+			denied: true,
+		});
+		expect(deniedComment.status).toBe(200);
+		expect(await policy()).toEqual([{ kind: "acoder.coding.review-comment", denied: true }]);
+		const blocked = await createThing(project.id, "acoder.coding.review-comment", "After the lock");
+		expect(blocked.ok).toBe(false);
+		expect(blocked.status).toBe(403);
+		expect(await blocked.text()).toBe("kind denied: acoder.coding.review-comment");
+		// ...and nothing was written: only the thing made before the lock is there.
+		expect(await thingNames(project.id)).toEqual(["Before the lock"]);
+
+		// Other kinds are untouched, and the lock covers workspace kinds too.
+		expect((await createThing(project.id, "acoder.content.markdown", "Notes")).status).toBe(200);
+		expect(
+			(
+				await json("/api/things/kinds/policy", {
+					kind: "acoder.sessions.session",
+					denied: true,
+				})
+			).status,
+		).toBe(200);
+		const blockedSession = await json("/api/things/workspaces", {
+			kind: "acoder.sessions.session",
+			name: "Locked session",
+			parent: project.id,
+		});
+		expect(blockedSession.status).toBe(403);
+		expect(await blockedSession.text()).toBe("kind denied: acoder.sessions.session");
+		const visibleWorkspaces = await platformFetch(platform, "/api/things/workspaces");
+		const workspaceNames = ((await visibleWorkspaces.json()) as { readonly name: string }[]).map((row) => row.name);
+		expect(workspaceNames).toEqual(["Policy"]);
+
+		// Un-denying upserts the same row (no second one) and lets creation through again.
+		const allowedAgain = await json("/api/things/kinds/policy", {
+			kind: "acoder.coding.review-comment",
+			denied: false,
+		});
+		expect(allowedAgain.status).toBe(200);
+		expect(await policy()).toEqual([
+			{ kind: "acoder.coding.review-comment", denied: false },
+			{ kind: "acoder.sessions.session", denied: true },
+		]);
+		const after = await createThing(project.id, "acoder.coding.review-comment", "After the unlock");
+		expect(after.status).toBe(200);
+		expect((await thingNames(project.id)).sort()).toEqual(["After the unlock", "Before the lock", "Notes"].sort());
+
+		// A bad body is a 400: the kind must be a string and `denied` a boolean.
+		expect((await json("/api/things/kinds/policy", { kind: 3, denied: true })).status).toBe(400);
+		expect((await json("/api/things/kinds/policy", { kind: "acoder.cron.job" })).status).toBe(400);
+		expect((await json("/api/things/kinds/policy", { kind: "acoder.cron.job", denied: "yes" })).status).toBe(400);
+		expect(await policy()).toHaveLength(2);
+
+		// The policy lives in the server's Chord store: a restart sees the same rows.
+		await platform.close();
+		platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+		expect(await policy()).toEqual([
+			{ kind: "acoder.coding.review-comment", denied: false },
+			{ kind: "acoder.sessions.session", denied: true },
+		]);
+		expect((await createThing(project.id, "acoder.coding.review-comment", "After the restart")).status).toBe(200);
+
+		// The pure side of the policy: a row denies its kind, a missing row or a false one allows it.
+		expect(kindDenied([{ kind: "k", denied: true }], "k")).toBe(true);
+		expect(kindDenied([{ kind: "k", denied: false }], "k")).toBe(false);
+		expect(kindDenied([{ kind: "other", denied: true }], "k")).toBe(false);
+		expect(kindDenied([], "k")).toBe(false);
 
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
