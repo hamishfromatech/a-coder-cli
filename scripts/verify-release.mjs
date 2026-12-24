@@ -400,13 +400,26 @@ function readWorkspaceVersions(root) {
 }
 
 function changelogPaths(root) {
-	return [
+	const paths = new Set([
 		...PUBLISH_PACKAGES.map((directory) => `${directory}/CHANGELOG.md`),
 		"packages/durable/CHANGELOG.md",
 		"packages/cloud/CHANGELOG.md",
 		"packages/orchestrator/CHANGELOG.md",
 		"desktop-app/src/CHANGELOG.md",
-	].filter((file) => existsSync(path.join(root, file)));
+	]);
+	// Every workspace package with a changelog is checked, including new
+	// packages added after PUBLISH_PACKAGES was written (chord, env, codemode,
+	// mcp, schema, ...); otherwise a changed package is reported as missing
+	// even when its [Unreleased] section has entries.
+	const packagesDir = path.join(root, "packages");
+	if (existsSync(packagesDir)) {
+		for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
+			if (!entry.isDirectory()) continue;
+			const file = `packages/${entry.name}/CHANGELOG.md`;
+			if (existsSync(path.join(root, file))) paths.add(file);
+		}
+	}
+	return [...paths].filter((file) => existsSync(path.join(root, file)));
 }
 
 function latestTag(root) {
