@@ -1,8 +1,8 @@
 // The session plugin's server facet: owner-authenticated routes that reach a session worker's AgentSession.
 
-import { randomUUID } from "node:crypto";
-import { appendFile, copyFile, mkdir, readdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
-import { basename, join, resolve } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { appendFile, chmod, copyFile, mkdir, readdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { basename, dirname, join, resolve } from "node:path";
 import {
 	AppInfo,
 	defineFacet,
@@ -55,6 +55,8 @@ type SessionMeta = {
 	readonly workspaceId?: string;
 	readonly workspaceName?: string;
 	readonly cwd?: string;
+	/** Legacy source file this session was imported from; platform writes mirror into it during migration. */
+	readonly legacyFile?: string;
 };
 
 function sessionMetaPath(dataDir: string, id: string): string {
@@ -72,6 +74,7 @@ async function readSessionMeta(dataDir: string, id: string): Promise<SessionMeta
 			...(typeof record.workspaceId === "string" ? { workspaceId: record.workspaceId } : {}),
 			...(typeof record.workspaceName === "string" ? { workspaceName: record.workspaceName } : {}),
 			...(typeof record.cwd === "string" ? { cwd: record.cwd } : {}),
+			...(typeof record.legacyFile === "string" ? { legacyFile: record.legacyFile } : {}),
 		};
 	} catch {
 		return {};
@@ -259,7 +262,11 @@ async function importSessionsTree(
 						workspaceId,
 						workspaceName: byCwd.get(cwd)?.name,
 						cwd,
+						legacyFile: path,
 					});
+				} else {
+					// Record the legacy source even without a cwd so dual-write mirroring still works.
+					await writeSessionMeta(dataDir, id, { legacyFile: path });
 				}
 				imported.push({ id, cwd, ...(workspaceId === undefined ? {} : { workspaceId }) });
 			} catch (error) {
@@ -269,6 +276,79 @@ async function importSessionsTree(
 	};
 	await walk(root);
 	return { imported, skipped, errors };
+}
+
+/** Count the regular files under a directory (used to report backup size on repeat imports). */
+async function countBackupFiles(root: string): Promise<number> {
+	let count = 0;
+	const walk = async (dir: string): Promise<void> => {
+		let entries: { readonly name: string; readonly isDirectory: () => boolean; readonly isFile: () => boolean }[];
+		try {
+			entries = await readdir(dir, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const entry of entries) {
+			if (entry.isDirectory()) await walk(join(dir, entry.name));
+			else if (entry.isFile()) count += 1;
+		}
+	};
+	await walk(root);
+	return count;
+}
+
+/**
+ * Copy the legacy sources `/api/import/legacy` reads into `<dataDir>/backups/legacy/<key>/` before the import
+ * runs, so the cutover always has a read-only restore point. The snapshot is taken once per (agentDir,
+ * officeDir) pair: later imports reuse the existing copy instead of overwriting it, keeping the pre-cutover
+ * state intact even if the legacy folders keep changing.
+ */
+async function backupLegacySources(
+	agentDir: string,
+	officeDir: string,
+	dataDir: string,
+): Promise<{ readonly path: string; readonly created: boolean; readonly files: number }> {
+	const key = createHash("sha256").update(`${agentDir}\n${officeDir}`).digest("hex").slice(0, 16);
+	const root = join(dataDir, "backups", "legacy", key);
+	const marker = join(root, "source.json");
+	if ((await stat(marker).catch(() => undefined)) !== undefined) {
+		return { path: root, created: false, files: await countBackupFiles(root) };
+	}
+	await mkdir(root, { recursive: true });
+	let files = 0;
+	const copyFileReadOnly = async (source: string, target: string): Promise<void> => {
+		const info = await stat(source).catch(() => undefined);
+		if (info?.isDirectory() === true) {
+			for (const entry of await readdir(source, { withFileTypes: true })) {
+				await copyFileReadOnly(join(source, entry.name), join(target, entry.name));
+			}
+			return;
+		}
+		if (info?.isFile() !== true) return;
+		await mkdir(dirname(target), { recursive: true });
+		await copyFile(source, target);
+		await chmod(target, 0o444);
+		files += 1;
+	};
+	for (const dir of ["sessions", "cron", "skills", "prompts"]) {
+		await copyFileReadOnly(join(agentDir, dir), join(root, "agent", dir));
+	}
+	await copyFileReadOnly(join(agentDir, "settings.json"), join(root, "agent", "settings.json"));
+	const officeInfo = await stat(officeDir).catch(() => undefined);
+	if (officeInfo?.isDirectory() === true) {
+		for (const entry of await readdir(officeDir, { withFileTypes: true })) {
+			if (entry.isFile() && entry.name.endsWith(".json")) {
+				await copyFileReadOnly(join(officeDir, entry.name), join(root, "office", entry.name));
+			}
+		}
+	}
+	await writeFile(
+		marker,
+		`${JSON.stringify({ agentDir, officeDir, backedUpAt: new Date().toISOString() }, null, 2)}\n`,
+		"utf8",
+	);
+	await chmod(marker, 0o444);
+	return { path: root, created: true, files: files + 1 };
 }
 
 /** Normalize a settings `mcpServers` value (CLI array or IDE named map) into a list of server records. */
@@ -532,6 +612,9 @@ export default defineFacet((_host, self) => {
 					return officeWorkspace;
 				};
 
+				// Backup before cutover: a read-only snapshot of every legacy source the import reads.
+				const backup = await backupLegacySources(agentDir, officeDir, dataDir);
+
 				// 1. Sessions (legacy engine sessions tree).
 				let sessionsReport: Awaited<ReturnType<typeof importSessionsTree>> = { imported: [], skipped: [], errors: [] };
 				const sessionsRoot = join(agentDir, "sessions");
@@ -688,6 +771,7 @@ export default defineFacet((_host, self) => {
 				return {
 					kind: "json",
 					value: {
+						backup,
 						sessions: sessionsReport,
 						cron: { imported: cronImported, skipped: cronSkipped },
 						office: officeImported,
@@ -741,6 +825,12 @@ export default defineFacet((_host, self) => {
 					name,
 				};
 				await appendFile(file, `${text.endsWith("\n") || text === "" ? "" : "\n"}${JSON.stringify(entry)}\n`, "utf8");
+				const meta = await readSessionMeta(info.dataDir.value, request.params.id ?? "");
+				if (meta.legacyFile !== undefined) {
+					// Migration dual-write: keep the legacy transcript in sync. Best-effort only — a missing
+					// or unwritable legacy file must never fail the rename.
+					await appendFile(meta.legacyFile, `${JSON.stringify(entry)}\n`, "utf8").catch(() => undefined);
+				}
 				return { kind: "json", value: { renamed: true, id: request.params.id ?? "", name } };
 			}),
 			"DELETE /api/sessions/:id": route(async (request, ctx) => {

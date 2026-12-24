@@ -116,6 +116,8 @@ type DurableRuntime = {
 	readonly storage: StoreStorage;
 	readonly runId: string;
 	lastEntryId: string | null;
+	/** Legacy source file this session was imported from (session meta sidecar); JSONL writes mirror into it. */
+	legacyFile: string | undefined;
 	session: DurableSession | undefined;
 	creatingSession: Promise<DurableSession> | undefined;
 	currentSubmission: DurableSubmission | undefined;
@@ -292,6 +294,28 @@ async function readLegacyTranscript(file: string): Promise<{ rows: TranscriptMes
 	return { rows, lastEntryId };
 }
 
+/**
+ * Read the session meta sidecar (`<sessionFile>.json`) written by the importer. When the session was copied
+ * from a legacy engine transcript, the sidecar records the source path so platform writes can dual-write
+ * into it during migration.
+ */
+async function readLegacyFileFromSidecar(sessionFile: string): Promise<string | undefined> {
+	const sidecar = sessionFile.replace(/\.jsonl$/i, ".json");
+	try {
+		const parsed: unknown = JSON.parse(await readFile(sidecar, "utf8"));
+		if (
+			parsed !== null &&
+			typeof parsed === "object" &&
+			typeof (parsed as { readonly legacyFile?: unknown }).legacyFile === "string"
+		) {
+			return (parsed as { readonly legacyFile: string }).legacyFile;
+		}
+	} catch {
+		// No sidecar: the session was not imported from a legacy file.
+	}
+	return undefined;
+}
+
 async function appendLegacyMessage(
 	runtime: DurableRuntime,
 	role: "user" | "assistant",
@@ -325,6 +349,11 @@ async function appendLegacyMessage(
 		await writeFile(runtime.start.sessionFile, `${JSON.stringify(header)}\n`, "utf8");
 	}
 	await appendFile(runtime.start.sessionFile, `${JSON.stringify(entry)}\n`, "utf8");
+	if (runtime.legacyFile !== undefined) {
+		// Migration dual-write: keep the legacy transcript in sync with the platform file. Best-effort
+		// only — a missing or unwritable legacy file must never fail a platform turn.
+		await appendFile(runtime.legacyFile, `${JSON.stringify(entry)}\n`, "utf8").catch(() => undefined);
+	}
 	runtime.lastEntryId = entry.id;
 }
 
@@ -446,6 +475,7 @@ async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
 		models = createRegistryModels(services.modelRegistry);
 	}
 	const { rows, lastEntryId } = await readLegacyTranscript(start.sessionFile);
+	const legacyFile = await readLegacyFileFromSidecar(start.sessionFile);
 	return {
 		kind: "durable",
 		start,
@@ -461,6 +491,7 @@ async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
 		storage,
 		runId,
 		lastEntryId,
+		legacyFile,
 		session: undefined,
 		creatingSession: undefined,
 		currentSubmission: undefined,

@@ -827,6 +827,7 @@ async function importCommand(parsed: Parsed): Promise<void> {
 			return;
 		}
 		const value = report as {
+			readonly backup?: { readonly path?: string; readonly created?: boolean };
 			readonly sessions?: { readonly imported?: readonly unknown[]; readonly skipped?: readonly unknown[] };
 			readonly cron?: { readonly imported?: number; readonly skipped?: number };
 			readonly office?: {
@@ -837,6 +838,9 @@ async function importCommand(parsed: Parsed): Promise<void> {
 			};
 			readonly settings?: { readonly imported?: boolean };
 		};
+		console.log(
+			`backup: ${value.backup?.created === true ? "created" : "already present"} at ${value.backup?.path ?? "unknown"}`,
+		);
 		console.log(
 			`sessions: ${value.sessions?.imported?.length ?? 0} imported, ${value.sessions?.skipped?.length ?? 0} skipped`,
 		);
