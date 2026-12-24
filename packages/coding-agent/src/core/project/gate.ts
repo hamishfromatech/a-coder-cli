@@ -97,8 +97,10 @@ export function createProjectPermissionGate(options: ProjectGateOptions): Extens
 				beforeTool: async (call, api, context) => {
 					const toolName = call.name;
 					const args = (call.arguments ?? {}) as Record<string, unknown>;
-					// The project control tools must always work.
-					if (toolName === "ask_user" || toolName === "project_finish") return undefined;
+					// The project control tools must always work (they only update project state, not the workspace).
+					if (toolName === "ask_user" || toolName === "project_update_plan" || toolName === "project_finish") {
+						return undefined;
+					}
 					// Explicit session grants (plan allowedPrompts, earlier allow_session) win.
 					if (sessionRules.length > 0 && rulesMatch(sessionRules, toolName, args)) return undefined;
 

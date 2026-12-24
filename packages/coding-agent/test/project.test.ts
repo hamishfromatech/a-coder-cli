@@ -918,6 +918,30 @@ describe("project summaries, transcript, and change events", () => {
 		expect(service.summaries().some((p) => p.id === record.id)).toBe(false);
 	});
 
+	it("always allows the project_update_plan control tool through the permission gate", async () => {
+		const projectsDir = tempDir("project-control-gate-projects-");
+		const cwd = tempDir("project-control-gate-cwd-");
+		const { faux, models } = fauxModels();
+		// Default policies (soft-deny mutating tools): a plan update must not park for approval.
+		const service = new ProjectService({ projectsDir, models });
+		const record = await service.create({
+			goal: "check off a plan item",
+			plan: "# Plan\n- [ ] first step\n- [ ] second step",
+			cwd,
+			provider: "faux",
+			modelId: "faux-1",
+			fit: { ...QUICK_FIT, recommendation: "long_running_project" },
+		});
+		faux.setResponses([
+			fauxAssistantMessage([fauxToolCall("project_update_plan", { item: "0" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("Marked step 1 done."),
+		]);
+		const result = await service.run(record.id, { maxRounds: 1 });
+		expect(result.status).toBe("done");
+		expect(result.pending).toEqual([]);
+		expect(service.get(record.id)?.plan).toContain("- [x] first step");
+	});
+
 	it("emits pending and resolved events around a parked approval", async () => {
 		const projectsDir = tempDir("project-event-projects-");
 		const cwd = tempDir("project-event-cwd-");
