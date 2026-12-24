@@ -334,4 +334,50 @@ describe("things plugin HTTP API", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 120_000);
+
+	it("deletes a workspace and cascades to descendants, things and roles", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-delete-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+
+		const create = async (kind: string, name: string, parent?: string) => {
+			const response = await platformFetch(platform, "/api/things/workspaces", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ kind, name, ...(parent === undefined ? {} : { parent }) }),
+			});
+			expect(response.status).toBe(200);
+			return ((await response.json()) as { readonly id: string }).id;
+		};
+
+		const root = await create("acoder.coding.project", "Root");
+		const child = await create("acoder.coding.project", "Child", root);
+		const session = await create("acoder.sessions.session", "Session", child);
+		const thing = await platformFetch(platform, `/api/things/workspaces/${session}/things`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ kind: "acoder.coding.review-comment", name: "Note", data: "{}" }),
+		});
+		const thingId = ((await thing.json()) as { readonly id: string }).id;
+		await platformFetch(platform, `/api/things/workspaces/${root}/roles`, {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ party: "person:alice", role: "viewer" }),
+		});
+
+		const deleted = await platformFetch(platform, `/api/things/workspaces/${root}`, { method: "DELETE" });
+		expect(deleted.status).toBe(200);
+
+		for (const id of [root, child, session]) {
+			const response = await platformFetch(platform, `/api/things/workspaces/${id}`);
+			expect(response.status).toBe(404);
+		}
+		const thingResponse = await platformFetch(platform, `/api/things/things/${thingId}`);
+		expect(thingResponse.status).toBe(404);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
 });

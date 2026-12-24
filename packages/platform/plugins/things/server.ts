@@ -225,6 +225,27 @@ export default defineFacet((host, self) => {
 				return rows.sort((a, b) => b.createdAt - a.createdAt);
 			},
 
+			deleteWorkspace: async ({ id }, ctx) => {
+				const { workspace } = await requireTicks(ctx, id, "archive");
+				if (workspace === undefined) throw new Error("not found");
+				const access = await loadAccess(ctx);
+				const prefix = `${workspace.path}/`;
+				const doomed = access.workspaceRows.filter((row) => row.id === id || row.path.startsWith(prefix));
+				const doomedWorkspaceIds = new Set(doomed.map((row) => row.id));
+				const doomedThings = access.thingRows.filter((row) => doomedWorkspaceIds.has(row.workspace));
+				const doomedThingIds = new Set(doomedThings.map((row) => row.id));
+				await self.tx(async (tx) => {
+					for (const role of access.roleRows) {
+						if (doomedWorkspaceIds.has(role.at) || doomedThingIds.has(role.at)) {
+							await tx.delete(roles, { at: role.at, party: role.party });
+						}
+					}
+					for (const thing of doomedThings) await tx.delete(things, { id: thing.id });
+					for (const row of doomed) await tx.delete(workspaces, { id: row.id });
+				}, ctx);
+				return true;
+			},
+
 			moveWorkspace: async ({ id, parent }, ctx) => {
 				const caller = callerOf(ctx);
 				const { workspace } = await requireTicks(ctx, id, "configure");
@@ -423,6 +444,11 @@ export default defineFacet((host, self) => {
 				const thingsObject = await ctx.get(Things, {});
 				await thingsObject.moveWorkspace({ id: request.params.id ?? "", ...(parent === undefined ? {} : { parent }) }, ctx);
 				return { kind: "json", value: { moved: true } };
+			}),
+			"DELETE /api/things/workspaces/:id": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.deleteWorkspace({ id: request.params.id ?? "" }, ctx);
+				return { kind: "json", value: { deleted: true } };
 			}),
 			"GET /api/things/workspaces/:id": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});
