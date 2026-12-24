@@ -42,6 +42,7 @@ import { createDurableExecutionEnv, type DurableEnvSpec } from "./env.ts";
 import { type DurableMcpToolSourceFactory, installDurableMcpTools } from "./mcp-tools.ts";
 import { createRegistryModels } from "./models.ts";
 import { installDurableSubagent } from "./subagent.ts";
+import { type DurableWorkflowOptions, installDurableWorkflow } from "./workflow.ts";
 
 export { createDurableApprovalGate, DurableApprovalSignal };
 export { StoreStorage } from "@earendil-works/pi-durable/storage/store";
@@ -76,6 +77,13 @@ export {
 	type DurableSubagentInstallation,
 	installDurableSubagent,
 } from "./subagent.ts";
+export {
+	DURABLE_WORKFLOW_EXTENSION,
+	DURABLE_WORKFLOW_TOOL,
+	type DurableWorkflowInstallation,
+	type DurableWorkflowOptions,
+	installDurableWorkflow,
+} from "./workflow.ts";
 
 /** The harness context every call takes; background work is not bound to a UI request. */
 const context: Context = BACKGROUND_CONTEXT;
@@ -122,6 +130,11 @@ export interface DurableRunOptions {
 	 * conversation and get its answer back. Defaults to on; `false` leaves the tool out.
 	 */
 	subagent?: boolean;
+	/**
+	 * Install the durable `workflow` tool beside the coding tools, so the model can run a workflow script whose
+	 * `agent()` invocations each run on their own child conversation. Defaults to on; `false` leaves the tool out.
+	 */
+	workflows?: boolean | DurableWorkflowOptions;
 }
 
 export type DurableRunStatus = "done" | "unanswered";
@@ -170,6 +183,7 @@ async function openHarness(
 	if (options.storageDir !== undefined) await mkdir(options.storageDir, { recursive: true });
 	const registry = createDurableRegistry(gate);
 	installDurableSubagent(registry, options.subagent !== false);
+	installDurableWorkflow(registry, options.workflows ?? true);
 	// Code mode and MCP tools go in beside the coding tools, before the harness opens: code mode lists the callable
 	// tools in its prompt section, and an interrupted MCP call is reported rather than replayed on recovery.
 	const codemode = installDurableCodemode(registry, options.codemode);

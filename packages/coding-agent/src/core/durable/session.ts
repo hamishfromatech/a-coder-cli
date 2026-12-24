@@ -27,6 +27,7 @@ import { createDurableExecutionEnv, type DurableEnvSpec } from "./env.ts";
 import { type DurableMcpReport, type DurableMcpToolSourceFactory, installDurableMcpTools } from "./mcp-tools.ts";
 import { createRegistryModels } from "./models.ts";
 import { installDurableSubagent } from "./subagent.ts";
+import { type DurableWorkflowOptions, installDurableWorkflow } from "./workflow.ts";
 
 const context: Context = BACKGROUND_CONTEXT;
 
@@ -70,6 +71,11 @@ export interface DurableSessionOptions {
 	 * conversation and get its answer back. Defaults to on; `false` leaves the tool out.
 	 */
 	readonly subagent?: boolean;
+	/**
+	 * Install the durable `workflow` tool beside the coding tools, so the model can run a workflow script whose
+	 * `agent()` invocations each run on their own child conversation. Defaults to on; `false` leaves the tool out.
+	 */
+	readonly workflows?: boolean | DurableWorkflowOptions;
 	/** Harness-wide run policy (compaction, steering/follow-up modes, retry, etc.). */
 	readonly settings?: HarnessSettings;
 }
@@ -163,6 +169,7 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 	});
 	if (gate !== undefined) registry.install(gate.extension);
 	installDurableSubagent(registry, options.subagent !== false);
+	installDurableWorkflow(registry, options.workflows ?? true);
 	// Code mode lists the conversation's callable tools, so it is installed beside them, before the harness opens.
 	const codemode = installDurableCodemode(registry, options.codemode);
 	const mcp = await installDurableMcpTools(registry, options.mcpServers ?? [], {
