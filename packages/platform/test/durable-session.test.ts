@@ -147,4 +147,65 @@ describe("durable session worker mode", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 180_000);
+
+	it("auto-resumes interrupted durable sessions on server start", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-durable-autoresume-test-"));
+		const cwd = join(base, "workspace");
+		const agentDir = join(base, "agent");
+		await mkdir(cwd, { recursive: true });
+		await mkdir(agentDir, { recursive: true });
+		const options = {
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false as const,
+			session: { cwd, agentDir, faux: true, durable: true, fauxHang: true },
+		};
+		let platform = await startPlatform(options);
+		platforms.push(platform);
+		const sessionFile = join(options.dataDir, "sessions", "a1.jsonl");
+
+		void platformFetch(platform, "/api/sessions/a1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "hang please" }),
+		}).catch(() => {});
+
+		await vi.waitFor(
+			async () => {
+				const text = await readFile(sessionFile, "utf8").catch(() => "");
+				expect(text).toContain("hang please");
+				await stat(join(options.dataDir, "sessions", "durable-stores", "a1.sqlite"));
+			},
+			{ timeout: 30_000 },
+		);
+		await new Promise((resolve) => setTimeout(resolve, 100));
+
+		const workers = platform.app.workers.get("session");
+		const state = workers?.state.value as unknown as
+			| Readonly<Record<string, { readonly status?: string; readonly pid?: number }>>
+			| undefined;
+		const pid = Object.values(state ?? {}).find((entry) => entry.status === "running")?.pid;
+		expect(pid).toBeTypeOf("number");
+		process.kill(pid!, "SIGKILL");
+
+		await platform.close();
+		platform = await startPlatform({ ...options, session: { ...options.session, autoResume: true } });
+		platforms.push(platform);
+
+		await vi.waitFor(
+			async () => {
+				const response = await platformFetch(platform, "/api/sessions/a1/transcript");
+				const rows = (await response.json()) as { readonly role: string; readonly text: string }[];
+				expect(rows).toEqual([
+					{ role: "user", text: "hang please" },
+					{ role: "assistant", text: "resumed after hang" },
+				]);
+			},
+			{ timeout: 60_000 },
+		);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 180_000);
 });

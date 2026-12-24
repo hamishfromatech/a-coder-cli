@@ -157,6 +157,7 @@ async function startCommand(parsed: Parsed): Promise<void> {
 		...(sessionAgentDir === undefined ? {} : { agentDir: resolve(sessionAgentDir) }),
 		...(parsed.flags.has("session-faux") ? { faux: true } : {}),
 		...(parsed.flags.has("session-durable") ? { durable: true } : {}),
+		...(parsed.flags.has("session-auto-resume") ? { autoResume: true } : {}),
 		...(sessionModelProvider === undefined || sessionModelId === undefined
 			? {}
 			: { model: { provider: sessionModelProvider, id: sessionModelId } }),
@@ -616,7 +617,7 @@ function printHelp(): void {
 
 Usage:
   a-coder-platform [start] [--data-dir <dir>] [--root <plugins-dir>] [--port <port>]
-                   [--session-cwd <dir>] [--session-agent-dir <dir>] [--session-faux] [--session-durable] [--session-model-provider <provider>] [--session-model-id <id>] [--json]
+                   [--session-cwd <dir>] [--session-agent-dir <dir>] [--session-faux] [--session-durable] [--session-auto-resume] [--session-model-provider <provider>] [--session-model-id <id>] [--json]
   a-coder-platform status [--data-dir <dir>] [--json]
   a-coder-platform stop [--data-dir <dir>]
   a-coder-platform apply [--data-dir <dir>] [--json]

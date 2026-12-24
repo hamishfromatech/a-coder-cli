@@ -2,14 +2,14 @@
 // built-in plugin root and session worker kind, plus a local control socket for the CLI (`status`, `apply`,
 // `stop`). The server binds loopback only; remote reach (Tailscale, Cloudflare Tunnel) is layered in front later.
 
-import { lstat, mkdir, readFile, realpath, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, realpath, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type App, type AppError, type AppliedChanges, startServer } from "@earendil-works/chord/app";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { PluginSource } from "@earendil-works/chord/plugins";
-import { ReachHost, Session, setSessionAdmin } from "./api/v1.ts";
+import { ReachHost, Session, SessionConversation, setSessionAdmin } from "./api/v1.ts";
 import { API, KINDS } from "./config.ts";
 import {
 	type ControlRequest,
@@ -94,6 +94,8 @@ export type SessionWorkerOptions = {
 	readonly durable?: boolean;
 	/** Test hook: the first durable faux turn whose prompt starts with "hang" never answers until aborted. */
 	readonly fauxHang?: boolean;
+	/** Resume durable sessions whose last legacy entry is a user message when the server starts. */
+	readonly autoResume?: boolean;
 	/** Model pin for durable sessions; defaults to the agent settings default or the only available model. */
 	readonly model?: { readonly provider: string; readonly id: string };
 };
@@ -237,6 +239,39 @@ async function writeApplyRecord(dataDir: string, record: ApplyRecord): Promise<v
 	await rename(temp, path);
 }
 
+/** Start-pass sweep: resume durable sessions whose legacy transcript ends with a user message (an interrupted turn). */
+async function resumeInterruptedDurableSessions(
+	app: App<PlatformPrincipal>,
+	sessionsDir: string,
+	context: Context,
+	log: (message: string) => void,
+): Promise<void> {
+	let files: string[];
+	try {
+		files = await readdir(sessionsDir);
+	} catch {
+		return;
+	}
+	for (const file of files) {
+		if (!file.endsWith(".jsonl")) continue;
+		const id = basename(file, ".jsonl");
+		try {
+			const text = await readFile(join(sessionsDir, file), "utf8");
+			const lines = text.split("\n").filter((line) => line.trim() !== "");
+			if (lines.length === 0) continue;
+			const last: unknown = JSON.parse(lines.at(-1)!);
+			if (last === null || typeof last !== "object" || Array.isArray(last)) continue;
+			const record = last as { readonly type?: unknown; readonly message?: { readonly role?: unknown } };
+			if (record.type !== "message" || record.message?.role !== "user") continue;
+			const conversation = await app.host.get(SessionConversation, { id }, context);
+			const result = await conversation.resume({}, context);
+			if (result.resumed) log(`resumed interrupted durable session ${id}`);
+		} catch (error) {
+			log(`durable session ${id} resume failed: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+}
+
 /** Starts the platform server on loopback, opens the control socket and writes `server.json`. */
 export async function startPlatform(
 	options: PlatformOptions = {},
@@ -318,6 +353,14 @@ export async function startPlatform(
 			await app.deleteData(address, ctx as Context);
 		},
 	});
+
+	if (sessionOptions.autoResume === true) {
+		void resumeInterruptedDurableSessions(app, sessionsDir, context, (message) => {
+			console.error(`a-coder platform: ${message}`);
+		}).catch((error) => {
+			console.error("a-coder platform: durable session sweep failed:", error);
+		});
+	}
 
 	const link = new URL(app.ownerLink());
 	const portNumber = Number(link.port);
