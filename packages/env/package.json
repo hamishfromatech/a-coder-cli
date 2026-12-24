@@ -1,6 +1,6 @@
 {
 	"name": "@earendil-works/pi-env",
-	"version": "0.80.236",
+	"version": "0.80.237",
 	"description": "Remote execution environments for Pi Durable: a small daemon deployed over SSH and its ExecutionEnv client",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -46,8 +46,8 @@
 		"node": ">=22.19.0"
 	},
 	"dependencies": {
-		"@earendil-works/chord": "0.80.236",
-		"@earendil-works/pi-durable": "0.80.236"
+		"@earendil-works/chord": "0.80.237",
+		"@earendil-works/pi-durable": "0.80.237"
 	},
 	"devDependencies": {
 		"vitest": "4.1.12"
