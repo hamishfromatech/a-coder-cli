@@ -2,17 +2,21 @@ import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, getCurrentTools } from "@earendil-works/pi-ai";
 import { localDaemon } from "@earendil-works/pi-env";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	continueDurableRun,
+	type DurableMcpToolSource,
 	type DurableRunResult,
 	durableStoragePath,
 	openDurableRun,
 	resumeDurableRun,
 	runDurablePrompt,
 } from "../../src/core/durable/runner.ts";
+import type { McpDiscoveredTool } from "../../src/core/mcp/client.ts";
+import type { McpServerConfig } from "../../src/core/mcp/types.ts";
 
 const directories = new Set<string>();
 
@@ -32,6 +36,44 @@ function setup() {
 	const models = createModels();
 	models.setProvider(faux.provider);
 	return { faux, models };
+}
+
+/** An MCP server configuration for the stubbed source below: no subprocess, no socket. */
+const echoServer: McpServerConfig = { name: "fake", transport: "stdio", commandOrUrl: "fake-mcp-server" };
+
+const echoTool: McpDiscoveredTool = {
+	serverName: "fake",
+	name: "echo",
+	description: "Echo the text back",
+	inputSchema: {
+		type: "object",
+		properties: { text: { type: "string", description: "Text to echo" } },
+		required: ["text"],
+	},
+};
+
+interface EchoSource extends DurableMcpToolSource {
+	readonly calls: { name: string; args: Record<string, unknown> }[];
+	closed: boolean;
+}
+
+/** An in-process echo "server": the same test seam `mcp-tools.test.ts` uses, so no MCP process is spawned. */
+function echoSource(): EchoSource {
+	const source: EchoSource = {
+		calls: [],
+		closed: false,
+		async listTools(): Promise<McpDiscoveredTool[]> {
+			return [echoTool];
+		},
+		async callTool(name: string, args: Record<string, unknown>): Promise<CallToolResult> {
+			source.calls.push({ name, args });
+			return { content: [{ type: "text", text: `echo: ${String(args.text)}` }] };
+		},
+		async close(): Promise<void> {
+			source.closed = true;
+		},
+	};
+	return source;
 }
 
 describe("durable run runner", () => {
@@ -224,6 +266,73 @@ describe("durable run runner", () => {
 		});
 		expect(next.status).toBe("done");
 		expect(next.text).toContain("after abort");
+	});
+
+	it("installs code mode into a one-shot run without changing its outcome", async () => {
+		const storageDir = await tempDir();
+		const cwd = await tempDir();
+		const { faux, models } = setup();
+		let offered: string[] = [];
+		faux.setResponses([
+			(context) => {
+				offered = getCurrentTools(context.messages).map((tool) => tool.name);
+				// The extension is installed, but the model never calls it: no sandbox worker starts.
+				return fauxAssistantMessage("codemode installed, nothing to script");
+			},
+		]);
+
+		const result = await runDurablePrompt({
+			storageDir,
+			runId: "cron-codemode",
+			models,
+			model: { provider: "faux", id: "faux-1" },
+			cwd,
+			prompt: "check the repo",
+			codemode: true,
+		});
+
+		expect(result.status).toBe("done");
+		expect(result.text).toContain("codemode installed");
+		expect(offered).toContain("codemode");
+		expect(offered).toContain("read");
+	});
+
+	it("installs MCP tools into a one-shot run and closes the server afterwards", async () => {
+		const storageDir = await tempDir();
+		const cwd = await tempDir();
+		const { faux, models } = setup();
+		let seenContext = "";
+		faux.setResponses([
+			() =>
+				fauxAssistantMessage([fauxToolCall("mcp__fake__echo", { text: "from the cron job" })], {
+					stopReason: "toolUse",
+				}),
+			(context) => {
+				seenContext = JSON.stringify(context.messages);
+				return fauxAssistantMessage("the tool answered");
+			},
+		]);
+		const source = echoSource();
+
+		const result = await runDurablePrompt({
+			storageDir,
+			runId: "cron-mcp",
+			models,
+			model: { provider: "faux", id: "faux-1" },
+			cwd,
+			prompt: "call the echo tool",
+			mcpServers: [echoServer],
+			createMcpToolSource: () => source,
+		});
+
+		expect(result.status).toBe("done");
+		expect(result.text).toBe("the tool answered");
+		expect(source.calls).toEqual([{ name: "echo", args: { text: "from the cron job" } }]);
+		// The tool was offered to the model and its result came back in the next request.
+		expect(seenContext).toContain('"name":"mcp__fake__echo"');
+		expect(seenContext).toContain("echo: from the cron job");
+		// The run's teardown reaches the server connections the registry holds.
+		expect(source.closed).toBe(true);
 	});
 
 	it("derives a filesystem-safe storage path per run", () => {

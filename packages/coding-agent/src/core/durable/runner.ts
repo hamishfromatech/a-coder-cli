@@ -29,6 +29,7 @@ import {
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/node";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
+import type { McpServerConfig } from "../mcp/types.ts";
 import type { ModelRegistry } from "../model-registry.ts";
 import {
 	createDurableApprovalGate,
@@ -36,7 +37,9 @@ import {
 	type DurableApprovalOptions,
 	DurableApprovalSignal,
 } from "./approvals.ts";
+import { type DurableCodemodeOptions, installDurableCodemode } from "./codemode.ts";
 import { createDurableExecutionEnv, type DurableEnvSpec } from "./env.ts";
+import { type DurableMcpToolSourceFactory, installDurableMcpTools } from "./mcp-tools.ts";
 import { createRegistryModels } from "./models.ts";
 
 export { createDurableApprovalGate, DurableApprovalSignal };
@@ -93,6 +96,20 @@ export interface DurableRunOptions {
 	approvals?: DurableApprovalOptions;
 	/** Where the run's tools execute: local (default), the local pi-env daemon, or SSH. */
 	env?: DurableEnvSpec;
+	/**
+	 * MCP servers whose tools are installed into the run's registry beside the coding tools (as
+	 * `mcp__<server>__<tool>`). Their tool lists are discovered once, when the run opens; a server that cannot be
+	 * reached is reported and contributes nothing.
+	 */
+	mcpServers?: readonly McpServerConfig[];
+	/** Test seam: how a server's tools are discovered and called; defaults to a live `McpClient`. */
+	createMcpToolSource?: DurableMcpToolSourceFactory;
+	/**
+	 * Install code mode beside the coding and MCP tools, so the model can write one JavaScript script that calls them.
+	 * `true` uses the defaults (a Node `CodemodeSandbox`, `models.*` available to scripts); an object overrides them.
+	 * Omitted or `false` installs nothing: code mode is opt-in.
+	 */
+	codemode?: boolean | DurableCodemodeOptions;
 }
 
 export type DurableRunStatus = "done" | "unanswered";
@@ -132,7 +149,7 @@ export function createDurableRegistry(gate?: DurableApprovalGate): Registry {
 async function openHarness(
 	options: DurableRunOptions,
 	gate?: DurableApprovalGate,
-): Promise<{ harness: Harness; registry: Registry; closeEnv: () => Promise<void> }> {
+): Promise<{ harness: Harness; registry: Registry; close: () => Promise<void> }> {
 	const models = options.models ?? (options.registry ? createRegistryModels(options.registry) : undefined);
 	if (models === undefined) throw new Error("Durable run needs `models` or `registry`");
 	if (options.storage === undefined && options.storageDir === undefined) {
@@ -140,6 +157,13 @@ async function openHarness(
 	}
 	if (options.storageDir !== undefined) await mkdir(options.storageDir, { recursive: true });
 	const registry = createDurableRegistry(gate);
+	// Code mode and MCP tools go in beside the coding tools, before the harness opens: code mode lists the callable
+	// tools in its prompt section, and an interrupted MCP call is reported rather than replayed on recovery.
+	const codemode = installDurableCodemode(registry, options.codemode);
+	const mcp = await installDurableMcpTools(registry, options.mcpServers ?? [], {
+		...(options.createMcpToolSource === undefined ? {} : { createSource: options.createMcpToolSource }),
+		workspaceRoots: [options.cwd],
+	});
 	// Remote execution environments are created lazily on first use and closed with the harness.
 	let remoteEnv: ReturnType<typeof createDurableExecutionEnv>;
 	const env =
@@ -150,26 +174,37 @@ async function openHarness(
 					return remoteEnv.env;
 				}
 			: (target: { readonly cwd?: string }) => new NodeExecutionEnv({ cwd: target.cwd ?? options.cwd });
-	const harness = await DurableHarness.open(
-		options.storage ?? (await openNodeJsonlStorage(durableStoragePath(options.storageDir!, options.runId), context)),
-		{
-			models,
-			registry,
-			env,
-			onReport: (report) => {
-				// Unattended runs have no UI; surface faults on the run log only.
-				console.error(`[durable:${report.kind}]`, report.error);
+	let harness: Harness;
+	try {
+		harness = await DurableHarness.open(
+			options.storage ??
+				(await openNodeJsonlStorage(durableStoragePath(options.storageDir!, options.runId), context)),
+			{
+				models,
+				registry,
+				env,
+				onReport: (report) => {
+					// Unattended runs have no UI; surface faults on the run log only.
+					console.error(`[durable:${report.kind}]`, report.error);
+				},
 			},
-		},
-		context,
-	);
-	return {
-		harness,
-		registry,
-		closeEnv: async () => {
-			await remoteEnv?.close().catch(() => {});
-		},
+			context,
+		);
+	} catch (error) {
+		// Nothing ran yet: release the tool connections the registry holds before surfacing the failure.
+		await mcp.close().catch(() => {});
+		await codemode.close().catch(() => {});
+		await remoteEnv?.close().catch(() => {});
+		throw error;
+	}
+	// One closer for everything the harness owns, so every run path tears down in the same order the session does.
+	const close = async (): Promise<void> => {
+		await harness.close(context).catch(() => {});
+		await mcp.close().catch(() => {});
+		await codemode.close().catch(() => {});
+		await remoteEnv?.close().catch(() => {});
 	};
+	return { harness, registry, close };
 }
 
 /** Text of the assistant message an answer entry points at. */
@@ -184,7 +219,7 @@ function answerText(entry: { model?: readonly unknown[] } | undefined): string |
 
 /** Run a prompt to completion under durable storage; safe to retry by reopening. */
 export async function runDurablePrompt(options: DurableRunOptions): Promise<DurableRunResult> {
-	const { harness, closeEnv } = await openHarness(options);
+	const { harness, close } = await openHarness(options);
 	try {
 		const root = await harness.root(context, {
 			agent: {
@@ -203,8 +238,7 @@ export async function runDurablePrompt(options: DurableRunOptions): Promise<Dura
 				: await root.commit((tx) => tx.entry(AssistantEntry, settled.answer!), context);
 		return { status: "done", text: answerText(entry) };
 	} finally {
-		await harness.close(context).catch(() => {});
-		await closeEnv();
+		await close();
 	}
 }
 
@@ -232,7 +266,7 @@ export interface DurableSubmissionHandle {
  */
 export async function openDurableRun(options: Omit<DurableRunOptions, "prompt">): Promise<DurableRunHandle> {
 	const gate = options.approvals === undefined ? undefined : createDurableApprovalGate(options.approvals);
-	const { harness, closeEnv } = await openHarness({ ...options, prompt: "" }, gate);
+	const { harness, close: closeHarness } = await openHarness({ ...options, prompt: "" }, gate);
 	let root: Awaited<ReturnType<Harness["root"]>>;
 	try {
 		root = await harness.root(context, {
@@ -243,8 +277,7 @@ export async function openDurableRun(options: Omit<DurableRunOptions, "prompt">)
 			},
 		});
 	} catch (error) {
-		await harness.close(context).catch(() => {});
-		await closeEnv();
+		await closeHarness();
 		throw error;
 	}
 	harness.resume();
@@ -253,8 +286,7 @@ export async function openDurableRun(options: Omit<DurableRunOptions, "prompt">)
 	const close = async (): Promise<void> => {
 		if (closed) return;
 		closed = true;
-		await harness.close(context).catch(() => {});
-		await closeEnv();
+		await closeHarness();
 	};
 	return {
 		runId: options.runId,
@@ -305,7 +337,7 @@ export async function openDurableRun(options: Omit<DurableRunOptions, "prompt">)
  * the same conversation. Creates the run when its storage does not exist yet.
  */
 export async function continueDurableRun(options: DurableRunOptions): Promise<DurableRunResult> {
-	const { harness, closeEnv } = await openHarness(options);
+	const { harness, close } = await openHarness(options);
 	try {
 		const root = await harness.root(context, {
 			agent: {
@@ -325,8 +357,7 @@ export async function continueDurableRun(options: DurableRunOptions): Promise<Du
 				: await root.commit((tx) => tx.entry(AssistantEntry, settled.answer!), context);
 		return { status: "done", text: answerText(entry) };
 	} finally {
-		await harness.close(context).catch(() => {});
-		await closeEnv();
+		await close();
 	}
 }
 
@@ -338,7 +369,7 @@ export async function continueDurableRun(options: DurableRunOptions): Promise<Du
 export async function resumeDurableRun(
 	options: Omit<DurableRunOptions, "prompt">,
 ): Promise<DurableRunResult | undefined> {
-	const { harness, closeEnv } = await openHarness({ ...options, prompt: "" });
+	const { harness, close } = await openHarness({ ...options, prompt: "" });
 	try {
 		harness.resume();
 		const root = await harness.root(context);
@@ -350,7 +381,6 @@ export async function resumeDurableRun(
 	} catch {
 		return undefined;
 	} finally {
-		await harness.close(context).catch(() => {});
-		await closeEnv();
+		await close();
 	}
 }
