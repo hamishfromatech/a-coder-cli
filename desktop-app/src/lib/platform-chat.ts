@@ -6,10 +6,12 @@ import type { AssistantMessage, ToolResultMessage, UserMessage } from "@earendil
 import type { UiRequest } from "../stores/session-store";
 import { useSessionStore } from "../stores/session-store";
 import { useSettingsStore } from "../stores/settings-store";
+import { toast } from "../stores/toast-store";
 import { useToolProgressStore } from "../stores/tool-progress-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import {
 	platformApprovals,
+	platformDeliver,
 	platformEvents,
 	platformPrepareSession,
 	platformRequest,
@@ -17,10 +19,31 @@ import {
 	platformTranscript,
 	platformTurn,
 	type PlatformApproval,
+	type PlatformDeliverResult,
+	type PlatformDeliveryMode,
 } from "./platform-server";
 
 const SESSION_OVERRIDE_KEY = "a-coder-platform-chat-session";
 const WORKSPACE_KEY = "a-coder-platform-workspace";
+
+/**
+ * A platform failure the adapter already surfaced as a toast. Callers that
+ * catch a prompt/deliver error use this to avoid stacking a second toast for
+ * the same failure on top of it.
+ */
+export class PlatformChatError extends Error {
+	constructor(message: string) {
+		super(message);
+		this.name = "PlatformChatError";
+	}
+}
+
+/** Put a platform failure in front of the user once, and mark it as shown. */
+function surfaced(title: string, error: unknown): PlatformChatError {
+	const message = error instanceof Error ? error.message : String(error);
+	toast.error(title, message);
+	return new PlatformChatError(message);
+}
 
 export type PlatformWorkspaceRef = {
 	readonly id: string;
@@ -362,7 +385,10 @@ export async function platformChatPrompt(text: string, images?: readonly unknown
 			const current = useSessionStore.getState();
 			current.setMessages(previousMessages);
 			current.setStreamingMessage(null);
-			throw error;
+			// The transcript is restored silently above; the failure itself still
+			// has to reach the user, so it is toasted here (and marked so the
+			// composer does not toast it a second time).
+			throw error instanceof PlatformChatError ? error : surfaced("Platform turn failed", error);
 		} finally {
 			polling = false;
 			clearShownApprovals(shownApprovals);
@@ -451,6 +477,21 @@ export async function openPlatformWorkspace(workspace: {
 export async function useCurrentEngineSession(): Promise<boolean> {
 	setPlatformChatSession(null);
 	return await hydratePlatformTranscript(platformSessionId());
+}
+
+/**
+ * Deliver a prompt into the active platform session without starting a new turn (steer / follow-up).
+ * Failures are toasted here, like turn failures, so callers only need to handle control flow.
+ */
+export async function platformChatDeliver(
+	prompt: string,
+	mode: PlatformDeliveryMode = "steer",
+): Promise<PlatformDeliverResult> {
+	try {
+		return await platformDeliver(platformSessionId(), prompt, mode);
+	} catch (error) {
+		throw surfaced(mode === "followUp" ? "Failed to queue message" : "Failed to steer the turn", error);
+	}
 }
 
 /** Abort the platform session worker's in-flight turn (best effort). */

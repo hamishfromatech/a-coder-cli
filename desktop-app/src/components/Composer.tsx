@@ -34,7 +34,7 @@ import { useVoiceCallStore, voiceCall } from "../lib/voice-call";
 import * as rpc from "../lib/rpc";
 import { triggerHaptic } from "../lib/haptics";
 import { abortRun } from "../lib/session-abort";
-import { platformChatEnabled, platformChatPrompt } from "../lib/platform-chat";
+import { platformChatEnabled, platformChatPrompt, PlatformChatError } from "../lib/platform-chat";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -121,6 +121,13 @@ export function Composer() {
 	);
 	const connected = status === "connected";
 	const canSend = (text.trim().length > 0 || attachments.length > 0) && connected;
+
+	/** The platform adapter toasts its own turn/deliver failures (and restores the transcript), so
+	 *  only engine errors are reported here — otherwise one failed send stacks two toasts. */
+	const reportSendError = (title: string, error: unknown) => {
+		if (error instanceof PlatformChatError) return;
+		toast.error(title, error instanceof Error ? error.message : String(error));
+	};
 
 	const setAttachmentState = useCallback((next: ComposerAttachment[]) => {
 		attachmentsRef.current = next;
@@ -438,7 +445,7 @@ export function Composer() {
 			setIsStreaming(false);
 			setText(trimmed);
 			setAttachmentState(pending);
-			toast.error("Failed to send message", e instanceof Error ? e.message : String(e));
+			reportSendError("Failed to send message", e);
 		}
 	};
 
@@ -500,7 +507,7 @@ export function Composer() {
 				} catch (e) {
 					setIsStreaming(false);
 					setAttachmentState(pending);
-					toast.error("Failed to send message", e instanceof Error ? e.message : String(e));
+					reportSendError("Failed to send message", e);
 				}
 			} else {
 				setText((prev) => (prev ? `${prev} ${transcribed}` : transcribed));
@@ -814,9 +821,9 @@ export function Composer() {
 			}
 		} catch (e) {
 			setAttachmentState(pending);
-			toast.error(
+			reportSendError(
 				kind === "steer" ? "Failed to steer" : kind === "followUp" ? "Failed to queue" : "Failed to send message",
-				e instanceof Error ? e.message : String(e),
+				e,
 			);
 		}
 	};

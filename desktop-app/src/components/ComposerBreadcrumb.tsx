@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { GitBranch, Loader2 } from "lucide-react";
 import { useSessionStore } from "../stores/session-store";
 import { gitStatus } from "../lib/rpc";
+import { PlatformCompactAction } from "./PlatformCompactAction";
 
 /** Line above the composer.
  *
@@ -47,12 +48,15 @@ export function ComposerBreadcrumb() {
 					</span>
 				</span>
 			)}
-			{branch && (
-				<span className="ml-auto flex min-w-0 items-center gap-1.5" title={`Git branch: ${branch}`}>
-					<GitBranch className="h-3 w-3 shrink-0" />
-					<span className="truncate normal-case tracking-normal">{branch}</span>
-				</span>
-			)}
+			<span className="ml-auto flex min-w-0 items-center gap-2.5">
+				<PlatformCompactAction />
+				{branch && (
+					<span className="flex min-w-0 items-center gap-1.5" title={`Git branch: ${branch}`}>
+						<GitBranch className="h-3 w-3 shrink-0" />
+						<span className="truncate normal-case tracking-normal">{branch}</span>
+					</span>
+				)}
+			</span>
 		</div>
 	);
 }

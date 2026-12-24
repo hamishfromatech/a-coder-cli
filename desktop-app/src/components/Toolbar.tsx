@@ -17,8 +17,11 @@ import { startNewSession } from "../lib/new-session";
 import { triggerHaptic } from "../lib/haptics";
 import { openHud } from "../lib/hud";
 import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../lib/escape-layers";
+import { platformChatEnabled, platformSessionId } from "../lib/platform-chat";
+import { platformCompact } from "../lib/platform-server";
 import { useSessionStore } from "../stores/session-store";
 import { useUiStore } from "../stores/ui-store";
+import { toast } from "../stores/toast-store";
 import { Button } from "./ui/Button";
 import { Tip } from "./ui/Tip";
 import { useShallow } from "zustand/react/shallow";
@@ -96,11 +99,23 @@ export function Toolbar({ onShowMemory, onToggleBrowser, browserOpen, compact = 
 
 	const handleCompact = async () => {
 		triggerHaptic("crisp");
+		setIsCompacting(true);
 		try {
-			setIsCompacting(true);
+			// In platform chat the context lives in the session worker, so the engine
+			// command would compact a session nobody is talking to.
+			if (platformChatEnabled()) {
+				const result = await platformCompact(platformSessionId());
+				const status = result.status.trim() || "completed";
+				if (status === "unsupported") {
+					toast.warning("Compaction unavailable", "This platform session worker cannot compact yet.");
+				} else {
+					toast.success("Context compacted", status);
+				}
+				return;
+			}
 			await rpc.sendCommand({ type: "compact" });
 		} catch (e) {
-			console.error(e);
+			toast.error("Compaction failed", e instanceof Error ? e.message : String(e));
 		} finally {
 			setIsCompacting(false);
 		}

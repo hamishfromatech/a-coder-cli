@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const platformTurnMock = vi.fn();
+const platformDeliverMock = vi.fn();
 const platformRequestMock = vi.fn();
 const platformTranscriptMock = vi.fn();
 const platformEventsMock = vi.fn();
@@ -10,6 +11,7 @@ const platformRespondApprovalMock = vi.fn();
 
 vi.mock("./platform-server", () => ({
 	platformTurn: (...args: unknown[]) => platformTurnMock(...args),
+	platformDeliver: (...args: unknown[]) => platformDeliverMock(...args),
 	platformRequest: (...args: unknown[]) => platformRequestMock(...args),
 	platformTranscript: (...args: unknown[]) => platformTranscriptMock(...args),
 	platformEvents: (...args: unknown[]) => platformEventsMock(...args),
@@ -20,14 +22,17 @@ vi.mock("./platform-server", () => ({
 
 import { useSessionStore } from "../stores/session-store";
 import { useSettingsStore } from "../stores/settings-store";
+import { useToastStore } from "../stores/toast-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import {
 	hydratePlatformTranscript,
 	openPlatformSession,
 	openPlatformWorkspace,
 	platformChatAbort,
+	platformChatDeliver,
 	platformChatEnabled,
 	platformWorkspace,
+	PlatformChatError,
 	platformChatPrompt,
 	platformSessionId,
 	setPlatformChatSession,
@@ -37,12 +42,14 @@ import {
 describe("platform chat adapter", () => {
 	beforeEach(() => {
 		platformTurnMock.mockReset();
+		platformDeliverMock.mockReset();
 		platformRequestMock.mockReset();
 		platformTranscriptMock.mockReset();
 		platformEventsMock.mockReset();
 		platformApprovalsMock.mockReset();
 		platformPrepareSessionMock.mockReset();
 		platformRespondApprovalMock.mockReset();
+		useToastStore.getState().clear();
 		useSettingsStore.setState({ platformChat: false });
 		setPlatformChatSession(null);
 		setPlatformWorkspace(null);
@@ -92,6 +99,47 @@ describe("platform chat adapter", () => {
 		await expect(platformChatPrompt("hello")).rejects.toThrow("worker failed");
 		expect(useSessionStore.getState().messages).toBe(before);
 		expect(useSessionStore.getState().isStreaming).toBe(false);
+	});
+
+	it("toasts the failure and marks it as already surfaced", async () => {
+		useToastStore.getState().clear();
+		platformTurnMock.mockRejectedValue(new Error("worker failed"));
+		const failure = await platformChatPrompt("hello").catch((error: unknown) => error);
+		expect(failure).toBeInstanceOf(PlatformChatError);
+		const toasts = useToastStore.getState().toasts;
+		expect(toasts).toHaveLength(1);
+		expect(toasts[0]).toMatchObject({
+			kind: "error",
+			title: "Platform turn failed",
+			message: "worker failed",
+		});
+	});
+
+	it("does not toast when the turn succeeds", async () => {
+		platformTurnMock.mockResolvedValue({ reply: "ok", messages: 2, sessionFile: "/tmp/s1.jsonl" });
+		await platformChatPrompt("hello");
+		expect(useToastStore.getState().toasts).toHaveLength(0);
+	});
+
+	it("delivers into the active session and toasts deliver failures", async () => {
+		platformDeliverMock.mockResolvedValue({ delivered: true, id: "d1" });
+		await expect(platformChatDeliver("keep going", "followUp")).resolves.toEqual({
+			delivered: true,
+			id: "d1",
+		});
+		expect(platformDeliverMock).toHaveBeenCalledWith("s1", "keep going", "followUp");
+		expect(useToastStore.getState().toasts).toHaveLength(0);
+
+		platformDeliverMock.mockRejectedValue(new Error("worker busy"));
+		const failure = await platformChatDeliver("nudge").catch((error: unknown) => error);
+		expect(failure).toBeInstanceOf(PlatformChatError);
+		const toasts = useToastStore.getState().toasts;
+		expect(toasts).toHaveLength(1);
+		expect(toasts[0]).toMatchObject({
+			kind: "error",
+			title: "Failed to steer the turn",
+			message: "worker busy",
+		});
 	});
 
 	it("rejects attachments before calling the worker", async () => {
