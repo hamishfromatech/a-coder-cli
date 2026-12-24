@@ -26,6 +26,7 @@ import { type DurableCodemodeOptions, installDurableCodemode } from "./codemode.
 import { createDurableExecutionEnv, type DurableEnvSpec } from "./env.ts";
 import { type DurableMcpReport, type DurableMcpToolSourceFactory, installDurableMcpTools } from "./mcp-tools.ts";
 import { createRegistryModels } from "./models.ts";
+import { installDurableSubagent } from "./subagent.ts";
 
 const context: Context = BACKGROUND_CONTEXT;
 
@@ -64,6 +65,11 @@ export interface DurableSessionOptions {
 	readonly codemode?: boolean | DurableCodemodeOptions;
 	/** Fault report sink; defaults to the process log. */
 	readonly onReport?: DurableMcpReport;
+	/**
+	 * Install the durable `subagent` tool beside the coding tools, so the model can delegate a task to a child
+	 * conversation and get its answer back. Defaults to on; `false` leaves the tool out.
+	 */
+	readonly subagent?: boolean;
 	/** Harness-wide run policy (compaction, steering/follow-up modes, retry, etc.). */
 	readonly settings?: HarnessSettings;
 }
@@ -156,6 +162,7 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 		tools: (coding.tools ?? []).map((tool) => (tool.name === "read" ? { ...tool, replay: "safe" as const } : tool)),
 	});
 	if (gate !== undefined) registry.install(gate.extension);
+	installDurableSubagent(registry, options.subagent !== false);
 	// Code mode lists the conversation's callable tools, so it is installed beside them, before the harness opens.
 	const codemode = installDurableCodemode(registry, options.codemode);
 	const mcp = await installDurableMcpTools(registry, options.mcpServers ?? [], {
