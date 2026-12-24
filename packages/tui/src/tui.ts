@@ -838,6 +838,33 @@ export function isViewportTUI(tui: TUI): tui is ViewportTUI {
 	return (tui as Partial<ViewportTUI>)[VIEWPORT_TUI] === true;
 }
 
+/**
+ * Split a chunk made up solely of SGR/X10 mouse reports into its individual
+ * reports (undefined when the chunk contains anything else). Terminals may
+ * coalesce several wheel reports in one stdin write.
+ */
+function splitMouseReports(data: string): string[] | undefined {
+	if (!data.startsWith("\x1b[")) return undefined;
+	const reports: string[] = [];
+	let pos = 0;
+	while (pos < data.length) {
+		const rest = data.slice(pos);
+		if (rest.startsWith("\x1b[<")) {
+			const match = /^\x1b\[<\d+;\d+;\d+[Mm]/.exec(rest);
+			if (!match) return undefined;
+			reports.push(match[0]);
+			pos += match[0].length;
+		} else if (rest.startsWith("\x1b[M")) {
+			if (rest.length < 6) return undefined;
+			reports.push(rest.slice(0, 6));
+			pos += 6;
+		} else {
+			return undefined;
+		}
+	}
+	return reports.length > 0 ? reports : undefined;
+}
+
 export abstract class TuiBase extends Container implements TUI {
 	abstract readonly mode: TuiMode;
 	public terminal: Terminal;
@@ -1699,6 +1726,13 @@ export abstract class TuiBase extends Container implements TUI {
 	}
 
 	private handleTerminalInput(data: string): void {
+		// Terminals may coalesce several mouse reports into one chunk; dispatch each
+		// on its own so parsers see the single-report shape and none leaks as text.
+		const mouseReports = splitMouseReports(data);
+		if (mouseReports && mouseReports.length > 1) {
+			for (const report of mouseReports) this.handleTerminalInput(report);
+			return;
+		}
 		if (this.consumeMouseReport(data)) {
 			return;
 		}
@@ -1724,6 +1758,12 @@ export abstract class TuiBase extends Container implements TUI {
 				return;
 			}
 			data = current;
+		}
+
+		// A mouse report no listener consumed must never reach the focused component
+		// as typed text (it would render as ^[[<...M in the editor).
+		if (splitMouseReports(data)) {
+			return;
 		}
 
 		// Consume terminal cell size responses without blocking unrelated input.

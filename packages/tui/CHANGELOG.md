@@ -4,6 +4,7 @@
 
 ### Changed
 
+- **Mouse reports can no longer leak into the editor as text.** Coalesced SGR/X10 mouse reports in one stdin chunk are split and dispatched individually, and any mouse report no input listener consumed is swallowed instead of reaching the focused component (it previously rendered as `^[[<65;38;12M` in the input line when wheel reports arrived together).
 - Upgraded to upstream v1.11: the fullscreen renderer family, `@` plain-path completion, clickable Markdown file links, and the v1.6 readonly `render(): readonly string[]` contract (details in the `[1.11.0]`–`[1.0.0]` sections below).
 - Fullscreen double-click selection treats `_`, `~`, `.`, `\` and `+` as word characters, matching iTerm2's defaults, so paths and tokens are selected whole (#10980).
 - `Text.setText()` keeps its wrapped lines when the text is unchanged, so components that set the same text on every update no longer re-wrap every frame.
