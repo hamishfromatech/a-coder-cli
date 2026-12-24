@@ -105,6 +105,87 @@ export const THING_KINDS: Readonly<Record<string, ThingKindDef>> = {
 			{ id: "edit", label: "Edit", atLeast: "editor", for: "all" },
 		],
 	},
+	"acoder.sessions.agent": {
+		workspace: false,
+		title: "Session agent",
+		ticks: [
+			read,
+			{ id: "configure", label: "Configure", atLeast: "editor", for: "all" },
+			{ id: "spawn", label: "Spawn a subagent", atLeast: "editor", for: "agents" },
+		],
+	},
+	"acoder.workflow.run": {
+		workspace: false,
+		title: "Workflow run",
+		ticks: [
+			read,
+			{ id: "run", label: "Run", atLeast: "participant", for: "all" },
+			{ id: "stop", label: "Stop", atLeast: "participant", for: "all" },
+			{ id: "edit", label: "Edit", atLeast: "editor", for: "all" },
+		],
+	},
+	"acoder.config.provider": {
+		workspace: false,
+		title: "Model provider",
+		ticks: [read, { id: "configure", label: "Configure", atLeast: "admin", for: "people" }],
+	},
+	"acoder.config.mcp-server": {
+		workspace: false,
+		title: "MCP server",
+		ticks: [
+			read,
+			{ id: "run", label: "Run", atLeast: "participant", for: "all" },
+			{ id: "configure", label: "Configure", atLeast: "editor", for: "all" },
+		],
+	},
+	"acoder.config.instructions": {
+		workspace: false,
+		title: "Instructions",
+		ticks: [read, { id: "edit", label: "Edit", atLeast: "editor", for: "all" }],
+	},
+	"acoder.config.skills": {
+		workspace: false,
+		title: "Skills",
+		ticks: [read, { id: "edit", label: "Edit", atLeast: "editor", for: "all" }],
+	},
+	"acoder.config.prompts": {
+		workspace: false,
+		title: "Prompt templates",
+		ticks: [read, { id: "edit", label: "Edit", atLeast: "editor", for: "all" }],
+	},
+	"acoder.config.machine": {
+		workspace: false,
+		title: "Machine",
+		ticks: [read, { id: "configure", label: "Configure", atLeast: "admin", for: "people" }],
+	},
+	"acoder.content.markdown": {
+		workspace: false,
+		title: "Markdown document",
+		ticks: [
+			read,
+			{ id: "edit", label: "Edit", atLeast: "editor", for: "all" },
+			{ id: "comment", label: "Comment", atLeast: "participant", for: "all" },
+		],
+	},
+	"acoder.content.canvas": {
+		workspace: false,
+		title: "Canvas board",
+		ticks: [read, { id: "edit", label: "Edit", atLeast: "editor", for: "all" }],
+	},
+	"acoder.content.widget": {
+		workspace: false,
+		title: "HTML widget",
+		ticks: [
+			read,
+			{ id: "run", label: "Run", atLeast: "participant", for: "all" },
+			{ id: "edit", label: "Edit", atLeast: "editor", for: "all" },
+		],
+	},
+	"acoder.content.file": {
+		workspace: false,
+		title: "File",
+		ticks: [read, { id: "edit", label: "Edit", atLeast: "editor", for: "all" }],
+	},
 };
 
 export const WorkspaceRow = obj({

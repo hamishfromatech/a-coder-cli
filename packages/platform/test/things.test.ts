@@ -102,7 +102,24 @@ describe("things plugin HTTP API", () => {
 		const kinds = await platformFetch(platform, "/api/things/kinds");
 		expect(kinds.status).toBe(200);
 		const kindList = (await kinds.json()) as { readonly name: string }[];
-		expect(kindList.map((entry) => entry.name)).toContain("acoder.sessions.session");
+		const names = kindList.map((entry) => entry.name);
+		expect(names).toContain("acoder.sessions.session");
+		for (const name of [
+			"acoder.sessions.agent",
+			"acoder.workflow.run",
+			"acoder.config.provider",
+			"acoder.config.mcp-server",
+			"acoder.config.instructions",
+			"acoder.config.skills",
+			"acoder.config.prompts",
+			"acoder.config.machine",
+			"acoder.content.markdown",
+			"acoder.content.canvas",
+			"acoder.content.widget",
+			"acoder.content.file",
+		]) {
+			expect(names).toContain(name);
+		}
 
 		const createdProject = await platformFetch(platform, "/api/things/workspaces", {
 			method: "POST",
