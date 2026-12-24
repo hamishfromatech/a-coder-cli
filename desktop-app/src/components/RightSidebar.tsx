@@ -26,6 +26,9 @@ import { BrowserPanel } from "./browser/BrowserPanel";
 import { LearnPanel } from "./learn/LearnPanel";
 import { ReviewPanel } from "./review/ReviewPanel";
 import { TasksPanel } from "./TasksPanel";
+import { ProjectsPanel } from "./projects/ProjectsPanel";
+import { useProjectsStore } from "../stores/projects-store";
+import { ListChecks } from "lucide-react";
 
 interface Props {
 	projectPath: string | null;
@@ -40,6 +43,7 @@ const PANELS_WITH_OWN_HEADER = new Set<RightSidebarTab>([
 	"activity",
 	"learn",
 	"tasks",
+	"projects",
 ]);
 
 const TABS: {
@@ -51,6 +55,7 @@ const TABS: {
 	{ id: "review", label: "Review changes", short: "Review", icon: FileDiff },
 	{ id: "files", label: "Files", short: "Files", icon: FileText },
 	{ id: "tasks", label: "Running tasks", short: "Tasks", icon: ListTodo },
+	{ id: "projects", label: "Durable projects", short: "Projects", icon: ListChecks },
 	{ id: "browser", label: "Browser", short: "Web", icon: Globe },
 	{ id: "office", label: "Office", short: "Office", icon: CalendarClock },
 	{ id: "voice", label: "Voice call", short: "Voice", icon: PhoneCall },
@@ -63,6 +68,7 @@ export function RightSidebar({ projectPath }: Props) {
 	const { rightSidebarTab, setRightSidebarTab, selectedArtifactPath, rightSidebarWidth, setRightSidebarWidth } =
 		useUiStore();
 	const attention = useActivityAttentionCount();
+	const pendingProjects = useProjectsStore((s) => s.projects.reduce((count, project) => count + project.pending.length, 0));
 	const callActive = useVoiceCallStore((s) => s.active);
 	const officeCallActive = useHuddleCallStore((s) => s.active);
 	const activeLabel = TABS.find(({ id }) => id === rightSidebarTab)?.label ?? "";
@@ -117,6 +123,14 @@ export function RightSidebar({ projectPath }: Props) {
 							{id === "office" && officeCallActive && !active && (
 								<span className="absolute right-0.5 top-0 h-1 w-1 animate-pulse rounded-full bg-emerald-400" />
 							)}
+							{id === "projects" && pendingProjects > 0 && (
+								<span
+									className="flex h-3 min-w-3 items-center justify-center rounded-full bg-pi-accent px-0.5 font-mono text-4xs font-semibold leading-none text-pi-accent-foreground"
+									aria-label={`${pendingProjects} project requests need attention`}
+								>
+									{pendingProjects > 9 ? "9+" : pendingProjects}
+								</span>
+							)}
 							{id === "activity" && attention > 0 && (
 								<span
 									className="flex h-3 min-w-3 items-center justify-center rounded-full bg-pi-accent px-0.5 font-mono text-4xs font-semibold leading-none text-pi-accent-foreground"
@@ -151,6 +165,7 @@ export function RightSidebar({ projectPath }: Props) {
 					{rightSidebarTab === "voice" && <VoicePanel />}
 					{rightSidebarTab === "cron" && <CronPanel />}
 					{rightSidebarTab === "tasks" && <TasksPanel />}
+					{rightSidebarTab === "projects" && <ProjectsPanel />}
 					{rightSidebarTab === "activity" && <ActivityPanel />}
 					{rightSidebarTab === "learn" && <LearnPanel />}
 					{rightSidebarTab === "browser" && (

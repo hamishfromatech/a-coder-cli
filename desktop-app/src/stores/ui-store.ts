@@ -1,7 +1,17 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
-export type RightSidebarTab = "review" | "files" | "tasks" | "office" | "cron" | "activity" | "browser" | "voice" | "learn";
+export type RightSidebarTab =
+	| "review"
+	| "files"
+	| "tasks"
+	| "projects"
+	| "office"
+	| "cron"
+	| "activity"
+	| "browser"
+	| "voice"
+	| "learn";
 export type ArtifactViewMode = "raw" | "preview";
 export type InterfaceMode = "simple" | "advanced" | "ide";
 

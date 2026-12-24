@@ -319,6 +319,138 @@ export interface CronUpdateEvent {
 	jobs: CronJob[];
 }
 
+// ---- Durable projects -----------------------------------------------------
+
+export type ProjectStatus = "idle" | "running" | "waiting" | "done" | "paused" | "failed" | "stopped";
+
+export interface ProjectPendingRequest {
+	kind: "approval" | "question";
+	/** Signal key to answer with. */
+	key: string;
+	taskId: number;
+	createdAt: number;
+	/** Deadline after which the parked call expires (epoch ms). */
+	expiresAt?: number;
+	tool?: string;
+	argsPreview?: string;
+	reason?: string;
+	question?: string;
+}
+
+export interface ProjectPlanItem {
+	index: number;
+	text: string;
+	done: boolean;
+}
+
+export interface ProjectPlanProgress {
+	total: number;
+	done: number;
+	next?: string;
+	items: ProjectPlanItem[];
+}
+
+export interface ProjectUsage {
+	rounds: number;
+	inputTokens: number;
+	outputTokens: number;
+	costUsd: number;
+}
+
+export interface ProjectBudget {
+	maxRounds?: number;
+	maxTokens?: number;
+	maxCostUsd?: number;
+	deadline?: number;
+}
+
+export interface ProjectFitAssessment {
+	recommendation: "quick_session" | "long_running_project" | "unclear";
+	confidence: number;
+	horizon: number;
+	parallelWork: number;
+	needsRemoteEnv: number;
+	checkpointFrequency: number;
+	budgetTier: "small" | "medium" | "large";
+	reasons: string[];
+	engine: "decision" | "local";
+	model?: string;
+	latencyMs?: number;
+}
+
+export interface ProjectSummary {
+	id: string;
+	title: string;
+	goal: string;
+	cwd: string;
+	provider: string;
+	modelId: string;
+	thinkingLevel?: string;
+	status: ProjectStatus;
+	summary?: string;
+	waitingQuestion?: string;
+	createdAt: number;
+	updatedAt: number;
+	budget: ProjectBudget;
+	usage: ProjectUsage;
+	env?: { kind: "local" | "worktree" | "daemon" | "ssh"; path?: string; branch?: string; ssh?: { host: string } };
+	tools?: string[];
+	fit?: ProjectFitAssessment;
+	plan?: ProjectPlanProgress;
+	pending: ProjectPendingRequest[];
+}
+
+export interface ProjectTranscriptEntry {
+	id: string;
+	role: "user" | "assistant" | "tool";
+	text: string;
+	toolName?: string;
+	toolCallId?: string;
+	isError?: boolean;
+	timestamp?: number;
+}
+
+export interface ProjectUpdateEvent {
+	type: "project_update";
+	projects: ProjectSummary[];
+}
+
+export interface ProjectActivityEvent {
+	type: "project_activity";
+	projectId: string;
+	entries: ProjectTranscriptEntry[];
+}
+
+export interface ProjectStartInput {
+	goal: string;
+	plan?: string;
+	planFile?: string;
+	cwd?: string;
+	provider?: string;
+	modelId?: string;
+	thinkingLevel?: string;
+	worktree?: boolean;
+	env?: "local" | "daemon" | "ssh";
+	sshHost?: string;
+	sshUser?: string;
+	sshPort?: number;
+	sshCwd?: string;
+	tools?: string[];
+	budgetTier?: "small" | "medium" | "large";
+	/** Start running as soon as the project is created. */
+	run?: boolean;
+	maxRounds?: number;
+}
+
+export interface ProjectRunResult {
+	status: ProjectStatus;
+	summary?: string;
+	rounds: number;
+	finished: boolean;
+	usage: ProjectUsage;
+	pending: ProjectPendingRequest[];
+}
+
 export type CronRunStatus = "running" | "ok" | "error" | "timeout";
 
 /** One execution of a cron job (mirrors core/cron/types.ts CronRun). */
@@ -421,6 +553,8 @@ export type RpcEvent =
 	| OfficeActivityEvent
 	| CronUpdateEvent
 	| CronRunEvent
+	| ProjectUpdateEvent
+	| ProjectActivityEvent
 	| TreeDeltaEvent
 	| SessionStatsEvent
 	| SessionChangedEvent;
@@ -2474,6 +2608,58 @@ export const cronRevisions = (jobId: string) =>
 
 export const cronRestoreRevision = (jobId: string, revisionId: string) =>
 	sendCommand({ type: "cron_restore_revision", jobId, revisionId }) as Promise<{ job: CronJob }>;
+
+// ---- Durable projects -----------------------------------------------------
+
+export const projectList = () =>
+	sendCommand({ type: "project_list" }) as Promise<{ projects: ProjectSummary[] }>;
+
+export const projectGet = (projectId: string, limit?: number) =>
+	sendCommand({ type: "project_get", projectId, ...(limit !== undefined ? { limit } : {}) }) as Promise<{
+		project: ProjectSummary;
+		entries: ProjectTranscriptEntry[];
+	}>;
+
+export const projectSubscribe = (projectId: string) => sendCommand({ type: "project_subscribe", projectId });
+
+export const projectUnsubscribe = (projectId: string) => sendCommand({ type: "project_unsubscribe", projectId });
+
+export const projectFit = (goal: string, plan?: string, planFile?: string) =>
+	sendCommand({
+		type: "project_fit",
+		goal,
+		...(plan !== undefined ? { plan } : {}),
+		...(planFile !== undefined ? { planFile } : {}),
+	}) as Promise<{ fit: ProjectFitAssessment }>;
+
+export const projectStart = (input: ProjectStartInput) =>
+	sendCommand({ type: "project_start", ...input }) as Promise<{
+		project: ProjectSummary;
+		fit: ProjectFitAssessment;
+	}>;
+
+export const projectRun = (projectId: string, prompt?: string, maxRounds?: number) =>
+	sendCommand({
+		type: "project_run",
+		projectId,
+		...(prompt !== undefined ? { prompt } : {}),
+		...(maxRounds !== undefined ? { maxRounds } : {}),
+	}) as Promise<ProjectRunResult>;
+
+export const projectAnswer = (projectId: string, key: string, answer: { allow?: boolean; text?: string }) =>
+	sendCommand({
+		type: "project_answer",
+		projectId,
+		key,
+		...(answer.allow !== undefined ? { allow: answer.allow } : {}),
+		...(answer.text !== undefined ? { text: answer.text } : {}),
+	}) as Promise<{ resolved: boolean }>;
+
+export const projectStop = (projectId: string) =>
+	sendCommand({ type: "project_stop", projectId }) as Promise<{ stopped: boolean }>;
+
+export const projectRemove = (projectId: string) =>
+	sendCommand({ type: "project_remove", projectId }) as Promise<{ removed: boolean }>;
 
 
 
