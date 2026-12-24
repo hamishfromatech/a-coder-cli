@@ -391,6 +391,11 @@ export function ProjectsPanel() {
 	const [goal, setGoal] = useState("");
 	const [plan, setPlan] = useState("");
 	const [worktree, setWorktree] = useState(false);
+	const [envKind, setEnvKind] = useState<"local" | "daemon" | "ssh">("local");
+	const [sshHost, setSshHost] = useState("");
+	const [sshUser, setSshUser] = useState("");
+	const [sshPort, setSshPort] = useState("");
+	const [sshCwd, setSshCwd] = useState("");
 	const [starting, setStarting] = useState(false);
 
 	useEffect(() => {
@@ -412,10 +417,21 @@ export function ProjectsPanel() {
 		if (!trimmed || starting) return;
 		setStarting(true);
 		try {
+			const parsedPort = Number.parseInt(sshPort.trim(), 10);
 			const id = await start({
 				goal: trimmed,
 				...(plan.trim() ? { plan } : {}),
-				...(worktree ? { worktree: true } : {}),
+				...(envKind === "local" && worktree ? { worktree: true } : {}),
+				...(envKind === "daemon" ? { env: "daemon" as const } : {}),
+				...(envKind === "ssh"
+					? {
+							env: "ssh" as const,
+							sshHost: sshHost.trim(),
+							...(sshUser.trim() ? { sshUser: sshUser.trim() } : {}),
+							...(Number.isFinite(parsedPort) && parsedPort > 0 ? { sshPort: parsedPort } : {}),
+							...(sshCwd.trim() ? { sshCwd: sshCwd.trim() } : {}),
+						}
+					: {}),
 				...(sessionModel ? { provider: sessionModel.provider, modelId: sessionModel.id } : {}),
 				...(sessionThinking ? { thinkingLevel: sessionThinking } : {}),
 				run: true,
@@ -424,6 +440,11 @@ export function ProjectsPanel() {
 				setGoal("");
 				setPlan("");
 				setWorktree(false);
+				setEnvKind("local");
+				setSshHost("");
+				setSshUser("");
+				setSshPort("");
+				setSshCwd("");
 				setShowNew(false);
 			}
 		} finally {
@@ -491,11 +512,56 @@ export function ProjectsPanel() {
 						rows={3}
 						className="w-full resize-none rounded-md border border-pi-border bg-pi-bg px-2 py-1.5 font-mono text-3xs leading-relaxed text-pi-text placeholder:text-pi-text-faint focus:border-pi-border-strong focus:outline-none"
 					/>
+					<label className="block space-y-1">
+						<span className="text-3xs font-medium text-pi-text-muted">Execution environment</span>
+						<select
+							value={envKind}
+							onChange={(event) => setEnvKind(event.target.value as "local" | "daemon" | "ssh")}
+							className="h-6 w-full rounded-md border border-pi-border bg-pi-bg px-1.5 text-2xs text-pi-text focus:border-pi-border-strong focus:outline-none"
+						>
+							<option value="local">Local checkout</option>
+							<option value="daemon">Local pi-env daemon</option>
+							<option value="ssh">SSH remote host</option>
+						</select>
+					</label>
+					{envKind === "ssh" && (
+						<div className="grid grid-cols-2 gap-1.5">
+							<input
+								value={sshHost}
+								onChange={(event) => setSshHost(event.target.value)}
+								placeholder="SSH host"
+								className="col-span-2 h-6 rounded-md border border-pi-border bg-pi-bg px-2 text-2xs text-pi-text placeholder:text-pi-text-faint focus:border-pi-border-strong focus:outline-none"
+							/>
+							<input
+								value={sshUser}
+								onChange={(event) => setSshUser(event.target.value)}
+								placeholder="User (optional)"
+								className="h-6 rounded-md border border-pi-border bg-pi-bg px-2 text-2xs text-pi-text placeholder:text-pi-text-faint focus:border-pi-border-strong focus:outline-none"
+							/>
+							<input
+								value={sshPort}
+								onChange={(event) => setSshPort(event.target.value)}
+								placeholder="Port (22)"
+								className="h-6 rounded-md border border-pi-border bg-pi-bg px-2 text-2xs text-pi-text placeholder:text-pi-text-faint focus:border-pi-border-strong focus:outline-none"
+							/>
+							<input
+								value={sshCwd}
+								onChange={(event) => setSshCwd(event.target.value)}
+								placeholder="Remote directory (optional)"
+								className="col-span-2 h-6 rounded-md border border-pi-border bg-pi-bg px-2 text-2xs text-pi-text placeholder:text-pi-text-faint focus:border-pi-border-strong focus:outline-none"
+							/>
+						</div>
+					)}
 					<div className="flex items-center justify-between gap-2">
-						<label className="flex cursor-pointer items-center gap-1.5 text-3xs text-pi-text-muted">
+						<label
+							className={`flex items-center gap-1.5 text-3xs ${
+								envKind === "local" ? "cursor-pointer text-pi-text-muted" : "cursor-not-allowed text-pi-text-faint"
+							}`}
+						>
 							<input
 								type="checkbox"
 								checked={worktree}
+								disabled={envKind !== "local"}
 								onChange={(event) => setWorktree(event.target.checked)}
 								className="h-3 w-3 accent-[var(--pi-accent)]"
 							/>
@@ -506,7 +572,7 @@ export function ProjectsPanel() {
 							variant="primary"
 							type="submit"
 							loading={starting}
-							disabled={!goal.trim() || starting}
+							disabled={!goal.trim() || starting || (envKind === "ssh" && !sshHost.trim())}
 						>
 							Start &amp; run
 						</Button>

@@ -474,10 +474,13 @@ export async function detectPlatform(target: SshTarget, signal?: AbortSignal): P
  * directory, so its daemons are staged next to the executable.
  */
 function daemonRoots(): string[] {
-	const roots = [packageRoot];
+	const roots = new Set<string>([packageRoot]);
 	const exeDir = dirname(process.execPath);
-	if (exeDir !== packageRoot) roots.push(exeDir);
-	return roots;
+	roots.add(exeDir);
+	// Desktop layout: the engine runs from `<cli>/lib/a-coder-cli/` and the bundled
+	// tools (including the pi-env daemons) are extracted to `<cli>/lib/deps/pi-env/`.
+	roots.add(join(exeDir, "..", "deps", "pi-env"));
+	return [...roots];
 }
 
 /** The daemon binary this package ships for a remote system. */

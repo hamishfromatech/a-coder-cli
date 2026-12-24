@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- `packagedDaemon` also searches `<executable>/../deps/pi-env/bin/pi-env-<platform>-<arch>/` for the desktop bundle's deps directory, and `scripts/vendor-desktop-deps.mjs` now stages the built daemon under `deps/pi-env/bin/...` from the new `pi-env` entry in `desktop-app/src-tauri/deps-manifest.json`.
 - `packagedDaemon` also looks for `bin/pi-env-<platform>-<arch>/` next to the running executable, so a compiled engine (desktop app) finds its bundled pi-env daemon.
 
 

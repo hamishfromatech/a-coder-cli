@@ -15,6 +15,7 @@ import {
 	cronUpdate,
 	type CronCatchUpPolicy,
 	type CronConcurrencyPolicy,
+	type CronEnvSpec,
 	type CronEventTrigger,
 	type CronJob,
 	type CronVariable,
@@ -40,6 +41,13 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 	const [catchUpPolicy, setCatchUpPolicy] = useState<CronCatchUpPolicy>(job?.catchUpPolicy ?? "run_once");
 	const [variables, setVariables] = useState<CronVariable[]>(job?.variables ?? []);
 	const [isolated, setIsolated] = useState(job?.isolated ?? true);
+	const [envKind, setEnvKind] = useState<CronEnvSpec["kind"]>(job?.env?.kind ?? "local");
+	const [sshHost, setSshHost] = useState(job?.env?.kind === "ssh" ? job.env.ssh.host : "");
+	const [sshUser, setSshUser] = useState(job?.env?.kind === "ssh" ? (job.env.ssh.user ?? "") : "");
+	const [sshPort, setSshPort] = useState(
+		job?.env?.kind === "ssh" && job.env.ssh.port !== undefined ? String(job.env.ssh.port) : "",
+	);
+	const [sshCwd, setSshCwd] = useState(job?.env?.kind === "ssh" ? (job.env.ssh.remoteCwd ?? "") : "");
 	const [kind, setKind] = useState<CronJob["schedule"]["kind"]>(job?.schedule.kind ?? "every");
 	const [minutes, setMinutes] = useState(job?.schedule.kind === "every" ? String(job.schedule.minutes) : "60");
 	const [dailyTime, setDailyTime] = useState(job?.schedule.kind === "daily" ? job.schedule.time : "09:00");
@@ -60,6 +68,10 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 
 	const submit = async () => {
 		if (!name.trim() || !prompt.trim() || busy) return;
+		if (envKind === "ssh" && !sshHost.trim()) {
+			setError("An SSH host is required for the remote environment.");
+			return;
+		}
 		setBusy(true);
 		setError(null);
 		try {
@@ -80,6 +92,21 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 			const cleanVariables = variables
 				.map((variable) => ({ name: variable.name.trim(), value: variable.value }))
 				.filter((variable) => variable.name.length > 0);
+			const parsedPort = Number.parseInt(sshPort.trim(), 10);
+			const env: CronEnvSpec =
+				envKind === "ssh"
+					? {
+							kind: "ssh",
+							ssh: {
+								host: sshHost.trim(),
+								...(sshUser.trim() ? { user: sshUser.trim() } : {}),
+								...(Number.isFinite(parsedPort) && parsedPort > 0 ? { port: parsedPort } : {}),
+								...(sshCwd.trim() ? { remoteCwd: sshCwd.trim() } : {}),
+							},
+						}
+					: envKind === "daemon"
+						? { kind: "daemon" }
+						: { kind: "local" };
 			if (job) {
 				await cronUpdate(job.id, {
 					name: name.trim(),
@@ -89,6 +116,7 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 					catchUpPolicy,
 					variables: cleanVariables,
 					isolated,
+					env,
 				});
 			} else {
 				await cronCreate({
@@ -99,6 +127,7 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 					catchUpPolicy,
 					variables: cleanVariables,
 					isolated,
+					env,
 				});
 			}
 			await refresh();
@@ -166,6 +195,47 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 							</select>
 						</label>
 					</div>
+
+					<div className="grid gap-2 sm:grid-cols-2">
+						<label className="space-y-1">
+							<span className="text-2xs font-medium text-pi-text-muted">Execution environment (durable runs)</span>
+							<select
+								value={envKind}
+								onChange={(e) => setEnvKind(e.target.value as CronEnvSpec["kind"])}
+								className="w-full rounded-md bg-pi-surface-raised px-2 py-1 text-xs text-pi-text shadow-ring focus:shadow-focus focus:outline-none"
+							>
+								<option value="local">Local checkout</option>
+								<option value="daemon">Local pi-env daemon</option>
+								<option value="ssh">SSH remote host</option>
+							</select>
+						</label>
+						{envKind === "ssh" && (
+							<label className="space-y-1">
+								<span className="text-2xs font-medium text-pi-text-muted">SSH host</span>
+								<Input
+									value={sshHost}
+									onChange={(e) => setSshHost(e.target.value)}
+									placeholder="user@host or ssh alias"
+								/>
+							</label>
+						)}
+					</div>
+					{envKind === "ssh" && (
+						<div className="grid gap-2 sm:grid-cols-3">
+							<label className="space-y-1">
+								<span className="text-2xs font-medium text-pi-text-muted">User</span>
+								<Input value={sshUser} onChange={(e) => setSshUser(e.target.value)} placeholder="optional" />
+							</label>
+							<label className="space-y-1">
+								<span className="text-2xs font-medium text-pi-text-muted">Port</span>
+								<Input value={sshPort} onChange={(e) => setSshPort(e.target.value)} placeholder="22" />
+							</label>
+							<label className="space-y-1">
+								<span className="text-2xs font-medium text-pi-text-muted">Remote directory</span>
+								<Input value={sshCwd} onChange={(e) => setSshCwd(e.target.value)} placeholder="project cwd" />
+							</label>
+						</div>
+					)}
 
 					<label className="flex items-start gap-2 rounded-md border border-pi-border/70 px-2.5 py-2">
 						<input

@@ -39,8 +39,9 @@ function project(id: string, patch: Partial<ProjectSummary> = {}): ProjectSummar
 	};
 }
 
-function setInputValue(input: HTMLInputElement, value: string): void {
-	const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+function setInputValue(input: HTMLInputElement | HTMLTextAreaElement, value: string): void {
+	const prototype = input instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+	const setter = Object.getOwnPropertyDescriptor(prototype, "value")?.set;
 	setter?.call(input, value);
 	input.dispatchEvent(new Event("input", { bubbles: true }));
 }
@@ -107,6 +108,66 @@ describe("ProjectsPanel", () => {
 			await flush();
 		});
 		expect(rpc.projectAnswer).toHaveBeenCalledWith("p1", "k1", { allow: true });
+	});
+
+	it("starts a project in a chosen remote environment", async () => {
+		rpc.projectList.mockResolvedValue({ projects: [] });
+		const created = project("p3", { title: "Ship remote project", status: "idle" });
+		rpc.projectStart.mockResolvedValue({
+			project: created,
+			fit: {
+				recommendation: "long_running_project",
+				confidence: 0.9,
+				horizon: 0.5,
+				parallelWork: 0.2,
+				needsRemoteEnv: 0.8,
+				checkpointFrequency: 0.2,
+				budgetTier: "small",
+				reasons: [],
+				engine: "local",
+			},
+		});
+		rpc.projectGet.mockResolvedValue({ project: created, entries: [] });
+		rpc.projectSubscribe.mockResolvedValue({});
+
+		await act(async () => {
+			root.render(<ProjectsPanel />);
+			await flush();
+		});
+		const newButton = container.querySelector<HTMLButtonElement>('button[aria-label="New project"]');
+		expect(newButton).toBeTruthy();
+		await act(async () => {
+			newButton!.click();
+			await flush();
+		});
+		const goalInput = container.querySelector<HTMLTextAreaElement>(
+			'textarea[placeholder="What should the project accomplish?"]',
+		);
+		expect(goalInput).toBeTruthy();
+		await act(async () => {
+			setInputValue(goalInput!, "Ship remote project");
+			await flush();
+		});
+		const envSelect = container.querySelector<HTMLSelectElement>("select");
+		expect(envSelect).toBeTruthy();
+		await act(async () => {
+			envSelect!.value = "ssh";
+			envSelect!.dispatchEvent(new Event("change", { bubbles: true }));
+			await flush();
+		});
+		const hostInput = container.querySelector<HTMLInputElement>('input[placeholder="SSH host"]');
+		expect(hostInput).toBeTruthy();
+		await act(async () => {
+			setInputValue(hostInput!, "devbox.example");
+			await flush();
+		});
+		await act(async () => {
+			hostInput!.closest("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+			await flush();
+		});
+		expect(rpc.projectStart).toHaveBeenCalledWith(
+			expect.objectContaining({ goal: "Ship remote project", env: "ssh", sshHost: "devbox.example", run: true }),
+		);
 	});
 
 	it("answers a parked question and attaches to a project's transcript", async () => {

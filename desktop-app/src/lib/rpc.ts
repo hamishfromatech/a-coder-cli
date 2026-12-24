@@ -237,6 +237,21 @@ export interface CronVariable {
 	value: string;
 }
 
+export interface CronSshEnv {
+	host: string;
+	user?: string;
+	port?: number;
+	remoteCwd?: string;
+	knownHostsFile?: string;
+	hostKeyAlias?: string;
+}
+
+/** Where a durable run's tools execute: local, the local pi-env daemon, or SSH. */
+export type CronEnvSpec =
+	| { kind: "local" }
+	| { kind: "daemon"; cwd?: string }
+	| { kind: "ssh"; ssh: CronSshEnv };
+
 export interface CronJobConfig {
 	name: string;
 	prompt: string;
@@ -246,6 +261,7 @@ export interface CronJobConfig {
 	catchUpPolicy: CronCatchUpPolicy;
 	variables: CronVariable[];
 	isolated: boolean;
+	env?: CronEnvSpec;
 }
 
 export interface CronJobRevision {
@@ -295,6 +311,8 @@ export interface CronJob {
 	variables?: CronVariable[];
 	/** Run each fire in an isolated background subagent (default true). */
 	isolated?: boolean;
+	/** Where the job's tools execute (durable runs): local, the local pi-env daemon, or SSH. */
+	env?: CronEnvSpec;
 	revision?: number;
 }
 
@@ -308,6 +326,7 @@ export interface CronJobInput {
 	catchUpPolicy?: CronCatchUpPolicy;
 	variables?: CronVariable[];
 	isolated?: boolean;
+	env?: CronEnvSpec;
 }
 
 export interface CronSnapshot {
@@ -2590,7 +2609,15 @@ export const cronUpdate = (
 	patch: Partial<
 		Pick<
 			CronJob,
-			"name" | "prompt" | "schedule" | "enabled" | "concurrencyPolicy" | "catchUpPolicy" | "variables" | "isolated"
+			| "name"
+			| "prompt"
+			| "schedule"
+			| "enabled"
+			| "concurrencyPolicy"
+			| "catchUpPolicy"
+			| "variables"
+			| "isolated"
+			| "env"
 		>
 	>,
 ) => sendCommand({ type: "cron_update", jobId, patch }) as Promise<{ job: CronJob }>;
