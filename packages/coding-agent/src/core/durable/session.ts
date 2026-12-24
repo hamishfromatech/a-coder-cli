@@ -1,0 +1,194 @@
+/**
+ * A session-scoped Durable harness: one long-lived `Harness` per session worker, opened once over its `Storage`
+ * (typically `StoreStorage`) and kept across turns. This is the substrate for steer/follow-up/abort/compact against an
+ * existing conversation; the one-shot helpers in `runner.ts` remain for unattended runs.
+ */
+
+import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
+import type { AssistantMessage, Models } from "@earendil-works/pi-ai";
+import {
+	AssistantEntry,
+	type Conversation,
+	createRegistry,
+	Harness as DurableHarness,
+	type Harness,
+	type Registry,
+	type Storage,
+} from "@earendil-works/pi-durable";
+import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
+import { createCodingTools } from "@earendil-works/pi-durable/tools";
+import type { ModelRegistry } from "../model-registry.ts";
+import { createDurableApprovalGate, type DurableApprovalOptions, DurableApprovalSignal } from "./approvals.ts";
+import { createDurableExecutionEnv, type DurableEnvSpec } from "./env.ts";
+import { createRegistryModels } from "./models.ts";
+
+const context: Context = BACKGROUND_CONTEXT;
+
+export interface DurableSessionOptions {
+	/** Pre-opened Durable storage (e.g. `StoreStorage`); the session owns it until `close()`. */
+	readonly storage: Storage;
+	/** Stable run id, used for env naming and reports. */
+	readonly runId: string;
+	/** pi-ai models; omit and pass `registry` to run through the engine registry. */
+	readonly models?: Models;
+	/** Engine registry: models, auth and request configs resolve per request. */
+	readonly registry?: ModelRegistry;
+	/** Provider and model the conversation is pinned to. */
+	readonly model: { readonly provider: string; readonly id: string };
+	/** Working directory the tools execute in. */
+	readonly cwd: string;
+	/** Extra instructions prepended to the durable agent prompt. */
+	readonly instructions?: string;
+	/** Where the session's tools execute: local (default), the local pi-env daemon, or SSH. */
+	readonly env?: DurableEnvSpec;
+	/** Park side-effecting tool calls until the host approves them. */
+	readonly approvals?: DurableApprovalOptions;
+	/** Fault report sink; defaults to the process log. */
+	readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
+}
+
+export interface DurableSubmission {
+	readonly id: string;
+	wait(): Promise<{ readonly status: string; readonly text?: string }>;
+	abort(): Promise<boolean>;
+}
+
+export interface DurableSession {
+	readonly runId: string;
+	readonly harness: Harness;
+	readonly root: Conversation;
+	/** Submit a prompt; `whenBusy` steers, queues as a follow-up, or rejects while a run is active. */
+	submit(
+		prompt: string,
+		options?: { readonly whenBusy?: "steer" | "followUp" | "reject" },
+	): Promise<DurableSubmission>;
+	/** Wait until the conversation's ordinary ownership scope is idle. */
+	idle(): Promise<void>;
+	/** The last assistant text committed to the conversation, if any. */
+	lastAnswer(): Promise<string | undefined>;
+	/** Abort the conversation's ordinary ownership scope and wait until it is idle. */
+	abort(): Promise<boolean>;
+	/** Deliver an approval decision to a parked tool call. */
+	respondApproval(id: string, allow: boolean, reason?: string): Promise<boolean>;
+	/** Close the harness (and its remote env). The caller owns `storage` separately. */
+	close(): Promise<void>;
+}
+
+function answerText(entry: { model?: readonly unknown[] } | undefined): string | undefined {
+	const message = entry?.model?.[0] as AssistantMessage | undefined;
+	if (message === undefined) return undefined;
+	return message.content
+		.flatMap((block) => (block.type === "text" ? [block.text] : []))
+		.join("")
+		.trim();
+}
+
+export async function openDurableSession(options: DurableSessionOptions): Promise<DurableSession> {
+	const models = options.models ?? (options.registry ? createRegistryModels(options.registry) : undefined);
+	if (models === undefined) throw new Error("Durable session needs `models` or `registry`");
+	const gate = options.approvals === undefined ? undefined : createDurableApprovalGate(options.approvals);
+	const registry: Registry = createRegistry();
+	const coding = createCodingTools();
+	registry.install({
+		...coding,
+		tools: (coding.tools ?? []).map((tool) => (tool.name === "read" ? { ...tool, replay: "safe" as const } : tool)),
+	});
+	if (gate !== undefined) registry.install(gate.extension);
+	let remoteEnv: ReturnType<typeof createDurableExecutionEnv>;
+	const env =
+		options.env && options.env.kind !== "local"
+			? () => {
+					remoteEnv ??= createDurableExecutionEnv(options.env, { id: options.runId, cwd: options.cwd });
+					if (!remoteEnv) throw new Error(`No execution environment for durable session "${options.runId}"`);
+					return remoteEnv.env;
+				}
+			: (target: { readonly cwd?: string }) => new NodeExecutionEnv({ cwd: target.cwd ?? options.cwd });
+	const harness = await DurableHarness.open(
+		options.storage,
+		{
+			models,
+			registry,
+			env,
+			onReport:
+				options.onReport ??
+				((report) => {
+					console.error(`[durable:${report.kind}]`, report.error);
+				}),
+		},
+		context,
+	);
+	const root = await harness.root(context, {
+		agent: {
+			model: { provider: options.model.provider, modelId: options.model.id },
+			cwd: options.cwd,
+			...(options.instructions === undefined ? {} : { instructions: options.instructions }),
+		},
+	});
+	harness.resume();
+	await harness.waitForIdle(context).catch(() => {});
+	let closed = false;
+	return {
+		runId: options.runId,
+		harness,
+		root,
+		async submit(prompt, submitOptions) {
+			const submission = await root.submit(
+				{
+					type: "input",
+					content: prompt,
+					...(submitOptions?.whenBusy === undefined ? {} : { whenBusy: submitOptions.whenBusy }),
+				},
+				context,
+			);
+			return {
+				id: String(submission.id),
+				async wait() {
+					const settled = await submission.wait(context);
+					if (settled.status !== "done") return { status: settled.status };
+					const entry =
+						settled.answer === undefined
+							? undefined
+							: await root.commit((tx) => tx.entry(AssistantEntry, settled.answer!), context);
+					return { status: "done", text: answerText(entry) };
+				},
+				async abort() {
+					const result = await submission.abort(context);
+					return result === "aborted" || result === "already_placed";
+				},
+			};
+		},
+		async idle() {
+			await root.waitForIdle(context).catch(() => {});
+		},
+		async lastAnswer() {
+			// `entries()` pages newest first.
+			const page = await root.entries({}, 200, undefined, context);
+			const last = page.items.find((entry) => entry.kind === "pi.assistant");
+			return answerText(last);
+		},
+		async abort() {
+			await root.abort(context);
+			return true;
+		},
+		async respondApproval(id, allow, reason) {
+			if (gate === undefined) return false;
+			const pending = gate.pending.get(id);
+			if (pending === undefined) return false;
+			const result = await harness.signal(
+				pending.taskId,
+				DurableApprovalSignal,
+				pending.key,
+				{ allow, reason: reason ?? (allow ? "Approved" : "Denied") },
+				context,
+			);
+			gate.pending.delete(id);
+			return result === "delivered" || result === "duplicate";
+		},
+		async close() {
+			if (closed) return;
+			closed = true;
+			await harness.close(context).catch(() => {});
+			await remoteEnv?.close().catch(() => {});
+		},
+	};
+}

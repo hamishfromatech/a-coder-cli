@@ -47,11 +47,10 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import {
 	createRegistryModels,
-	openDurableRun,
-	resumeDurableRun,
+	openDurableSession,
 	StoreStorage,
-	type DurableRunHandle,
-	type DurableSubmissionHandle,
+	type DurableSession,
+	type DurableSubmission,
 } from "@earendil-works/pi-coding-agent/durable";
 import {
 	buildPermissionPreview,
@@ -102,9 +101,9 @@ type DurableRuntime = {
 	readonly storage: StoreStorage;
 	readonly runId: string;
 	lastEntryId: string | null;
-	current: DurableRunHandle | undefined;
-	currentSubmission: DurableSubmissionHandle | undefined;
-	abortRequested: boolean;
+	session: DurableSession | undefined;
+	creatingSession: Promise<DurableSession> | undefined;
+	currentSubmission: DurableSubmission | undefined;
 };
 
 type SessionRuntime = AgentRuntime | DurableRuntime;
@@ -358,9 +357,9 @@ async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
 		storage,
 		runId,
 		lastEntryId,
-		current: undefined,
+		session: undefined,
+		creatingSession: undefined,
 		currentSubmission: undefined,
-		abortRequested: false,
 	};
 }
 
@@ -502,6 +501,45 @@ export default defineFacet((host) => {
 			return pending;
 		};
 
+		const ensureSession = (active: DurableRuntime): Promise<DurableSession> => {
+			if (active.session !== undefined) return Promise.resolve(active.session);
+			if (active.creatingSession !== undefined) return active.creatingSession;
+			const pending = openDurableSession({
+				storage: active.storage,
+				runId: active.runId,
+				models: active.models,
+				model: active.model,
+				cwd: active.start.cwd,
+				approvals: {
+					request: (request) => {
+						const row: ApprovalRow = {
+							id: request.id,
+							toolName: request.toolName,
+							reason: `Allow ${request.toolName}?`,
+							args: JSON.stringify(request.args),
+						};
+						active.approvals.set(request.id, {
+							row,
+							args: request.args,
+							resolve: (allow) => {
+								active.approvals.delete(request.id);
+								void active.session?.respondApproval(request.id, allow, allow ? "Approved" : "Denied");
+							},
+						});
+					},
+				},
+			})
+				.then((session) => {
+					active.session = session;
+					return session;
+				})
+				.finally(() => {
+					active.creatingSession = undefined;
+				});
+			active.creatingSession = pending;
+			return pending;
+		};
+
 		return {
 			turn: ({ prompt }, ctx) =>
 				serial(async () => {
@@ -527,52 +565,23 @@ export default defineFacet((host) => {
 								]);
 							}
 						}
-						const handle = await openDurableRun({
-							storage: active.storage,
-							runId: active.runId,
-							models: active.models,
-							model: active.model,
-							cwd: active.start.cwd,
-							approvals: {
-								request: (request) => {
-									const row: ApprovalRow = {
-										id: request.id,
-										toolName: request.toolName,
-										reason: `Allow ${request.toolName}?`,
-										args: JSON.stringify(request.args),
-									};
-									active.approvals.set(request.id, {
-										row,
-										args: request.args,
-										resolve: (allow) => {
-											active.approvals.delete(request.id);
-											void active.current?.respondApproval(
-												request.id,
-												allow,
-												allow ? "Approved" : "Denied",
-											);
-										},
-									});
-								},
-							},
-						});
-						active.current = handle;
-						active.abortRequested = false;
-						let reply: string;
+						const session = await ensureSession(active);
+						const submission = await session.submit(prompt);
+						active.currentSubmission = submission;
+						let result: { readonly status: string; readonly text?: string };
 						try {
-							const submission = await handle.submit(prompt);
-							active.currentSubmission = submission;
-							const result = await submission.wait();
-							reply = result.text ?? "";
-						} catch (error) {
-							if (!active.abortRequested) throw error;
-							reply = "";
+							result = await submission.wait();
 						} finally {
 							active.currentSubmission = undefined;
-							active.current = undefined;
-							active.abortRequested = false;
-							await handle.close();
 						}
+						if (result.status !== "done") {
+							return {
+								reply: "",
+								messages: active.transcript.length,
+								sessionFile: active.start.sessionFile,
+							};
+						}
+						const reply = result.text ?? "";
 						const assistantMessage = assistantEventMessage(reply, active.model.provider, active.model.id);
 						pushEvent(active.eventLog, { type: "message_start", message: seed });
 						pushEvent(active.eventLog, { type: "message_update", message: assistantMessage });
@@ -617,14 +626,9 @@ export default defineFacet((host) => {
 					if (active.faux !== undefined) {
 						active.faux.setResponses([() => fauxAssistantMessage("resumed after hang")]);
 					}
-					const result = await resumeDurableRun({
-						storage: active.storage,
-						runId: active.runId,
-						models: active.models,
-						model: active.model,
-						cwd: active.start.cwd,
-					});
-					const reply = result?.text ?? "";
+					const session = await ensureSession(active);
+					await session.idle();
+					const reply = (await session.lastAnswer()) ?? "";
 					if (reply === "") return { resumed: false, reply: "", messages: active.transcript.length };
 					const assistantMessage = assistantEventMessage(reply, active.model.provider, active.model.id);
 					pushEvent(active.eventLog, { type: "message_start", message: assistantMessage });
@@ -692,14 +696,13 @@ export default defineFacet((host) => {
 				const existing = runtimes.get(key);
 				if (existing === undefined) return { aborted: false };
 				if (existing.kind === "durable") {
-					if (existing.current === undefined) return { aborted: false };
-					existing.abortRequested = true;
+					if (existing.session === undefined && existing.creatingSession === undefined) {
+						return { aborted: false };
+					}
+					for (const pending of [...existing.approvals.values()]) pending.resolve(false);
 					try {
-						if (existing.currentSubmission !== undefined) {
-							const aborted = await existing.currentSubmission.abort();
-							if (aborted) return { aborted: true };
-						}
-						await existing.current.abort();
+						const session = await ensureSession(existing);
+						await session.abort();
 						return { aborted: true };
 					} catch {
 						return { aborted: false };
@@ -740,7 +743,7 @@ export default defineFacet((host) => {
 					for (const pending of [...existing.approvals.values()]) pending.resolve(false);
 					if (existing.kind === "agent") existing.session.dispose();
 					else {
-						await existing.current?.close().catch(() => {});
+						await existing.session?.close().catch(() => {});
 						await existing.storage.close(BACKGROUND_CONTEXT).catch(() => {});
 						await existing.store.close(BACKGROUND_CONTEXT).catch(() => {});
 					}

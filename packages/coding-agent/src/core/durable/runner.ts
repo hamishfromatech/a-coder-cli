@@ -43,6 +43,12 @@ export { createDurableApprovalGate, DurableApprovalSignal };
 export { StoreStorage } from "@earendil-works/pi-durable/storage/store";
 export type { DurableApprovalGate, DurableApprovalOptions, DurableApprovalRequest } from "./approvals.ts";
 export { createRegistryModels } from "./models.ts";
+export {
+	type DurableSession,
+	type DurableSessionOptions,
+	type DurableSubmission,
+	openDurableSession,
+} from "./session.ts";
 
 /** The harness context every call takes; background work is not bound to a UI request. */
 const context: Context = BACKGROUND_CONTEXT;
@@ -93,7 +99,7 @@ export function durableStoragePath(storageDir: string, runId: string): string {
 const REPLAY_SAFE_TOOLS = new Set(["read"]);
 
 /** Registry with the durable coding tools (read, write, edit, bash) installed. */
-function createDurableRegistry(gate?: DurableApprovalGate): Registry {
+export function createDurableRegistry(gate?: DurableApprovalGate): Registry {
 	const registry = createRegistry();
 	const coding = createCodingTools();
 	registry.install({
