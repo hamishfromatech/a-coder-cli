@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, Loader2, Plus, X } from "lucide-react";
+import { ChevronDown, Loader2, Pencil, Plus, X } from "lucide-react";
 import { startNewSession } from "../lib/new-session";
 import { newPlatformSession } from "../lib/platform-chat";
 import { useTabsStore } from "../stores/tabs-store";
@@ -23,7 +23,14 @@ function TabUnreadDot({ path, active }: { path: string; active: boolean }) {
  *  starting a new session if it was the last one). Tabs drag to reorder and
  *  close on middle click; ⌘⇧[ / ⌘⇧] cycle like browser tabs. The active tab
  *  carries the session-actions caret (rename / pin / fork / delete). */
-export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement) => void }) {
+export function SessionTabs({
+	onOpenMenu,
+	onRename,
+}: {
+	onOpenMenu?: (element: HTMLElement) => void;
+	/** Platform mode has no engine actions menu, so rename gets its own affordance. */
+	onRename?: () => void;
+}) {
 	const tabs = useTabsStore((s) => s.tabs);
 	const activePath = useTabsStore((s) => s.activePath);
 	const closeTab = useTabsStore((s) => s.closeTab);
@@ -99,7 +106,8 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 	if (platformMode) {
 		// Platform chat runs one session at a time (the platform override), so the
 		// strip reflects that session instead of the engine's tab list: one tab, no
-		// close (a platform session always exists) and no engine actions caret.
+		// close (a platform session always exists) and no engine actions caret —
+		// only the inline rename, which the platform server persists.
 		return (
 			<div className="relative flex h-full min-w-0 flex-1 items-center">
 				<div className="flex h-full min-w-0 flex-1 items-stretch gap-0.5">
@@ -124,6 +132,18 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 							<span className="shrink-0 rounded-sm bg-pi-surface-overlay px-1 font-mono text-4xs uppercase tracking-[0.14em] text-pi-text-faint">
 								platform
 							</span>
+							{onRename && (
+								<button
+									type="button"
+									onClick={onRename}
+									className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-pi-text-faint transition-smooth hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:outline-none"
+									aria-label="Rename session"
+									title="Rename session"
+									data-no-drag
+								>
+									<Pencil className="h-3 w-3" />
+								</button>
+							)}
 						</div>
 					</div>
 					<button

@@ -14,6 +14,7 @@ import { open as openDialog, save as saveDialog } from "@tauri-apps/plugin-dialo
 
 import * as rpc from "./rpc";
 import { openHud } from "./hud";
+import { renameActiveSession } from "./rename-session";
 import { toast } from "../stores/toast-store";
 import { useSessionStore } from "../stores/session-store";
 
@@ -161,7 +162,8 @@ export const BUILTIN_COMMANDS: BuiltinCommand[] = [
 			kind: "rpc",
 			call: async () => {
 				const name = args.trim() || "Untitled";
-				await rpc.setSessionName(name);
+				// Platform chat owns the session file: its server has to take the rename.
+				await renameActiveSession(name);
 				toast.success("Session renamed", name);
 			},
 			label: args.trim() ? `Rename session → "${args.trim()}"` : "Set session name…",

@@ -19,6 +19,7 @@ import { useUiStore } from "../stores/ui-store";
 import { useSessionStore } from "../stores/session-store";
 import * as rpc from "../lib/rpc";
 import { startNewSession } from "../lib/new-session";
+import { renameActiveSession } from "../lib/rename-session";
 import { isMacOS } from "../lib/platform";
 import { triggerHaptic } from "../lib/haptics";
 import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../lib/escape-layers";
@@ -66,7 +67,6 @@ export function Titlebar({
 	const simple = interfaceMode === "simple";
 	const ideMode = interfaceMode === "ide";
 	const sessionName = useSessionStore((s) => s.sessionName);
-	const setSessionName = useSessionStore((s) => s.setSessionName);
 	const sessionFile = useSessionStore((s) => s.sessionFile);
 
 	useEffect(() => {
@@ -178,10 +178,10 @@ export function Titlebar({
 		setEditingName(false);
 		if (!trimmed || trimmed === sessionName) return;
 		try {
-			await rpc.setSessionName(trimmed);
-			setSessionName(trimmed);
+			// Platform chat owns the session file: its server has to take the rename.
+			await renameActiveSession(trimmed);
 		} catch (e) {
-			console.error(e);
+			toast.error("Failed to rename session", e instanceof Error ? e.message : String(e));
 		}
 	};
 
@@ -248,7 +248,7 @@ export function Titlebar({
 
 			{/* Open-session tabs fill the middle of the bar. */}
 			<div className="mx-2 flex h-full min-w-0 flex-1 items-center">
-				<SessionTabs onOpenMenu={openTitleMenu} />
+				<SessionTabs onOpenMenu={openTitleMenu} onRename={beginEditName} />
 			</div>
 
 			{/* Right slot: right sidebar controls. Simple mode rests them out of
