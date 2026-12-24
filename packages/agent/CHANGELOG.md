@@ -4,6 +4,8 @@
 
 ### Added
 
+- `AgentLoopTurnUpdate.messages` (transcript prompt follow-ups): `prepareNextTurn` may return messages that the loop appends to the transcript before the next provider request, emitting the normal `message_start`/`message_end` lifecycle and running tool-declaration reconciliation on them together with queued steering messages.
+
 - **Transcript prompt follow-ups (stage 2).** `Agent.createContextSnapshot()` no longer passes a separate `systemPrompt` (the prompt is the transcript's leading system message; `state.systemPrompt` remains the read-only/replay view), and the legacy `AgentContext.systemPrompt` override for direct loop callers now applies before `transformContext` so context transforms and forced prompts are not overwritten by a stale snapshot prompt.
 
 - **Transcript prompt and tool declarations (upstream v1.x, first stage).** The leading system message of the transcript now carries the prompt and `toolsAdded` declarations: `Agent` seeds it from `initialState.systemPrompt`/`tools`, `state.systemPrompt` reads the replayed prompt from the transcript (the setter updates the leading message's content, keeping its sections and declarations), and before each request the agent loop declares tool loadout changes as `toolsAdded`/`toolsRemoved` system messages (`declareToolChanges`). Requests are built from the transcript (`normalizeContext({ messages })`), `convertToLlm` passes system messages through, and a legacy `AgentContext.systemPrompt` still overrides the replayed prompt for direct loop callers. `Agent.continue()` treats a transcript of only system messages as empty.

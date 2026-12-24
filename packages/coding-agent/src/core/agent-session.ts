@@ -46,6 +46,7 @@ import {
 	type DecisionsModel,
 	type DecisionsModels,
 	getCurrentSystemMessage,
+	getCurrentTools,
 	getSupportedThinkingLevels,
 	isCodexWebSocketConnectionLimitError,
 	isContextOverflow,
@@ -200,6 +201,7 @@ import { redactSecrets } from "./secret-redaction.ts";
 import type { BranchSummaryEntry, CompactionEntry, SessionEntry, SessionManager } from "./session-manager.ts";
 import { CURRENT_SESSION_VERSION, getLatestCompactionEntry, type SessionHeader } from "./session-manager.ts";
 import {
+	applyToolModifiers,
 	DEFAULT_TOOL_NAMES,
 	type PermissionMode,
 	type PermissionPolicyConfig,
@@ -391,6 +393,10 @@ export interface AgentSessionConfig {
 	surface?: AgentSurface;
 	/** Initial active built-in tool names. Default: [read, bash, edit, write] */
 	initialActiveToolNames?: string[];
+	/** Whether the session started from the default tool selection; resumed sessions restore their recorded tools. */
+	usesDefaultTools?: boolean;
+	/** `+name`/`-name` entries applied to the restored transcript loadout. */
+	defaultToolModifiers?: string[];
 	/** Optional allowlist of tool names. When provided, only these tool names are exposed. */
 	allowedToolNames?: string[];
 	/** Optional denylist of tool names. When provided, these tool names are not exposed. */
@@ -1167,6 +1173,16 @@ export class AgentSession {
 	private _surface?: AgentSurface;
 	private _extensionRunnerRef?: { current?: ExtensionRunner };
 	private _initialActiveToolNames?: string[];
+	private _usesDefaultTools = false;
+	private _defaultToolModifiers: string[] = [];
+	/**
+	 * Tools of the restored transcript loadout that are not registered yet, such as tools of MCP
+	 * servers still connecting. They are activated when they register, and dropped when a tool of
+	 * that loadout is deactivated or the next agent run starts.
+	 */
+	private _pendingToolNames = new Set<string>();
+	/** The restored loadout that `_pendingToolNames` belongs to. */
+	private _restoredToolNames = new Set<string>();
 	private _allowedToolNames?: Set<string>;
 	private _excludedToolNames?: Set<string>;
 	/** Active agent mode and its tool restrictions (see agent-modes.ts). */
@@ -1288,6 +1304,8 @@ export class AgentSession {
 		this._modelRuntime = config.modelRuntime;
 		this._extensionRunnerRef = config.extensionRunnerRef;
 		this._initialActiveToolNames = config.initialActiveToolNames;
+		this._usesDefaultTools = config.usesDefaultTools ?? false;
+		this._defaultToolModifiers = config.defaultToolModifiers ?? [];
 		this._allowedToolNames = config.allowedToolNames ? new Set(config.allowedToolNames) : undefined;
 		this._excludedToolNames = config.excludedToolNames ? new Set(config.excludedToolNames) : undefined;
 		this._baseToolsOverride = config.baseToolsOverride;
@@ -1346,6 +1364,7 @@ export class AgentSession {
 			includeAllExtensionTools: !this._noTools,
 			autoEnableExtensionTools: true,
 		});
+		if (this._usesDefaultTools) this._restoreToolsFromTranscript(this._defaultToolModifiers);
 	}
 
 	/** Model registry for API key resolution and model discovery */
@@ -1815,6 +1834,52 @@ export class AgentSession {
 	}
 
 	/**
+	 * Restore the active tool loadout declared by the session transcript, if it declares one.
+	 * All system messages on the branch are replayed, including those before a compaction (compaction
+	 * snapshots are derived from them), so replaying gives the current loadout.
+	 * @param modifiers `+name`/`-name` entries applied to the restored loadout.
+	 */
+	private _restoreToolsFromTranscript(modifiers: readonly string[] = []): void {
+		this._pendingToolNames.clear();
+		this._restoredToolNames.clear();
+		const systemMessages = this.sessionManager
+			.getBranch()
+			.flatMap((entry) => (entry.type === "message" && entry.message.role === "system" ? [entry.message] : []));
+		// No recorded loadout: keep the current tools.
+		if (systemMessages.length === 0) return;
+		// Tools the branch ever added or removed. Removed tools stay inactive.
+		const mentioned = new Set(
+			systemMessages
+				.flatMap((message) => [...(message.toolsAdded ?? []), ...(message.toolsRemoved ?? [])])
+				.map((tool) => tool.name),
+		);
+		// Extension tools the branch never mentioned were registered after it recorded its loadout, so
+		// they are activated like newly registered tools. Built-in tools follow `defaultTools` instead.
+		const newTools = [...this._toolRegistry.keys()].filter(
+			(name) =>
+				!mentioned.has(name) && !this._baseToolDefinitions.has(name) && this._isActivatedOnRegistration(name),
+		);
+		// The recorded loadout plus the new tools, with `--tools +name`/`-name` applied.
+		const declared = getCurrentTools(systemMessages).map((tool) => tool.name);
+		const names = applyToolModifiers([...declared, ...newTools], modifiers);
+		// Recorded tools that are not registered yet, such as MCP tools of servers still connecting, are
+		// activated when they register. Excluded tools never register, so they are not kept pending.
+		this._pendingToolNames = new Set(names.filter((name) => this._isAllowedToolName(name)));
+		this._restoredToolNames = new Set(applyToolModifiers(declared, modifiers));
+		// Ignores names that are not registered.
+		this.setActiveToolsByName(names);
+	}
+
+	/** Whether the session allowlist, denylist and active mode allow the tool name. */
+	private _isAllowedToolName(name: string): boolean {
+		if (this._allowedToolNames && !this._allowedToolNames.has(name)) return false;
+		if (this._excludedToolNames?.has(name)) return false;
+		if (this._modeAllowedToolNames && !this._modeAllowedToolNames.has(name)) return false;
+		if (this._modeExcludedToolNames?.has(name)) return false;
+		return true;
+	}
+
+	/**
 	 * Apply a prompt and tool loadout for the next request. Sets the executable tools and returns a
 	 * system message patching the prompt sections the model currently has (replayed from `messages`),
 	 * or undefined when the prompt is unchanged. Tool changes are declared by the agent loop.
@@ -2214,6 +2279,15 @@ export class AgentSession {
 			const context = await this._compactBeforeNextAssistantResponse(turn.context);
 			const previousSnapshot = await previousPrepareNextTurnWithContext?.({ ...turn, context }, signal);
 			const nextContext = previousSnapshot?.context ?? context;
+			const runOptions = this._runSystemPromptOptions ?? this._baseSystemPromptOptions;
+			const options = normalizeBuildSystemPromptOptions({
+				...runOptions,
+				selectedTools: this.getActiveToolNames(),
+				toolSnippets: { ...this._baseSystemPromptOptions.toolSnippets, ...runOptions.toolSnippets },
+			});
+			const updateMessage = this._preparePromptAndToolLoadout(options, nextContext.messages);
+			// Keep session.systemPrompt and ctx.getSystemPrompt() in step with what the provider sees.
+			this._runSystemPromptOptions = options;
 
 			return {
 				...previousSnapshot,
@@ -2222,6 +2296,9 @@ export class AgentSession {
 					systemPrompt: this._systemPromptOverride ?? this._baseSystemPrompt,
 					tools: this.agent.state.tools.slice(),
 				},
+				messages: updateMessage
+					? [...(previousSnapshot?.messages ?? []), updateMessage]
+					: previousSnapshot?.messages,
 				model: this.agent.state.model,
 				thinkingLevel: this.agent.state.thinkingLevel,
 			};
@@ -2855,8 +2932,16 @@ export class AgentSession {
 	 * Changes take effect on the next agent turn.
 	 */
 	setActiveToolsByName(toolNames: string[]): void {
+		const previous = new Set(this.getActiveToolNames());
 		const validToolNames = toolNames.filter((name) => this._toolRegistry.has(name));
 		this._applyToolLoadout(validToolNames);
+		const active = new Set(this.getActiveToolNames());
+		// Deactivating a tool of the restored loadout means the user changed the loadout: pending
+		// registrations from that restore are no longer wanted. Active tools leave the pending set.
+		if ([...previous].some((name) => !active.has(name) && this._restoredToolNames.has(name))) {
+			this._pendingToolNames.clear();
+		}
+		for (const name of active) this._pendingToolNames.delete(name);
 
 		// Rebuild base system prompt with new tool set (hidden declarations stay listed to build the prompt
 		// options; `buildSystemPrompt` leaves them out of the prompt text).
@@ -3642,6 +3727,9 @@ export class AgentSession {
 		}
 
 		preflightResult?.(true);
+		// The run records the loadout in the transcript; restored tools that did not register by now are
+		// dropped, so a tool that never registers does not stay pending.
+		this._pendingToolNames.clear();
 		await this._runAgentPrompt(messages);
 	}
 
@@ -5425,6 +5513,17 @@ export class AgentSession {
 		// Leaving a mode consumes the saved set; anything after this point rebuilds from scratch.
 		if (modeAllowedToolNames === undefined) this._toolsBeforeMode = undefined;
 
+		// Restored tools that are registered now (for example MCP servers that finished connecting) become active.
+		for (const toolName of this._pendingToolNames) {
+			if (
+				this._toolRegistry.has(toolName) &&
+				this._isAllowedToolName(toolName) &&
+				!nextActiveToolNames.includes(toolName)
+			) {
+				nextActiveToolNames.push(toolName);
+			}
+		}
+
 		this.setActiveToolsByName([...new Set(nextActiveToolNames)]);
 		// A mode switch rebuilds the registry, so a sandbox enabled while another mode
 		// was active has to be re-added (or dropped when the new mode forbids it).
@@ -6024,6 +6123,7 @@ export class AgentSession {
 			// Update agent state
 			const sessionContext = this.sessionManager.buildSessionContext();
 			this.agent.state.messages = sessionContext.messages;
+			this._restoreToolsFromTranscript(this._defaultToolModifiers);
 			// Follow the active branch's file-history snapshots so /rewind targets
 			// the navigated branch's checkpoint chain, not the previous one.
 			this._fileHistory.restoreFromSnapshots(this.sessionManager.getFileHistorySnapshots());

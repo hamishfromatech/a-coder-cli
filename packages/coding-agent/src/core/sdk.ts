@@ -17,7 +17,13 @@ import { mergeProviderAttributionHeaders } from "./provider-attribution.ts";
 import type { ResourceLoader } from "./resource-loader.ts";
 import { DefaultResourceLoader } from "./resource-loader.ts";
 import { getDefaultSessionDir, SessionManager } from "./session-manager.ts";
-import { DEFAULT_TOOL_NAMES, SettingsManager } from "./settings-manager.ts";
+import {
+	applyToolModifiers,
+	DEFAULT_TOOL_NAMES,
+	getToolListError,
+	isToolModifier,
+	SettingsManager,
+} from "./settings-manager.ts";
 import type { AgentSurface } from "./system-prompt.ts";
 import { time } from "./timings.ts";
 import {
@@ -263,15 +269,25 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		...(DEFAULT_TOOL_NAMES as readonly ToolName[]),
 		...(settingsManager.getComputerUseEnabled() ? (["computer"] as ToolName[]) : []),
 	];
-	const configuredDefaultTools =
-		options.tools === undefined && options.noTools === undefined ? settingsManager.getDefaultTools() : undefined;
-	const requestedToolNames = options.tools ?? configuredDefaultTools;
-	const allowedToolNames = options.tools ?? (options.noTools === "all" ? [] : undefined);
+	const toolListError = options.tools ? getToolListError(options.tools) : undefined;
+	if (toolListError) throw new Error(`Invalid tools option: ${toolListError}`);
+	const defaultToolNames: string[] = options.noTools
+		? []
+		: (settingsManager.getDefaultTools() ?? defaultActiveToolNames);
+	// A `tools` list of only `+name`/`-name` entries changes the default selection instead of
+	// replacing it, like the `defaultTools` setting.
+	const toolModifiers = options.tools?.some(isToolModifier) ? options.tools : undefined;
+	const requestedToolNames = toolModifiers ? applyToolModifiers(defaultToolNames, toolModifiers) : options.tools;
+	const allowedToolNames = toolModifiers
+		? options.noTools === "all"
+			? requestedToolNames
+			: undefined
+		: (options.tools ?? (options.noTools === "all" ? [] : undefined));
 	const excludedToolNames = options.excludeTools;
 	const excludedToolNameSet = excludedToolNames ? new Set(excludedToolNames) : undefined;
-	const initialActiveToolNames: string[] = (
-		requestedToolNames ? [...requestedToolNames] : options.noTools ? [] : defaultActiveToolNames
-	).filter((name) => !excludedToolNameSet?.has(name));
+	const initialActiveToolNames: string[] = (requestedToolNames ?? defaultToolNames).filter(
+		(name) => !excludedToolNameSet?.has(name),
+	);
 
 	let agent: Agent;
 
@@ -430,6 +446,8 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		modelRuntime,
 		surface: options.surface,
 		initialActiveToolNames,
+		usesDefaultTools: (options.tools === undefined || toolModifiers !== undefined) && !options.noTools,
+		defaultToolModifiers: toolModifiers,
 		allowedToolNames,
 		excludedToolNames,
 		extensionRunnerRef,
