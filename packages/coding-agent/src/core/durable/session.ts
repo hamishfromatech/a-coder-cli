@@ -12,6 +12,7 @@ import {
 	createRegistry,
 	Harness as DurableHarness,
 	type Harness,
+	type HarnessSettings,
 	type Registry,
 	type Storage,
 } from "@earendil-works/pi-durable";
@@ -45,6 +46,8 @@ export interface DurableSessionOptions {
 	readonly approvals?: DurableApprovalOptions;
 	/** Fault report sink; defaults to the process log. */
 	readonly onReport?: (report: { readonly kind: string; readonly error: unknown }) => void;
+	/** Harness-wide run policy (compaction, steering/follow-up modes, retry, etc.). */
+	readonly settings?: HarnessSettings;
 }
 
 export interface DurableEntryRow {
@@ -76,6 +79,10 @@ export interface DurableSession {
 	entries(max?: number): Promise<DurableEntryRow[]>;
 	/** The conversation's usage ledger (model and tool spend). */
 	usage(): Promise<import("@earendil-works/pi-durable").UsageState>;
+	/** Manually compact the conversation; resolves with the compaction outcome. */
+	compact(
+		instructions?: string,
+	): Promise<{ readonly status: string; readonly entryId?: string; readonly submissionId?: string }>;
 	/** Abort the conversation's ordinary ownership scope and wait until it is idle. */
 	abort(): Promise<boolean>;
 	/** Deliver an approval decision to a parked tool call. */
@@ -135,6 +142,7 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 			models,
 			registry,
 			env,
+			...(options.settings === undefined ? {} : { settings: options.settings }),
 			onReport:
 				options.onReport ??
 				((report) => {
@@ -194,6 +202,18 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 		},
 		async usage() {
 			return harness.usage(context);
+		},
+		async compact(instructions) {
+			const id = await root.compact(instructions, context);
+			const record = await harness.waitForTask(id, context);
+			const outcome = record.state.outcome;
+			if (outcome.status !== "completed") return { status: outcome.status };
+			const result = outcome.result;
+			return {
+				status: "completed",
+				...(result.entryId === undefined ? {} : { entryId: String(result.entryId) }),
+				...(result.submissionId === undefined ? {} : { submissionId: String(result.submissionId) }),
+			};
 		},
 		async entries(max) {
 			const page = await root.entries({}, max ?? 200, undefined, context);

@@ -148,4 +148,49 @@ describe("session-scoped durable harness", () => {
 			await rm(cwd, { recursive: true, force: true });
 		}
 	});
+
+	it("manually compacts the conversation and places a summary entry", async () => {
+		const dir = await tempDir();
+		const cwd = await tempDir();
+		directories.add(cwd);
+		const store = await openStore(
+			sqliteBackend(await openNodeSqliteDatabase(join(dir, "store.sqlite"))),
+			BACKGROUND_CONTEXT,
+		);
+		const storage = await StoreStorage.open(store, "test.compact", BACKGROUND_CONTEXT);
+		const faux = fauxProvider();
+		const models = createModels();
+		models.setProvider(faux.provider);
+		faux.setResponses([
+			() => fauxAssistantMessage("a1"),
+			() => fauxAssistantMessage("a2"),
+			() => fauxAssistantMessage("a3"),
+		]);
+		const session = await openDurableSession({
+			storage,
+			runId: "session-compact",
+			models,
+			model: { provider: "faux", id: "faux-1" },
+			cwd,
+			settings: {
+				compaction: { enabled: false, reserveTokens: 1000, keepRecentTokens: 10, backgroundTokens: 0 },
+			},
+		});
+		try {
+			for (const prompt of ["u1", "u2", "u3"]) {
+				await (await session.submit(prompt)).wait();
+			}
+			faux.setResponses([() => fauxAssistantMessage("SUMMARY TEXT")]);
+			const outcome = await session.compact("focus on files");
+			expect(outcome.status).toBe("completed");
+			const entries = await session.entries(200);
+			expect(entries.some((entry) => entry.kind === "pi.compaction")).toBe(true);
+		} finally {
+			await session.close();
+			await storage.close(BACKGROUND_CONTEXT);
+			await store.close(BACKGROUND_CONTEXT);
+			await rm(dir, { recursive: true, force: true });
+			await rm(cwd, { recursive: true, force: true });
+		}
+	});
 });
