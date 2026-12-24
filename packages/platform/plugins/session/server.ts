@@ -575,6 +575,11 @@ export default defineFacet((_host, self) => {
 				const status = await conversation.status({}, ctx);
 				return { kind: "json", value: { ...status } };
 			}),
+			"GET /api/sessions/:id/info": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const info = await conversation.info({}, ctx);
+				return { kind: "json", value: { ...info } };
+			}),
 			"GET /api/sessions/:id/entries": route(async (request, ctx) => {
 				const rawMax = request.query.get("max");
 				const max = rawMax === null ? undefined : Number.parseInt(rawMax, 10);

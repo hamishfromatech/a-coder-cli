@@ -2,7 +2,7 @@
 // The worker wraps today's coding-agent AgentSession over its legacy JSONL session file, so the existing transcript
 // format is preserved while the server/desktop gains a worker-isolated session API.
 
-import { arr, bool, type Ctx, int, method, obj, oneOf, opt, remote, str } from "@earendil-works/chord";
+import { arr, bool, type Ctx, int, method, num, obj, oneOf, opt, remote, str } from "@earendil-works/chord";
 import { Session } from "../v1.ts";
 
 export const SessionTurnResult = obj({
@@ -58,8 +58,27 @@ export type ApprovalRow = {
 export const SessionEntryRow = obj({ id: str(), kind: str(), text: str() });
 export type SessionEntryRow = { readonly id: string; readonly kind: string; readonly text: string };
 
+export const SessionInfo = obj({
+	model: str(),
+	cwd: str(),
+	entries: int(),
+	input: int(),
+	output: int(),
+	totalTokens: int(),
+	cost: num(),
+});
+export type SessionInfo = {
+	readonly model: string;
+	readonly cwd: string;
+	readonly entries: number;
+	readonly input: number;
+	readonly output: number;
+	readonly totalTokens: number;
+	readonly cost: number;
+};
+
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 4,
+	version: 5,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
 	methods: {
@@ -76,6 +95,8 @@ export const SessionConversation = remote("acoder.sessions.conversation", {
 		transcript: method(obj({}), arr(TranscriptMessage)),
 		/** Durable conversation entries (oldest first) for the session's harness run. */
 		entries: method(obj({ max: opt(int()) }), arr(SessionEntryRow)),
+		/** Session info: model, cwd, entry count and aggregated usage. */
+		info: method(obj({}), SessionInfo),
 		status: method(obj({}), SessionStatus),
 		abort: method(obj({}), obj({ aborted: bool() })),
 		cancel: method(obj({}), obj({ cancelled: bool() })),

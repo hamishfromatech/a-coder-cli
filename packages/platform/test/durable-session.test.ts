@@ -49,6 +49,18 @@ describe("durable session worker mode", () => {
 
 		const durableStore = await stat(join(options.dataDir, "sessions", "durable-stores", "d1.sqlite"));
 		expect(durableStore.isFile()).toBe(true);
+		const infoResponse = await platformFetch(platform, "/api/sessions/d1/info");
+		expect(infoResponse.status).toBe(200);
+		const info = (await infoResponse.json()) as {
+			readonly model: string;
+			readonly cwd: string;
+			readonly entries: number;
+			readonly cost: number;
+		};
+		expect(info.model).toBe("faux/faux-1");
+		expect(info.cwd).toBe(cwd);
+		expect(info.entries).toBeGreaterThanOrEqual(2);
+		expect(typeof info.cost).toBe("number");
 		const fileText = await readFile(join(options.dataDir, "sessions", "d1.jsonl"), "utf8");
 		expect(fileText).toContain("durable hello");
 		expect(fileText).toContain("Echo: durable hello");

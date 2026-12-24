@@ -239,6 +239,22 @@ export async function platformTurn(sessionId: string, prompt: string): Promise<P
 	);
 }
 
+export interface PlatformSessionInfo {
+	readonly model: string;
+	readonly cwd: string;
+	readonly entries: number;
+	readonly input: number;
+	readonly output: number;
+	readonly totalTokens: number;
+	readonly cost: number;
+}
+
+export async function platformSessionInfo(sessionId: string): Promise<PlatformSessionInfo> {
+	return await expectOk(
+		await platformRequest<PlatformSessionInfo>("GET", `/api/sessions/${encodeURIComponent(sessionId)}/info`),
+	);
+}
+
 export interface PlatformSessionEntry {
 	readonly id: string;
 	readonly kind: string;

@@ -74,6 +74,8 @@ export interface DurableSession {
 	lastAnswer(): Promise<string | undefined>;
 	/** Conversation entries, oldest first, as `{ id, kind, text }` rows. */
 	entries(max?: number): Promise<DurableEntryRow[]>;
+	/** The conversation's usage ledger (model and tool spend). */
+	usage(): Promise<import("@earendil-works/pi-durable").UsageState>;
 	/** Abort the conversation's ordinary ownership scope and wait until it is idle. */
 	abort(): Promise<boolean>;
 	/** Deliver an approval decision to a parked tool call. */
@@ -189,6 +191,9 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 			const page = await root.entries({}, 200, undefined, context);
 			const last = page.items.find((entry) => entry.kind === "pi.assistant");
 			return answerText(last);
+		},
+		async usage() {
+			return harness.usage(context);
 		},
 		async entries(max) {
 			const page = await root.entries({}, max ?? 200, undefined, context);

@@ -678,6 +678,48 @@ export default defineFacet((host) => {
 				return session.entries(max);
 			},
 
+			info: async (_args, ctx) => {
+				void ctx;
+				const active = await ensure();
+				if (active.kind === "durable") {
+					const session = await ensureSession(active);
+					const usage = await session.usage();
+					let input = 0;
+					let output = 0;
+					let totalTokens = 0;
+					let cost = 0;
+					for (const bucket of [usage.models, usage.tools]) {
+						for (const entry of Object.values(bucket)) {
+							input += entry.input;
+							output += entry.output;
+							totalTokens += entry.totalTokens;
+							cost += entry.cost?.total ?? 0;
+						}
+					}
+					const entries = await session.entries(1000);
+					return {
+						model: `${active.model.provider}/${active.model.id}`,
+						cwd: active.start.cwd,
+						entries: entries.length,
+						input,
+						output,
+						totalTokens,
+						cost,
+					};
+				}
+				const visible = visibleMessages(active.session);
+				const model = active.session.model;
+				return {
+					model: model === undefined ? "" : `${model.provider}/${model.id}`,
+					cwd: active.start.cwd,
+					entries: visible.length,
+					input: 0,
+					output: 0,
+					totalTokens: 0,
+					cost: 0,
+				};
+			},
+
 			transcript: (_args, ctx) =>
 				serial(async () => {
 					void ctx;
