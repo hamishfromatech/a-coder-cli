@@ -32,6 +32,7 @@ import type { PermissionMode } from "../lib/settings.types";
 import { toast } from "../stores/toast-store";
 import { backgroundRunningBash } from "../lib/bash-background";
 import { Badge, type BadgeVariant } from "./ui/Badge";
+import { PlatformServerIndicator } from "./PlatformServerIndicator";
 import { useShallow } from "zustand/react/shallow";
 import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../lib/escape-layers";
 import {
@@ -224,6 +225,7 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 						<span className="truncate font-medium">{projectName}</span>
 					</button>
 				</Tip>
+				<PlatformServerIndicator />
 				{!simple && thinkingLevel && thinkingLevel !== "off" && !hidden.has("thinking") && (
 					<span
 						className="flex shrink-0 items-center gap-1 font-mono text-4xs uppercase tracking-[0.12em] text-pi-text-faint"
