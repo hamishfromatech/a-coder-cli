@@ -4,7 +4,7 @@
 
 import { lstat, mkdir, readdir, readFile, realpath, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type App, type AppError, type AppliedChanges, startServer } from "@earendil-works/chord/app";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
@@ -25,6 +25,7 @@ import { PluginSwitches } from "./plugins.ts";
 import type { PlatformPrincipal } from "./principals.ts";
 import { type ReachManager, ReachManager as ReachManagerImpl } from "./reach/manager.ts";
 import type { ReachId, ReachProvider, ReachRuntime } from "./reach/types.ts";
+import { backupCurrent, latestBackup, PluginLock } from "./sources.ts";
 
 export * from "./api/v1.ts";
 export { API, KINDS } from "./config.ts";
@@ -39,6 +40,13 @@ export {
 } from "./plugins.ts";
 export type { PlatformPrincipal } from "./principals.ts";
 export * from "./reach/index.ts";
+export {
+	type BackupMeta,
+	PluginLock,
+	pluginBackupRoot,
+	type SourcePrevious,
+	type SourceRecord,
+} from "./sources.ts";
 
 /** The default data directory (`~/.local/share/a-coder`), overridden by `ACODER_DATA_DIR`. */
 export function defaultDataDir(): string {
@@ -146,6 +154,8 @@ export interface PlatformServer {
 	readonly reach: ReachManager | undefined;
 	/** Live plugin switches and the policy read from the config directory. */
 	readonly pluginSwitches: PluginSwitches;
+	/** The plugin source lock: which repository or package each install directory came from. */
+	readonly pluginLock: PluginLock;
 	/** The most recent apply record, if any. */
 	readonly lastApply: ApplyRecord | undefined;
 	/** Closes the control socket and the app; idempotent. */
@@ -168,7 +178,12 @@ function workerEntry(): { readonly entry: string; readonly execArgv: readonly st
 }
 
 /** Summarizes the plugin system's watchable state without leaking class instances through JSON. */
-function pluginSummary(app: App<PlatformPrincipal>, switches: PluginSwitches): Record<string, unknown> {
+async function pluginSummary(
+	app: App<PlatformPrincipal>,
+	switches: PluginSwitches,
+	lock: PluginLock,
+	userRoot: string,
+): Promise<Record<string, unknown>> {
 	const state = app.plugins.state.value;
 	const discovery = app.plugins.component.discovery;
 	const names = discovery.plugins.map((plugin) => plugin.name).sort();
@@ -183,6 +198,8 @@ function pluginSummary(app: App<PlatformPrincipal>, switches: PluginSwitches): R
 		set: state.set,
 		install: [...state.install],
 		switches: switches.status(),
+		sources: lock.status(),
+		drift: await sourceDrift(lock, userRoot),
 	};
 }
 
@@ -225,6 +242,76 @@ function installSource(value: unknown): PluginSource {
 		return { kind: "npm", npm: source.npm, version: source.version };
 	}
 	throw new Error('plugin install source must be {kind:"git", git, ref} or {kind:"npm", npm, version}');
+}
+
+/** The install directory a source installs to (Chord's naming: the git repository's basename, or the npm package). */
+function installNameOf(source: PluginSource): string {
+	if (source.kind === "git") {
+		const name = basename(source.git.replace(/\/+$/, "")).replace(/\.git$/, "");
+		if (name === "" || name.startsWith(".") || name.startsWith("-")) {
+			throw new Error(`plugin install: ${source.git} has no usable repository name`);
+		}
+		return name;
+	}
+	return source.npm;
+}
+
+const INSTALL_NAME = /^(@[a-z0-9-~][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*$/;
+
+/** An install directory name as a request carries it: a folder name, or a scoped npm package (`@scope/name`). */
+function installName(value: unknown): string {
+	if (typeof value !== "string" || !INSTALL_NAME.test(value) || value.includes("..")) {
+		throw new Error("plugin name must be a lower-case folder name or a scoped package");
+	}
+	return value;
+}
+
+async function isDirectory(path: string): Promise<boolean> {
+	try {
+		return (await lstat(path)).isDirectory();
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+		throw error;
+	}
+}
+
+/**
+ * Where the plugins root and the source lock disagree: a locked directory that is gone (`missing`) and a real
+ * directory in the root the lock does not know (`untracked`). Folder links are the owner's own and never drift.
+ */
+async function sourceDrift(lock: PluginLock, userRoot: string): Promise<{ missing: string[]; untracked: string[] }> {
+	const missing: string[] = [];
+	for (const name of lock.names()) {
+		try {
+			await lstat(join(userRoot, name));
+		} catch (error) {
+			if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+			missing.push(name);
+		}
+	}
+	const tracked = new Set(lock.names());
+	const untracked: string[] = [];
+	let entries: string[];
+	try {
+		entries = await readdir(userRoot);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+		entries = [];
+	}
+	for (const entry of entries) {
+		if (entry.startsWith(".")) continue;
+		if (entry.startsWith("@")) {
+			// A scope folder holds install directories (@scope/name); check its children, never the scope itself.
+			const scoped = await readdir(join(userRoot, entry)).catch(() => [] as string[]);
+			for (const child of scoped) {
+				const name = `${entry}/${child}`;
+				if (!tracked.has(name) && (await isDirectory(join(userRoot, name)))) untracked.push(name);
+			}
+			continue;
+		}
+		if (!tracked.has(entry) && (await isDirectory(join(userRoot, entry)))) untracked.push(entry);
+	}
+	return { missing: missing.sort(), untracked: untracked.sort() };
 }
 
 function errorText(error: unknown): string {
@@ -299,6 +386,8 @@ export async function startPlatform(
 	const configDir = resolve(options.configDir ?? defaultConfigDir());
 	const root = resolve(options.root ?? builtInRoot());
 	const switches = await PluginSwitches.load(configDir);
+	const lock = await PluginLock.load(configDir);
+	const userRoot = join(dataDir, "plugins");
 	const host = options.host ?? "127.0.0.1";
 	const port = options.port ?? 0;
 	const onError =
@@ -491,7 +580,7 @@ export async function startPlatform(
 				return {
 					ok: true,
 					info,
-					plugins: pluginSummary(app, switches),
+					plugins: await pluginSummary(app, switches, lock, userRoot),
 					...(lastApply === undefined ? {} : { lastApply }),
 				};
 			case "apply": {
@@ -512,7 +601,7 @@ export async function startPlatform(
 				const record = await runApply(request.command);
 				return {
 					ok: true,
-					plugins: pluginSummary(app, switches),
+					plugins: await pluginSummary(app, switches, lock, userRoot),
 					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
 					lastApply: record,
 				};
@@ -525,7 +614,6 @@ export async function startPlatform(
 				const info = await lstat(target);
 				if (!info.isDirectory()) return { ok: false, error: `not a directory: ${target}` };
 				const name = simplePluginName(request.name ?? basename(target));
-				const userRoot = join(dataDir, "plugins");
 				await mkdir(userRoot, { recursive: true, mode: 0o700 });
 				const linkPath = join(userRoot, name);
 				try {
@@ -539,7 +627,7 @@ export async function startPlatform(
 				return {
 					ok: true,
 					name,
-					plugins: pluginSummary(app, switches),
+					plugins: await pluginSummary(app, switches, lock, userRoot),
 					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
 					lastApply: record,
 				};
@@ -562,44 +650,131 @@ export async function startPlatform(
 				return {
 					ok: true,
 					name,
-					plugins: pluginSummary(app, switches),
+					plugins: await pluginSummary(app, switches, lock, userRoot),
 					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
 					lastApply: record,
 				};
 			}
 			case "plugin install": {
 				const source = installSource(request.source);
+				const allowed = switches.policy().sources;
+				if (!allowed.includes(source.kind)) {
+					return { ok: false, error: `plugin sources of kind "${source.kind}" are not allowed by policy` };
+				}
 				const installed = await app.plugins.install(source, context);
+				const name = installNameOf(source);
+				await lock.record(name, source, installed);
 				const record = await runApply("plugin install");
 				return {
 					ok: true,
+					name,
 					installed: [...installed],
-					plugins: pluginSummary(app, switches),
+					plugins: await pluginSummary(app, switches, lock, userRoot),
 					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
 					lastApply: record,
 				};
 			}
 			case "plugin remove": {
-				const name = simplePluginName(request.name);
+				const name = installName(request.name);
 				if (switches.isRequired(name))
 					return { ok: false, error: `plugin "${name}" is required and cannot be removed` };
-				const target = join(dataDir, "plugins", name);
+				const target = join(userRoot, name);
 				let info: Awaited<ReturnType<typeof lstat>>;
 				try {
 					info = await lstat(target);
 				} catch (error) {
 					if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+						// The directory is gone: clear any stale lock entry so the drift report can settle.
+						await lock.forget(name);
 						return { ok: false, error: `plugin "${name}" is not installed in the user plugins root` };
 					}
 					throw error;
 				}
 				if (info.isSymbolicLink()) await unlink(target);
 				else await rm(target, { recursive: true, force: true });
+				await lock.forget(name);
 				const record = await runApply("plugin remove");
 				return {
 					ok: true,
 					name,
-					plugins: pluginSummary(app, switches),
+					plugins: await pluginSummary(app, switches, lock, userRoot),
+					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
+					lastApply: record,
+				};
+			}
+			case "plugin update": {
+				const name = installName(request.name);
+				const entry = lock.entry(name);
+				if (entry === undefined) {
+					return {
+						ok: false,
+						error: `plugin "${name}" is not in the plugin lock; install it with plugin install`,
+					};
+				}
+				const source = request.source === undefined ? entry.source : installSource(request.source);
+				const allowed = switches.policy().sources;
+				if (!allowed.includes(source.kind)) {
+					return { ok: false, error: `plugin sources of kind "${source.kind}" are not allowed by policy` };
+				}
+				const target = join(userRoot, name);
+				if (!(await isDirectory(target))) {
+					return { ok: false, error: `plugin "${name}" is not installed in the user plugins root` };
+				}
+				// The current copy is set aside before anything touches it: a failed install restores it, and a
+				// successful one leaves it as the rollback point.
+				const backup = await backupCurrent(dataDir, name, target, entry.source, entry.plugins);
+				let installed: readonly string[];
+				try {
+					installed = await app.plugins.install(source, context);
+				} catch (error) {
+					await rm(target, { recursive: true, force: true });
+					await rename(backup.dir, target);
+					const failed = await runApply("plugin update");
+					return {
+						ok: false,
+						error: `plugin update failed, the previous copy was restored: ${errorText(error)}`,
+						plugins: await pluginSummary(app, switches, lock, userRoot),
+						changes: { steps: failed.steps, restartNeeded: failed.restartNeeded },
+						lastApply: failed,
+					};
+				}
+				await lock.update(name, source, installed);
+				const record = await runApply("plugin update");
+				return {
+					ok: true,
+					name,
+					source,
+					installed: [...installed],
+					plugins: await pluginSummary(app, switches, lock, userRoot),
+					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
+					lastApply: record,
+				};
+			}
+			case "plugin rollback": {
+				const name = installName(request.name);
+				const backup = await latestBackup(dataDir, name);
+				if (backup === undefined) {
+					return { ok: false, error: `no backup of "${name}" to roll back to` };
+				}
+				const target = join(userRoot, name);
+				if (await isDirectory(target)) {
+					// The current copy is set aside, never destroyed: a rollback may itself be rolled forward.
+					const aside = `${backup.dir}-current`;
+					await rm(aside, { recursive: true, force: true });
+					await rename(target, aside);
+				} else {
+					await rm(target, { force: true });
+					await mkdir(dirname(target), { recursive: true, mode: 0o700 });
+				}
+				await rename(backup.dir, target);
+				if (lock.entry(name) === undefined) await lock.record(name, backup.meta.source, backup.meta.plugins);
+				else await lock.update(name, backup.meta.source, backup.meta.plugins);
+				const record = await runApply("plugin rollback");
+				return {
+					ok: true,
+					name,
+					source: backup.meta.source,
+					plugins: await pluginSummary(app, switches, lock, userRoot),
 					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
 					lastApply: record,
 				};
@@ -656,6 +831,7 @@ export async function startPlatform(
 		info,
 		reach,
 		pluginSwitches: switches,
+		pluginLock: lock,
 		lastApply,
 		close,
 		closed: closedPromise,

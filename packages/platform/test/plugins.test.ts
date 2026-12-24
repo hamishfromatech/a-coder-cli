@@ -99,7 +99,11 @@ describe("plugin switches and policy", () => {
 		expect(plugins.loaded).not.toContain("hello");
 		expect(plugins.loaded).toContain("reach");
 		expect(plugins.excluded).toContainEqual({ name: "hello", reason: "denied by policy" });
-		expect(plugins.switches.policy).toEqual({ deny: ["hello"], required: ["reach"] });
+		expect(plugins.switches.policy).toEqual({
+			deny: ["hello"],
+			required: ["reach"],
+			sources: ["git", "npm"],
+		});
 
 		const enable = await requestServer(dirs.dataDir, { command: "plugin on", name: "hello" });
 		expect(enable.ok).toBe(false);

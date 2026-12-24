@@ -94,6 +94,21 @@ function printControl(response: ControlResponse, asJson: boolean): void {
 				readonly required?: readonly string[];
 				readonly policy?: { readonly required?: readonly string[]; readonly deny?: readonly string[] };
 			};
+			readonly sources?: Record<
+				string,
+				{
+					readonly source?: {
+						readonly kind?: string;
+						readonly git?: string;
+						readonly ref?: string;
+						readonly npm?: string;
+						readonly version?: string;
+					};
+					readonly installedAt?: string;
+					readonly updatedAt?: string;
+				}
+			>;
+			readonly drift?: { readonly missing?: readonly string[]; readonly untracked?: readonly string[] };
 		};
 		console.log(`plugins: ${(plugins.loaded ?? []).join(", ") || "(none)"}`);
 		for (const entry of plugins.excluded ?? []) console.log(`  excluded ${entry.name}: ${entry.reason}`);
@@ -107,6 +122,23 @@ function printControl(response: ControlResponse, asJson: boolean): void {
 			if ((switches.policy?.required ?? []).length > 0) {
 				console.log(`policy required: ${switches.policy!.required!.join(", ")}`);
 			}
+		}
+		for (const [name, record] of Object.entries(plugins.sources ?? {})) {
+			const source = record.source;
+			const from =
+				source === undefined
+					? "unknown"
+					: source.kind === "git"
+						? `git ${source.git}@${source.ref}`
+						: `npm ${source.npm}@${source.version}`;
+			const updated = record.updatedAt === undefined ? "" : `, updated ${record.updatedAt}`;
+			console.log(`source ${name}: ${from} (installed ${record.installedAt ?? "?"}${updated})`);
+		}
+		const drift = plugins.drift;
+		if (drift !== undefined && ((drift.missing ?? []).length > 0 || (drift.untracked ?? []).length > 0)) {
+			console.log(
+				`drift: missing=[${(drift.missing ?? []).join(", ")}] untracked=[${(drift.untracked ?? []).join(", ")}]`,
+			);
 		}
 	}
 	if (Array.isArray(response.installed)) console.log(`installed: ${response.installed.join(", ")}`);
@@ -318,12 +350,35 @@ async function pluginControlCommand(parsed: Parsed): Promise<void> {
 		}
 		throw new Error("usage: plugin install --git <repo> [--ref <ref>] | --npm <package> [--version <version>]");
 	}
+	if (sub === "update") {
+		const name = parsed.positional[2];
+		if (name === undefined) {
+			throw new Error(
+				"usage: plugin update <name> [--git <repo> [--ref <ref>] | --npm <package> [--version <version>]]",
+			);
+		}
+		const payload: Record<string, unknown> = { name };
+		const git = stringFlag(parsed, "git");
+		const npm = stringFlag(parsed, "npm");
+		if (git !== undefined) payload.source = { kind: "git", git, ref: stringFlag(parsed, "ref") ?? "main" };
+		else if (npm !== undefined) {
+			payload.source = { kind: "npm", npm, version: stringFlag(parsed, "version") ?? "latest" };
+		}
+		printControl(await request(payload), asJson);
+		return;
+	}
+	if (sub === "rollback") {
+		const name = parsed.positional[2];
+		if (name === undefined) throw new Error("usage: plugin rollback <name>");
+		printControl(await request({ name }), asJson);
+		return;
+	}
 	if (sub === "list") {
 		printControl(await request({}), asJson);
 		return;
 	}
 	throw new Error(
-		`unknown plugin command: ${sub} (expected list, on, off, link, unlink, remove, install, new or check)`,
+		`unknown plugin command: ${sub} (expected list, on, off, link, unlink, remove, install, update, rollback, new or check)`,
 	);
 }
 
@@ -800,6 +855,8 @@ Usage:
   a-coder-platform plugin unlink <name>
   a-coder-platform plugin remove <name>
   a-coder-platform plugin install --git <repo> [--ref <ref>] | --npm <package> [--version <version>]
+  a-coder-platform plugin update <name> [--git <repo> [--ref <ref>] | --npm <package> [--version <version>]]
+  a-coder-platform plugin rollback <name>
   a-coder-platform plugin new <folder> [--name <package-name>]
   a-coder-platform plugin check <folder> [--json]
   a-coder-platform import sessions [--from <sessions-dir>] [--json]

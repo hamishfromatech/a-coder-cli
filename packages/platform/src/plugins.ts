@@ -11,6 +11,8 @@ import type { Discovery, PluginChoice } from "@earendil-works/chord/plugins";
 export type PluginPolicy = {
 	readonly required: readonly string[];
 	readonly deny: readonly string[];
+	/** Source kinds install and update may use; default both, an explicit empty list allows none. */
+	readonly sources: readonly ("git" | "npm")[];
 };
 
 export class PluginConfigError extends Error {
@@ -23,7 +25,20 @@ export class PluginConfigError extends Error {
 /** The plugins the app needs to run its built-in behaviour (reach owns the HTTP host allowlist). */
 export const CORE_REQUIRED_PLUGINS: readonly string[] = ["reach"];
 
-const EMPTY_POLICY: PluginPolicy = { required: [], deny: [] };
+const EMPTY_POLICY: PluginPolicy = { required: [], deny: [], sources: ["git", "npm"] };
+
+function sourceList(value: unknown, path: string): readonly ("git" | "npm")[] {
+	if (value === undefined) return ["git", "npm"];
+	if (!Array.isArray(value)) throw new PluginConfigError(`${path}: plugins.sources must be a list`);
+	const kinds: ("git" | "npm")[] = [];
+	for (const entry of value) {
+		if (entry !== "git" && entry !== "npm") {
+			throw new PluginConfigError(`${path}: plugins.sources entries must be "git" or "npm"`);
+		}
+		if (!kinds.includes(entry)) kinds.push(entry);
+	}
+	return kinds;
+}
 
 function stringList(value: unknown, field: string, path: string): readonly string[] {
 	if (value === undefined) return [];
@@ -63,13 +78,14 @@ export async function loadPluginPolicy(configDir: string): Promise<PluginPolicy>
 	}
 	const section = plugins as Record<string, unknown>;
 	for (const key of Object.keys(section)) {
-		if (key !== "required" && key !== "deny") {
+		if (key !== "required" && key !== "deny" && key !== "sources") {
 			throw new PluginConfigError(`${path}: plugins.${key} is not a known policy field`);
 		}
 	}
 	const required = stringList(section.required, "plugins.required", path);
 	const deny = stringList(section.deny, "plugins.deny", path);
-	return { required, deny };
+	const sources = sourceList(section.sources, path);
+	return { required, deny, sources };
 }
 
 type SwitchState = {
