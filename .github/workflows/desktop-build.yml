@@ -191,6 +191,10 @@ jobs:
           RUSTFLAGS: ${{ contains(matrix.platform, 'windows') && '-C target-feature=+crt-static' || '' }}
         run: |
           set -euo pipefail
+          # packages/env/daemon/rust-toolchain.toml pins a channel, so rustup
+          # auto-installs that toolchain without our cross target; add it for
+          # the active toolchain before cross-compiling (aarch64 macOS runner).
+          rustup target add ${{ matrix.target }}
           cargo build --release --locked --target ${{ matrix.target }}
 
       - name: Download CLI engine artifact
