@@ -51,6 +51,7 @@ import {
 	openDurableSession,
 	StoreStorage,
 	type DurableSession,
+	type DurableSessionOptions,
 	type DurableSubmission,
 } from "@earendil-works/pi-coding-agent/durable";
 import {
@@ -66,6 +67,9 @@ type CompactionPolicy = {
 	readonly backgroundTokens?: number;
 };
 
+/** One durable-harness MCP server description, taken from the harness so the worker and harness cannot drift apart. */
+type McpServerConfig = NonNullable<DurableSessionOptions["mcpServers"]>[number];
+
 type StartData = {
 	readonly session: string;
 	readonly sessionFile: string;
@@ -76,6 +80,7 @@ type StartData = {
 	readonly fauxHang?: boolean;
 	readonly model?: { readonly provider: string; readonly id: string };
 	readonly compaction?: CompactionPolicy;
+	readonly mcpServers?: readonly McpServerConfig[];
 };
 
 type ApprovalEntry = {
@@ -140,6 +145,7 @@ function parseStart(value: unknown): StartData {
 		fauxHang?: boolean;
 		model?: { readonly provider: string; readonly id: string };
 		compaction?: CompactionPolicy;
+		mcpServers?: readonly McpServerConfig[];
 	} = { session, sessionFile, cwd };
 	if (typeof record.agentDir === "string") start.agentDir = record.agentDir;
 	if (record.faux === true) start.faux = true;
@@ -166,7 +172,28 @@ function parseStart(value: unknown): StartData {
 		if (typeof source.backgroundTokens === "number") policy.backgroundTokens = source.backgroundTokens;
 		if (Object.keys(policy).length > 0) start.compaction = policy;
 	}
+	const mcpServers = mcpServerConfigs(record.mcpServers);
+	if (mcpServers.length > 0) start.mcpServers = mcpServers;
 	return start;
+}
+
+/**
+ * Keeps the start-data entries that are usable MCP server configs. A malformed entry is dropped rather than thrown:
+ * an unreachable or wrong-shaped server contributes no tools anyway, and it must not stop a durable session from
+ * starting. Real (well-formed) servers are installed by the harness, which reports its own connection faults.
+ */
+function mcpServerConfigs(value: unknown): McpServerConfig[] {
+	if (!Array.isArray(value)) return [];
+	const servers: McpServerConfig[] = [];
+	for (const entry of value) {
+		if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+		const server = entry as Record<string, unknown>;
+		if (typeof server.name !== "string" || typeof server.commandOrUrl !== "string") continue;
+		const transport = server.transport;
+		if (transport !== "stdio" && transport !== "http" && transport !== "sse") continue;
+		servers.push(entry as McpServerConfig);
+	}
+	return servers;
 }
 
 function textOf(value: unknown): string {
@@ -541,6 +568,7 @@ export default defineFacet((host) => {
 				cwd: active.start.cwd,
 				...(instructions === undefined ? {} : { instructions }),
 				...(active.start.compaction === undefined ? {} : { settings: { compaction: active.start.compaction } }),
+				...(active.start.mcpServers === undefined ? {} : { mcpServers: active.start.mcpServers }),
 				approvals: {
 					request: (request) => {
 						const row: ApprovalRow = {

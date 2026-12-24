@@ -259,6 +259,46 @@ describe("durable session worker mode", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 180_000);
+	it("runs durable turns when MCP server options are configured", async () => {
+		// The worker's start-data parser is not exported, so its handling of `mcpServers` is asserted through the real
+		// worker: an empty list installs nothing, and a malformed entry is dropped instead of failing the session.
+		const base = await mkdtemp(join(tmpdir(), "acoder-durable-mcp-test-"));
+		const cwd = join(base, "workspace");
+		const agentDir = join(base, "agent");
+		await mkdir(cwd, { recursive: true });
+		await mkdir(agentDir, { recursive: true });
+		const platform = await startPlatform({
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false,
+			session: {
+				cwd,
+				agentDir,
+				faux: true,
+				durable: true,
+				// No subprocess MCP servers in tests: the disabled entry is a well-formed config the harness skips, and the
+				// second entry is the wrong shape, which the worker's start-data parser drops.
+				mcpServers: [
+					{ name: "offline", transport: "stdio", commandOrUrl: "a-coder-no-such-mcp-server", disabled: true },
+					{ name: "not-a-server" },
+				],
+			},
+		});
+		platforms.push(platform);
+
+		const first = await platformFetch(platform, "/api/sessions/m1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "mcp hello" }),
+		});
+		expect(first.status).toBe(200);
+		expect(await first.json()).toMatchObject({ reply: "Echo: mcp hello", messages: 2 });
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 180_000);
+
 	it("compacts a durable conversation through the session API", async () => {
 		const base = await mkdtemp(join(tmpdir(), "acoder-durable-compact-test-"));
 		const cwd = join(base, "workspace");

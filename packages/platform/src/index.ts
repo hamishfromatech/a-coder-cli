@@ -8,6 +8,7 @@ import { basename, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { type App, type AppError, type AppliedChanges, startServer } from "@earendil-works/chord/app";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
+import type { JsonValue } from "@earendil-works/chord/json";
 import type { PluginSource } from "@earendil-works/chord/plugins";
 import { ReachHost, Session, SessionConversation, setSessionAdmin } from "./api/v1.ts";
 import { API, KINDS } from "./config.ts";
@@ -105,6 +106,11 @@ export type SessionWorkerOptions = {
 		readonly keepRecentTokens?: number;
 		readonly backgroundTokens?: number;
 	};
+	/**
+	 * MCP servers the durable harness installs as tools, as serializable JSON in the coding-agent `McpServerConfig`
+	 * shape (`{ name, transport, commandOrUrl, ... }`). The worker validates each entry before installing it.
+	 */
+	readonly mcpServers?: readonly JsonValue[];
 };
 
 export type PlatformOptions = {
@@ -338,6 +344,7 @@ export async function startPlatform(
 							...(sessionOptions.fauxHang === true ? { fauxHang: true } : {}),
 							...(sessionOptions.model === undefined ? {} : { model: sessionOptions.model }),
 							...(sessionOptions.compaction === undefined ? {} : { compaction: sessionOptions.compaction }),
+							...(sessionOptions.mcpServers === undefined ? {} : { mcpServers: [...sessionOptions.mcpServers] }),
 						};
 					},
 					authorize: (principal) => principal.kind === "owner" || principal.kind === "server",

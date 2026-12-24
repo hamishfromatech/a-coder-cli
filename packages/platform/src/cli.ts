@@ -4,6 +4,7 @@
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
+import type { JsonValue } from "@earendil-works/chord/json";
 import {
 	type ControlResponse,
 	defaultConfigDir,
@@ -47,6 +48,18 @@ function parseArgs(argv: readonly string[]): Parsed {
 function stringFlag(parsed: Parsed, name: string): string | undefined {
 	const value = parsed.flags.get(name);
 	return typeof value === "string" ? value : undefined;
+}
+
+/** Parses `--session-mcp` as a JSON array of MCP server configs; the session worker validates each entry. */
+function mcpServersFlag(value: string): readonly JsonValue[] {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(value);
+	} catch (error) {
+		throw new Error(`--session-mcp needs a JSON array of MCP server configs: ${(error as Error).message}`);
+	}
+	if (!Array.isArray(parsed)) throw new Error("--session-mcp needs a JSON array of MCP server configs");
+	return parsed;
 }
 
 function dataDirOf(parsed: Parsed): string {
@@ -152,12 +165,14 @@ async function startCommand(parsed: Parsed): Promise<void> {
 	const sessionAgentDir = stringFlag(parsed, "session-agent-dir");
 	const sessionModelProvider = stringFlag(parsed, "session-model-provider");
 	const sessionModelId = stringFlag(parsed, "session-model-id");
+	const sessionMcp = stringFlag(parsed, "session-mcp");
 	const session = {
 		...(sessionCwd === undefined ? {} : { cwd: resolve(sessionCwd) }),
 		...(sessionAgentDir === undefined ? {} : { agentDir: resolve(sessionAgentDir) }),
 		...(parsed.flags.has("session-faux") ? { faux: true } : {}),
 		...(parsed.flags.has("session-durable") ? { durable: true } : {}),
 		...(parsed.flags.has("session-auto-resume") ? { autoResume: true } : {}),
+		...(sessionMcp === undefined ? {} : { mcpServers: mcpServersFlag(sessionMcp) }),
 		...(sessionModelProvider === undefined || sessionModelId === undefined
 			? {}
 			: { model: { provider: sessionModelProvider, id: sessionModelId } }),
@@ -768,7 +783,7 @@ function printHelp(): void {
 
 Usage:
   a-coder-platform [start] [--data-dir <dir>] [--root <plugins-dir>] [--port <port>]
-                   [--session-cwd <dir>] [--session-agent-dir <dir>] [--session-faux] [--session-durable] [--session-auto-resume] [--session-model-provider <provider>] [--session-model-id <id>] [--json]
+                   [--session-cwd <dir>] [--session-agent-dir <dir>] [--session-faux] [--session-durable] [--session-auto-resume] [--session-model-provider <provider>] [--session-model-id <id>] [--session-mcp <json>] [--json]
   a-coder-platform status [--data-dir <dir>] [--json]
   a-coder-platform stop [--data-dir <dir>]
   a-coder-platform apply [--data-dir <dir>] [--json]
