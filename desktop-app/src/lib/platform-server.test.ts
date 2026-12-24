@@ -19,6 +19,8 @@ import {
 	platformTranscript,
 	platformTurn,
 	platformWorkspaces,
+	platformThingKinds,
+	platformWorkspaceThings,
 } from "./platform-server";
 
 describe("platform client", () => {
@@ -107,5 +109,34 @@ describe("platform client", () => {
 		});
 		invokeMock.mockResolvedValueOnce({ status: 400, body: { message: "prompt must be a string" } });
 		await expect(platformTurn("s1", "")).rejects.toThrow("prompt must be a string");
+	});
+
+	it("reads thing kinds and a workspace's things", async () => {
+		invokeMock.mockResolvedValueOnce({
+			status: 200,
+			body: [{ name: "acoder.cron.job", title: "Cron job", workspace: false, leaf: false, agent: false, ticks: [] }],
+		});
+		expect(await platformThingKinds()).toHaveLength(1);
+		expect(invokeMock).toHaveBeenLastCalledWith("platform_request", {
+			args: { method: "GET", path: "/api/things/kinds" },
+		});
+
+		invokeMock.mockResolvedValueOnce({
+			status: 200,
+			body: [{ id: "t1", workspace: "w 1", kind: "acoder.cron.job", name: "Daily", data: "{}", createdBy: "owner", createdAt: 1 }],
+		});
+		expect(await platformWorkspaceThings("w 1")).toHaveLength(1);
+		expect(invokeMock).toHaveBeenLastCalledWith("platform_request", {
+			args: { method: "GET", path: "/api/things/workspaces/w%201/things" },
+		});
+
+		invokeMock.mockResolvedValueOnce({ status: 200, body: [] });
+		await platformWorkspaceThings("w1", "daily job");
+		expect(invokeMock).toHaveBeenLastCalledWith("platform_request", {
+			args: { method: "GET", path: "/api/things/workspaces/w1/things?q=daily%20job" },
+		});
+
+		invokeMock.mockResolvedValueOnce({ status: 403, body: { message: "denied" } });
+		await expect(platformWorkspaceThings("w1")).rejects.toThrow("denied");
 	});
 });

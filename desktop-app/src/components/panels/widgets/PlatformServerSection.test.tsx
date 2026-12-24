@@ -9,6 +9,8 @@ const platformTranscriptMock = vi.fn();
 const platformSessionsMock = vi.fn();
 const platformSessionInfoMock = vi.fn();
 const platformCompactMock = vi.fn();
+const platformThingKindsMock = vi.fn();
+const platformWorkspaceThingsMock = vi.fn();
 const openPlatformSessionMock = vi.fn();
 
 vi.mock("../../../lib/platform-server", () => ({
@@ -19,6 +21,8 @@ vi.mock("../../../lib/platform-server", () => ({
 	platformSessions: (...args: unknown[]) => platformSessionsMock(...args),
 	platformSessionInfo: (...args: unknown[]) => platformSessionInfoMock(...args),
 	platformCompact: (...args: unknown[]) => platformCompactMock(...args),
+	platformThingKinds: (...args: unknown[]) => platformThingKindsMock(...args),
+	platformWorkspaceThings: (...args: unknown[]) => platformWorkspaceThingsMock(...args),
 }));
 
 vi.mock("../../../lib/platform-chat", () => ({
@@ -51,9 +55,13 @@ describe("PlatformServerSection", () => {
 		platformSessionsMock.mockReset();
 		platformSessionInfoMock.mockReset();
 		platformCompactMock.mockReset();
+		platformThingKindsMock.mockReset();
+		platformWorkspaceThingsMock.mockReset();
 		openPlatformSessionMock.mockReset();
 		platformSessionsMock.mockResolvedValue([]);
 		platformWorkspacesMock.mockResolvedValue([]);
+		platformThingKindsMock.mockResolvedValue([]);
+		platformWorkspaceThingsMock.mockResolvedValue([]);
 		platformSessionInfoMock.mockResolvedValue({
 			model: "claude-test",
 			cwd: "/tmp/workspace",

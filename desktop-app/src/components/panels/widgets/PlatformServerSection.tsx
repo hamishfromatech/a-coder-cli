@@ -20,6 +20,7 @@ import { Badge, StatusDot } from "../../ui/Badge";
 import { Button } from "../../ui/Button";
 import { Input } from "../../ui/Input";
 import { Switch } from "../../ui/Switch";
+import { PlatformThingsSection } from "./PlatformThingsSection";
 
 function messageOf(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
@@ -266,7 +267,8 @@ export function PlatformServerSection() {
 						</label>
 						<div className="mt-0.5 text-2xs leading-relaxed text-pi-text-faint">
 							Send chat prompts to <code className="font-mono">/api/sessions/:id/turn</code> instead of
-							the legacy engine RPC. Attachments and steering are not supported yet.
+							the legacy engine RPC. Steering and follow-ups use the session deliver API; attachments are not
+							supported yet.
 							{platformChat && !connected ? " The platform server is not connected." : ""}
 						</div>
 					</div>
@@ -320,6 +322,8 @@ export function PlatformServerSection() {
 							</div>
 						)}
 					</div>
+
+					<PlatformThingsSection workspaces={workspaces} />
 
 					<div className="overflow-hidden rounded-lg border border-pi-border bg-pi-surface-raised">
 						<div className="flex items-center justify-between border-b border-pi-border px-3.5 py-2">

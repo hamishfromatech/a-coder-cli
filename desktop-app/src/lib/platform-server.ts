@@ -304,3 +304,44 @@ export async function platformDeliver(
 		),
 	);
 }
+
+export interface PlatformThing {
+	readonly id: string;
+	readonly workspace: string;
+	readonly kind: string;
+	readonly name: string;
+	/** Kind-specific JSON, as a string. */
+	readonly data: string;
+	readonly createdBy: string;
+	readonly createdAt: number;
+}
+
+export interface PlatformThingTick {
+	readonly id: string;
+	readonly label: string;
+	readonly atLeast: string;
+	readonly for: string;
+}
+
+export interface PlatformThingKind {
+	readonly name: string;
+	readonly title: string;
+	readonly workspace: boolean;
+	readonly leaf: boolean;
+	readonly agent: boolean;
+	readonly ticks: readonly PlatformThingTick[];
+}
+
+export async function platformThingKinds(): Promise<PlatformThingKind[]> {
+	return await expectOk(await platformRequest<PlatformThingKind[]>("GET", "/api/things/kinds"));
+}
+
+export async function platformWorkspaceThings(workspaceId: string, q?: string): Promise<PlatformThing[]> {
+	const query = q === undefined || q === "" ? "" : `?q=${encodeURIComponent(q)}`;
+	return await expectOk(
+		await platformRequest<PlatformThing[]>(
+			"GET",
+			`/api/things/workspaces/${encodeURIComponent(workspaceId)}/things${query}`,
+		),
+	);
+}
