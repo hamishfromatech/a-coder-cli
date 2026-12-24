@@ -606,6 +606,94 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		);
 		return;
 	}
+	if (sub === "move-thing") {
+		const id = parsed.positional[2];
+		const workspace = stringFlag(parsed, "workspace");
+		if (id === undefined || workspace === undefined) {
+			throw new Error("usage: things move-thing <thing-id> --workspace <workspace-id>");
+		}
+		print(await serverFetch(parsed, "POST", `/api/things/things/${encodeURIComponent(id)}/move`, { workspace }));
+		return;
+	}
+	if (sub === "set-switch") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error("usage: things set-switch <thing-id> [--shown true|false]");
+		const shown = stringFlag(parsed, "shown");
+		if (shown === undefined) {
+			print(await serverFetch(parsed, "DELETE", `/api/things/things/${encodeURIComponent(id)}/switch`));
+			return;
+		}
+		if (shown !== "true" && shown !== "false") throw new Error("--shown must be true or false");
+		print(
+			await serverFetch(parsed, "PUT", `/api/things/things/${encodeURIComponent(id)}/switch`, {
+				shown: shown === "true",
+			}),
+		);
+		return;
+	}
+	if (sub === "switch") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error("usage: things switch <thing-id>");
+		print(await serverFetch(parsed, "GET", `/api/things/things/${encodeURIComponent(id)}/switch`));
+		return;
+	}
+	if (sub === "elevate") {
+		const workspace = parsed.positional[2];
+		const party = stringFlag(parsed, "party");
+		if (workspace === undefined || party === undefined) {
+			throw new Error("usage: things elevate <workspace-id> --party <party> [--until <epoch-ms>]");
+		}
+		const until = stringFlag(parsed, "until");
+		if (until !== undefined && !Number.isInteger(Number(until)))
+			throw new Error("--until must be epoch milliseconds");
+		print(
+			await serverFetch(parsed, "POST", `/api/things/workspaces/${encodeURIComponent(workspace)}/elevations`, {
+				party,
+				...(until === undefined ? {} : { until: Number(until) }),
+			}),
+		);
+		return;
+	}
+	if (sub === "take-back") {
+		const workspace = parsed.positional[2];
+		const party = stringFlag(parsed, "party");
+		if (workspace === undefined || party === undefined) {
+			throw new Error("usage: things take-back <workspace-id> --party <party>");
+		}
+		print(
+			await serverFetch(
+				parsed,
+				"POST",
+				`/api/things/workspaces/${encodeURIComponent(workspace)}/elevations/take-back`,
+				{ party },
+			),
+		);
+		return;
+	}
+	if (sub === "elevations") {
+		const workspace = parsed.positional[2];
+		if (workspace === undefined) throw new Error("usage: things elevations <workspace-id>");
+		print(await serverFetch(parsed, "GET", `/api/things/workspaces/${encodeURIComponent(workspace)}/elevations`));
+		return;
+	}
+	if (sub === "respond") {
+		const id = parsed.positional[2];
+		const accepted = parsed.flags.has("accept");
+		const declined = parsed.flags.has("decline");
+		if (id === undefined || accepted === declined) {
+			throw new Error("usage: things respond <thing-id> --accept | --decline [--until <epoch-ms>]");
+		}
+		const until = stringFlag(parsed, "until");
+		if (until !== undefined && !Number.isInteger(Number(until)))
+			throw new Error("--until must be epoch milliseconds");
+		print(
+			await serverFetch(parsed, "POST", `/api/things/things/${encodeURIComponent(id)}/respond`, {
+				accepted,
+				...(until === undefined ? {} : { until: Number(until) }),
+			}),
+		);
+		return;
+	}
 	if (sub === "mark") {
 		const id = parsed.positional[2];
 		if (id === undefined) throw new Error("usage: things mark <id>");
@@ -623,7 +711,7 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		return;
 	}
 	throw new Error(
-		`unknown things command: ${sub} (expected kinds, list, tree, roles, get, ticks, marked, create-workspace, create-thing, update-thing, delete-thing, delete-workspace, unarchive, request-status, mark or unmark)`,
+		`unknown things command: ${sub} (expected kinds, list, tree, roles, get, ticks, marked, create-workspace, create-thing, update-thing, delete-thing, move-thing, delete-workspace, unarchive, request-status, respond, set-switch, switch, elevate, take-back, elevations, mark or unmark)`,
 	);
 }
 
@@ -863,8 +951,9 @@ Usage:
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
   a-coder-platform session list [--workspace <id>] [--q <text>] [--json]
   a-coder-platform session status|transcript|entries|info|compact|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--mode steer|followUp|reject]
-  a-coder-platform things kinds|list|tree|roles|get|ticks|marked|create-workspace|create-thing|update-thing|delete-thing|delete-workspace|unarchive|request-status|mark|unmark [--json]
+  a-coder-platform things kinds|list|tree|roles|get|ticks|marked|create-workspace|create-thing|update-thing|delete-thing|move-thing|delete-workspace|unarchive|request-status|respond|set-switch|switch|elevate|take-back|elevations|mark|unmark [--json]
   a-coder-platform things list|tree [--archived]   include archived workspaces
+  a-coder-platform things set-switch <thing-id> [--shown true|false]   omit --shown to reset a thing to the shown default
   a-coder-platform reach status [--json]
   a-coder-platform reach on tailscale [--mode serve|funnel]
   a-coder-platform reach on cloudflare [--quick | --token <token> --hostname <host>]

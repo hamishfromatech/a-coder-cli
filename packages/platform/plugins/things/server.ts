@@ -1,6 +1,7 @@
-// The things plugin's server facet: workspaces, things, roles, ticks, marks, the kind deny-policy and the activity
-// log. Rows live in the server's Chord store (six tables); access is computed from role rows by walking workspace
-// parents, with the session agent as Editor of its own session and capped at Participant above it. HTTP routes under
+// The things plugin's server facet: workspaces, things, roles, ticks, marks, the kind deny-policy, the activity
+// log, per-thing show/hide switches and Admin elevations. Rows live in the server's Chord store (eight tables);
+// access is computed from role rows by walking workspace parents, with the session agent as Editor of its own
+// session and capped at Participant above it; an elevation row on the walk grants Admin instead. HTTP routes under
 // /api/things expose the same object; records are append-only lines saying who did what, when.
 
 import { randomUUID } from "node:crypto";
@@ -12,6 +13,7 @@ import {
 	defineFacet,
 	defineTable,
 	evolveTable,
+	elevationRequestOf,
 	int,
 	isAdminCaller,
 	kindDenied,
@@ -23,6 +25,7 @@ import {
 	ticksAt,
 	ticksForKind,
 	type Ctx,
+	type ElevationRow,
 	type KindPolicyRow,
 	type MarkRow,
 	type RecordRow,
@@ -79,6 +82,26 @@ const RoleRows = defineTable("acoder.things.roles", {
 const Marks = defineTable("acoder.things.marks", {
 	version: 1,
 	columns: { at: str(), party: str(), createdAt: int() },
+	key: ["at", "party"],
+});
+
+/**
+ * One row per thing: a hand-set show/hide switch. `shown` false hides the thing from default listings; an absent
+ * row means the default (shown). `by` is the party that last set it.
+ */
+const SwitchRows = defineTable("acoder.things.switches", {
+	version: 1,
+	columns: { at: str(), shown: bool(), by: str(), createdAt: int() },
+	key: ["at"],
+});
+
+/**
+ * Admin grants at a workspace on top of the role rows, keyed by (at, party): a second grant replaces the first.
+ * `until` 0 means until taken back; anything else is a timestamp the grant has expired past.
+ */
+const Elevations = defineTable("acoder.things.elevations", {
+	version: 1,
+	columns: { at: str(), party: str(), until: int(), grantedAt: int(), by: str(), request: str() },
 	key: ["at", "party"],
 });
 
@@ -176,6 +199,8 @@ export default defineFacet((host, self) => {
 		const things = self.table(ThingRows);
 		const roles = self.table(RoleRows);
 		const marks = self.table(Marks);
+		const switchRows = self.table(SwitchRows);
+		const elevations = self.table(Elevations);
 		const recordRows = self.table(RecordRows);
 		const kindPolicies = self.table(KindPolicies);
 
@@ -186,14 +211,18 @@ export default defineFacet((host, self) => {
 			for await (const row of things.rows(query(ThingRows), ctx)) thingRows.push(row as ThingRow);
 			const roleRows: RoleRow[] = [];
 			for await (const row of roles.rows(query(RoleRows), ctx)) roleRows.push(row as RoleRow);
+			const elevationRows: ElevationRow[] = [];
+			for await (const row of elevations.rows(query(Elevations), ctx)) elevationRows.push(row as ElevationRow);
 			return {
 				workspaceRows,
 				thingRows,
 				roleRows,
+				elevationRows,
 				data: {
 					workspaces: new Map(workspaceRows.map((row) => [row.id, row])),
 					things: new Map(thingRows.map((row) => [row.id, row])),
 					roles: roleRows,
+					elevations: elevationRows,
 				},
 			};
 		};
@@ -216,6 +245,16 @@ export default defineFacet((host, self) => {
 		const loadKindPolicy = async (ctx: Ctx): Promise<KindPolicyRow[]> => {
 			const rows: KindPolicyRow[] = [];
 			for await (const row of kindPolicies.rows(query(KindPolicies), ctx)) rows.push(row as KindPolicyRow);
+			return rows;
+		};
+
+		/** Every switch row (the table holds every thing's, so a listing scopes by id). */
+		const loadSwitches = async (ctx: Ctx): Promise<{ readonly at: string; readonly shown: boolean }[]> => {
+			const rows: { at: string; shown: boolean }[] = [];
+			for await (const row of switchRows.rows(query(SwitchRows), ctx)) {
+				const value = row as { at: string; shown: boolean };
+				rows.push({ at: value.at, shown: value.shown });
+			}
 			return rows;
 		};
 
@@ -362,6 +401,7 @@ export default defineFacet((host, self) => {
 				const doomedThings = access.thingRows.filter((row) => doomedWorkspaceIds.has(row.workspace));
 				const doomedThingIds = new Set(doomedThings.map((row) => row.id));
 				const markRows = await loadMarks(ctx);
+				const switchLog = await loadSwitches(ctx);
 				const recordLog = await loadRecords(ctx);
 				await self.tx(async (tx) => {
 					for (const role of access.roleRows) {
@@ -372,6 +412,14 @@ export default defineFacet((host, self) => {
 					for (const mark of markRows) {
 						if (doomedWorkspaceIds.has(mark.at) || doomedThingIds.has(mark.at)) {
 							await tx.delete(marks, { at: mark.at, party: mark.party });
+						}
+					}
+					for (const switchRow of switchLog) {
+						if (doomedThingIds.has(switchRow.at)) await tx.delete(switchRows, { at: switchRow.at });
+					}
+					for (const elevation of access.elevationRows) {
+						if (doomedWorkspaceIds.has(elevation.at)) {
+							await tx.delete(elevations, { at: elevation.at, party: elevation.party });
 						}
 					}
 					for (const record of recordLog) {
@@ -426,11 +474,14 @@ export default defineFacet((host, self) => {
 			listThings: async (input, ctx) => {
 				const workspaceId = typeof input === "string" ? input : input.workspace;
 				const q = typeof input === "string" ? undefined : input.q;
+				const includeHidden = typeof input === "string" ? false : input.includeHidden === true;
 				await requireTicks(ctx, workspaceId, "read");
 				const caller = callerOf(ctx);
 				const access = await loadAccess(ctx);
+				const hidden = new Set((await loadSwitches(ctx)).filter((row) => !row.shown).map((row) => row.at));
 				return access.thingRows
 					.filter((row) => row.workspace === workspaceId)
+					.filter((row) => includeHidden || !hidden.has(row.id))
 					.filter((row) => nameMatches(row.name, q))
 					.filter((row) => {
 						if (isAdminCaller(caller)) return true;
@@ -464,8 +515,45 @@ export default defineFacet((host, self) => {
 			deleteThing: async ({ id }, ctx) => {
 				const { thing } = await requireTicks(ctx, id, "edit");
 				if (thing === undefined) throw new Error("not found");
-				await self.tx(async (tx) => tx.delete(things, { id }), ctx);
+				await self.tx(async (tx) => {
+					tx.delete(things, { id });
+					tx.delete(switchRows, { at: id });
+				}, ctx);
 				return true;
+			},
+
+			/** Moves a thing to another place: `edit` at its workspace, `create` at a live destination. */
+			moveThing: async ({ id, workspace: destinationId }, ctx) => {
+				const { thing } = await requireTicks(ctx, id, "edit");
+				if (thing === undefined) throw new Error("not found");
+				if (thing.workspace === destinationId) throw new Error("the thing is already in that workspace");
+				const access = await loadAccess(ctx);
+				const destination = access.data.workspaces.get(destinationId);
+				if (destination === undefined || destination.archived) throw new Error("not found");
+				await requireTicks(ctx, destinationId, "create");
+				await self.tx(async (tx) => tx.put(things, { ...thing, workspace: destinationId }), ctx);
+				return true;
+			},
+
+			/** Sets or resets a thing's switch: `shown` undefined deletes the row (shown again), a boolean upserts it. */
+			setSwitch: async ({ id, shown }, ctx) => {
+				const { thing } = await requireTicks(ctx, id, "edit");
+				if (thing === undefined) throw new Error("not found");
+				const party = partyOf(callerOf(ctx));
+				if (party === undefined) return denied();
+				if (shown === undefined) {
+					await self.tx(async (tx) => tx.delete(switchRows, { at: id }), ctx);
+					return true;
+				}
+				await self.tx(async (tx) => tx.put(switchRows, { at: id, shown, by: party, createdAt: Date.now() }), ctx);
+				return shown;
+			},
+
+			/** A thing's resolved switch state; needs `read` at it. */
+			switchOf: async (id, ctx) => {
+				await requireTicks(ctx, id, "read");
+				const row = (await loadSwitches(ctx)).find((entry) => entry.at === id);
+				return { shown: row === undefined ? true : row.shown };
 			},
 
 			setRequestStatus: async ({ id, status }, ctx) => {
@@ -476,6 +564,99 @@ export default defineFacet((host, self) => {
 				if (thing === undefined) throw new Error("not found");
 				await self.tx(async (tx) => tx.put(things, { ...thing, data: withRequestStatus(thing.data, status) }), ctx);
 				return true;
+			},
+
+			/** Admin-only: grants Admin at a workspace on top of the role rows; `until` 0 (default) means until taken back. */
+			elevate: async ({ at, party, until, request }, ctx) => {
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				if (!access.data.workspaces.has(at)) {
+					if (isAdminCaller(caller)) throw new Error("not found");
+					return denied();
+				}
+				if (!isAdminCaller(caller) && roleAt(caller, at, access.data) !== "admin") return denied();
+				const trimmed = party.trim();
+				if (trimmed === "") throw new Error("party must not be empty");
+				const end = until ?? 0;
+				if (end !== 0 && end <= Date.now()) throw new Error("an elevation ends in the future");
+				const row: ElevationRow = {
+					at,
+					party: trimmed,
+					until: end,
+					grantedAt: Date.now(),
+					by: partyOf(caller) ?? "server",
+					request: request ?? "",
+				};
+				await self.tx(async (tx) => tx.put(elevations, row), ctx);
+				return true;
+			},
+
+			/** Admin-only: takes an elevation back; the role rows are untouched. */
+			takeBackElevation: async ({ at, party }, ctx) => {
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				if (!access.data.workspaces.has(at)) {
+					if (isAdminCaller(caller)) throw new Error("not found");
+					return denied();
+				}
+				if (!isAdminCaller(caller) && roleAt(caller, at, access.data) !== "admin") return denied();
+				await self.tx(async (tx) => tx.delete(elevations, { at, party }), ctx);
+				return true;
+			},
+
+			/** The elevation rows at a workspace: an admin sees all, another party sees only its own. */
+			elevations: async ({ at }, ctx) => {
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				if (!access.data.workspaces.has(at)) {
+					if (isAdminCaller(caller)) throw new Error("not found");
+					return denied();
+				}
+				const party = partyOf(caller);
+				const rows = access.elevationRows.filter(
+					(row) => row.at === at && (isAdminCaller(caller) || (party !== undefined && row.party === party)),
+				);
+				return rows.sort((a, b) => a.party.localeCompare(b.party));
+			},
+
+			/**
+			 * Answers an elevation request thing (`data` `{ type: "elevation", party, why? }`): declining needs
+			 * `respond` at the thing, accepting needs Admin at its workspace and writes the elevation row.
+			 */
+			respondToElevationRequest: async ({ id, accepted, until }, ctx) => {
+				const caller = callerOf(ctx);
+				const access = await loadAccess(ctx);
+				const row = access.data.things.get(id) as ThingRow | undefined;
+				if (row === undefined) {
+					if (isAdminCaller(caller)) throw new Error("not found");
+					return denied();
+				}
+				if (row.kind !== "acoder.collab.request") throw new Error("not an elevation request");
+				const request = elevationRequestOf(row.data);
+				if (request === undefined) throw new Error("not an elevation request");
+				if (!accepted) {
+					await requireTicks(ctx, id, "respond");
+					await self.tx(async (tx) => tx.put(things, { ...row, data: withRequestStatus(row.data, "declined") }), ctx);
+					return "declined";
+				}
+				const workspace = access.data.workspaces.get(row.workspace);
+				if (workspace === undefined) throw new Error("not found");
+				if (!isAdminCaller(caller) && roleAt(caller, row.workspace, access.data) !== "admin") return denied();
+				const end = until ?? 0;
+				if (end !== 0 && end <= Date.now()) throw new Error("an elevation ends in the future");
+				const by = partyOf(caller) ?? "server";
+				await self.tx(async (tx) => {
+					tx.put(elevations, {
+						at: row.workspace,
+						party: request.party,
+						until: end,
+						grantedAt: Date.now(),
+						by,
+						request: id,
+					});
+					tx.put(things, { ...row, data: withRequestStatus(row.data, "accepted") });
+				}, ctx);
+				return "accepted";
 			},
 
 			mark: async ({ at }, ctx) => {
@@ -695,8 +876,13 @@ export default defineFacet((host, self) => {
 			"GET /api/things/workspaces/:id/things": route(async (request, ctx) => {
 				const thingsObject = await ctx.get(Things, {});
 				const q = request.query.get("q");
+				const includeHidden = request.query.get("includeHidden") === "1";
 				const rows = await thingsObject.listThings(
-					{ workspace: request.params.id ?? "", ...(q === null ? {} : { q }) },
+					{
+						workspace: request.params.id ?? "",
+						...(q === null ? {} : { q }),
+						...(includeHidden ? { includeHidden: true } : {}),
+					},
 					ctx,
 				);
 				return { kind: "json", value: rows.map((row) => ({ ...row })) };
@@ -742,6 +928,43 @@ export default defineFacet((host, self) => {
 				const thingsObject = await ctx.get(Things, {});
 				await thingsObject.setRequestStatus(
 					{ id: request.params.id ?? "", status: status as RequestStatus },
+					ctx,
+				);
+				return { kind: "json", value: { status } };
+			}),
+			"POST /api/things/things/:id/move": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.moveThing({ id: request.params.id ?? "", workspace: bodyString(body, "workspace") }, ctx);
+				return { kind: "json", value: { moved: true } };
+			}),
+			"GET /api/things/things/:id/switch": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				const state = await thingsObject.switchOf(request.params.id ?? "", ctx);
+				return { kind: "json", value: { shown: state.shown } };
+			}),
+			"PUT /api/things/things/:id/switch": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				if (typeof body.shown !== "boolean") throw new Error("shown must be a boolean");
+				const thingsObject = await ctx.get(Things, {});
+				const shown = await thingsObject.setSwitch({ id: request.params.id ?? "", shown: body.shown }, ctx);
+				return { kind: "json", value: { shown } };
+			}),
+			"DELETE /api/things/things/:id/switch": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.setSwitch({ id: request.params.id ?? "" }, ctx);
+				return { kind: "json", value: { shown: true } };
+			}),
+			"POST /api/things/things/:id/respond": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				if (typeof body.accepted !== "boolean") throw new Error("accepted must be a boolean");
+				const thingsObject = await ctx.get(Things, {});
+				const status = await thingsObject.respondToElevationRequest(
+					{
+						id: request.params.id ?? "",
+						accepted: body.accepted,
+						...(typeof body.until === "number" ? { until: body.until } : {}),
+					},
 					ctx,
 				);
 				return { kind: "json", value: { status } };
@@ -801,6 +1024,30 @@ export default defineFacet((host, self) => {
 					},
 					ctx,
 				);
+				return { kind: "json", value: { ok: true } };
+			}),
+			"GET /api/things/workspaces/:id/elevations": route(async (request, ctx) => {
+				const thingsObject = await ctx.get(Things, {});
+				const rows = await thingsObject.elevations({ at: request.params.id ?? "" }, ctx);
+				return { kind: "json", value: rows.map((row) => ({ ...row })) };
+			}),
+			"POST /api/things/workspaces/:id/elevations": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.elevate(
+					{
+						at: request.params.id ?? "",
+						party: bodyString(body, "party"),
+						...(typeof body.until === "number" ? { until: body.until } : {}),
+					},
+					ctx,
+				);
+				return { kind: "json", value: { ok: true } };
+			}),
+			"POST /api/things/workspaces/:id/elevations/take-back": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const thingsObject = await ctx.get(Things, {});
+				await thingsObject.takeBackElevation({ at: request.params.id ?? "", party: bodyString(body, "party") }, ctx);
 				return { kind: "json", value: { ok: true } };
 			}),
 			"GET /api/things/workspaces/:id/ticks": route(async (request, ctx) => {

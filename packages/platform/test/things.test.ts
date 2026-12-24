@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
 	type AccessData,
+	elevationRequestOf,
 	isAdminCaller,
 	kindDenied,
 	type MarkRow,
@@ -47,6 +48,7 @@ function accessData(): AccessData {
 		]),
 		things: new Map([[comment.id, comment]]),
 		roles,
+		elevations: [],
 	};
 }
 
@@ -93,6 +95,63 @@ describe("things access rules", () => {
 			roles: roles.filter((row) => !(row.at === "p2" && row.party === "person:bob")),
 		};
 		expect(roleAt({ kind: "user", id: "bob" }, "p2", data)).toBe("none");
+	});
+});
+
+describe("things elevation access", () => {
+	it("grants Admin along the walk for a valid elevation and ignores an expired one", () => {
+		const base = accessData();
+		const now = 1_000_000;
+		const bob: ThingsCaller = { kind: "user", id: "bob" };
+		// Bob has no row near p1; an elevation there (until taken back) makes him Admin on the p1 walk.
+		const elevated: AccessData = {
+			...base,
+			elevations: [{ at: "p1", party: "person:bob", until: 0, grantedAt: now - 10, by: "owner", request: "" }],
+		};
+		expect(roleAt(bob, "p1", elevated, now)).toBe("admin");
+		// The walk from the session passes through the elevated project, so it counts there too.
+		expect(roleAt(bob, "s1", elevated, now)).toBe("admin");
+		// p2 is on no walk that touches p1: bob keeps only his own direct row there, not Admin.
+		expect(roleAt(bob, "p2", elevated, now)).toBe("viewer");
+		const expired: AccessData = {
+			...base,
+			elevations: [
+				{ at: "p1", party: "person:bob", until: now - 1, grantedAt: now - 100, by: "owner", request: "" },
+			],
+		};
+		expect(roleAt(bob, "p1", expired, now)).toBe("none");
+		expect(roleAt(bob, "s1", expired, now)).toBe("viewer");
+	});
+
+	it("does not cap an elevated agent at Participant above its session", () => {
+		const base = accessData();
+		const now = 1_000_000;
+		const agent: ThingsCaller = { kind: "worker", session: "s1" };
+		const data: AccessData = {
+			...base,
+			elevations: [{ at: "p1", party: "agent:s1", until: 0, grantedAt: now, by: "owner", request: "req-1" }],
+		};
+		// The role-row cap would have said Participant at p1; the elevation is not capped.
+		expect(roleAt(agent, "p1", data, now)).toBe("admin");
+		// The walk from its own session passes through the elevated project.
+		expect(roleAt(agent, "s1", data, now)).toBe("admin");
+	});
+
+	it("parses elevation requests and rejects anything else", () => {
+		expect(elevationRequestOf(JSON.stringify({ type: "elevation", party: "agent:s1", why: "needs admin" }))).toEqual({
+			party: "agent:s1",
+			why: "needs admin",
+		});
+		expect(elevationRequestOf(JSON.stringify({ type: "elevation", party: " agent:s1 " }))).toEqual({
+			party: "agent:s1",
+			why: "",
+		});
+		expect(elevationRequestOf(JSON.stringify({ type: "elevation" }))).toBeUndefined();
+		expect(elevationRequestOf(JSON.stringify({ type: "elevation", party: "  " }))).toBeUndefined();
+		expect(elevationRequestOf(JSON.stringify({ type: "other", party: "agent:s1" }))).toBeUndefined();
+		expect(elevationRequestOf("not json")).toBeUndefined();
+		expect(elevationRequestOf("[]")).toBeUndefined();
+		expect(elevationRequestOf("")).toBeUndefined();
 	});
 });
 
@@ -853,6 +912,268 @@ describe("things plugin HTTP API", () => {
 		expect(kindDenied([{ kind: "k", denied: false }], "k")).toBe(false);
 		expect(kindDenied([{ kind: "other", denied: true }], "k")).toBe(false);
 		expect(kindDenied([], "k")).toBe(false);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
+});
+
+describe("things places, switches and elevations HTTP API", () => {
+	it("moves a thing between places and refuses same-place, missing and archived destinations", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-moved-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+		const call = async (method: string, path: string, body?: unknown) =>
+			platformFetch(platform, path, {
+				method,
+				headers: { "content-type": "application/json" },
+				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+			});
+
+		const project = (await (
+			await call("POST", "/api/things/workspaces", { kind: "acoder.coding.project", name: "Places" })
+		).json()) as { readonly id: string };
+		const session = (await (
+			await call("POST", "/api/things/workspaces", {
+				kind: "acoder.sessions.session",
+				name: "Session",
+				parent: project.id,
+			})
+		).json()) as { readonly id: string };
+		const thing = (await (
+			await call("POST", `/api/things/workspaces/${session.id}/things`, {
+				kind: "acoder.coding.review-comment",
+				name: "Comment",
+				data: "{}",
+			})
+		).json()) as { readonly id: string };
+
+		// Moving to where it already is, and to missing or archived places, are refused.
+		expect((await call("POST", `/api/things/things/${thing.id}/move`, { workspace: session.id })).status).toBe(400);
+		expect((await call("POST", `/api/things/things/${thing.id}/move`, { workspace: "nope" })).status).toBe(404);
+		const retired = (await (
+			await call("POST", "/api/things/workspaces", { kind: "acoder.coding.project", name: "Retired" })
+		).json()) as { readonly id: string };
+		expect((await call("POST", `/api/things/workspaces/${retired.id}/archive`, { archived: true })).status).toBe(200);
+		expect((await call("POST", `/api/things/things/${thing.id}/move`, { workspace: retired.id })).status).toBe(404);
+
+		expect((await call("POST", `/api/things/things/${thing.id}/move`, { workspace: project.id })).status).toBe(200);
+		const fetched = (await (await call("GET", `/api/things/things/${thing.id}`)).json()) as {
+			readonly row?: { readonly workspace: string };
+		};
+		expect(fetched.row?.workspace).toBe(project.id);
+		const inProject = (await (await call("GET", `/api/things/workspaces/${project.id}/things`)).json()) as {
+			readonly id: string;
+		}[];
+		expect(inProject.map((row) => row.id)).toContain(thing.id);
+		const inSession = (await (await call("GET", `/api/things/workspaces/${session.id}/things`)).json()) as {
+			readonly id: string;
+		}[];
+		expect(inSession.map((row) => row.id)).not.toContain(thing.id);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
+
+	it("hides and shows a thing with its switch and lists hidden things only on request", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-switch-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+		const call = async (method: string, path: string, body?: unknown) =>
+			platformFetch(platform, path, {
+				method,
+				headers: { "content-type": "application/json" },
+				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+			});
+
+		const project = (await (
+			await call("POST", "/api/things/workspaces", { kind: "acoder.coding.project", name: "Switches" })
+		).json()) as { readonly id: string };
+		const make = async (name: string) =>
+			(
+				(await (
+					await call("POST", `/api/things/workspaces/${project.id}/things`, {
+						kind: "acoder.coding.review-comment",
+						name,
+						data: "{}",
+					})
+				).json()) as { readonly id: string }
+			).id;
+		const shown = await make("Shown");
+		const hidden = await make("Hidden");
+
+		// Absent switch: shown by default.
+		expect(await (await call("GET", `/api/things/things/${shown}/switch`)).json()).toEqual({ shown: true });
+		expect((await call("PUT", `/api/things/things/${hidden}/switch`, { shown: "yes" })).status).toBe(400);
+
+		expect(await (await call("PUT", `/api/things/things/${hidden}/switch`, { shown: false })).json()).toEqual({
+			shown: false,
+		});
+		const list = async (suffix: string) =>
+			(
+				(await (await call("GET", `/api/things/workspaces/${project.id}/things${suffix}`)).json()) as {
+					readonly id: string;
+				}[]
+			).map((row) => row.id);
+		expect(await list("")).toEqual([shown]);
+		expect((await list("?includeHidden=1")).sort()).toEqual([hidden, shown].sort());
+		expect(await (await call("GET", `/api/things/things/${hidden}/switch`)).json()).toEqual({ shown: false });
+
+		// Resetting the switch deletes the row: the thing is shown by default again.
+		expect(await (await call("DELETE", `/api/things/things/${hidden}/switch`)).json()).toEqual({ shown: true });
+		expect(await (await call("GET", `/api/things/things/${hidden}/switch`)).json()).toEqual({ shown: true });
+		expect(await list("")).toEqual([hidden, shown]);
+
+		expect((await call("PUT", `/api/things/things/nope/switch`, { shown: false })).status).toBe(404);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
+
+	it("grants, lists and takes back elevations, and refuses past end times and missing places", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-elevated-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+		const call = async (method: string, path: string, body?: unknown) =>
+			platformFetch(platform, path, {
+				method,
+				headers: { "content-type": "application/json" },
+				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+			});
+
+		const project = (await (
+			await call("POST", "/api/things/workspaces", { kind: "acoder.coding.project", name: "Elevated" })
+		).json()) as { readonly id: string };
+		const elevate = (party: string, until?: number) =>
+			call(
+				"POST",
+				`/api/things/workspaces/${project.id}/elevations`,
+				until === undefined ? { party } : { party, until },
+			);
+
+		expect((await elevate("")).status).toBe(400);
+		expect((await elevate("person:carol", Date.now() - 1_000)).status).toBe(400);
+		expect((await call("POST", `/api/things/workspaces/nope/elevations`, { party: "person:bob" })).status).toBe(404);
+
+		const granted = await elevate("person:bob");
+		expect(granted.status).toBe(200);
+		expect(await granted.json()).toEqual({ ok: true });
+		expect((await elevate("person:dave", Date.now() + 3_600_000)).status).toBe(200);
+		const rows = (await (await call("GET", `/api/things/workspaces/${project.id}/elevations`)).json()) as {
+			readonly at: string;
+			readonly party: string;
+			readonly until: number;
+			readonly by: string;
+			readonly request: string;
+		}[];
+		expect(rows.map((row) => row.party).sort()).toEqual(["person:bob", "person:dave"]);
+		const bob = rows.find((row) => row.party === "person:bob")!;
+		expect(bob).toMatchObject({ at: project.id, until: 0, by: "server", request: "" });
+
+		expect(
+			await (
+				await call("POST", `/api/things/workspaces/${project.id}/elevations/take-back`, { party: "person:bob" })
+			).json(),
+		).toEqual({ ok: true });
+		const after = (await (await call("GET", `/api/things/workspaces/${project.id}/elevations`)).json()) as {
+			readonly party: string;
+		}[];
+		expect(after.map((row) => row.party)).toEqual(["person:dave"]);
+
+		// Deleting a workspace with elevation rows still succeeds (the cascade deletes them).
+		const doomed = (await (
+			await call("POST", "/api/things/workspaces", { kind: "acoder.coding.project", name: "Doomed" })
+		).json()) as { readonly id: string };
+		expect(
+			(await call("POST", `/api/things/workspaces/${doomed.id}/elevations`, { party: "person:erin" })).status,
+		).toBe(200);
+		expect((await call("DELETE", `/api/things/workspaces/${doomed.id}`)).status).toBe(200);
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 120_000);
+
+	it("answers elevation requests: accepting writes the grant, declining does not, and other data is refused", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-things-respond-test-"));
+		const dataDir = join(base, "data");
+		const configDir = join(base, "config");
+		const platform = await startPlatform({ dataDir, configDir, port: 0, reach: false });
+		platforms.push(platform);
+		const call = async (method: string, path: string, body?: unknown) =>
+			platformFetch(platform, path, {
+				method,
+				headers: { "content-type": "application/json" },
+				...(body === undefined ? {} : { body: JSON.stringify(body) }),
+			});
+
+		const project = (await (
+			await call("POST", "/api/things/workspaces", { kind: "acoder.coding.project", name: "Asked" })
+		).json()) as { readonly id: string };
+		const ask = async (party: string) =>
+			(
+				(await (
+					await call("POST", `/api/things/workspaces/${project.id}/things`, {
+						kind: "acoder.collab.request",
+						name: "Elevation ask",
+						data: JSON.stringify({ type: "elevation", party, why: "needs admin" }),
+					})
+				).json()) as { readonly id: string }
+			).id;
+		const respond = (id: string, body: unknown) => call("POST", `/api/things/things/${id}/respond`, body);
+
+		const accepted = await ask("agent:s2");
+		expect(await (await respond(accepted, { accepted: true })).json()).toEqual({ status: "accepted" });
+		const rows = (await (await call("GET", `/api/things/workspaces/${project.id}/elevations`)).json()) as {
+			readonly party: string;
+			readonly request: string;
+			readonly until: number;
+		}[];
+		expect(rows).toHaveLength(1);
+		expect(rows[0]).toMatchObject({ party: "agent:s2", request: accepted, until: 0 });
+		const acceptedThing = (await (await call("GET", `/api/things/things/${accepted}`)).json()) as {
+			readonly row?: { readonly data: string };
+		};
+		expect(JSON.parse(acceptedThing.row!.data)).toMatchObject({
+			type: "elevation",
+			party: "agent:s2",
+			status: "accepted",
+		});
+
+		// A declined request writes no elevation row.
+		const declined = await ask("person:erin");
+		expect(await (await respond(declined, { accepted: false })).json()).toEqual({ status: "declined" });
+		const afterDecline = (await (await call("GET", `/api/things/workspaces/${project.id}/elevations`)).json()) as {
+			readonly party: string;
+		}[];
+		expect(afterDecline.map((row) => row.party)).toEqual(["agent:s2"]);
+
+		// A past end time is refused before anything is written.
+		const stale = await ask("person:frank");
+		expect((await respond(stale, { accepted: true, until: Date.now() - 1_000 })).status).toBe(400);
+
+		// Other request data is not an elevation request.
+		const other = (await (
+			await call("POST", `/api/things/workspaces/${project.id}/things`, {
+				kind: "acoder.collab.request",
+				name: "Plain request",
+				data: JSON.stringify({ body: "hello" }),
+			})
+		).json()) as { readonly id: string };
+		expect((await respond(other.id, { accepted: false })).status).toBe(400);
+		const comment = (await (
+			await call("POST", `/api/things/workspaces/${project.id}/things`, {
+				kind: "acoder.coding.review-comment",
+				name: "Comment",
+				data: "{}",
+			})
+		).json()) as { readonly id: string };
+		expect((await respond(comment.id, { accepted: true })).status).toBe(400);
 
 		await platform.close();
 		await rm(base, { recursive: true, force: true });

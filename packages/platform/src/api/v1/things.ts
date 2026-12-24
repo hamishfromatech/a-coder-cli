@@ -1,9 +1,11 @@
-// The A-Coder things model, first slice: workspaces (projects, sessions), things, roles/grants, and ticks.
-// A kind declares its ticks (verbs) and the lowest rung that gives each; a grant is a role row at a workspace or
-// thing for a party (`person:<id>`, `agent:<session>`). A session's agent is an Editor of its own session and is
-// capped at Participant above it. The owner and the server have every tick. Lookups deny missing and hidden
-// targets alike (no existence oracle). Workspaces and things also carry an append-only activity log of records, and
-// an admin-managed kind deny-policy can lock a kind against new workspaces and things of it.
+// The A-Coder things model: workspaces (projects, sessions) as places, the things inside them, roles/grants and
+// ticks, per-thing show/hide switches, and Admin elevations (direct grants or collab-request approvals) on top of
+// the role rows. A kind declares its ticks (verbs) and the lowest rung that gives each; a grant is a role row at a
+// workspace or thing for a party (`person:<id>`, `agent:<session>`). A session's agent is an Editor of its own
+// session and is capped at Participant above it; an elevation is not capped. The owner and the server have every
+// tick. Lookups deny missing and hidden targets alike (no existence oracle). Workspaces and things also carry an
+// append-only activity log of records, and an admin-managed kind deny-policy can lock a kind against new
+// workspaces and things of it.
 
 import {
 	arr,
@@ -279,6 +281,26 @@ export type ThingRow = {
 export const RoleRow = obj({ at: str(), party: str(), role: Role });
 export type RoleRow = { at: string; party: string; role: Role };
 
+/**
+ * An Admin grant at a workspace on top of the role rows: it never modifies them and counts in the Admin pass only.
+ * Valid while `until` is `NO_TIME` (0, until taken back) or a timestamp in the future; a second grant replaces the
+ * first (the row is keyed by (at, party)).
+ */
+export const ElevationRow = obj({
+	/** The workspace the elevation grants Admin at. */
+	at: str(),
+	/** The elevated party (`person:<id>`, `agent:<session>`, ...). */
+	party: str(),
+	/** When the elevation ends; 0 means until taken back. */
+	until: int(),
+	grantedAt: int(),
+	/** The party that granted it. */
+	by: str(),
+	/** The elevation request thing id it came from; empty for a direct grant. */
+	request: str(),
+});
+export type ElevationRow = { at: string; party: string; until: number; grantedAt: number; by: string; request: string };
+
 /** A party's bookmark of a workspace or thing (the marks table's row). */
 export const MarkRow = obj({ at: str(), party: str(), createdAt: int() });
 export type MarkRow = { at: string; party: string; createdAt: number };
@@ -331,6 +353,24 @@ export const REQUEST_STATUSES = ["open", "accepted", "declined"] as const;
 export type RequestStatus = (typeof REQUEST_STATUSES)[number];
 export const RequestStatus = oneOf(...REQUEST_STATUSES);
 
+/**
+ * Parses a collab request's `data` JSON as an elevation request (`{ type: "elevation", party, why? }`); anything
+ * else — other request types, unreadable data, a missing or blank party — is `undefined`.
+ */
+export function elevationRequestOf(data: string): { readonly party: string; readonly why: string } | undefined {
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(data.trim() === "" ? "{}" : data);
+	} catch {
+		return undefined;
+	}
+	if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return undefined;
+	const value = parsed as { readonly type?: unknown; readonly party?: unknown; readonly why?: unknown };
+	if (value.type !== "elevation") return undefined;
+	if (typeof value.party !== "string" || value.party.trim() === "") return undefined;
+	return { party: value.party.trim(), why: typeof value.why === "string" ? value.why : "" };
+}
+
 /** Who is asking. Mirrors PlatformPrincipal; kept here so kinds and pure helpers do not import the server. */
 export type ThingsCaller =
 	| { readonly kind: "server" }
@@ -372,6 +412,7 @@ export type AccessData = {
 	readonly workspaces: ReadonlyMap<string, WorkspaceRow>;
 	readonly things: ReadonlyMap<string, Pick<ThingRow, "id" | "workspace">>;
 	readonly roles: readonly RoleRow[];
+	readonly elevations: readonly ElevationRow[];
 };
 
 const NO_TIME = 0;
@@ -402,7 +443,7 @@ export function workspaceRow(input: {
 }
 
 /** The role `caller` has at a workspace or thing. Missing targets and no grant both return `none`. */
-export function roleAt(caller: ThingsCaller | undefined, at: string, data: AccessData): Role {
+export function roleAt(caller: ThingsCaller | undefined, at: string, data: AccessData, now: number = Date.now()): Role {
 	if (isAdminCaller(caller)) return "admin";
 	const party = partyOf(caller);
 	if (party === undefined || caller === undefined) return "none";
@@ -412,6 +453,16 @@ export function roleAt(caller: ThingsCaller | undefined, at: string, data: Acces
 		workspace = thing === undefined ? undefined : data.workspaces.get(thing.workspace);
 	}
 	if (workspace === undefined) return "none";
+	// The Admin pass: a valid elevation at any place on the walk grants Admin, even above a private place (mirrors
+	// Roam's adminOnWalk), and the agent cap does not apply to elevations.
+	let above: WorkspaceRow | undefined = workspace;
+	while (above !== undefined) {
+		const elevated = data.elevations.some(
+			(row) => row.at === above!.id && row.party === party && (row.until === NO_TIME || row.until > now),
+		);
+		if (elevated) return "admin";
+		above = above.parent === "" ? undefined : data.workspaces.get(above.parent);
+	}
 	const isAgent = caller.kind === "worker";
 	const ownSession = isAgent ? caller.session : undefined;
 	const capAboveSession = (rank: number, atWorkspace: string): number =>
@@ -470,7 +521,7 @@ export function ticksAt(caller: ThingsCaller | undefined, at: string, data: Acce
 }
 
 export const Things = local("acoder.things", {
-	version: 9,
+	version: 10,
 	params: {},
 	members: {
 		createWorkspace: method(
@@ -486,14 +537,31 @@ export const Things = local("acoder.things", {
 		setArchived: method(obj({ id: str(), archived: bool() }), bool()),
 		moveWorkspace: method(obj({ id: str(), parent: opt(str()) }), bool()),
 		deleteWorkspace: method(obj({ id: str() }), bool()),
-		/** A workspace id, or `{ workspace, q }` to search that workspace's things by name. */
-		listThings: method(union([str(), obj({ workspace: str(), q: opt(str()) })]), arr(ThingRow)),
+		/** A workspace id, or `{ workspace, q, includeHidden }` to search that workspace's things by name. */
+		listThings: method(
+			union([str(), obj({ workspace: str(), q: opt(str()), includeHidden: opt(bool()) })]),
+			arr(ThingRow),
+		),
 		workspace: method(str(), obj({ found: bool(), row: opt(WorkspaceRow) })),
 		thing: method(str(), obj({ found: bool(), row: opt(ThingRow) })),
 		updateThing: method(obj({ id: str(), name: opt(str()), data: opt(str()) }), bool()),
 		deleteThing: method(obj({ id: str() }), bool()),
+		/** Moves a thing to another place: needs `edit` at its workspace and `create` at the destination. */
+		moveThing: method(obj({ id: str(), workspace: str() }), bool()),
+		/** Sets a thing's show/hide switch; `shown` undefined deletes the row, putting the thing back to the default. */
+		setSwitch: method(obj({ id: str(), shown: opt(bool()) }), bool()),
+		/** A thing's resolved switch state: true when absent (shown) or set to shown. */
+		switchOf: method(str(), obj({ shown: bool() })),
 		/** Rewrites a thing's `data.status` (a collab request's open/accepted/declined), keeping its other fields. */
 		setRequestStatus: method(obj({ id: str(), status: RequestStatus }), bool()),
+		/** Admin-only: grants Admin at a workspace on top of the role rows; `until` 0 (the default) means until taken back. */
+		elevate: method(obj({ at: str(), party: str(), until: opt(int()), request: opt(str()) }), bool()),
+		/** Admin-only: takes an elevation back (deletes the row; the role rows are untouched). */
+		takeBackElevation: method(obj({ at: str(), party: str() }), bool()),
+		/** The elevation rows at a workspace: an admin sees all of them, another party sees only its own. */
+		elevations: method(obj({ at: str() }), arr(ElevationRow)),
+		/** Answers an elevation request thing: declining needs `respond` at it, accepting needs Admin at its workspace. */
+		respondToElevationRequest: method(obj({ id: str(), accepted: bool(), until: opt(int()) }), RequestStatus),
 		/** Bookmarks a workspace or thing for the caller's party. */
 		mark: method(obj({ at: str() }), bool()),
 		unmark: method(obj({ at: str() }), bool()),
