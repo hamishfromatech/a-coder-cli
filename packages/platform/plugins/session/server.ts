@@ -291,6 +291,98 @@ async function readJsonArray(path: string): Promise<unknown[]> {
 	}
 }
 
+/** Minimal YAML frontmatter read: takes the first `---` ... `---` block and picks scalar `key: value` pairs. */
+function parseFrontmatter(text: string): Record<string, string> {
+	const source = text.startsWith("\uFEFF") ? text.slice(1) : text;
+	const block = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(source);
+	if (block === null) return {};
+	const fields: Record<string, string> = {};
+	for (const line of block[1]!.split("\n")) {
+		if (line.trim() === "" || /^\s/.test(line)) continue;
+		const separator = line.indexOf(":");
+		if (separator <= 0) continue;
+		const key = line.slice(0, separator).trim();
+		let value = line.slice(separator + 1).trim();
+		if (value.length >= 2) {
+			const first = value[0];
+			const last = value[value.length - 1];
+			if ((first === '"' && last === '"') || (first === "'" && last === "'")) value = value.slice(1, -1);
+		}
+		if (key !== "") fields[key] = value;
+	}
+	return fields;
+}
+
+/** Scan a legacy skills tree for directories holding a `SKILL.md` and read its frontmatter. */
+async function collectLegacySkillRecords(root: string, depth = 0): Promise<Record<string, unknown>[]> {
+	const records: Record<string, unknown>[] = [];
+	if (depth > 4) return records;
+	const skillFile = join(root, "SKILL.md");
+	if ((await stat(skillFile).catch(() => undefined))?.isFile() === true) {
+		const text = await readFile(skillFile, "utf8").catch(() => "");
+		const frontmatter = parseFrontmatter(text);
+		const name = frontmatter.name !== undefined && frontmatter.name.trim() !== "" ? frontmatter.name.trim() : basename(root);
+		records.push({ name, description: frontmatter.description ?? "", path: skillFile });
+		return records;
+	}
+	const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+	for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+		if (!entry.isDirectory()) continue;
+		records.push(...(await collectLegacySkillRecords(join(root, entry.name), depth + 1)));
+	}
+	return records;
+}
+
+/** Read a legacy `prompts` folder (markdown files and/or a `prompts.json`) into prompt records. */
+async function collectLegacyPromptRecords(root: string): Promise<Record<string, unknown>[]> {
+	const records: Record<string, unknown>[] = [];
+	const seen = new Set<string>();
+	const add = (name: string, data: Record<string, unknown>): void => {
+		const trimmed = name.trim();
+		if (trimmed === "" || seen.has(trimmed)) return;
+		seen.add(trimmed);
+		records.push({ name: trimmed, ...data });
+	};
+	const jsonPath = join(root, "prompts.json");
+	if ((await stat(jsonPath).catch(() => undefined))?.isFile() === true) {
+		const text = await readFile(jsonPath, "utf8").catch(() => undefined);
+		if (text !== undefined) {
+			try {
+				const parsed: unknown = JSON.parse(text);
+				const bodyOf = (row: Record<string, unknown>): string => {
+					for (const key of ["body", "prompt", "content", "text"]) {
+						const value = row[key];
+						if (typeof value === "string") return value;
+					}
+					return "";
+				};
+				if (Array.isArray(parsed)) {
+					for (const entry of parsed) {
+						if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+						const row = entry as Record<string, unknown>;
+						add(typeof row.name === "string" ? row.name : "", { body: bodyOf(row) });
+					}
+				} else if (parsed !== null && typeof parsed === "object") {
+					for (const [name, entry] of Object.entries(parsed as Record<string, unknown>)) {
+						if (typeof entry === "string") add(name, { body: entry });
+						else if (entry !== null && typeof entry === "object" && !Array.isArray(entry)) {
+							add(name, { body: bodyOf(entry as Record<string, unknown>) });
+						}
+					}
+				}
+			} catch {
+				// Malformed prompts.json: still import the markdown files below.
+			}
+		}
+	}
+	const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
+	for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+		if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".md")) continue;
+		add(entry.name.slice(0, -3), { path: join(root, entry.name) });
+	}
+	return records;
+}
+
 export default defineFacet((_host, self) => {
 	self.contribute(Http, {
 		routes: {
@@ -532,6 +624,38 @@ export default defineFacet((_host, self) => {
 					}
 				}
 
+				// 3.6. Skills (legacy agent skills folder; each skill is a directory with a SKILL.md).
+				let skillsImported = 0;
+				let skillsSkipped = 0;
+				const skillsRoot = join(agentDir, "skills");
+				if ((await stat(skillsRoot).catch(() => undefined))?.isDirectory() === true) {
+					const skillRecords = await collectLegacySkillRecords(skillsRoot).catch(() => []);
+					if (skillRecords.length > 0) {
+						const workspaceId = await ensureConfig();
+						for (const record of skillRecords) {
+							const imported = await importThing(workspaceId, "acoder.config.skills", record, "Skill");
+							if (imported) skillsImported += 1;
+							else skillsSkipped += 1;
+						}
+					}
+				}
+
+				// 3.7. Prompt templates (markdown files and/or a prompts.json in the legacy prompts folder).
+				let promptsImported = 0;
+				let promptsSkipped = 0;
+				const promptsRoot = join(agentDir, "prompts");
+				if ((await stat(promptsRoot).catch(() => undefined))?.isDirectory() === true) {
+					const promptRecords = await collectLegacyPromptRecords(promptsRoot).catch(() => []);
+					if (promptRecords.length > 0) {
+						const workspaceId = await ensureConfig();
+						for (const record of promptRecords) {
+							const imported = await importThing(workspaceId, "acoder.config.prompts", record, "Prompt");
+							if (imported) promptsImported += 1;
+							else promptsSkipped += 1;
+						}
+					}
+				}
+
 				// 4. Settings (copy into the platform data dir if not already imported).
 				let settingsImported = false;
 				const settingsSource = join(agentDir, "settings.json");
@@ -551,6 +675,8 @@ export default defineFacet((_host, self) => {
 						cron: { imported: cronImported, skipped: cronSkipped },
 						office: officeImported,
 						mcp: { imported: mcpImported, skipped: mcpSkipped },
+						skills: { imported: skillsImported, skipped: skillsSkipped },
+						prompts: { imported: promptsImported, skipped: promptsSkipped },
 						settings: { imported: settingsImported },
 					},
 				};

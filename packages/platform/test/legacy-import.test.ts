@@ -20,8 +20,24 @@ describe("legacy import", () => {
 		const workspaceDir = join(base, "workspace");
 		await mkdir(join(agentDir, "sessions", "project-a"), { recursive: true });
 		await mkdir(join(agentDir, "cron"), { recursive: true });
+		await mkdir(join(agentDir, "skills", "demo-skill"), { recursive: true });
+		await mkdir(join(agentDir, "prompts"), { recursive: true });
 		await mkdir(join(officeDir, "huddles-data"), { recursive: true });
 		await mkdir(workspaceDir, { recursive: true });
+		await writeFile(
+			join(agentDir, "skills", "demo-skill", "SKILL.md"),
+			[
+				"---",
+				"name: demo-skill",
+				"description: A demo skill for legacy import",
+				"---",
+				"",
+				"# Demo skill",
+				"",
+				"Body.",
+			].join("\n"),
+		);
+		await writeFile(join(agentDir, "prompts", "hello.md"), "Say hello to the user.\n");
 		await writeFile(
 			join(agentDir, "sessions", "project-a", "session-file.jsonl"),
 			`${JSON.stringify({
@@ -89,6 +105,8 @@ describe("legacy import", () => {
 				readonly skipped: number;
 			};
 			readonly mcp: { readonly imported: number; readonly skipped: number };
+			readonly skills: { readonly imported: number; readonly skipped: number };
+			readonly prompts: { readonly imported: number; readonly skipped: number };
 			readonly settings: { readonly imported: boolean };
 		};
 		expect(report.sessions.imported).toEqual([expect.objectContaining({ id: "legacy1" })]);
@@ -96,6 +114,8 @@ describe("legacy import", () => {
 		expect(report.cron).toEqual({ imported: 2, skipped: 0 });
 		expect(report.office).toEqual({ coworkers: 1, huddles: 1, errands: 1, skipped: 0 });
 		expect(report.mcp).toEqual({ imported: 2, skipped: 0 });
+		expect(report.skills).toEqual({ imported: 1, skipped: 0 });
+		expect(report.prompts).toEqual({ imported: 1, skipped: 0 });
 		expect(report.settings).toEqual({ imported: true });
 		expect(JSON.parse(await readFile(join(dataDir, "settings.json"), "utf8"))).toMatchObject({ theme: "dark" });
 
@@ -126,9 +146,22 @@ describe("legacy import", () => {
 		expect(configWorkspace).toBeDefined();
 		const configThings = (await (
 			await platformFetch(platform, `/api/things/workspaces/${configWorkspace!.id}/things`)
-		).json()) as { readonly kind: string; readonly name: string }[];
-		expect(configThings.map((row) => row.kind)).toEqual(["acoder.config.mcp-server", "acoder.config.mcp-server"]);
-		expect(configThings.map((row) => row.name).sort()).toEqual(["docs", "local"]);
+		).json()) as { readonly kind: string; readonly name: string; readonly data: string }[];
+		expect(configThings.map((row) => row.kind).sort()).toEqual([
+			"acoder.config.mcp-server",
+			"acoder.config.mcp-server",
+			"acoder.config.prompts",
+			"acoder.config.skills",
+		]);
+		expect(configThings.map((row) => row.name).sort()).toEqual(["demo-skill", "docs", "hello", "local"]);
+		const skillThing = configThings.find((row) => row.kind === "acoder.config.skills");
+		expect(JSON.parse(skillThing!.data)).toMatchObject({
+			name: "demo-skill",
+			description: "A demo skill for legacy import",
+			path: join(agentDir, "skills", "demo-skill", "SKILL.md"),
+		});
+		const promptThing = configThings.find((row) => row.kind === "acoder.config.prompts");
+		expect(JSON.parse(promptThing!.data)).toEqual({ name: "hello", path: join(agentDir, "prompts", "hello.md") });
 
 		const sessions = (await (await platformFetch(platform, "/api/sessions")).json()) as {
 			readonly id: string;
@@ -147,6 +180,8 @@ describe("legacy import", () => {
 		expect(secondReport.cron).toEqual({ imported: 0, skipped: 2 });
 		expect(secondReport.office.skipped).toBe(3);
 		expect(secondReport.mcp).toEqual({ imported: 0, skipped: 2 });
+		expect(secondReport.skills).toEqual({ imported: 0, skipped: 1 });
+		expect(secondReport.prompts).toEqual({ imported: 0, skipped: 1 });
 		expect(secondReport.settings).toEqual({ imported: false });
 
 		await platform.close();
