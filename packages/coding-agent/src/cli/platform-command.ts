@@ -11,13 +11,28 @@
 
 import { runPlatformCli } from "@earendil-works/a-coder-platform/cli";
 
-const SERVER_SUBCOMMANDS = new Set(["start", "status", "apply", "stop", "paths", "help", "plugin", "reach", "things"]);
+const SERVER_SUBCOMMANDS = new Set([
+	"start",
+	"status",
+	"apply",
+	"stop",
+	"paths",
+	"help",
+	"plugin",
+	"reach",
+	"things",
+	"session",
+	"sessions",
+	"import",
+]);
 
 /** Maps the coding-agent CLI arguments to the platform CLI arguments, or undefined when not ours. */
 export function platformCliArgs(args: readonly string[]): readonly string[] | undefined {
 	const first = args[0];
 	if (first === "reach") return ["reach", ...args.slice(1)];
 	if (first === "things") return ["things", ...args.slice(1)];
+	if (first === "session" || first === "sessions") return ["session", ...args.slice(1)];
+	if (first === "import") return ["import", ...args.slice(1)];
 	if (first === "platform") {
 		const rest = args.slice(1);
 		return rest.length === 0 || rest[0] === "--help" || rest[0] === "-h" ? ["--help"] : rest;

@@ -97,6 +97,7 @@ export type SettingsSectionId =
 	| "keybindings"
 	| "voice"
 	| "mobile"
+	| "platform"
 	| "updates"
 	| "bench"
 	| "advanced";
@@ -933,6 +934,16 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 	// No fields — the Updates section is a custom widget (current version +
 	// manual check; found updates hand off to the app's UpdateModal flow).
 	{
+		id: "platform",
+		navId: "platform",
+		label: "Platform server",
+		description: "Connect to the local A-Coder platform server: health, workspaces, apply status and a session worker smoke test.",
+	},
+
+	// ---- Updates ----------------------------------------------------------
+	// No fields — the Updates section is a custom widget (current version +
+	// manual check; found updates hand off to the app's UpdateModal flow).
+	{
 		id: "updates",
 		navId: "updates",
 		label: "Updates",
@@ -1048,7 +1059,7 @@ const NAV_GROUPS: { label: string; ids: string[] }[] = [
 	},
 	{
 		label: "System",
-		ids: ["privacy", "keybindings", "bench", "updates", "advanced"],
+		ids: ["privacy", "keybindings", "bench", "updates", "platform", "advanced"],
 	},
 ];
 

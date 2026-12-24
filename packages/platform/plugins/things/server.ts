@@ -9,6 +9,7 @@ import {
 	bool,
 	defineFacet,
 	defineTable,
+	evolveTable,
 	int,
 	isAdminCaller,
 	query,
@@ -24,7 +25,7 @@ import {
 } from "@earendil-works/a-coder-platform/v1";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
 
-const Workspaces = defineTable("acoder.things.workspaces", {
+const WorkspacesV1 = defineTable("acoder.things.workspaces", {
 	version: 1,
 	columns: {
 		id: str(),
@@ -37,6 +38,9 @@ const Workspaces = defineTable("acoder.things.workspaces", {
 	},
 	key: ["id"],
 });
+
+// v2: coding workspaces carry a working directory (`cwd`).
+const Workspaces = evolveTable(WorkspacesV1, (t) => t.add("cwd", str({ default: "" })));
 
 const ThingRows = defineTable("acoder.things.things", {
 	version: 1,
@@ -153,7 +157,7 @@ export default defineFacet((host, self) => {
 		};
 
 		return {
-			createWorkspace: async ({ kind, name, parent, private: isPrivate }, ctx) => {
+			createWorkspace: async ({ kind, name, parent, private: isPrivate, cwd }, ctx) => {
 				const caller = callerOf(ctx);
 				const definition = THING_KINDS[kind];
 				if (definition === undefined || !definition.workspace) throw new Error(`unknown workspace kind: ${kind}`);
@@ -181,6 +185,7 @@ export default defineFacet((host, self) => {
 					path: `/${parentId === "" ? "" : `${parentPath}`}${id}`,
 					private: isPrivate,
 					createdAt: Date.now(),
+					cwd: cwd ?? "",
 				};
 				await self.tx(async (tx) => tx.put(workspaces, row), ctx);
 				return id;
@@ -334,6 +339,7 @@ export default defineFacet((host, self) => {
 						name: bodyString(body, "name"),
 						...(typeof body.parent === "string" ? { parent: body.parent } : {}),
 						private: body.private === true,
+						...(typeof body.cwd === "string" ? { cwd: body.cwd } : {}),
 					},
 					ctx,
 				);

@@ -73,6 +73,11 @@ export interface SettingsState {
 	hapticsEnabled: boolean;
 	setHapticsEnabled: (enabled: boolean) => void;
 
+	// ---- platform chat (local UI pref; persisted) ----
+	/** Route chat prompts through the local A-Coder platform server's session worker instead of legacy engine RPC. */
+	platformChat: boolean;
+	setPlatformChat: (enabled: boolean) => void;
+
 	// ---- Voice mode (local UI pref; persisted) ----
 	// Users supply OpenAI-compatible STT/TTS endpoints so any provider works.
 	voiceEnabled: boolean;
@@ -224,6 +229,9 @@ export const useSettingsStore = create<SettingsState>()(
 			hapticsEnabled: true,
 			setHapticsEnabled: (hapticsEnabled) => set({ hapticsEnabled }),
 
+			platformChat: false,
+			setPlatformChat: (platformChat) => set({ platformChat }),
+
 			voiceEnabled: false,
 			setVoiceEnabled: (voiceEnabled) => set({ voiceEnabled }),
 			voiceSttBaseUrl: "",
@@ -309,6 +317,7 @@ export const useSettingsStore = create<SettingsState>()(
 				completionSoundEnabled: state.completionSoundEnabled,
 				completionSoundVariantId: state.completionSoundVariantId,
 				hapticsEnabled: state.hapticsEnabled,
+				platformChat: state.platformChat,
 			voiceEnabled: state.voiceEnabled,
 			voiceSttBaseUrl: state.voiceSttBaseUrl,
 			voiceSttApiKey: state.voiceSttApiKey,

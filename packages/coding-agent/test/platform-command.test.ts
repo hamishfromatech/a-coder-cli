@@ -11,6 +11,8 @@ describe("a-coder platform command routing", () => {
 		expect(platformCliArgs(["server", "things", "list"])).toEqual(["things", "list"]);
 		expect(platformCliArgs(["reach", "on", "tailscale"])).toEqual(["reach", "on", "tailscale"]);
 		expect(platformCliArgs(["things", "list"])).toEqual(["things", "list"]);
+		expect(platformCliArgs(["session", "turn", "s1", "hi"])).toEqual(["session", "turn", "s1", "hi"]);
+		expect(platformCliArgs(["server", "session", "status", "s1"])).toEqual(["session", "status", "s1"]);
 		expect(platformCliArgs(["platform", "--help"])).toEqual(["--help"]);
 		expect(platformCliArgs(["server", "--help"])).toEqual(["start", "--help"]);
 	});

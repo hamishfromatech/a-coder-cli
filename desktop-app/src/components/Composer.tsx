@@ -34,6 +34,7 @@ import { useVoiceCallStore, voiceCall } from "../lib/voice-call";
 import * as rpc from "../lib/rpc";
 import { triggerHaptic } from "../lib/haptics";
 import { abortRun } from "../lib/session-abort";
+import { platformChatEnabled, platformChatPrompt } from "../lib/platform-chat";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -421,11 +422,14 @@ export function Composer() {
 			// Image payloads are read here, at send time, and released with the
 			// prompt (see buildAttachmentPrompt).
 			const payload = await buildAttachmentPrompt(text, pending);
-			setIsStreaming(true);
-			await rpc.prompt(
-				payload.text || "Please review the attached file(s).",
-				payload.images.length > 0 ? payload.images : undefined,
-			);
+			const message = payload.text || "Please review the attached file(s).";
+			const images = payload.images.length > 0 ? payload.images : undefined;
+			if (platformChatEnabled()) {
+				await platformChatPrompt(message, images);
+			} else {
+				setIsStreaming(true);
+				await rpc.prompt(message, images);
+			}
 			for (const attachment of pending) {
 				evictThumbnail(attachment.id);
 				releaseAttachmentBlob(attachment.id);
@@ -481,11 +485,14 @@ export function Composer() {
 				triggerHaptic("submit");
 				try {
 					const payload = await buildAttachmentPrompt(transcribed, pending);
-					setIsStreaming(true);
-					await rpc.prompt(
-						payload.text || transcribed,
-						payload.images.length > 0 ? payload.images : undefined,
-					);
+					const message = payload.text || transcribed;
+					const images = payload.images.length > 0 ? payload.images : undefined;
+					if (platformChatEnabled()) {
+						await platformChatPrompt(message, images);
+					} else {
+						setIsStreaming(true);
+						await rpc.prompt(message, images);
+					}
 					for (const attachment of pending) {
 						evictThumbnail(attachment.id);
 						releaseAttachmentBlob(attachment.id);
@@ -797,7 +804,8 @@ export function Composer() {
 			const payload = await buildAttachmentPrompt(outgoing, pending);
 			const message = payload.text || "Please review the attached file(s).";
 			const images = payload.images.length > 0 ? payload.images : undefined;
-			if (kind === "steer") await rpc.steer(message, images);
+			if (platformChatEnabled()) await platformChatPrompt(message, images);
+			else if (kind === "steer") await rpc.steer(message, images);
 			else if (kind === "followUp") await rpc.followUp(message, images);
 			else await rpc.prompt(message, images);
 			for (const attachment of pending) {

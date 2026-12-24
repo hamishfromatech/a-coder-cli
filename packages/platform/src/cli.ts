@@ -2,6 +2,7 @@
 // control socket, and scaffolds or checks plugin folders. (The main `a-coder` CLI gains a `server` alias later.)
 
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import {
 	type ControlResponse,
@@ -147,11 +148,25 @@ async function startCommand(parsed: Parsed): Promise<void> {
 	const root = stringFlag(parsed, "root");
 	const port = stringFlag(parsed, "port");
 	const host = stringFlag(parsed, "host");
+	const sessionCwd = stringFlag(parsed, "session-cwd");
+	const sessionAgentDir = stringFlag(parsed, "session-agent-dir");
+	const sessionModelProvider = stringFlag(parsed, "session-model-provider");
+	const sessionModelId = stringFlag(parsed, "session-model-id");
+	const session = {
+		...(sessionCwd === undefined ? {} : { cwd: resolve(sessionCwd) }),
+		...(sessionAgentDir === undefined ? {} : { agentDir: resolve(sessionAgentDir) }),
+		...(parsed.flags.has("session-faux") ? { faux: true } : {}),
+		...(parsed.flags.has("session-durable") ? { durable: true } : {}),
+		...(sessionModelProvider === undefined || sessionModelId === undefined
+			? {}
+			: { model: { provider: sessionModelProvider, id: sessionModelId } }),
+	};
 	const platform = await startPlatform({
 		dataDir,
 		...(root === undefined ? {} : { root }),
 		...(port === undefined ? {} : { port: Number(port) }),
 		...(host === undefined ? {} : { host }),
+		...(Object.keys(session).length === 0 ? {} : { session }),
 	});
 	const info = platform.info;
 	if (asJson) {
@@ -390,7 +405,9 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 		const kind = stringFlag(parsed, "kind");
 		const name = stringFlag(parsed, "name");
 		if (kind === undefined || name === undefined) {
-			throw new Error("usage: things create-workspace --kind <kind> --name <name> [--parent <id>] [--private]");
+			throw new Error(
+				"usage: things create-workspace --kind <kind> --name <name> [--parent <id>] [--cwd <dir>] [--private]",
+			);
 		}
 		const parent = stringFlag(parsed, "parent");
 		print(
@@ -399,6 +416,7 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 				name,
 				...(parent === undefined ? {} : { parent }),
 				private: parsed.flags.has("private"),
+				...(stringFlag(parsed, "cwd") === undefined ? {} : { cwd: resolve(stringFlag(parsed, "cwd")!) }),
 			}),
 		);
 		return;
@@ -421,6 +439,129 @@ async function thingsCommand(parsed: Parsed): Promise<void> {
 	}
 	throw new Error(
 		`unknown things command: ${sub} (expected kinds, list, get, ticks, create-workspace or create-thing)`,
+	);
+}
+
+async function importCommand(parsed: Parsed): Promise<void> {
+	const sub = parsed.positional[1] ?? "sessions";
+	if (sub === "legacy") {
+		const agentDir = resolve(stringFlag(parsed, "agent-dir") ?? join(homedir(), ".a-coder", "cli", "agent"));
+		const officeDir = resolve(stringFlag(parsed, "office-dir") ?? join(homedir(), ".a-coder", "cli", "office"));
+		const report = await serverFetch(parsed, "POST", "/api/import/legacy", { agentDir, officeDir });
+		if (parsed.flags.has("json")) {
+			printJson(report);
+			return;
+		}
+		const value = report as {
+			readonly sessions?: { readonly imported?: readonly unknown[]; readonly skipped?: readonly unknown[] };
+			readonly cron?: { readonly imported?: number; readonly skipped?: number };
+			readonly office?: {
+				readonly coworkers?: number;
+				readonly huddles?: number;
+				readonly errands?: number;
+				readonly skipped?: number;
+			};
+			readonly settings?: { readonly imported?: boolean };
+		};
+		console.log(
+			`sessions: ${value.sessions?.imported?.length ?? 0} imported, ${value.sessions?.skipped?.length ?? 0} skipped`,
+		);
+		console.log(`cron: ${value.cron?.imported ?? 0} imported, ${value.cron?.skipped ?? 0} skipped`);
+		console.log(
+			`office: ${value.office?.coworkers ?? 0} coworkers, ${value.office?.huddles ?? 0} huddles, ${value.office?.errands ?? 0} errands, ${value.office?.skipped ?? 0} skipped`,
+		);
+		console.log(`settings: ${value.settings?.imported === true ? "imported" : "not imported"}`);
+		return;
+	}
+	if (sub !== "sessions") throw new Error("usage: import sessions|legacy [...]");
+	const from = stringFlag(parsed, "from") ?? join(homedir(), ".a-coder", "cli", "agent", "sessions");
+	const result = await serverFetch(parsed, "POST", "/api/import/sessions", { from: resolve(from) });
+	if (parsed.flags.has("json")) {
+		printJson(result);
+		return;
+	}
+	const report = result as {
+		readonly imported?: readonly { readonly id: string; readonly cwd?: string }[];
+		readonly skipped?: readonly string[];
+		readonly errors?: readonly { readonly file: string; readonly error: string }[];
+	};
+	console.log(`imported: ${report.imported?.length ?? 0}`);
+	for (const row of report.imported ?? []) console.log(`  ${row.id}${row.cwd ? `  ${row.cwd}` : ""}`);
+	if ((report.skipped?.length ?? 0) > 0) console.log(`skipped (already present): ${report.skipped!.join(", ")}`);
+	for (const error of report.errors ?? []) console.log(`error ${error.file}: ${error.error}`);
+}
+
+async function sessionCommand(parsed: Parsed): Promise<void> {
+	const sub = parsed.positional[1] ?? "list";
+	const id = parsed.positional[2];
+	const asJson = parsed.flags.has("json");
+	if (sub === "list") {
+		const rows = (await serverFetch(parsed, "GET", "/api/sessions")) as {
+			readonly id: string;
+			readonly name: string;
+			readonly cwd: string;
+			readonly updatedAt: number;
+			readonly messageCount: number;
+		}[];
+		if (asJson) {
+			printJson(rows);
+		} else if (rows.length === 0) {
+			console.log("(no platform sessions)");
+		} else {
+			for (const row of rows) {
+				console.log(
+					`${row.id}  ${row.name}  ${row.messageCount} msg  ${new Date(row.updatedAt).toISOString()}${row.cwd ? `  ${row.cwd}` : ""}`,
+				);
+			}
+		}
+		return;
+	}
+	if (id === undefined) {
+		throw new Error(`usage: session ${sub} <session-id>${sub === "turn" ? " <prompt...>" : ""}`);
+	}
+	const base = `/api/sessions/${encodeURIComponent(id)}`;
+	if (sub === "status") {
+		printJson(await serverFetch(parsed, "GET", base));
+		return;
+	}
+	if (sub === "transcript") {
+		const rows = (await serverFetch(parsed, "GET", `${base}/transcript`)) as {
+			readonly role?: string;
+			readonly text?: string;
+		}[];
+		if (asJson) {
+			printJson(rows);
+		} else {
+			for (const row of rows) console.log(`${row.role ?? "?"}: ${row.text ?? ""}`);
+		}
+		return;
+	}
+	if (sub === "turn") {
+		const prompt = parsed.positional.slice(3).join(" ");
+		if (prompt.trim() === "") throw new Error("usage: session turn <session-id> <prompt...>");
+		const result = (await serverFetch(parsed, "POST", `${base}/turn`, { prompt })) as {
+			readonly reply?: string;
+		};
+		if (asJson) printJson(result);
+		else console.log(result.reply ?? "");
+		return;
+	}
+	if (sub === "rename") {
+		const name = parsed.positional.slice(3).join(" ").trim();
+		if (name === "") throw new Error("usage: session rename <session-id> <name...>");
+		printJson(await serverFetch(parsed, "POST", `${base}/rename`, { name }));
+		return;
+	}
+	if (sub === "delete" || sub === "remove") {
+		printJson(await serverFetch(parsed, "DELETE", base));
+		return;
+	}
+	if (sub === "abort" || sub === "cancel") {
+		printJson(await serverFetch(parsed, "POST", `${base}/${sub}`, {}));
+		return;
+	}
+	throw new Error(
+		`unknown session command: ${sub} (expected list, status, transcript, turn, rename, delete, abort or cancel)`,
 	);
 }
 
@@ -464,7 +605,8 @@ function printHelp(): void {
 	console.log(`a-coder-platform — A-Coder platform server and plugin commands
 
 Usage:
-  a-coder-platform [start] [--data-dir <dir>] [--root <plugins-dir>] [--port <port>] [--json]
+  a-coder-platform [start] [--data-dir <dir>] [--root <plugins-dir>] [--port <port>]
+                   [--session-cwd <dir>] [--session-agent-dir <dir>] [--session-faux] [--session-durable] [--session-model-provider <provider>] [--session-model-id <id>] [--json]
   a-coder-platform status [--data-dir <dir>] [--json]
   a-coder-platform stop [--data-dir <dir>]
   a-coder-platform apply [--data-dir <dir>] [--json]
@@ -476,6 +618,10 @@ Usage:
   a-coder-platform plugin install --git <repo> [--ref <ref>] | --npm <package> [--version <version>]
   a-coder-platform plugin new <folder> [--name <package-name>]
   a-coder-platform plugin check <folder> [--json]
+  a-coder-platform import sessions [--from <sessions-dir>] [--json]
+  a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
+  a-coder-platform session list [--json]
+  a-coder-platform session status|transcript|turn|rename|delete|abort|cancel <id> [--json]
   a-coder-platform things kinds|list|get|ticks|create-workspace|create-thing [--json]
   a-coder-platform reach status [--json]
   a-coder-platform reach on tailscale [--mode serve|funnel]
@@ -527,6 +673,13 @@ async function main(argv: readonly string[]): Promise<void> {
 			return;
 		case "things":
 			await thingsCommand(parsed);
+			return;
+		case "session":
+		case "sessions":
+			await sessionCommand(parsed);
+			return;
+		case "import":
+			await importCommand(parsed);
 			return;
 		case "paths":
 			printJson({ dataDir: defaultDataDir(), configDir: defaultConfigDir() });

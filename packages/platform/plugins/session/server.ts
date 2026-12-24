@@ -1,0 +1,623 @@
+// The session plugin's server facet: owner-authenticated routes that reach a session worker's AgentSession.
+
+import { randomUUID } from "node:crypto";
+import { appendFile, copyFile, mkdir, readdir, readFile, stat, unlink, writeFile } from "node:fs/promises";
+import { basename, join, resolve } from "node:path";
+import {
+	AppInfo,
+	defineFacet,
+	getSessionAdmin,
+	SessionConversation,
+	Things,
+	type Ctx,
+} from "@earendil-works/a-coder-platform/v1";
+import type { Reference } from "@earendil-works/chord";
+import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
+
+function bodyObject(value: unknown): Record<string, unknown> {
+	if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("expected a JSON object");
+	return value as Record<string, unknown>;
+}
+
+function route(
+	handler: (request: Parameters<HttpRoute>[0], ctx: Parameters<HttpRoute>[1]) => Promise<HttpResponse>,
+): HttpRoute {
+	return async (request, ctx) => {
+		try {
+			return await handler(request, ctx);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			const status = message === "denied" ? 403 : message === "not found" ? 404 : 400;
+			return { kind: "error", status, message };
+		}
+	};
+}
+
+type SessionSummary = {
+	readonly id: string;
+	readonly sessionFile: string;
+	readonly name: string;
+	readonly cwd: string;
+	readonly createdAt: string;
+	readonly updatedAt: number;
+	readonly messageCount: number;
+	readonly workspaceId?: string;
+	readonly workspaceName?: string;
+};
+
+type SessionMeta = {
+	readonly workspaceId?: string;
+	readonly workspaceName?: string;
+	readonly cwd?: string;
+};
+
+function sessionMetaPath(dataDir: string, id: string): string {
+	if (!/^[A-Za-z0-9._-]+$/.test(id) || id.includes("..")) throw new Error("invalid session id");
+	const safe = encodeURIComponent(id).replace(/%/g, "_");
+	return join(dataDir, "sessions", `${safe}.json`);
+}
+
+async function readSessionMeta(dataDir: string, id: string): Promise<SessionMeta> {
+	try {
+		const parsed: unknown = JSON.parse(await readFile(sessionMetaPath(dataDir, id), "utf8"));
+		if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+		const record = parsed as Record<string, unknown>;
+		return {
+			...(typeof record.workspaceId === "string" ? { workspaceId: record.workspaceId } : {}),
+			...(typeof record.workspaceName === "string" ? { workspaceName: record.workspaceName } : {}),
+			...(typeof record.cwd === "string" ? { cwd: record.cwd } : {}),
+		};
+	} catch {
+		return {};
+	}
+}
+
+async function writeSessionMeta(dataDir: string, id: string, meta: SessionMeta): Promise<void> {
+	await mkdir(join(dataDir, "sessions"), { recursive: true });
+	await writeFile(sessionMetaPath(dataDir, id), `${JSON.stringify(meta, null, 2)}\n`, "utf8");
+}
+
+function messageTextOf(value: unknown): string {
+	if (value === null || typeof value !== "object") return "";
+	const content = (value as { readonly content?: unknown }).content;
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	return content
+		.map((part) => {
+			if (part !== null && typeof part === "object" && (part as { readonly type?: unknown }).type === "text") {
+				const text = (part as { readonly text?: unknown }).text;
+				return typeof text === "string" ? text : "";
+			}
+			return "";
+		})
+		.filter((text) => text.length > 0)
+		.join("\n");
+}
+
+function sessionFilePath(dataDir: string, id: string): string {
+	if (!/^[A-Za-z0-9._-]+$/.test(id) || id.includes("..")) throw new Error("invalid session id");
+	const safe = encodeURIComponent(id).replace(/%/g, "_");
+	return join(dataDir, "sessions", `${safe}.jsonl`);
+}
+
+async function listSessionFiles(dataDir: string): Promise<SessionSummary[]> {
+	const dir = join(dataDir, "sessions");
+	let files: string[];
+	try {
+		files = (await readdir(dir)).filter((file) => file.endsWith(".jsonl"));
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+		throw error;
+	}
+	const summaries: SessionSummary[] = [];
+	for (const file of files) {
+		const sessionFile = join(dir, file);
+		try {
+			const [info, text] = await Promise.all([stat(sessionFile), readFile(sessionFile, "utf8")]);
+			// The worker routes by the file stem (the session address key), so it is the listed id.
+			const id = file.replace(/\.jsonl$/i, "");
+			let name: string | undefined;
+			let cwd = "";
+			let createdAt = info.birthtime.toISOString();
+			let messageCount = 0;
+			for (const line of text.split("\n")) {
+				if (line.trim() === "") continue;
+				let entry: Record<string, unknown>;
+				try {
+					const parsed: unknown = JSON.parse(line);
+					if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+					entry = parsed as Record<string, unknown>;
+				} catch {
+					continue;
+				}
+				if (entry.type === "session") {
+					if (typeof entry.cwd === "string") cwd = entry.cwd;
+					if (typeof entry.timestamp === "string") createdAt = entry.timestamp;
+				} else if (entry.type === "session_info" && typeof entry.name === "string" && entry.name.length > 0) {
+					name = entry.name;
+				} else if (entry.type === "message") {
+					messageCount += 1;
+					if (name === undefined) {
+						const message = entry.message as { readonly role?: unknown } | undefined;
+						if (message?.role === "user") {
+							const textValue = messageTextOf(message).trim();
+							if (textValue.length > 0) name = textValue.slice(0, 80);
+						}
+					}
+				}
+			}
+			const meta = await readSessionMeta(dataDir, id);
+			summaries.push({
+				id,
+				sessionFile,
+				name: name ?? id,
+				cwd: meta.cwd ?? cwd,
+				createdAt,
+				updatedAt: info.mtimeMs,
+				messageCount,
+				...(meta.workspaceId === undefined ? {} : { workspaceId: meta.workspaceId }),
+				...(meta.workspaceName === undefined ? {} : { workspaceName: meta.workspaceName }),
+			});
+		} catch {
+			// A file removed or rewritten mid-list is skipped; the next listing sees it.
+		}
+	}
+	return summaries.sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+type WorkspaceByCwd = Map<string, { id: string; name: string }>;
+
+async function ensureProjectWorkspace(
+	cwd: string,
+	things: Reference<typeof Things>,
+	ctx: Ctx,
+	byCwd: WorkspaceByCwd,
+): Promise<string> {
+	const existing = byCwd.get(cwd);
+	if (existing !== undefined) return existing.id;
+	const name = cwd ? basename(cwd) || cwd : "Office";
+	const id = await things.createWorkspace({ kind: "acoder.coding.project", name, private: false, cwd }, ctx);
+	byCwd.set(cwd, { id, name });
+	return id;
+}
+
+async function importSessionsTree(
+	root: string,
+	ctx: Ctx,
+	dataDir: string,
+	_things: Reference<typeof Things>,
+	ensure: (cwd: string) => Promise<string>,
+	byCwd: WorkspaceByCwd,
+): Promise<{
+	readonly imported: { readonly id: string; readonly cwd: string; readonly workspaceId?: string }[];
+	readonly skipped: string[];
+	readonly errors: { readonly file: string; readonly error: string }[];
+}> {
+	const imported: { id: string; cwd: string; workspaceId?: string }[] = [];
+	const skipped: string[] = [];
+	const errors: { file: string; error: string }[] = [];
+	const walk = async (dir: string): Promise<void> => {
+		const entries = await readdir(dir, { withFileTypes: true });
+		for (const entry of entries) {
+			const path = join(dir, entry.name);
+			if (entry.isDirectory()) {
+				await walk(path);
+				continue;
+			}
+			if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
+			try {
+				const text = await readFile(path, "utf8");
+				const lines = text.split("\n");
+				let header: Record<string, unknown> | undefined;
+				for (const line of lines) {
+					if (line.trim() === "") continue;
+					try {
+						const parsed: unknown = JSON.parse(line);
+						if (parsed !== null && typeof parsed === "object" && (parsed as { type?: unknown }).type === "session") {
+							header = parsed as Record<string, unknown>;
+							break;
+						}
+					} catch {
+						// skip malformed line
+					}
+				}
+				if (header === undefined || typeof header.id !== "string" || header.id.trim() === "") {
+					errors.push({ file: path, error: "missing session header id" });
+					continue;
+				}
+				const id = header.id;
+				const target = sessionFilePath(dataDir, id);
+				try {
+					await stat(target);
+					skipped.push(id);
+					continue;
+				} catch {
+					// target missing: import it
+				}
+				await copyFile(path, target);
+				const cwd = typeof header.cwd === "string" ? header.cwd : "";
+				let workspaceId: string | undefined;
+				if (cwd) {
+					workspaceId = await ensure(cwd);
+					await writeSessionMeta(dataDir, id, {
+						workspaceId,
+						workspaceName: byCwd.get(cwd)?.name,
+						cwd,
+					});
+				}
+				imported.push({ id, cwd, ...(workspaceId === undefined ? {} : { workspaceId }) });
+			} catch (error) {
+				errors.push({ file: path, error: error instanceof Error ? error.message : String(error) });
+			}
+		}
+	};
+	await walk(root);
+	return { imported, skipped, errors };
+}
+
+async function readJsonArray(path: string): Promise<unknown[]> {
+	try {
+		const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+		return Array.isArray(parsed) ? parsed : [];
+	} catch {
+		return [];
+	}
+}
+
+export default defineFacet((_host, self) => {
+	self.contribute(Http, {
+		routes: {
+			"GET /api/sessions": route(async (_request, ctx) => {
+				const info = await ctx.get(AppInfo, {});
+				const sessions = await listSessionFiles(info.dataDir.value);
+				return { kind: "json", value: sessions };
+			}),
+			"POST /api/sessions/:id/turn": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const prompt = body.prompt;
+				if (typeof prompt !== "string") throw new Error("prompt must be a string");
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const result = await conversation.turn({ prompt }, ctx);
+				return { kind: "json", value: { ...result } };
+			}),
+			"POST /api/sessions/:id/prepare": route(async (request, ctx) => {
+				const id = request.params.id ?? "";
+				const body = bodyObject(await request.json());
+				let cwd: string | undefined;
+				let workspaceId: string | undefined;
+				let workspaceName: string | undefined;
+				if (body.workspaceId !== undefined) {
+					if (typeof body.workspaceId !== "string" || body.workspaceId.trim() === "") {
+						throw new Error("workspaceId must be a non-empty string");
+					}
+					const things = await ctx.get(Things, {});
+					const found = await things.workspace(body.workspaceId, ctx);
+					if (!found.found || found.row === undefined) throw new Error("workspace not found");
+					workspaceId = body.workspaceId;
+					workspaceName = found.row.name;
+					if (found.row.cwd) cwd = found.row.cwd;
+				}
+				if (body.cwd !== undefined) {
+					if (typeof body.cwd !== "string" || body.cwd.trim() === "") throw new Error("cwd must be a non-empty path");
+					cwd = resolve(body.cwd);
+				}
+				if (cwd !== undefined) {
+					const info = await stat(cwd);
+					if (!info.isDirectory()) throw new Error(`cwd is not a directory: ${cwd}`);
+				}
+				const admin = getSessionAdmin();
+				if (admin === undefined) throw new Error("session admin unavailable");
+				admin.prepareSession(id, cwd === undefined ? {} : { cwd });
+				const appInfo = await ctx.get(AppInfo, {});
+				await writeSessionMeta(appInfo.dataDir.value, id, {
+					...(workspaceId === undefined ? {} : { workspaceId }),
+					...(workspaceName === undefined ? {} : { workspaceName }),
+					...(cwd === undefined ? {} : { cwd }),
+				});
+				return {
+					kind: "json",
+					value: {
+						prepared: true,
+						id,
+						...(cwd === undefined ? {} : { cwd }),
+						...(workspaceId === undefined ? {} : { workspaceId }),
+					},
+				};
+			}),
+			"POST /api/import/sessions": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				if (typeof body.from !== "string" || body.from.trim() === "") throw new Error("from must be a folder path");
+				const root = resolve(body.from);
+				const rootInfo = await stat(root);
+				if (!rootInfo.isDirectory()) throw new Error(`import source is not a directory: ${root}`);
+				const appInfo = await ctx.get(AppInfo, {});
+				const dataDir = appInfo.dataDir.value;
+				await mkdir(join(dataDir, "sessions"), { recursive: true });
+				const things = await ctx.get(Things, {});
+				const existingWorkspaces = await things.listWorkspaces({}, ctx);
+				const byCwd: WorkspaceByCwd = new Map();
+				for (const row of existingWorkspaces) {
+					if (row.kind === "acoder.coding.project" && row.cwd) {
+						byCwd.set(row.cwd, { id: row.id, name: row.name });
+					}
+				}
+				const report = await importSessionsTree(
+					root,
+					ctx,
+					dataDir,
+					things,
+					(cwd) => ensureProjectWorkspace(cwd, things, ctx, byCwd),
+					byCwd,
+				);
+				return { kind: "json", value: report };
+			}),
+			"POST /api/import/legacy": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				if (typeof body.agentDir !== "string" || body.agentDir.trim() === "") {
+					throw new Error("agentDir must be a folder path");
+				}
+				const agentDir = resolve(body.agentDir);
+				const agentInfo = await stat(agentDir).catch(() => undefined);
+				if (agentInfo === undefined || !agentInfo.isDirectory()) {
+					throw new Error(`legacy agent directory not found: ${agentDir}`);
+				}
+				const officeDir =
+					typeof body.officeDir === "string" && body.officeDir.trim() !== ""
+						? resolve(body.officeDir)
+						: join(agentDir, "..", "office");
+				const appInfo = await ctx.get(AppInfo, {});
+				const dataDir = appInfo.dataDir.value;
+				await mkdir(join(dataDir, "sessions"), { recursive: true });
+				const things = await ctx.get(Things, {});
+				const existingWorkspaces = await things.listWorkspaces({}, ctx);
+				const byCwd: WorkspaceByCwd = new Map();
+				let officeWorkspace: string | undefined;
+				for (const row of existingWorkspaces) {
+					if (row.kind !== "acoder.coding.project") continue;
+					if (row.cwd) byCwd.set(row.cwd, { id: row.id, name: row.name });
+					else if (row.name === "Office") officeWorkspace = row.id;
+				}
+				const ensure = async (cwd: string): Promise<string> => {
+					if (cwd) return await ensureProjectWorkspace(cwd, things, ctx, byCwd);
+					if (officeWorkspace !== undefined) return officeWorkspace;
+					officeWorkspace = await ensureProjectWorkspace("", things, ctx, byCwd);
+					return officeWorkspace;
+				};
+
+				// 1. Sessions (legacy engine sessions tree).
+				let sessionsReport: Awaited<ReturnType<typeof importSessionsTree>> = { imported: [], skipped: [], errors: [] };
+				const sessionsRoot = join(agentDir, "sessions");
+				const sessionsInfo = await stat(sessionsRoot).catch(() => undefined);
+				if (sessionsInfo?.isDirectory() === true) {
+					sessionsReport = await importSessionsTree(sessionsRoot, ctx, dataDir, things, ensure, byCwd);
+				}
+
+				// Existing things per workspace for dedupe by record id.
+				const existingThings = new Map<string, { kind: string; data: string }[]>();
+				const thingsIn = async (workspaceId: string): Promise<{ kind: string; data: string }[]> => {
+					let rows = existingThings.get(workspaceId);
+					if (rows === undefined) {
+						const listed = await things.listThings(workspaceId, ctx);
+						rows = listed.map((row) => ({ kind: row.kind, data: row.data }));
+						existingThings.set(workspaceId, rows);
+					}
+					return rows;
+				};
+				const importThing = async (
+					workspaceId: string,
+					kind: string,
+					record: Record<string, unknown>,
+					fallbackName: string,
+				): Promise<boolean> => {
+					const rows = await thingsIn(workspaceId);
+					const recordId = typeof record.id === "string" ? record.id : undefined;
+					const serialized = JSON.stringify(record);
+					if (
+						recordId !== undefined &&
+						rows.some((row) => {
+							if (row.kind !== kind) return false;
+							try {
+								return (JSON.parse(row.data) as { readonly id?: unknown }).id === recordId;
+							} catch {
+								return false;
+							}
+						})
+					) {
+						return false;
+					}
+					const name =
+						typeof record.name === "string" && record.name.trim() !== "" ? record.name : fallbackName;
+					await things.createThing({ workspace: workspaceId, kind, name, data: serialized }, ctx);
+					rows.push({ kind, data: serialized });
+					return true;
+				};
+
+				// 2. Cron jobs.
+				let cronImported = 0;
+				let cronSkipped = 0;
+				const jobs = await readJsonArray(join(agentDir, "cron", "jobs.json"));
+				for (const entry of jobs) {
+					if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+					const record = entry as Record<string, unknown>;
+					const cwd = typeof record.cwd === "string" ? record.cwd : "";
+					const workspaceId = await ensure(cwd);
+					const imported = await importThing(
+						workspaceId,
+						"acoder.cron.job",
+						record,
+						typeof record.id === "string" ? record.id : "Cron job",
+					);
+					if (imported) cronImported += 1;
+					else cronSkipped += 1;
+				}
+
+				// 3. Office roster.
+				const officeInfo = await stat(officeDir).catch(() => undefined);
+				const officeImported = { coworkers: 0, huddles: 0, errands: 0, skipped: 0 };
+				if (officeInfo?.isDirectory() === true) {
+					const workspaceId = await ensure("");
+					const groups: [string, string, string][] = [
+						["coworkers.json", "acoder.office.coworker", "coworkers"],
+						["huddles.json", "acoder.office.huddle", "huddles"],
+						["errands.json", "acoder.office.errand", "errands"],
+					];
+					for (const [file, kind, key] of groups) {
+						const rows = await readJsonArray(join(officeDir, file));
+						for (const entry of rows) {
+							if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+							const imported = await importThing(workspaceId, kind, entry as Record<string, unknown>, key);
+							if (imported) officeImported[key as "coworkers" | "huddles" | "errands"] += 1;
+							else officeImported.skipped += 1;
+						}
+					}
+				}
+
+				// 4. Settings (copy into the platform data dir if not already imported).
+				let settingsImported = false;
+				const settingsSource = join(agentDir, "settings.json");
+				const settingsTarget = join(dataDir, "settings.json");
+				if ((await stat(settingsSource).catch(() => undefined))?.isFile() === true) {
+					const targetExists = (await stat(settingsTarget).catch(() => undefined))?.isFile() === true;
+					if (!targetExists) {
+						await copyFile(settingsSource, settingsTarget);
+						settingsImported = true;
+					}
+				}
+
+				return {
+					kind: "json",
+					value: {
+						sessions: sessionsReport,
+						cron: { imported: cronImported, skipped: cronSkipped },
+						office: officeImported,
+						settings: { imported: settingsImported },
+					},
+				};
+			}),
+			"POST /api/sessions/:id/rename": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const name = typeof body.name === "string" ? body.name.trim() : "";
+				if (name === "") throw new Error("name must not be empty");
+				if (name.length > 200) throw new Error("name is too long");
+				const info = await ctx.get(AppInfo, {});
+				const file = sessionFilePath(info.dataDir.value, request.params.id ?? "");
+				let text: string;
+				try {
+					text = await readFile(file, "utf8");
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+						return { kind: "error", status: 404, message: "not found" };
+					}
+					throw error;
+				}
+				let parentId: string | null = null;
+				for (const line of text.split("\n")) {
+					if (line.trim() === "") continue;
+					try {
+						const entry: unknown = JSON.parse(line);
+						if (entry !== null && typeof entry === "object" && typeof (entry as { id?: unknown }).id === "string") {
+							parentId = (entry as { id: string }).id;
+						}
+					} catch {
+						// Ignore a partial trailing line; append after what is valid.
+					}
+				}
+				const entry = {
+					type: "session_info",
+					id: `info_${randomUUID()}`,
+					parentId,
+					timestamp: new Date().toISOString(),
+					name,
+				};
+				await appendFile(file, `${text.endsWith("\n") || text === "" ? "" : "\n"}${JSON.stringify(entry)}\n`, "utf8");
+				return { kind: "json", value: { renamed: true, id: request.params.id ?? "", name } };
+			}),
+			"DELETE /api/sessions/:id": route(async (request, ctx) => {
+				const id = request.params.id ?? "";
+				const info = await ctx.get(AppInfo, {});
+				const file = sessionFilePath(info.dataDir.value, id);
+				try {
+					await stat(file);
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+						return { kind: "error", status: 404, message: "not found" };
+					}
+					throw error;
+				}
+				// Stop the live worker and remove its data directory before deleting the transcript file.
+				const admin = getSessionAdmin();
+				if (admin !== undefined) {
+					try {
+						await admin.deleteWorkerData(id, ctx);
+					} catch (error) {
+						console.warn(`session delete: worker cleanup failed for ${id}:`, error);
+					}
+				}
+				await unlink(sessionMetaPath(info.dataDir.value, id)).catch(() => undefined);
+				try {
+					await unlink(file);
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+						return { kind: "error", status: 404, message: "not found" };
+					}
+					throw error;
+				}
+				return { kind: "json", value: { deleted: true, id } };
+			}),
+			"GET /api/sessions/:id": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const status = await conversation.status({}, ctx);
+				return { kind: "json", value: { ...status } };
+			}),
+			"GET /api/sessions/:id/transcript": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const transcript = await conversation.transcript({}, ctx);
+				return { kind: "json", value: transcript.map((row) => ({ ...row })) };
+			}),
+			"GET /api/sessions/:id/events": route(async (request, ctx) => {
+				const rawAfter = request.query.get("after");
+				const after = rawAfter === null ? 0 : Number.parseInt(rawAfter, 10);
+				if (!Number.isFinite(after) || after < 0) throw new Error("after must be a non-negative integer");
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const rows = await conversation.events({ after }, ctx);
+				return { kind: "json", value: rows.map((row) => ({ ...row })) };
+			}),
+			"GET /api/sessions/:id/approvals": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const rows = await conversation.approvals({}, ctx);
+				return { kind: "json", value: rows.map((row) => ({ ...row })) };
+			}),
+			"POST /api/sessions/:id/approvals/:approvalId/respond": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				if (typeof body.allow !== "boolean") throw new Error("allow must be a boolean");
+				let acceptedHunks: string[] | undefined;
+				if (body.acceptedHunks !== undefined) {
+					if (!Array.isArray(body.acceptedHunks) || body.acceptedHunks.some((entry) => typeof entry !== "string")) {
+						throw new Error("acceptedHunks must be a list of hunk ids");
+					}
+					acceptedHunks = body.acceptedHunks as string[];
+				}
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const result = await conversation.respondApproval(
+					{
+						id: request.params.approvalId ?? "",
+						allow: body.allow,
+						...(acceptedHunks === undefined ? {} : { acceptedHunks }),
+					},
+					ctx,
+				);
+				return { kind: "json", value: { ...result } };
+			}),
+			"POST /api/sessions/:id/abort": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const result = await conversation.abort({}, ctx);
+				return { kind: "json", value: { ...result } };
+			}),
+			"POST /api/sessions/:id/cancel": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const result = await conversation.cancel({}, ctx);
+				return { kind: "json", value: { ...result } };
+			}),
+		},
+	});
+});

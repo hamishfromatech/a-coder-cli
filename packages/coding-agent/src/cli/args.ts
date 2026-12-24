@@ -349,6 +349,7 @@ ${chalk.bold("Commands:")}
   ${APP_NAME} server plugin ...          List/switch/link/install platform plugins
   ${APP_NAME} reach status|on|off ...    Tailscale / Cloudflare Tunnel reach for the platform server
   ${APP_NAME} things list|get|create ... Inspect or create workspaces/things on the platform server
+  ${APP_NAME} session turn|status|transcript <id>  Run a prompt turn in a session worker (or inspect its legacy JSONL transcript)
   ${APP_NAME} <command> --help          Show help for install/remove/uninstall/update/list
 
 ${chalk.bold("Options:")}

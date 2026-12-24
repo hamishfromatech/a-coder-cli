@@ -1,0 +1,97 @@
+// The session conversation contract: one remote object per session id, served by that session's worker process.
+// The worker wraps today's coding-agent AgentSession over its legacy JSONL session file, so the existing transcript
+// format is preserved while the server/desktop gains a worker-isolated session API.
+
+import { arr, bool, type Ctx, int, method, obj, opt, remote, str } from "@earendil-works/chord";
+import { Session } from "../v1.ts";
+
+export const SessionTurnResult = obj({
+	reply: str(),
+	messages: int(),
+	sessionFile: str(),
+});
+export type SessionTurnResult = { readonly reply: string; readonly messages: number; readonly sessionFile: string };
+
+export const SessionStatus = obj({
+	loaded: bool(),
+	sessionFile: str(),
+	cwd: str(),
+	messages: int(),
+	streaming: bool(),
+	model: str(),
+});
+export type SessionStatus = {
+	readonly loaded: boolean;
+	readonly sessionFile: string;
+	readonly cwd: string;
+	readonly messages: number;
+	readonly streaming: boolean;
+	readonly model: string;
+};
+
+export const TranscriptMessage = obj({ role: str(), text: str() });
+export type TranscriptMessage = { readonly role: string; readonly text: string };
+
+export const SessionEventRow = obj({ seq: int(), event: str() });
+export type SessionEventRow = { readonly seq: number; readonly event: string };
+
+export const ApprovalRow = obj({
+	id: str(),
+	toolName: str(),
+	reason: str(),
+	args: str(),
+	preview: opt(str()),
+	workflow: opt(str()),
+});
+export type ApprovalRow = {
+	readonly id: string;
+	readonly toolName: string;
+	readonly reason: string;
+	/** Tool arguments as a JSON string. */
+	readonly args: string;
+	/** PermissionPreview JSON (diff path/diff/stats/hunks) for edit/write calls. */
+	readonly preview?: string;
+	/** Workflow approval info JSON (`{ name, phases }`) for run_workflow calls. */
+	readonly workflow?: string;
+};
+
+export const SessionConversation = remote("acoder.sessions.conversation", {
+	version: 1,
+	params: { id: str() },
+	hostAddress: ({ id }) => Session({ id }),
+	methods: {
+		/** Runs one prompt turn on the session's AgentSession and returns the last assistant text. */
+		turn: method(obj({ prompt: str() }), SessionTurnResult),
+		/** The session's messages as `{ role, text }` rows, restored from the JSONL file when the worker starts. */
+		transcript: method(obj({}), arr(TranscriptMessage)),
+		status: method(obj({}), SessionStatus),
+		abort: method(obj({}), obj({ aborted: bool() })),
+		cancel: method(obj({}), obj({ cancelled: bool() })),
+		/** AgentSession events after `after` (bounded log; the desktop polls this while a turn runs). */
+		events: method(obj({ after: int() }), arr(SessionEventRow)),
+		/** Pending tool approvals while a turn is parked on `permissionPromptHandler`. */
+		approvals: method(obj({}), arr(ApprovalRow)),
+		respondApproval: method(
+			obj({ id: str(), allow: bool(), acceptedHunks: opt(arr(str())) }),
+			obj({ resolved: bool() }),
+		),
+	},
+});
+
+/** Server-side hooks for the session plugin (set by the platform server after the app starts). */
+export type SessionAdmin = {
+	/** Stop the session's live worker (if any) and delete its worker data directory. */
+	deleteWorkerData(sessionId: string, context: Ctx): Promise<void>;
+	/** Pre-configure a not-yet-started session worker (e.g. its working directory). */
+	prepareSession(sessionId: string, options: { readonly cwd?: string }): void;
+};
+
+let activeSessionAdmin: SessionAdmin | undefined;
+
+export function setSessionAdmin(admin: SessionAdmin | undefined): void {
+	activeSessionAdmin = admin;
+}
+
+export function getSessionAdmin(): SessionAdmin | undefined {
+	return activeSessionAdmin;
+}

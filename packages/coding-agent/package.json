@@ -16,10 +16,22 @@
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
-			"import": "./dist/index.js"
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
 		},
 		"./rpc-entry": {
-			"import": "./dist/rpc-entry.js"
+			"import": "./dist/rpc-entry.js",
+			"default": "./dist/rpc-entry.js"
+		},
+		"./rpc-mode": {
+			"types": "./dist/modes/rpc/rpc-mode.d.ts",
+			"import": "./dist/modes/rpc/rpc-mode.js",
+			"default": "./dist/modes/rpc/rpc-mode.js"
+		},
+		"./durable": {
+			"types": "./dist/core/durable/runner.d.ts",
+			"import": "./dist/core/durable/runner.js",
+			"default": "./dist/core/durable/runner.js"
 		}
 	},
 	"files": [

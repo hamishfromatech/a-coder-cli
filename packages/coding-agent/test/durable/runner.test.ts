@@ -4,10 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { localDaemon } from "@earendil-works/pi-env";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
 	continueDurableRun,
+	type DurableRunResult,
 	durableStoragePath,
+	openDurableRun,
 	resumeDurableRun,
 	runDurablePrompt,
 } from "../../src/core/durable/runner.ts";
@@ -149,6 +151,79 @@ describe("durable run runner", () => {
 		});
 		expect(result.status).toBe("done");
 		expect(readFileSync(join(cwd, "durable-daemon.txt"), "utf8")).toBe("via daemon");
+	});
+
+	it("parks side-effecting tool calls behind an approval gate until approved", async () => {
+		const storageDir = await tempDir();
+		const cwd = await tempDir();
+		const { faux, models } = setup();
+		faux.setResponses([
+			() =>
+				fauxAssistantMessage(fauxToolCall("write", { path: "durable-approved.txt", content: "approved" }), {
+					stopReason: "toolUse",
+				}),
+			() => fauxAssistantMessage("Wrote it."),
+		]);
+		const requests: { readonly id: string; readonly toolName: string }[] = [];
+		const handle = await openDurableRun({
+			storageDir,
+			runId: "cron-approval",
+			models,
+			model: { provider: "faux", id: "faux-1" },
+			cwd,
+			approvals: { request: (request) => requests.push(request) },
+		});
+		const submission = await handle.submit("write the file");
+		await vi.waitFor(() => expect(requests).toHaveLength(1));
+		expect(requests[0]?.toolName).toBe("write");
+		expect(await handle.respondApproval(requests[0]!.id, true)).toBe(true);
+		const result = await submission.wait();
+		expect(result.status).toBe("done");
+		expect(result.text).toContain("Wrote it.");
+		expect(readFileSync(join(cwd, "durable-approved.txt"), "utf8")).toBe("approved");
+		await handle.close();
+	});
+
+	it("aborts an in-flight submission through a durable run handle", async () => {
+		const storageDir = await tempDir();
+		const cwd = await tempDir();
+		const { faux, models } = setup();
+		faux.setResponses([
+			(_context, options) =>
+				new Promise((_resolve, reject) => {
+					options!.signal?.addEventListener("abort", () => reject(options!.signal!.reason), { once: true });
+				}),
+			() => fauxAssistantMessage("after abort"),
+		]);
+		const handle = await openDurableRun({
+			storageDir,
+			runId: "cron-handle-abort",
+			models,
+			model: { provider: "faux", id: "faux-1" },
+			cwd,
+		});
+		const submission = await handle.submit("long job");
+		await new Promise((resolve) => setTimeout(resolve, 20));
+		expect(await handle.abort()).toBe(true);
+		let result: DurableRunResult;
+		try {
+			result = await submission.wait();
+		} catch {
+			result = { status: "unanswered" };
+		}
+		expect(result.status).not.toBe("done");
+		await handle.close();
+
+		const next = await continueDurableRun({
+			storageDir,
+			runId: "cron-handle-abort",
+			models,
+			model: { provider: "faux", id: "faux-1" },
+			cwd,
+			prompt: "next prompt",
+		});
+		expect(next.status).toBe("done");
+		expect(next.text).toContain("after abort");
 	});
 
 	it("derives a filesystem-safe storage path per run", () => {

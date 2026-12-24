@@ -1,4 +1,5 @@
 import { abort as rpcAbort } from "./rpc";
+import { platformChatAbort, platformChatEnabled } from "./platform-chat";
 import { triggerHaptic } from "./haptics";
 import { useSessionStore } from "../stores/session-store";
 import { useVoiceCallStore, voiceCall } from "./voice-call";
@@ -18,7 +19,7 @@ export async function abortRun(): Promise<void> {
 	// newer run that started (via a background-process wake) during the abort.
 	const abortedRunId = store.runId;
 	try {
-		await rpcAbort();
+		await (platformChatEnabled() ? platformChatAbort() : rpcAbort());
 	} finally {
 		const current = useSessionStore.getState();
 		if (current.runId === abortedRunId) {

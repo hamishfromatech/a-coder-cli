@@ -1716,6 +1716,9 @@ export interface RpcSessionInfo {
 	id: string;
 	cwd: string;
 	name?: string;
+	/** Platform sessions carry their linked workspace (absent for engine sessions). */
+	workspaceId?: string;
+	workspaceName?: string;
 	parentSessionPath?: string;
 	created: string;
 	modified: string;

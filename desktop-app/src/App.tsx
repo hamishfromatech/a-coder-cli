@@ -24,6 +24,7 @@ import { useVoiceCallStore, voiceCall } from "./lib/voice-call";
 import { ESCAPE_PRIORITY, isTopEscapeLayer } from "./lib/escape-layers";
 import { hydrateLinkTarget } from "./stores/browser-store";
 import { abortRun } from "./lib/session-abort";
+import { hydratePlatformTranscript, platformSessionId } from "./lib/platform-chat";
 import { triggerHaptic } from "./lib/haptics";
 import { rafCoalesce } from "./lib/raf-coalesce";
 import { applyKeepAwake, keepAwakeWanted, useKeepAwakeStore } from "./lib/keep-awake";
@@ -1170,6 +1171,20 @@ export default function App() {
 	);
 	switchProjectRef.current = switchProject;
 
+	// Platform chat mode: when the local pref is on, hydrate the conversation from the session worker's
+	// transcript whenever the engine session changes (or the flag is toggled on). The engine keeps its own
+	// history; platform chat uses the worker's JSONL until the flag is off (and the next session switch).
+	const platformChatEnabledPref = useSettingsStore((s) => s.platformChat);
+	const sessionStatus = useSessionStore((s) => s.status);
+	const sessionIdForHydration = useSessionStore((s) => s.sessionId);
+	useEffect(() => {
+		if (!platformChatEnabledPref || sessionStatus !== "connected") return;
+		void hydratePlatformTranscript(platformSessionId()).catch((error: unknown) => {
+			console.warn("platform transcript hydration failed", error);
+		});
+		// sessionIdForHydration/sessionFile drive re-hydration on engine session switches.
+	}, [platformChatEnabledPref, sessionStatus, sessionIdForHydration, sessionFile]);
+
 	// Keep the session tab strip in sync with the active session: ensure a tab
 	// exists whenever the engine reports a session file (connect, resume, new
 	// session, fork), and relabel it only once the name is authoritative for
@@ -1195,11 +1210,14 @@ export default function App() {
 	// switching conversations across projects is a session switch, and the
 	// session's own cwd is the truth for "where does this session run".
 	useEffect(() => {
+		// In platform chat mode the workspace selector owns the project path (platform workspaces/cwds);
+		// don't snap it back to the legacy engine session's cwd.
+		if (platformChatEnabledPref) return;
 		const dir = cwd?.replace(/\/+$/, "");
 		if (dir && !samePath(dir, projectPath)) {
 			setProjectPath(dir);
 		}
-	}, [cwd, projectPath, setProjectPath]);
+	}, [cwd, projectPath, setProjectPath, platformChatEnabledPref]);
 
 	// A session the user switches to is no longer "finished while away".
 	useEffect(() => {

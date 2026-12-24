@@ -1,0 +1,675 @@
+// The session plugin's worker facet: one session runtime per worker process, backed by the session's JSONL file in
+// the server's data directory. Default mode wraps today's coding-agent AgentSession (legacy JSONL format). With
+// `durable: true` the worker uses the Durable harness runner for the turns (mid-turn kill/resume), while still
+// appending legacy JSONL message entries so transcript/list/desktop hydration stay compatible.
+
+import { randomUUID } from "node:crypto";
+import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import {
+	defineFacet,
+	SessionConversation,
+	WorkerInfo,
+	type ApprovalRow,
+	type SessionEventRow,
+	type TranscriptMessage,
+} from "@earendil-works/a-coder-platform/v1";
+import {
+	createModels,
+	fauxAssistantMessage,
+	fauxProvider as createFauxHandle,
+	type FauxProviderHandle,
+	type Models,
+} from "@earendil-works/pi-ai";
+import {
+	registerFauxProvider,
+	type FauxProviderRegistration,
+	type Model,
+} from "@earendil-works/pi-ai/compat";
+import {
+	AgentSession,
+	AuthStorage,
+	createAgentSession,
+	createAgentSessionServices,
+	getAgentDir,
+	ModelRegistry,
+	SessionManager,
+	SettingsManager,
+	type AgentSessionServices,
+} from "@earendil-works/pi-coding-agent";
+import {
+	createRegistryModels,
+	openDurableRun,
+	type DurableRunHandle,
+	type DurableSubmissionHandle,
+} from "@earendil-works/pi-coding-agent/durable";
+import {
+	buildPermissionPreview,
+	resolveHunkApproval,
+	workflowPermissionInfo,
+} from "@earendil-works/pi-coding-agent/rpc-mode";
+
+type StartData = {
+	readonly session: string;
+	readonly sessionFile: string;
+	readonly cwd: string;
+	readonly agentDir?: string;
+	readonly faux?: boolean;
+	readonly durable?: boolean;
+	readonly model?: { readonly provider: string; readonly id: string };
+};
+
+type ApprovalEntry = {
+	readonly row: ApprovalRow;
+	readonly args: Record<string, unknown> | undefined;
+	readonly resolve: (allow: boolean) => void;
+};
+
+type EventLog = { nextSeq: number; rows: SessionEventRow[] };
+
+type AgentRuntime = {
+	readonly kind: "agent";
+	readonly session: AgentSession;
+	readonly faux: FauxProviderRegistration | undefined;
+	readonly start: StartData;
+	readonly eventLog: EventLog;
+	readonly approvals: Map<string, ApprovalEntry>;
+};
+
+type DurableRuntime = {
+	readonly kind: "durable";
+	readonly start: StartData;
+	readonly eventLog: EventLog;
+	readonly approvals: Map<string, ApprovalEntry>;
+	readonly transcript: TranscriptMessage[];
+	readonly models: Models;
+	readonly faux: FauxProviderHandle | undefined;
+	readonly model: { readonly provider: string; readonly id: string };
+	readonly services: AgentSessionServices | undefined;
+	readonly storageDir: string;
+	readonly runId: string;
+	lastEntryId: string | null;
+	current: DurableRunHandle | undefined;
+	currentSubmission: DurableSubmissionHandle | undefined;
+	abortRequested: boolean;
+};
+
+type SessionRuntime = AgentRuntime | DurableRuntime;
+
+const MAX_EVENTS = 500;
+
+function parseStart(value: unknown): StartData {
+	if (value === null || typeof value !== "object" || Array.isArray(value)) {
+		throw new Error("session worker start data must be an object");
+	}
+	const record = value as Record<string, unknown>;
+	const session = record.session;
+	const sessionFile = record.sessionFile;
+	const cwd = record.cwd;
+	if (typeof session !== "string" || typeof sessionFile !== "string" || typeof cwd !== "string") {
+		throw new Error("session worker start data needs session, sessionFile and cwd");
+	}
+	const start: {
+		session: string;
+		sessionFile: string;
+		cwd: string;
+			agentDir?: string;
+		faux?: boolean;
+		durable?: boolean;
+		model?: { readonly provider: string; readonly id: string };
+	} = { session, sessionFile, cwd };
+	if (typeof record.agentDir === "string") start.agentDir = record.agentDir;
+	if (record.faux === true) start.faux = true;
+	if (record.durable === true) start.durable = true;
+	const model = record.model;
+	if (model !== null && typeof model === "object" && !Array.isArray(model)) {
+		const provider = (model as Record<string, unknown>).provider;
+		const id = (model as Record<string, unknown>).id;
+		if (typeof provider === "string" && typeof id === "string") start.model = { provider, id };
+	}
+	return start;
+}
+
+function textOf(value: unknown): string {
+	if (value === null || typeof value !== "object") return "";
+	const content = (value as { readonly content?: unknown }).content;
+	if (typeof content === "string") return content;
+	if (!Array.isArray(content)) return "";
+	const parts: string[] = [];
+	for (const part of content) {
+		if (part !== null && typeof part === "object" && (part as { readonly type?: unknown }).type === "text") {
+			const text = (part as { readonly text?: unknown }).text;
+			if (typeof text === "string") parts.push(text);
+		}
+	}
+	return parts.join("\n");
+}
+
+function lastUserText(messages: readonly unknown[] | undefined): string {
+	if (!Array.isArray(messages)) return "";
+	for (let index = messages.length - 1; index >= 0; index--) {
+		const message = messages[index];
+		if (message !== null && typeof message === "object" && (message as { readonly role?: unknown }).role === "user") {
+			return textOf(message);
+		}
+	}
+	return "";
+}
+
+function visibleMessages(session: AgentSession): typeof session.messages {
+	return session.messages.filter((message) => message.role !== "system");
+}
+
+function assistantEventMessage(text: string, provider: string, model: string, timestamp = Date.now()): Record<string, unknown> {
+	return {
+		role: "assistant",
+		content: [{ type: "text", text }],
+		api: "faux",
+		provider,
+		model,
+		usage: {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+		stopReason: "stop",
+		timestamp,
+	};
+}
+
+function pushEvent(eventLog: EventLog, event: Record<string, unknown>): void {
+	eventLog.rows.push({ seq: eventLog.nextSeq++, event: JSON.stringify(event) });
+	if (eventLog.rows.length > MAX_EVENTS) eventLog.rows.splice(0, eventLog.rows.length - MAX_EVENTS);
+}
+
+async function readLegacyTranscript(file: string): Promise<{ rows: TranscriptMessage[]; lastEntryId: string | null }> {
+	const rows: TranscriptMessage[] = [];
+	let lastEntryId: string | null = null;
+	try {
+		const text = await readFile(file, "utf8");
+		for (const line of text.split("\n")) {
+			if (line.trim() === "") continue;
+			try {
+				const entry: unknown = JSON.parse(line);
+				if (entry === null || typeof entry !== "object" || Array.isArray(entry)) continue;
+				const record = entry as Record<string, unknown>;
+				if (typeof record.id === "string") lastEntryId = record.id;
+				if (record.type !== "message") continue;
+				const message = record.message as { readonly role?: unknown } | undefined;
+				const role = typeof message?.role === "string" ? message.role : "";
+				if (role === "user" || role === "assistant" || role === "toolResult") {
+					rows.push({ role, text: textOf(message) });
+				}
+			} catch {
+				// Ignore a partial or malformed line.
+			}
+		}
+	} catch {
+		// New session file.
+	}
+	return { rows, lastEntryId };
+}
+
+async function appendLegacyMessage(
+	runtime: DurableRuntime,
+	role: "user" | "assistant",
+	text: string,
+): Promise<void> {
+	const now = Date.now();
+	const timestamp = new Date(now).toISOString();
+	const message =
+		role === "user"
+			? { role: "user", content: text, timestamp: now }
+			: assistantEventMessage(text, runtime.model.provider, runtime.model.id, now);
+	const entry = {
+		type: "message",
+		id: `msg_${randomUUID()}`,
+		parentId: runtime.lastEntryId,
+		timestamp,
+		message,
+	};
+	const exists = await stat(runtime.start.sessionFile).then(
+		() => true,
+		() => false,
+	);
+	if (!exists) {
+		const header = {
+			type: "session",
+			version: 3,
+			id: randomUUID(),
+			timestamp: new Date(now).toISOString(),
+			cwd: runtime.start.cwd,
+		};
+		await writeFile(runtime.start.sessionFile, `${JSON.stringify(header)}\n`, "utf8");
+	}
+	await appendFile(runtime.start.sessionFile, `${JSON.stringify(entry)}\n`, "utf8");
+	runtime.lastEntryId = entry.id;
+}
+
+async function resolveDurableModel(
+	services: AgentSessionServices,
+	requested: { readonly provider: string; readonly id: string } | undefined,
+): Promise<{ readonly provider: string; readonly id: string }> {
+	const registry = services.modelRegistry;
+	await registry.refreshDynamicModels().catch(() => {});
+	const pick = (provider: string, id: string) =>
+		registry.find(provider, id) ?? registry.getAvailable().find((model) => model.provider === provider && model.id === id);
+	if (requested !== undefined) {
+		const model = pick(requested.provider, requested.id);
+		if (model === undefined) {
+			throw new Error(`Durable session model ${requested.provider}/${requested.id} is not available`);
+		}
+		if (!registry.hasConfiguredAuth(model)) {
+			throw new Error(`Durable session model ${requested.provider}/${requested.id} has no configured credentials`);
+		}
+		return { provider: model.provider, id: model.id };
+	}
+	const provider = services.settingsManager.getDefaultProvider();
+	const modelId = services.settingsManager.getDefaultModel();
+	if (provider !== undefined && modelId !== undefined) {
+		const model = pick(provider, modelId);
+		if (model !== undefined && registry.hasConfiguredAuth(model)) {
+			return { provider: model.provider, id: model.id };
+		}
+	}
+	const available = registry.getAvailable();
+	if (available.length === 0) {
+		throw new Error("Durable session needs a model: configure auth or set session.model");
+	}
+	if (available.length === 1) {
+		const model = available[0]!;
+		return { provider: model.provider, id: model.id };
+	}
+	throw new Error(
+		`Durable session needs an explicit model: ${available.length} models are available; set session.model.provider/session.model.id`,
+	);
+}
+
+async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
+	await mkdir(dirname(start.sessionFile), { recursive: true });
+	const storageDir = join(dirname(start.sessionFile), "durable");
+	const runId = basename(start.sessionFile).replace(/\.jsonl$/i, "");
+	let faux: FauxProviderHandle | undefined;
+	let models: Models;
+	let model: { provider: string; id: string };
+	let services: AgentSessionServices | undefined;
+	if (start.faux === true) {
+		faux = createFauxHandle();
+		const mutableModels = createModels();
+		mutableModels.setProvider(faux.provider);
+		models = mutableModels;
+		faux.setResponses([]);
+		const registered = faux.getModel();
+		model = { provider: registered.provider, id: registered.id };
+	} else {
+		services = await createAgentSessionServices({
+			cwd: start.cwd,
+			...(start.agentDir === undefined ? {} : { agentDir: start.agentDir }),
+		});
+		model = await resolveDurableModel(services, start.model);
+		models = createRegistryModels(services.modelRegistry);
+	}
+	const { rows, lastEntryId } = await readLegacyTranscript(start.sessionFile);
+	return {
+		kind: "durable",
+		start,
+		eventLog: { nextSeq: 1, rows: [] },
+		approvals: new Map(),
+		transcript: rows,
+		models,
+		faux,
+		model,
+		services,
+		storageDir,
+		runId,
+		lastEntryId,
+		current: undefined,
+		currentSubmission: undefined,
+		abortRequested: false,
+	};
+}
+
+async function createAgentRuntime(start: StartData): Promise<AgentRuntime> {
+	await mkdir(dirname(start.sessionFile), { recursive: true });
+	const sessionsDir = dirname(start.sessionFile);
+	const sessionManager = SessionManager.open(start.sessionFile, sessionsDir, start.cwd);
+	let faux: FauxProviderRegistration | undefined;
+	let session: AgentSession;
+	if (start.faux === true) {
+		faux = registerFauxProvider({});
+		faux.setResponses([]);
+		const model: Model<string> = faux.getModel();
+		const authStorage = AuthStorage.inMemory();
+		authStorage.setRuntimeApiKey(model.provider, "faux-key");
+		const modelRegistry = ModelRegistry.inMemory(authStorage);
+		modelRegistry.registerProvider(model.provider, {
+			baseUrl: model.baseUrl,
+			apiKey: "faux-key",
+			api: faux.api,
+			models: faux.models.map((registered) => ({
+				id: registered.id,
+				name: registered.name,
+				api: registered.api,
+				reasoning: registered.reasoning,
+				input: registered.input,
+				cost: registered.cost,
+				contextWindow: registered.contextWindow,
+				maxTokens: registered.maxTokens,
+				baseUrl: registered.baseUrl,
+			})),
+		});
+		const settingsManager = SettingsManager.inMemory();
+		const created = await createAgentSession({
+			cwd: start.cwd,
+			...(start.agentDir === undefined ? {} : { agentDir: start.agentDir }),
+			authStorage,
+			modelRegistry,
+			model,
+			settingsManager,
+			sessionManager,
+			tools: [],
+		});
+		session = created.session;
+	} else {
+		const created = await createAgentSession({
+			cwd: start.cwd,
+			...(start.agentDir === undefined ? {} : { agentDir: start.agentDir }),
+			sessionManager,
+		});
+		session = created.session;
+	}
+	const approvals = new Map<string, ApprovalEntry>();
+	session.setPermissionPromptHandler(async (toolName, reason, args) => {
+		const id = randomUUID();
+		const preview = await buildPermissionPreview(toolName, args, start.cwd);
+		const workflow = workflowPermissionInfo(toolName, args, start.cwd, start.agentDir ?? getAgentDir());
+		const row: ApprovalRow = {
+			id,
+			toolName,
+			reason,
+			args: JSON.stringify(args ?? {}),
+			...(preview === undefined ? {} : { preview: JSON.stringify(preview) }),
+			...(workflow === undefined ? {} : { workflow: JSON.stringify(workflow) }),
+		};
+		return await new Promise<boolean>((resolve) => {
+			approvals.set(id, {
+				row,
+				args,
+				resolve: (allow) => {
+					approvals.delete(id);
+					resolve(allow);
+				},
+			});
+		});
+	});
+	const eventLog: EventLog = { nextSeq: 1, rows: [] };
+	session.subscribe((event) => {
+		let serialized: string;
+		try {
+			serialized = JSON.stringify(event);
+		} catch {
+			serialized = JSON.stringify({ type: String((event as { readonly type?: unknown }).type ?? "unknown") });
+		}
+		eventLog.rows.push({ seq: eventLog.nextSeq++, event: serialized });
+		if (eventLog.rows.length > MAX_EVENTS) eventLog.rows.splice(0, eventLog.rows.length - MAX_EVENTS);
+	});
+	return { kind: "agent", session, faux, start, eventLog, approvals };
+}
+
+async function createRuntime(start: StartData): Promise<SessionRuntime> {
+	return start.durable === true ? await createDurableRuntime(start) : await createAgentRuntime(start);
+}
+
+function unregisterFaux(runtime: SessionRuntime): void {
+	if (runtime.faux === undefined) return;
+	if (runtime.kind === "agent") runtime.faux.unregister();
+}
+
+export default defineFacet((host) => {
+	// One session runtime per session id per worker process, kept across remote reference lifetimes.
+	const runtimes = new Map<string, SessionRuntime>();
+	const creating = new Map<string, Promise<SessionRuntime>>();
+	const queues = new Map<string, Promise<unknown>>();
+
+	host.serve(SessionConversation, (params, _principal, self) => {
+		const key = params.id;
+		const info = self.get(WorkerInfo, {});
+		const startData = (): StartData => parseStart(info.start.value);
+
+		const serial = <T>(work: () => Promise<T>): Promise<T> => {
+			const previous = queues.get(key) ?? Promise.resolve();
+			const next = previous.then(work, work);
+			queues.set(
+				key,
+				next.then(
+					() => undefined,
+					() => undefined,
+				),
+			);
+			return next;
+		};
+
+		const ensure = (): Promise<SessionRuntime> => {
+			const existing = runtimes.get(key);
+			if (existing !== undefined) return Promise.resolve(existing);
+			let pending = creating.get(key);
+			if (pending === undefined) {
+				pending = createRuntime(startData())
+					.then((created) => {
+						runtimes.set(key, created);
+						return created;
+					})
+					.finally(() => {
+						creating.delete(key);
+					});
+				creating.set(key, pending);
+			}
+			return pending;
+		};
+
+		return {
+			turn: ({ prompt }, ctx) =>
+				serial(async () => {
+					void ctx;
+					const active = await ensure();
+					if (active.kind === "durable") {
+						const now = Date.now();
+						const userMessage = { role: "user", content: prompt, timestamp: now };
+						const seed = assistantEventMessage("", active.model.provider, active.model.id, now);
+						pushEvent(active.eventLog, { type: "agent_start" });
+						pushEvent(active.eventLog, { type: "message_start", message: userMessage });
+						await appendLegacyMessage(active, "user", prompt);
+						active.transcript.push({ role: "user", text: prompt });
+						if (active.faux !== undefined) {
+							active.faux.setResponses([
+								(context) => fauxAssistantMessage(`Echo: ${lastUserText(context.messages)}`),
+							]);
+						}
+						const handle = await openDurableRun({
+							storageDir: active.storageDir,
+							runId: active.runId,
+							models: active.models,
+							model: active.model,
+							cwd: active.start.cwd,
+							approvals: {
+								request: (request) => {
+									const row: ApprovalRow = {
+										id: request.id,
+										toolName: request.toolName,
+										reason: `Allow ${request.toolName}?`,
+										args: JSON.stringify(request.args),
+									};
+									active.approvals.set(request.id, {
+										row,
+										args: request.args,
+										resolve: (allow) => {
+											active.approvals.delete(request.id);
+											void active.current?.respondApproval(
+												request.id,
+												allow,
+												allow ? "Approved" : "Denied",
+											);
+										},
+									});
+								},
+							},
+						});
+						active.current = handle;
+						active.abortRequested = false;
+						let reply: string;
+						try {
+							const submission = await handle.submit(prompt);
+							active.currentSubmission = submission;
+							const result = await submission.wait();
+							reply = result.text ?? "";
+						} catch (error) {
+							if (!active.abortRequested) throw error;
+							reply = "";
+						} finally {
+							active.currentSubmission = undefined;
+							active.current = undefined;
+							active.abortRequested = false;
+							await handle.close();
+						}
+						const assistantMessage = assistantEventMessage(reply, active.model.provider, active.model.id);
+						pushEvent(active.eventLog, { type: "message_start", message: seed });
+						pushEvent(active.eventLog, { type: "message_update", message: assistantMessage });
+						pushEvent(active.eventLog, { type: "message_end", message: assistantMessage });
+						pushEvent(active.eventLog, {
+							type: "agent_end",
+							messages: [userMessage, assistantMessage],
+							willRetry: false,
+						});
+						await appendLegacyMessage(active, "assistant", reply);
+						active.transcript.push({ role: "assistant", text: reply });
+						return {
+							reply,
+							messages: active.transcript.length,
+							sessionFile: active.start.sessionFile,
+						};
+					}
+					if (active.faux !== undefined) {
+						active.faux.setResponses([
+							(context) => fauxAssistantMessage(`Echo: ${lastUserText(context.messages)}`),
+						]);
+					}
+					await active.session.prompt(prompt, { expandPromptTemplates: false });
+					const visible = visibleMessages(active.session);
+					const assistant = [...visible].reverse().find((message) => message.role === "assistant");
+					return {
+						reply: assistant === undefined ? "" : textOf(assistant),
+						messages: visible.length,
+						sessionFile: active.session.sessionFile ?? active.start.sessionFile,
+					};
+				}),
+
+			transcript: (_args, ctx) =>
+				serial(async () => {
+					void ctx;
+					const active = await ensure();
+					if (active.kind === "durable") return active.transcript.map((row) => ({ ...row }));
+					const rows: TranscriptMessage[] = [];
+					for (const message of visibleMessages(active.session)) {
+						rows.push({ role: String(message.role), text: textOf(message) });
+					}
+					return rows;
+				}),
+
+			status: async (_args, ctx) => {
+				void ctx;
+				const start = startData();
+				const existing = runtimes.get(key);
+				if (existing === undefined) {
+					return {
+						loaded: false,
+						sessionFile: start.sessionFile,
+						cwd: start.cwd,
+						messages: 0,
+						streaming: false,
+						model: "",
+					};
+				}
+				if (existing.kind === "durable") {
+					return {
+						loaded: true,
+						sessionFile: existing.start.sessionFile,
+						cwd: existing.start.cwd,
+						messages: existing.transcript.length,
+						streaming: false,
+						model: `${existing.model.provider}/${existing.model.id}`,
+					};
+				}
+				const model = existing.session.model;
+				return {
+					loaded: true,
+					sessionFile: existing.session.sessionFile ?? start.sessionFile,
+					cwd: start.cwd,
+					messages: visibleMessages(existing.session).length,
+					streaming: existing.session.isStreaming,
+					model: model === undefined ? "" : `${model.provider}/${model.id}`,
+				};
+			},
+
+			abort: async (_args, ctx) => {
+				void ctx;
+				const existing = runtimes.get(key);
+				if (existing === undefined) return { aborted: false };
+				if (existing.kind === "durable") {
+					if (existing.current === undefined) return { aborted: false };
+					existing.abortRequested = true;
+					try {
+						if (existing.currentSubmission !== undefined) {
+							const aborted = await existing.currentSubmission.abort();
+							if (aborted) return { aborted: true };
+						}
+						await existing.current.abort();
+						return { aborted: true };
+					} catch {
+						return { aborted: false };
+					}
+				}
+				for (const pending of [...existing.approvals.values()]) pending.resolve(false);
+				await existing.session.abort();
+				return { aborted: true };
+			},
+
+			approvals: async (_args, ctx) => {
+				void ctx;
+				const active = runtimes.get(key) ?? (await ensure());
+				return [...active.approvals.values()].map((entry) => ({ ...entry.row }));
+			},
+
+			respondApproval: async ({ id, allow, acceptedHunks }, ctx) => {
+				void ctx;
+				const active = runtimes.get(key);
+				const pending = active?.approvals.get(id);
+				if (pending === undefined) return { resolved: false };
+				pending.resolve(resolveHunkApproval(pending.args, allow, acceptedHunks));
+				return { resolved: true };
+			},
+
+			events: async ({ after }, ctx) => {
+				void ctx;
+				// Not behind the turn queue: events must be readable while a turn is running.
+				const active = runtimes.get(key) ?? (await ensure());
+				return active.eventLog.rows.filter((row) => row.seq > after).map((row) => ({ ...row }));
+			},
+
+			cancel: (_args, ctx) =>
+				serial(async () => {
+					void ctx;
+					const existing = runtimes.get(key);
+					if (existing === undefined) return { cancelled: false };
+					for (const pending of [...existing.approvals.values()]) pending.resolve(false);
+					if (existing.kind === "agent") existing.session.dispose();
+					else await existing.current?.close().catch(() => {});
+					unregisterFaux(existing);
+					runtimes.delete(key);
+					return { cancelled: true };
+				}),
+		};
+	});
+});

@@ -15,6 +15,7 @@ a-coder-platform stop
 a-coder-platform plugin list | on|off <name> | link <folder> | unlink <name> | remove <name> | install --git/--npm
 a-coder-platform plugin new <folder> | plugin check <folder>
 a-coder-platform reach status | reach on tailscale [--funnel] | reach on cloudflare [--quick | --token <t> --hostname <h>] | reach off <provider>
+a-coder-platform session status | transcript | turn <id> <prompt...> | abort | cancel
 a-coder-platform things kinds | list | get <id> | ticks <id> | create-workspace | create-thing
 a-coder-platform paths
 ```
@@ -36,7 +37,11 @@ the session worker's SQLite store, a server facet with a public `/health` route 
 `GET/POST /hello/:id`, and a web facet. `plugins/reach` owns the writable HTTP host allowlist used by the reach
 manager. `plugins/things` stores workspaces, things, roles and ticks in three Chord tables and serves
 `/api/things/*` (core kinds: `acoder.coding.project`, `acoder.sessions.session`, `acoder.coding.review-comment`,
-`acoder.cron.job`).
+`acoder.cron.job`). `plugins/session` wraps today's coding-agent `AgentSession` in the session worker over the legacy
+JSONL session file (`<dataDir>/sessions/<id>.jsonl`); routes `POST /api/sessions/:id/turn`,
+`GET /api/sessions/:id`, `GET /api/sessions/:id/transcript`, `POST /api/sessions/:id/abort|cancel`. History survives
+server/worker restarts. Session workers default to the coding-agent's real settings/auth; pass `session: { cwd,
+agentDir, faux }` in `startPlatform` to use the deterministic faux provider in tests.
 
 ## Data and configuration
 

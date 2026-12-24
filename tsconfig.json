@@ -102,6 +102,8 @@
 			"@earendil-works/a-coder-platform/v1/server": ["./packages/platform/src/api/v1/server.ts"],
 			"@earendil-works/a-coder-platform/v1/worker": ["./packages/platform/src/api/v1/worker.ts"],
 			"@earendil-works/a-coder-platform/v1/web": ["./packages/platform/src/api/v1/web.ts"],
+			"@earendil-works/pi-coding-agent/rpc-mode": ["./packages/coding-agent/src/modes/rpc/rpc-mode.ts"],
+			"@earendil-works/pi-coding-agent/durable": ["./packages/coding-agent/src/core/durable/runner.ts"],
 			"@earendil-works/pi-env": [
 				"./packages/env/src/index.ts"
 			],

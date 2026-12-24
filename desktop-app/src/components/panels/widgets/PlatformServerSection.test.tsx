@@ -1,0 +1,182 @@
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const platformInfoMock = vi.fn();
+const platformWorkspacesMock = vi.fn();
+const platformTurnMock = vi.fn();
+const platformTranscriptMock = vi.fn();
+const platformSessionsMock = vi.fn();
+const openPlatformSessionMock = vi.fn();
+
+vi.mock("../../../lib/platform-server", () => ({
+	platformInfo: (...args: unknown[]) => platformInfoMock(...args),
+	platformWorkspaces: (...args: unknown[]) => platformWorkspacesMock(...args),
+	platformTurn: (...args: unknown[]) => platformTurnMock(...args),
+	platformTranscript: (...args: unknown[]) => platformTranscriptMock(...args),
+	platformSessions: (...args: unknown[]) => platformSessionsMock(...args),
+}));
+
+vi.mock("../../../lib/platform-chat", () => ({
+	openPlatformSession: (...args: unknown[]) => openPlatformSessionMock(...args),
+}));
+
+import { useSettingsStore } from "../../../stores/settings-store";
+import { PlatformServerSection } from "./PlatformServerSection";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+function setInputValue(input: HTMLInputElement, value: string): void {
+	const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set;
+	setter?.call(input, value);
+	input.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+describe("PlatformServerSection", () => {
+	let container: HTMLDivElement;
+	let root: Root;
+
+	beforeEach(() => {
+		container = document.createElement("div");
+		document.body.appendChild(container);
+		root = createRoot(container);
+		platformInfoMock.mockReset();
+		platformWorkspacesMock.mockReset();
+		platformTurnMock.mockReset();
+		platformTranscriptMock.mockReset();
+		platformSessionsMock.mockReset();
+		openPlatformSessionMock.mockReset();
+		platformSessionsMock.mockResolvedValue([]);
+		platformWorkspacesMock.mockResolvedValue([]);
+		useSettingsStore.setState({ platformChat: false });
+	});
+
+	afterEach(() => {
+		act(() => root.unmount());
+		container.remove();
+	});
+
+	it("shows the connected server and its workspaces", async () => {
+		platformInfoMock.mockResolvedValue({
+			found: true,
+			dataDir: "/tmp/a-coder",
+			url: "http://127.0.0.1:4931",
+			healthy: true,
+			error: null,
+			lastApply: { seq: 3, trigger: "plugin off" },
+		});
+		platformWorkspacesMock.mockResolvedValue([
+			{ id: "w1", kind: "acoder.coding.project", name: "Demo project", parent: "", path: "/w1", private: false, createdAt: 1 },
+		]);
+		await act(async () => {
+			root.render(<PlatformServerSection />);
+		});
+		expect(platformInfoMock).toHaveBeenCalledTimes(1);
+		expect(container.textContent).toContain("Connected");
+		expect(container.textContent).toContain("http://127.0.0.1:4931");
+		expect(container.textContent).toContain("Demo project");
+		expect(container.textContent).toContain("plugin off");
+		expect(container.textContent).toContain("#3");
+	});
+
+	it("explains how to start the server when none is found", async () => {
+		platformInfoMock.mockResolvedValue({
+			found: false,
+			dataDir: "/tmp/a-coder",
+			url: null,
+			healthy: false,
+			error: "no platform server found (no /tmp/a-coder/server.json; start one with `a-coder server`)",
+		});
+		await act(async () => {
+			root.render(<PlatformServerSection />);
+		});
+		expect(container.textContent).toContain("Not connected");
+		expect(container.textContent).toContain("No local platform server found.");
+		expect(platformWorkspacesMock).not.toHaveBeenCalled();
+	});
+
+	it("runs a smoke prompt through the session worker and lists its transcript", async () => {
+		platformInfoMock.mockResolvedValue({
+			found: true,
+			dataDir: "/tmp/a-coder",
+			url: "http://127.0.0.1:4931",
+			healthy: true,
+			error: null,
+		});
+		platformWorkspacesMock.mockResolvedValue([]);
+		platformTurnMock.mockResolvedValue({ reply: "Echo: hi", messages: 2, sessionFile: "/tmp/a-coder/sessions/desktop.jsonl" });
+		platformTranscriptMock.mockResolvedValue([
+			{ role: "user", text: "hi" },
+			{ role: "assistant", text: "Echo: hi" },
+		]);
+		await act(async () => {
+			root.render(<PlatformServerSection />);
+		});
+		const prompt = container.querySelector<HTMLInputElement>('input[aria-label="Prompt"]');
+		expect(prompt).not.toBeNull();
+		act(() => setInputValue(prompt!, "hi"));
+		const form = container.querySelector("form");
+		expect(form).not.toBeNull();
+		await act(async () => {
+			form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+		});
+		expect(platformTurnMock).toHaveBeenCalledWith("desktop", "hi");
+		expect(platformTranscriptMock).toHaveBeenCalledWith("desktop");
+		expect(container.textContent).toContain("Echo: hi");
+		expect(container.textContent).toContain("assistant");
+	});
+
+	it("lists platform sessions and opens one into platform chat", async () => {
+		platformInfoMock.mockResolvedValue({
+			found: true,
+			dataDir: "/tmp/a-coder",
+			url: "http://127.0.0.1:4931",
+			healthy: true,
+			error: null,
+		});
+		platformSessionsMock.mockResolvedValue([
+			{
+				id: "s1",
+				sessionFile: "/tmp/a-coder/sessions/s1.jsonl",
+				name: "Fix login",
+				cwd: "/tmp/workspace",
+				createdAt: "2026-01-01T00:00:00.000Z",
+				updatedAt: 1767225600000,
+				messageCount: 4,
+			},
+		]);
+		openPlatformSessionMock.mockResolvedValue(true);
+		await act(async () => {
+			root.render(<PlatformServerSection />);
+		});
+		expect(container.textContent).toContain("Fix login");
+		expect(container.textContent).toContain("4 msg");
+		const openButton = Array.from(container.querySelectorAll("button")).find((button) =>
+			button.textContent?.includes("Open"),
+		);
+		expect(openButton).not.toBeUndefined();
+		await act(async () => {
+			openButton!.click();
+		});
+		expect(openPlatformSessionMock).toHaveBeenCalledWith("s1", "Fix login");
+		expect(useSettingsStore.getState().platformChat).toBe(true);
+	});
+
+	it("toggles the platform-chat local preference", async () => {
+		platformInfoMock.mockResolvedValue({
+			found: false,
+			dataDir: "/tmp/a-coder",
+			url: null,
+			healthy: false,
+			error: "no server",
+		});
+		await act(async () => {
+			root.render(<PlatformServerSection />);
+		});
+		const toggle = container.querySelector<HTMLButtonElement>("#platform-chat-enable");
+		expect(toggle).not.toBeNull();
+		expect(useSettingsStore.getState().platformChat).toBe(false);
+		act(() => toggle!.click());
+		expect(useSettingsStore.getState().platformChat).toBe(true);
+	});
+});

@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { type App, type AppError, type AppliedChanges, startServer } from "@earendil-works/chord/app";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { PluginSource } from "@earendil-works/chord/plugins";
-import { ReachHost, Session } from "./api/v1.ts";
+import { ReachHost, Session, setSessionAdmin } from "./api/v1.ts";
 import { API, KINDS } from "./config.ts";
 import {
 	type ControlRequest,
@@ -82,6 +82,20 @@ export type ApplyRecord = {
 	readonly switches: ReturnType<PluginSwitches["status"]>;
 };
 
+/** Options for the coding-agent session worker (wrapping today's AgentSession over a JSONL file). */
+export type SessionWorkerOptions = {
+	/** Working directory the AgentSession runs in; default the server process's cwd. */
+	readonly cwd?: string;
+	/** Global agent directory (auth/models/settings/resources); default the coding-agent default. */
+	readonly agentDir?: string;
+	/** Use the deterministic faux provider (tests/dev without network or model credentials). */
+	readonly faux?: boolean;
+	/** Use the Durable harness (mid-turn kill/resume storage) instead of the wrapped AgentSession. */
+	readonly durable?: boolean;
+	/** Model pin for durable sessions; defaults to the agent settings default or the only available model. */
+	readonly model?: { readonly provider: string; readonly id: string };
+};
+
 export type PlatformOptions = {
 	/** Data directory; default `ACODER_DATA_DIR` or `~/.local/share/a-coder`. */
 	readonly dataDir?: string;
@@ -97,6 +111,8 @@ export type PlatformOptions = {
 	readonly control?: boolean;
 	/** Reach providers; `false` disables them (tests that do not probe installed CLIs). */
 	readonly reach?: false | { readonly runtime?: ReachRuntime; readonly providers?: readonly ReachProvider[] };
+	/** Options for the session worker's coding-agent AgentSession. */
+	readonly session?: SessionWorkerOptions;
 	readonly onError?: (error: AppError) => void;
 };
 
@@ -121,15 +137,12 @@ function builtInRoot(): string {
 	return fileURLToPath(new URL("../plugins", import.meta.url));
 }
 
-/** The worker entry beside this module: `.ts` in source, `.js` in `dist`. */
+/** The worker entry beside this module: `.ts` in source (bundled by Chord for the worker base), `.js` in `dist`. */
 function workerEntry(): { readonly entry: string; readonly execArgv: readonly string[] } {
 	const source = import.meta.url.endsWith(".ts");
 	return source
-		? {
-				entry: fileURLToPath(new URL("./worker.ts", import.meta.url)),
-				execArgv: ["--conditions=source", "--experimental-strip-types", "--no-warnings"],
-			}
-		: { entry: fileURLToPath(new URL("./worker.js", import.meta.url)), execArgv: ["--conditions=source"] };
+		? { entry: fileURLToPath(new URL("./worker.ts", import.meta.url)), execArgv: [] }
+		: { entry: fileURLToPath(new URL("./worker.js", import.meta.url)), execArgv: [] };
 }
 
 /** Summarizes the plugin system's watchable state without leaking class instances through JSON. */
@@ -239,6 +252,9 @@ export async function startPlatform(
 			console.error("a-coder platform:", error.kind, "error" in error ? error.error : error);
 		});
 	const worker = workerEntry();
+	const sessionOptions = options.session ?? {};
+	const sessionsDir = join(dataDir, "sessions");
+	const sessionPreparations = new Map<string, { readonly cwd?: string }>();
 	const app = await startServer<PlatformPrincipal>(
 		{
 			name: "a-coder",
@@ -257,7 +273,27 @@ export async function startPlatform(
 					kind: Session,
 					entry: worker.entry,
 					execArgv: [...worker.execArgv],
-					start: (address) => ({ session: address.key }),
+					start: (address) => {
+						const params = address.params;
+						const routeId =
+							params !== null &&
+							typeof params === "object" &&
+							!Array.isArray(params) &&
+							typeof (params as { id?: unknown }).id === "string"
+								? (params as { id: string }).id
+								: address.key;
+						const safe = encodeURIComponent(routeId).replace(/%/g, "_");
+						const prepared = sessionPreparations.get(routeId);
+						return {
+							session: address.key,
+							sessionFile: join(sessionsDir, `${safe}.jsonl`),
+							cwd: prepared?.cwd ?? sessionOptions.cwd ?? process.cwd(),
+							...(sessionOptions.agentDir === undefined ? {} : { agentDir: sessionOptions.agentDir }),
+							...(sessionOptions.faux === true ? { faux: true } : {}),
+							...(sessionOptions.durable === true ? { durable: true } : {}),
+							...(sessionOptions.model === undefined ? {} : { model: sessionOptions.model }),
+						};
+					},
 					authorize: (principal) => principal.kind === "owner" || principal.kind === "server",
 					idleMs: () => 60_000,
 				},
@@ -267,6 +303,19 @@ export async function startPlatform(
 		},
 		context,
 	);
+	setSessionAdmin({
+		prepareSession: (sessionId, prepared) => {
+			sessionPreparations.set(sessionId, prepared);
+		},
+		deleteWorkerData: async (sessionId, ctx) => {
+			sessionPreparations.delete(sessionId);
+			const address = Session({ id: sessionId });
+			const workers = app.workers.get("session");
+			if (workers !== undefined) await workers.stop(address, ctx as Context);
+			await app.deleteData(address, ctx as Context);
+		},
+	});
+
 	const link = new URL(app.ownerLink());
 	const portNumber = Number(link.port);
 	const socketPath = controlSocketPath(dataDir);
@@ -361,6 +410,7 @@ export async function startPlatform(
 		if (process.platform !== "win32") await rm(socketPath, { force: true });
 		await rm(info.infoPath, { force: true });
 		await reach?.close();
+		setSessionAdmin(undefined);
 		reachRef?.release();
 		reachRef = undefined;
 		await app.close(context);

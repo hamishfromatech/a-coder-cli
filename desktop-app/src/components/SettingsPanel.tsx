@@ -86,6 +86,7 @@ import { VoiceSection } from "./panels/widgets/VoiceSection";
 import { FimModelPicker } from "./panels/widgets/FimModelPicker";
 import { IdeEditorSection } from "./panels/widgets/IdeEditorSection";
 import { MobileAccessSection } from "./panels/widgets/MobileAccessSection";
+import { PlatformServerSection } from "./panels/widgets/PlatformServerSection";
 import { UpdatesSection } from "./panels/widgets/UpdatesSection";
 import { CompletionSoundPicker } from "./panels/widgets/CompletionSoundPicker";
 import { ChatBackdropPicker } from "./panels/widgets/ChatBackdropPicker";
@@ -1787,6 +1788,8 @@ export function SettingsPanel({
 												<VoiceSection />
 											) : s.id === "mobile" ? (
 												<MobileAccessSection />
+											) : s.id === "platform" ? (
+												<PlatformServerSection />
 											) : s.id === "updates" ? (
 												<UpdatesSection />
 											) : s.id === "bench" ? (

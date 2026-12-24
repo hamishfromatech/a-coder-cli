@@ -1,0 +1,285 @@
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { type PlatformServer, platformFetch, startPlatform } from "../src/index.ts";
+
+const platforms: PlatformServer[] = [];
+
+afterEach(async () => {
+	for (const platform of platforms.splice(0)) await platform.close();
+});
+
+async function tempBase(): Promise<{
+	readonly base: string;
+	readonly dataDir: string;
+	readonly configDir: string;
+	readonly cwd: string;
+	readonly agentDir: string;
+}> {
+	const base = await mkdtemp(join(tmpdir(), "acoder-session-test-"));
+	const cwd = join(base, "workspace");
+	const agentDir = join(base, "agent");
+	const { mkdir } = await import("node:fs/promises");
+	await mkdir(cwd, { recursive: true });
+	await mkdir(agentDir, { recursive: true });
+	return { base, dataDir: join(base, "data"), configDir: join(base, "config"), cwd, agentDir };
+}
+
+describe("session worker", () => {
+	it("runs an AgentSession turn in a worker, keeps the JSONL transcript, and resumes after a server restart", async () => {
+		const dirs = await tempBase();
+		const options = {
+			dataDir: dirs.dataDir,
+			configDir: dirs.configDir,
+			port: 0,
+			reach: false as const,
+			session: { cwd: dirs.cwd, agentDir: dirs.agentDir, faux: true },
+		};
+		let platform = await startPlatform(options);
+		platforms.push(platform);
+
+		const first = await platformFetch(platform, "/api/sessions/s1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "hello worker" }),
+		});
+		expect(first.status).toBe(200);
+		const firstBody = (await first.json()) as {
+			readonly reply: string;
+			readonly messages: number;
+			readonly sessionFile: string;
+		};
+		expect(firstBody.reply).toBe("Echo: hello worker");
+		expect(firstBody.messages).toBe(2);
+		expect(firstBody.sessionFile).toContain(join(dirs.dataDir, "sessions"));
+
+		const fileText = await readFile(firstBody.sessionFile, "utf8");
+		expect(fileText).toContain("hello worker");
+		expect(fileText).toContain("Echo: hello worker");
+		expect(fileText.trim().split("\n").length).toBeGreaterThanOrEqual(2);
+
+		const transcript = await platformFetch(platform, "/api/sessions/s1/transcript");
+		expect(transcript.status).toBe(200);
+		const rows = (await transcript.json()) as { readonly role: string; readonly text: string }[];
+		expect(rows).toEqual([
+			{ role: "user", text: "hello worker" },
+			{ role: "assistant", text: "Echo: hello worker" },
+		]);
+
+		const eventsResponse = await platformFetch(platform, "/api/sessions/s1/events?after=0");
+		expect(eventsResponse.status).toBe(200);
+		const eventRows = (await eventsResponse.json()) as { readonly seq: number; readonly event: string }[];
+		expect(eventRows.length).toBeGreaterThan(0);
+		const eventTypes = eventRows.map((row) => (JSON.parse(row.event) as { readonly type?: string }).type);
+		expect(eventTypes).toContain("agent_start");
+		expect(eventTypes).toContain("message_end");
+		expect(eventTypes).toContain("agent_end");
+		const lastSeq = eventRows[eventRows.length - 1]!.seq;
+		const afterLast = await platformFetch(platform, `/api/sessions/s1/events?after=${lastSeq}`);
+		expect(await afterLast.json()).toEqual([]);
+
+		const listedSessions = await platformFetch(platform, "/api/sessions");
+		expect(listedSessions.status).toBe(200);
+		const summaries = (await listedSessions.json()) as {
+			readonly id: string;
+			readonly name: string;
+			readonly cwd: string;
+			readonly messageCount: number;
+			readonly sessionFile: string;
+		}[];
+		expect(summaries).toHaveLength(1);
+		expect(summaries[0]).toMatchObject({
+			id: "s1",
+			name: "hello worker",
+			cwd: dirs.cwd,
+		});
+		expect(summaries[0]!.sessionFile.endsWith("/s1.jsonl")).toBe(true);
+		expect(summaries[0]!.messageCount).toBeGreaterThanOrEqual(2);
+
+		const renamed = await platformFetch(platform, "/api/sessions/s1/rename", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ name: "Renamed worker session" }),
+		});
+		expect(renamed.status).toBe(200);
+		expect(await renamed.json()).toEqual({ renamed: true, id: "s1", name: "Renamed worker session" });
+		const renamedList = (await (await platformFetch(platform, "/api/sessions")).json()) as {
+			readonly id: string;
+			readonly name: string;
+		}[];
+		expect(renamedList.find((row) => row.id === "s1")?.name).toBe("Renamed worker session");
+
+		// A second session can be deleted independently.
+		const secondTurn = await platformFetch(platform, "/api/sessions/s2/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "temporary" }),
+		});
+		expect(secondTurn.status).toBe(200);
+		const deleted = await platformFetch(platform, "/api/sessions/s2", { method: "DELETE" });
+		expect(deleted.status).toBe(200);
+		expect(await deleted.json()).toEqual({ deleted: true, id: "s2" });
+		const afterDelete = (await (await platformFetch(platform, "/api/sessions")).json()) as { readonly id: string }[];
+		expect(afterDelete.map((row) => row.id)).toEqual(["s1"]);
+		expect((await platformFetch(platform, "/api/sessions/s2", { method: "DELETE" })).status).toBe(404);
+		const workerEntries = await readdir(join(dirs.dataDir, "workers", "session")).catch(() => []);
+		expect(workerEntries.some((entry) => entry.includes("s2"))).toBe(false);
+
+		const subdir = join(dirs.cwd, "second-workspace");
+		await mkdir(subdir, { recursive: true });
+		const prepared = await platformFetch(platform, "/api/sessions/prep1/prepare", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ cwd: subdir }),
+		});
+		expect(prepared.status).toBe(200);
+		expect(await prepared.json()).toMatchObject({ prepared: true, id: "prep1" });
+		const prepTurn = await platformFetch(platform, "/api/sessions/prep1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "in subdir" }),
+		});
+		expect(prepTurn.status).toBe(200);
+		const prepStatus = (await (await platformFetch(platform, "/api/sessions/prep1")).json()) as {
+			readonly cwd: string;
+		};
+		expect(prepStatus.cwd).toBe(subdir);
+		await platformFetch(platform, "/api/sessions/prep1", { method: "DELETE" });
+
+		const createdWorkspace = await platformFetch(platform, "/api/things/workspaces", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				kind: "acoder.coding.project",
+				name: "Second Workspace",
+				private: false,
+				cwd: subdir,
+			}),
+		});
+		expect(createdWorkspace.status).toBe(200);
+		const secondWorkspace = (await createdWorkspace.json()) as { readonly id: string };
+		const preparedByWorkspace = await platformFetch(platform, "/api/sessions/prep2/prepare", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ workspaceId: secondWorkspace.id }),
+		});
+		expect(preparedByWorkspace.status).toBe(200);
+		expect(await preparedByWorkspace.json()).toMatchObject({
+			prepared: true,
+			id: "prep2",
+			workspaceId: secondWorkspace.id,
+			cwd: subdir,
+		});
+		await platformFetch(platform, "/api/sessions/prep2/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "workspace turn" }),
+		});
+		const linkedList = (await (await platformFetch(platform, "/api/sessions")).json()) as {
+			readonly id: string;
+			readonly workspaceId?: string;
+			readonly workspaceName?: string;
+		}[];
+		expect(linkedList.find((row) => row.id === "prep2")).toMatchObject({
+			workspaceId: secondWorkspace.id,
+			workspaceName: "Second Workspace",
+		});
+		await platformFetch(platform, "/api/sessions/prep2", { method: "DELETE" });
+
+		const sourceDir = join(dirs.base, "engine-sessions", "project-a");
+		await mkdir(sourceDir, { recursive: true });
+		await writeFile(
+			join(sourceDir, "legacy-file.jsonl"),
+			`${JSON.stringify({
+				type: "session",
+				version: 3,
+				id: "imported1",
+				timestamp: new Date().toISOString(),
+				cwd: subdir,
+			})}
+`,
+		);
+		const importedResponse = await platformFetch(platform, "/api/import/sessions", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ from: join(dirs.base, "engine-sessions") }),
+		});
+		expect(importedResponse.status).toBe(200);
+		const importReport = (await importedResponse.json()) as {
+			readonly imported: { readonly id: string; readonly workspaceId?: string }[];
+			readonly skipped: readonly string[];
+		};
+		expect(importReport.imported).toEqual([
+			expect.objectContaining({ id: "imported1", workspaceId: secondWorkspace.id }),
+		]);
+		const afterImport = (await (await platformFetch(platform, "/api/sessions")).json()) as {
+			readonly id: string;
+			readonly workspaceId?: string;
+		}[];
+		expect(afterImport.find((row) => row.id === "imported1")?.workspaceId).toBe(secondWorkspace.id);
+		const secondImport = (await (
+			await platformFetch(platform, "/api/import/sessions", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ from: join(dirs.base, "engine-sessions") }),
+			})
+		).json()) as { readonly imported: readonly unknown[]; readonly skipped: readonly string[] };
+		expect(secondImport.imported).toEqual([]);
+		expect(secondImport.skipped).toContain("imported1");
+
+		const approvals = await platformFetch(platform, "/api/sessions/s1/approvals");
+		expect(approvals.status).toBe(200);
+		expect(await approvals.json()).toEqual([]);
+		const respondMissing = await platformFetch(platform, "/api/sessions/s1/approvals/nope/respond", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ allow: true }),
+		});
+		expect(respondMissing.status).toBe(200);
+		expect(await respondMissing.json()).toEqual({ resolved: false });
+
+		const status = await platformFetch(platform, "/api/sessions/s1");
+		const statusBody = (await status.json()) as {
+			readonly loaded: boolean;
+			readonly messages: number;
+			readonly model: string;
+		};
+		expect(statusBody.loaded).toBe(true);
+		expect(statusBody.messages).toBe(2);
+		expect(statusBody.model).toBe("faux/faux-1");
+
+		const aborted = await platformFetch(platform, "/api/sessions/s1/abort", { method: "POST" });
+		expect(aborted.status).toBe(200);
+		expect(await aborted.json()).toEqual({ aborted: true });
+
+		// Restarting the server drops the worker process; the next worker restores the legacy JSONL session file.
+		await platform.close();
+		platform = await startPlatform(options);
+		platforms.push(platform);
+
+		const restartedTranscript = await platformFetch(platform, "/api/sessions/s1/transcript");
+		expect(restartedTranscript.status).toBe(200);
+		expect(await restartedTranscript.json()).toEqual(rows);
+
+		const second = await platformFetch(platform, "/api/sessions/s1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "second turn" }),
+		});
+		expect(second.status).toBe(200);
+		expect(await second.json()).toMatchObject({ reply: "Echo: second turn", messages: 4 });
+
+		const after = await platformFetch(platform, "/api/sessions/s1/transcript");
+		const allRows = (await after.json()) as { readonly role: string; readonly text: string }[];
+		expect(allRows).toEqual([
+			{ role: "user", text: "hello worker" },
+			{ role: "assistant", text: "Echo: hello worker" },
+			{ role: "user", text: "second turn" },
+			{ role: "assistant", text: "Echo: second turn" },
+		]);
+
+		await platform.close();
+		await rm(dirs.base, { recursive: true, force: true });
+	}, 120_000);
+});

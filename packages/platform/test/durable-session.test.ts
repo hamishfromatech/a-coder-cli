@@ -1,0 +1,82 @@
+import { mkdir, mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { type PlatformServer, platformFetch, startPlatform } from "../src/index.ts";
+
+const platforms: PlatformServer[] = [];
+
+afterEach(async () => {
+	for (const platform of platforms.splice(0)) await platform.close();
+});
+
+describe("durable session worker mode", () => {
+	it("runs durable turns with legacy JSONL transcript compatibility and resumes across restarts", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-durable-test-"));
+		const cwd = join(base, "workspace");
+		const agentDir = join(base, "agent");
+		await mkdir(cwd, { recursive: true });
+		await mkdir(agentDir, { recursive: true });
+		const options = {
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false as const,
+			session: { cwd, agentDir, faux: true, durable: true },
+		};
+		let platform = await startPlatform(options);
+		platforms.push(platform);
+
+		const first = await platformFetch(platform, "/api/sessions/d1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "durable hello" }),
+		});
+		expect(first.status).toBe(200);
+		expect(await first.json()).toMatchObject({ reply: "Echo: durable hello", messages: 2 });
+		const transcript = await platformFetch(platform, "/api/sessions/d1/transcript");
+		expect(await transcript.json()).toEqual([
+			{ role: "user", text: "durable hello" },
+			{ role: "assistant", text: "Echo: durable hello" },
+		]);
+		const events = (await (await platformFetch(platform, "/api/sessions/d1/events?after=0")).json()) as {
+			readonly event: string;
+		}[];
+		const types = events.map((row) => (JSON.parse(row.event) as { readonly type?: string }).type);
+		expect(types).toContain("agent_start");
+		expect(types).toContain("message_end");
+		expect(types).toContain("agent_end");
+
+		const durableEntries = await readdir(join(options.dataDir, "sessions", "durable"));
+		expect(durableEntries).toContain("d1");
+		const fileText = await readFile(join(options.dataDir, "sessions", "d1.jsonl"), "utf8");
+		expect(fileText).toContain("durable hello");
+		expect(fileText).toContain("Echo: durable hello");
+
+		await platform.close();
+		platform = await startPlatform(options);
+		platforms.push(platform);
+
+		const restored = await platformFetch(platform, "/api/sessions/d1/transcript");
+		expect(await restored.json()).toEqual([
+			{ role: "user", text: "durable hello" },
+			{ role: "assistant", text: "Echo: durable hello" },
+		]);
+		const second = await platformFetch(platform, "/api/sessions/d1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "durable second" }),
+		});
+		expect(second.status).toBe(200);
+		expect(await second.json()).toMatchObject({ reply: "Echo: durable second", messages: 4 });
+		const status = (await (await platformFetch(platform, "/api/sessions/d1")).json()) as {
+			readonly loaded: boolean;
+			readonly messages: number;
+			readonly model: string;
+		};
+		expect(status).toMatchObject({ loaded: true, messages: 4, model: "faux/faux-1" });
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 180_000);
+});

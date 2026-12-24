@@ -23,6 +23,7 @@ export {
 	defineRegistry,
 	defineTable,
 	eq,
+	evolveTable,
 	hostKind,
 	int,
 	local,
@@ -36,6 +37,7 @@ export {
 	str,
 } from "@earendil-works/chord";
 export { AppInfo, Files, WorkerInfo } from "@earendil-works/chord/app";
+export * from "./v1/sessions.ts";
 export * from "./v1/things.ts";
 
 /** A session's own worker process: its store, files and durable harness. */

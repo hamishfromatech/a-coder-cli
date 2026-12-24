@@ -21,3 +21,10 @@
   Chord tables, `/api/things/*` HTTP routes, and `a-coder things` debug commands.
 - Chord app kit accepts `pluginSelection` (`select` hook); base child resolves its sibling first so test runners
   without `import.meta.resolve` work; tutorial example registered as a workspace.
+
+### Added (session worker)
+
+- `plugins/session`: one coding-agent `AgentSession` per session worker over the legacy JSONL session file
+  (`<dataDir>/sessions/<id>.jsonl`), restored on worker/server restart; deterministic faux-provider mode for tests.
+- `SessionConversation` remote contract and HTTP routes `/api/sessions/:id/{turn,transcript,abort,cancel}` and
+  `GET /api/sessions/:id`; `a-coder session ...` CLI commands; `a-coder session` CLI mapping.

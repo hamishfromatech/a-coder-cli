@@ -384,6 +384,19 @@ export async function buildPermissionPreview(
  * result into the status shape the Capabilities card renders. Never throws: an
  * unreachable server is a state, not a failed RPC.
  */
+/** Workflow name and declared phases for a `run_workflow` approval card (undefined for other tools/missing specs). */
+export function workflowPermissionInfo(
+	toolName: string,
+	args: Record<string, unknown> | undefined,
+	cwd: string,
+	agentDir: string,
+): { readonly name: string; readonly phases: readonly string[] } | undefined {
+	if (toolName !== "run_workflow" || typeof args?.workflow !== "string") return undefined;
+	const { workflow: spec } = findWorkflow(args.workflow, { cwd, agentDir });
+	if (!spec) return undefined;
+	return { name: spec.name, phases: spec.phases ?? [] };
+}
+
 async function openTerminalStatus(options: {
 	url?: string;
 	apiKey?: string;

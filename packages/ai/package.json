@@ -13,19 +13,23 @@
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
-			"import": "./dist/index.js"
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
 		},
 		"./models": {
 			"types": "./dist/models.d.ts",
-			"import": "./dist/models.js"
+			"import": "./dist/models.js",
+			"default": "./dist/models.js"
 		},
 		"./session-resources": {
 			"types": "./dist/session-resources.d.ts",
-			"import": "./dist/session-resources.js"
+			"import": "./dist/session-resources.js",
+			"default": "./dist/session-resources.js"
 		},
 		"./compat": {
 			"types": "./dist/compat.d.ts",
-			"import": "./dist/compat.js"
+			"import": "./dist/compat.js",
+			"default": "./dist/compat.js"
 		},
 		"./providers/*": {
 			"types": "./dist/providers/*.d.ts",

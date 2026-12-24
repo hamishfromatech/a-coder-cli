@@ -1,0 +1,463 @@
+// Platform-chat adapter: routes desktop chat prompts through the local platform server's session worker
+// (`/api/sessions/:id/turn`) instead of the legacy engine RPC. Enabled by the `platformChat` local pref.
+
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
+import type { AssistantMessage, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
+import type { UiRequest } from "../stores/session-store";
+import { useSessionStore } from "../stores/session-store";
+import { useSettingsStore } from "../stores/settings-store";
+import { useToolProgressStore } from "../stores/tool-progress-store";
+import { useWorkspaceStore } from "../stores/workspace-store";
+import {
+	platformApprovals,
+	platformEvents,
+	platformPrepareSession,
+	platformRequest,
+	platformRespondApproval,
+	platformTranscript,
+	platformTurn,
+	type PlatformApproval,
+} from "./platform-server";
+
+const SESSION_OVERRIDE_KEY = "a-coder-platform-chat-session";
+const WORKSPACE_KEY = "a-coder-platform-workspace";
+
+export type PlatformWorkspaceRef = {
+	readonly id: string;
+	readonly name: string;
+	readonly cwd?: string;
+};
+
+function readPlatformWorkspace(): PlatformWorkspaceRef | null {
+	try {
+		if (typeof globalThis.localStorage === "undefined") return null;
+		const raw = globalThis.localStorage.getItem(WORKSPACE_KEY);
+		if (!raw) return null;
+		const parsed: unknown = JSON.parse(raw);
+		if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+		const record = parsed as Record<string, unknown>;
+		if (typeof record.id !== "string" || typeof record.name !== "string") return null;
+		return {
+			id: record.id,
+			name: record.name,
+			...(typeof record.cwd === "string" ? { cwd: record.cwd } : {}),
+		};
+	} catch {
+		return null;
+	}
+}
+
+let activePlatformWorkspace: PlatformWorkspaceRef | null = readPlatformWorkspace();
+
+export function platformWorkspace(): PlatformWorkspaceRef | null {
+	return activePlatformWorkspace;
+}
+
+export function setPlatformWorkspace(workspace: PlatformWorkspaceRef | null): void {
+	activePlatformWorkspace = workspace;
+	try {
+		if (typeof globalThis.localStorage === "undefined") return;
+		if (workspace === null) globalThis.localStorage.removeItem(WORKSPACE_KEY);
+		else globalThis.localStorage.setItem(WORKSPACE_KEY, JSON.stringify(workspace));
+	} catch {
+		// storage unavailable: keep the in-memory selection
+	}
+}
+
+function readSessionOverride(): string | null {
+	try {
+		return typeof globalThis.localStorage === "undefined"
+			? null
+			: globalThis.localStorage.getItem(SESSION_OVERRIDE_KEY);
+	} catch {
+		return null;
+	}
+}
+
+let platformSessionOverride: string | null = readSessionOverride();
+
+export function platformChatEnabled(): boolean {
+	return useSettingsStore.getState().platformChat;
+}
+
+/** Choose a listed platform session to chat in (null returns to the engine session id mapping). */
+export function setPlatformChatSession(sessionId: string | null): void {
+	platformSessionOverride = sessionId;
+	try {
+		if (typeof globalThis.localStorage === "undefined") return;
+		if (sessionId === null) globalThis.localStorage.removeItem(SESSION_OVERRIDE_KEY);
+		else globalThis.localStorage.setItem(SESSION_OVERRIDE_KEY, sessionId);
+	} catch {
+		// Private mode / storage unavailable: in-memory selection still works for this run.
+	}
+}
+
+export function platformChatSessionOverride(): string | null {
+	return platformSessionOverride;
+}
+
+/** Stable session id for the platform worker: the engine session id if known, else the session file stem. */
+export function platformSessionId(): string {
+	if (platformSessionOverride !== null) return platformSessionOverride;
+	const state = useSessionStore.getState();
+	if (state.sessionId) return state.sessionId;
+	const file = state.sessionFile;
+	if (file) {
+		const stem = file.split(/[\\/]/).pop()?.replace(/\.jsonl$/i, "");
+		if (stem) return stem;
+	}
+	return "desktop";
+}
+
+function platformAssistantMessage(text: string): AssistantMessage {
+	return {
+		role: "assistant",
+		content: [{ type: "text", text }],
+		api: "faux",
+		provider: "a-coder-platform" as AssistantMessage["provider"],
+		model: "platform",
+		usage: {
+			input: 0,
+			output: 0,
+			cacheRead: 0,
+			cacheWrite: 0,
+			totalTokens: 0,
+			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+		},
+		stopReason: "stop",
+		timestamp: Date.now(),
+	};
+}
+
+type LooseSessionEvent = {
+	readonly type?: unknown;
+	readonly message?: AgentMessage;
+	readonly toolCallId?: unknown;
+	readonly toolName?: unknown;
+	readonly isError?: unknown;
+};
+
+/** Applies one AgentSession event to the desktop stores. Returns true when it committed the final assistant message. */
+function applyPlatformEvent(raw: string): boolean {
+	let event: LooseSessionEvent;
+	try {
+		const parsed: unknown = JSON.parse(raw);
+		if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return false;
+		event = parsed as LooseSessionEvent;
+	} catch {
+		return false;
+	}
+	const store = useSessionStore.getState();
+	switch (event.type) {
+		case "agent_start":
+			store.setIsStreaming(true);
+			break;
+		case "message_update": {
+			const message = event.message;
+			if (message !== undefined && message.role === "assistant") {
+				store.setStreamingMessage(message as AssistantMessage);
+			}
+			break;
+		}
+		case "message_end": {
+			const message = event.message;
+			if (message === undefined) break;
+			if (message.role === "assistant") {
+				store.setStreamingMessage(null);
+				store.commitAssistantMessage(message as AssistantMessage);
+				return true;
+			}
+			if (message.role === "toolResult") {
+				const result = message as ToolResultMessage;
+				const messages = useSessionStore.getState().messages;
+				const index = messages.findLastIndex(
+					(entry) =>
+						entry.role === "toolResult" &&
+						(entry as ToolResultMessage).toolCallId === result.toolCallId,
+				);
+				if (index >= 0) {
+					useSessionStore.getState().setMessages([
+						...messages.slice(0, index),
+						result,
+						...messages.slice(index + 1),
+					]);
+				} else {
+					useSessionStore.getState().appendMessage(result);
+				}
+			}
+			break;
+		}
+		case "tool_execution_start":
+			if (typeof event.toolCallId === "string" && typeof event.toolName === "string") {
+				useToolProgressStore.getState().start(event.toolCallId, event.toolName);
+			}
+			break;
+		case "tool_execution_end":
+			if (typeof event.toolCallId === "string") {
+				useToolProgressStore.getState().end(event.toolCallId, event.isError === true);
+			}
+			break;
+		case "agent_end":
+			store.setStreamingMessage(null);
+			break;
+	}
+	return false;
+}
+
+/** Turns pending session-worker approvals into the desktop's inline permission UI requests. */
+async function drainApprovals(sessionId: string, shown: Map<string, string>): Promise<void> {
+	let approvals: PlatformApproval[];
+	try {
+		approvals = await platformApprovals(sessionId);
+	} catch {
+		return;
+	}
+	const current = new Set(approvals.map((approval) => approval.id));
+	for (const [uiId, workerId] of [...shown]) {
+		if (!current.has(workerId)) {
+			shown.delete(uiId);
+			const state = useSessionStore.getState();
+			if (state.uiRequests.some((request) => request.id === uiId)) {
+				state.resolveUiRequest(uiId, { cancelled: true });
+			}
+		}
+	}
+	for (const approval of approvals) {
+		const uiId = `platform-${approval.id}`;
+		if (shown.has(uiId)) continue;
+		shown.set(uiId, approval.id);
+		let preview: UiRequest["preview"] | undefined;
+		if (typeof approval.preview === "string") {
+			try {
+				const parsed: unknown = JSON.parse(approval.preview);
+				if (parsed !== null && typeof parsed === "object") preview = parsed as UiRequest["preview"];
+			} catch {
+				preview = undefined;
+			}
+		}
+		let workflow: UiRequest["workflow"] | undefined;
+		if (typeof approval.workflow === "string") {
+			try {
+				const parsed: unknown = JSON.parse(approval.workflow);
+				if (parsed !== null && typeof parsed === "object") workflow = parsed as UiRequest["workflow"];
+			} catch {
+				workflow = undefined;
+			}
+		}
+		const response = useSessionStore.getState().addUiRequest({
+			id: uiId,
+			method: "confirm",
+			kind: "permission",
+			title: `Allow ${approval.toolName}?`,
+			message: approval.reason,
+			toolName: approval.toolName,
+			...(preview === undefined ? {} : { preview }),
+			...(workflow === undefined ? {} : { workflow }),
+		});
+		void response
+			.then((answer) => {
+				shown.delete(uiId);
+				return answer.acceptedHunks !== undefined
+					? platformRespondApproval(sessionId, approval.id, answer.confirmed === true, answer.acceptedHunks)
+					: platformRespondApproval(sessionId, approval.id, answer.confirmed === true);
+			})
+			.catch(() => {
+				// The approval may have been withdrawn/aborted with the turn.
+			});
+	}
+}
+
+function clearShownApprovals(shown: Map<string, string>): void {
+	for (const uiId of [...shown.keys()]) {
+		shown.delete(uiId);
+		const state = useSessionStore.getState();
+		if (state.uiRequests.some((request) => request.id === uiId)) {
+			state.resolveUiRequest(uiId, { cancelled: true });
+		}
+	}
+}
+
+const eventCursors = new Map<string, number>();
+let turnQueue: Promise<void> = Promise.resolve();
+
+function enqueueTurn(work: () => Promise<void>): Promise<void> {
+	const next = turnQueue.then(work, work);
+	turnQueue = next.then(
+		() => undefined,
+		() => undefined,
+	);
+	return next;
+}
+
+/** Move a session's event cursor past events the desktop never streamed (initial sync/hydration). */
+async function syncEventCursor(sessionId: string): Promise<number> {
+	try {
+		const rows = await platformEvents(sessionId, 0);
+		const last = rows.reduce((max, row) => Math.max(max, row.seq), 0);
+		eventCursors.set(sessionId, last);
+		return last;
+	} catch {
+		return eventCursors.get(sessionId) ?? 0;
+	}
+}
+
+type DrainState = { cursor: number; sawAssistantEnd: boolean };
+
+async function drainEvents(sessionId: string, state: DrainState): Promise<void> {
+	let rows;
+	try {
+		rows = await platformEvents(sessionId, state.cursor);
+	} catch {
+		return;
+	}
+	for (const row of rows) {
+		if (row.seq <= state.cursor) continue;
+		state.cursor = row.seq;
+		if (applyPlatformEvent(row.event)) state.sawAssistantEnd = true;
+	}
+	eventCursors.set(sessionId, Math.max(eventCursors.get(sessionId) ?? 0, state.cursor));
+}
+
+/** Send one prompt turn to the platform session worker, streaming its events and committing its reply. */
+export async function platformChatPrompt(text: string, images?: readonly unknown[]): Promise<void> {
+	if (images !== undefined && images.length > 0) {
+		throw new Error("Attachments are not supported by the platform session worker yet.");
+	}
+	return enqueueTurn(async () => {
+		const store = useSessionStore.getState();
+		const sessionId = platformSessionId();
+		const previousMessages = store.messages;
+		const userMessage: UserMessage = { role: "user", content: text, timestamp: Date.now() };
+		store.appendMessage(userMessage);
+		if (!store.sessionName) store.setSessionName(text.trim().slice(0, 60) || "Platform session");
+		store.setRunId(store.runId + 1);
+		store.setIsStreaming(true);
+		store.setAbortRequested(false);
+		const state: DrainState = {
+			cursor: eventCursors.get(sessionId) ?? (await syncEventCursor(sessionId)),
+			sawAssistantEnd: false,
+		};
+		const shownApprovals = new Map<string, string>();
+		let polling = true;
+		const pollTask = (async () => {
+			while (polling) {
+				await drainEvents(sessionId, state);
+				await drainApprovals(sessionId, shownApprovals);
+				if (!polling) break;
+				await new Promise((resolve) => setTimeout(resolve, 90));
+			}
+		})();
+		try {
+			const result = await platformTurn(sessionId, text);
+			polling = false;
+			await pollTask;
+			await drainEvents(sessionId, state);
+			await drainApprovals(sessionId, shownApprovals);
+			const current = useSessionStore.getState();
+			current.setStreamingMessage(null);
+			if (!state.sawAssistantEnd) current.commitAssistantMessage(platformAssistantMessage(result.reply));
+		} catch (error) {
+			polling = false;
+			await pollTask;
+			const current = useSessionStore.getState();
+			current.setMessages(previousMessages);
+			current.setStreamingMessage(null);
+			throw error;
+		} finally {
+			polling = false;
+			clearShownApprovals(shownApprovals);
+			const current = useSessionStore.getState();
+			current.setStreamingMessage(null);
+			current.setIsStreaming(false);
+			current.setAbortRequested(false);
+		}
+	});
+}
+
+/**
+ * Replace the chat store's messages with the platform worker's transcript for this session (called on startup
+ * and session switches while platform chat is enabled). Returns false when skipped (streaming or no change).
+ */
+export async function hydratePlatformTranscript(sessionId: string = platformSessionId()): Promise<boolean> {
+	if (useSessionStore.getState().isStreaming) return false;
+	const rows = await platformTranscript(sessionId);
+	// A slow fetch must not paint over a newer session switch or a turn started meanwhile.
+	if (useSessionStore.getState().isStreaming) return false;
+	if (platformSessionId() !== sessionId) return false;
+	const messages: import("@earendil-works/pi-agent-core").AgentMessage[] = [];
+	for (const row of rows) {
+		if (row.role === "user") {
+			messages.push({ role: "user", content: row.text, timestamp: Date.now() });
+		} else if (row.role === "assistant") {
+			messages.push(platformAssistantMessage(row.text));
+		}
+	}
+	const store = useSessionStore.getState();
+	store.setMessages(messages);
+	store.setMessageCount(messages.length);
+	store.setSessionLoading(false);
+	// Skip events from turns already reflected in the transcript.
+	await syncEventCursor(sessionId);
+	return true;
+}
+
+/** Open a listed platform session in chat: select it, set its name and hydrate its transcript. */
+export async function openPlatformSession(
+	sessionId: string,
+	name?: string,
+	workspace?: PlatformWorkspaceRef,
+): Promise<boolean> {
+	setPlatformChatSession(sessionId);
+	if (workspace) setPlatformWorkspace(workspace);
+	if (name) useSessionStore.getState().setSessionName(name);
+	useSessionStore.getState().setSessionLoading(true);
+	try {
+		return await hydratePlatformTranscript(sessionId);
+	} finally {
+		useSessionStore.getState().setSessionLoading(false);
+	}
+}
+
+/** Open a platform workspace: prepare a fresh session id for its cwd and switch chat to it. */
+export async function openPlatformWorkspace(workspace: {
+	readonly id: string;
+	readonly name: string;
+	readonly cwd?: string;
+}): Promise<void> {
+	const randomId = globalThis.crypto?.randomUUID?.();
+	const sessionId = randomId ?? `ws-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+	await platformPrepareSession(sessionId, {
+		...(workspace.cwd ? { cwd: workspace.cwd } : {}),
+		workspaceId: workspace.id,
+	});
+	setPlatformChatSession(sessionId);
+	setPlatformWorkspace({
+		id: workspace.id,
+		name: workspace.name,
+		...(workspace.cwd ? { cwd: workspace.cwd } : {}),
+	});
+	const store = useSessionStore.getState();
+	store.setMessages([]);
+	store.setMessageCount(0);
+	store.setSessionName(workspace.name);
+	store.setStreamingMessage(null);
+	store.setIsStreaming(false);
+	store.setAbortRequested(false);
+	store.setSessionLoading(false);
+	if (workspace.cwd) useWorkspaceStore.getState().setCurrent(workspace.cwd);
+}
+
+/** Return to the engine session id mapping and hydrate that session's platform transcript. */
+export async function useCurrentEngineSession(): Promise<boolean> {
+	setPlatformChatSession(null);
+	return await hydratePlatformTranscript(platformSessionId());
+}
+
+/** Abort the platform session worker's in-flight turn (best effort). */
+export async function platformChatAbort(): Promise<void> {
+	try {
+		await platformRequest("POST", `/api/sessions/${encodeURIComponent(platformSessionId())}/abort`, {});
+	} catch {
+		// Best effort: the turn may not have started a worker yet.
+	}
+}

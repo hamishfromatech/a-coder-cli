@@ -29,8 +29,18 @@ import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { openNodeJsonlStorage } from "@earendil-works/pi-durable/storage/jsonl/node";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
 import type { ModelRegistry } from "../model-registry.ts";
+import {
+	createDurableApprovalGate,
+	type DurableApprovalGate,
+	type DurableApprovalOptions,
+	DurableApprovalSignal,
+} from "./approvals.ts";
 import { createDurableExecutionEnv, type DurableEnvSpec } from "./env.ts";
 import { createRegistryModels } from "./models.ts";
+
+export { createDurableApprovalGate, DurableApprovalSignal };
+export type { DurableApprovalGate, DurableApprovalOptions, DurableApprovalRequest } from "./approvals.ts";
+export { createRegistryModels } from "./models.ts";
 
 /** The harness context every call takes; background work is not bound to a UI request. */
 const context: Context = BACKGROUND_CONTEXT;
@@ -52,6 +62,8 @@ export interface DurableRunOptions {
 	prompt: string;
 	/** Extra instructions prepended to the durable agent prompt. */
 	instructions?: string;
+	/** Park side-effecting tool calls until the host approves them (openDurableRun only). */
+	approvals?: DurableApprovalOptions;
 	/** Where the run's tools execute: local (default), the local pi-env daemon, or SSH. */
 	env?: DurableEnvSpec;
 }
@@ -77,7 +89,7 @@ export function durableStoragePath(storageDir: string, runId: string): string {
 const REPLAY_SAFE_TOOLS = new Set(["read"]);
 
 /** Registry with the durable coding tools (read, write, edit, bash) installed. */
-function createDurableRegistry(): Registry {
+function createDurableRegistry(gate?: DurableApprovalGate): Registry {
 	const registry = createRegistry();
 	const coding = createCodingTools();
 	registry.install({
@@ -86,16 +98,18 @@ function createDurableRegistry(): Registry {
 			REPLAY_SAFE_TOOLS.has(tool.name) ? { ...tool, replay: "safe" as const } : tool,
 		),
 	});
+	if (gate !== undefined) registry.install(gate.extension);
 	return registry;
 }
 
 async function openHarness(
 	options: DurableRunOptions,
+	gate?: DurableApprovalGate,
 ): Promise<{ harness: Harness; registry: Registry; closeEnv: () => Promise<void> }> {
 	const models = options.models ?? (options.registry ? createRegistryModels(options.registry) : undefined);
 	if (models === undefined) throw new Error("Durable run needs `models` or `registry`");
 	await mkdir(options.storageDir, { recursive: true });
-	const registry = createDurableRegistry();
+	const registry = createDurableRegistry(gate);
 	// Remote execution environments are created lazily on first use and closed with the harness.
 	let remoteEnv: ReturnType<typeof createDurableExecutionEnv>;
 	const env =
@@ -162,6 +176,97 @@ export async function runDurablePrompt(options: DurableRunOptions): Promise<Dura
 		await harness.close(context).catch(() => {});
 		await closeEnv();
 	}
+}
+
+/** A durable run handle kept open across calls so a host can abort or close it. */
+export interface DurableRunHandle {
+	readonly runId: string;
+	/** Submit a prompt to the same conversation and wait for its answer. */
+	submit(prompt: string): Promise<DurableSubmissionHandle>;
+	/** Abort the conversation's ordinary ownership scope and wait until it is idle. */
+	abort(): Promise<boolean>;
+	/** Deliver an approval decision to a parked tool call. Returns false when no such call is parked. */
+	respondApproval(id: string, allow: boolean, reason?: string): Promise<boolean>;
+	close(): Promise<void>;
+}
+
+export interface DurableSubmissionHandle {
+	readonly id: string;
+	wait(): Promise<DurableRunResult>;
+	abort(): Promise<boolean>;
+}
+
+/**
+ * Open a durable run without submitting a prompt. The returned handle keeps the harness open so callers can submit,
+ * abort and close it independently; `close()` must still be called when the run is finished.
+ */
+export async function openDurableRun(options: Omit<DurableRunOptions, "prompt">): Promise<DurableRunHandle> {
+	const gate = options.approvals === undefined ? undefined : createDurableApprovalGate(options.approvals);
+	const { harness, closeEnv } = await openHarness({ ...options, prompt: "" }, gate);
+	let root: Awaited<ReturnType<Harness["root"]>>;
+	try {
+		root = await harness.root(context, {
+			agent: {
+				model: { provider: options.model.provider, modelId: options.model.id },
+				cwd: options.cwd,
+				...(options.instructions === undefined ? {} : { instructions: options.instructions }),
+			},
+		});
+	} catch (error) {
+		await harness.close(context).catch(() => {});
+		await closeEnv();
+		throw error;
+	}
+	harness.resume();
+	await harness.waitForIdle(context).catch(() => {});
+	let closed = false;
+	const close = async (): Promise<void> => {
+		if (closed) return;
+		closed = true;
+		await harness.close(context).catch(() => {});
+		await closeEnv();
+	};
+	return {
+		runId: options.runId,
+		async submit(prompt: string): Promise<DurableSubmissionHandle> {
+			const submission = await root.submit({ type: "input", content: prompt }, context);
+			return {
+				id: String(submission.id),
+				async wait(): Promise<DurableRunResult> {
+					const settled = await submission.wait(context);
+					if (settled.status !== "done") return { status: settled.status };
+					const entry =
+						settled.answer === undefined
+							? undefined
+							: await root.commit((tx) => tx.entry(AssistantEntry, settled.answer!), context);
+					return { status: "done", text: answerText(entry) };
+				},
+				async abort(): Promise<boolean> {
+					const result = await submission.abort(context);
+					return result === "aborted" || result === "already_placed";
+				},
+			};
+		},
+		async abort(): Promise<boolean> {
+			await root.abort(context);
+			return true;
+		},
+		async respondApproval(id: string, allow: boolean, reason?: string): Promise<boolean> {
+			if (gate === undefined) return false;
+			const pending = gate.pending.get(id);
+			if (pending === undefined) return false;
+			const result = await harness.signal(
+				pending.taskId,
+				DurableApprovalSignal,
+				pending.key,
+				{ allow, reason: reason ?? (allow ? "Approved" : "Denied") },
+				context,
+			);
+			gate.pending.delete(id);
+			return result === "delivered" || result === "duplicate";
+		},
+		close,
+	};
 }
 
 /**

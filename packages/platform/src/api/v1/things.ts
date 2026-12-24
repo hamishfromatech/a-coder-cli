@@ -78,6 +78,33 @@ export const THING_KINDS: Readonly<Record<string, ThingKindDef>> = {
 			{ id: "edit", label: "Edit", atLeast: "editor", for: "all" },
 		],
 	},
+	"acoder.office.coworker": {
+		workspace: false,
+		title: "Coworker",
+		ticks: [
+			read,
+			{ id: "run", label: "Run", atLeast: "participant", for: "all" },
+			{ id: "edit", label: "Edit", atLeast: "editor", for: "all" },
+		],
+	},
+	"acoder.office.huddle": {
+		workspace: false,
+		title: "Huddle",
+		ticks: [
+			read,
+			{ id: "send", label: "Send a message", atLeast: "participant", for: "all" },
+			{ id: "edit", label: "Edit", atLeast: "editor", for: "all" },
+		],
+	},
+	"acoder.office.errand": {
+		workspace: false,
+		title: "Errand",
+		ticks: [
+			read,
+			{ id: "run", label: "Run", atLeast: "participant", for: "all" },
+			{ id: "edit", label: "Edit", atLeast: "editor", for: "all" },
+		],
+	},
 };
 
 export const WorkspaceRow = obj({
@@ -89,6 +116,8 @@ export const WorkspaceRow = obj({
 	path: str(),
 	private: bool(),
 	createdAt: int(),
+	/** Working directory for coding workspaces; empty when none is set. */
+	cwd: str(),
 });
 export type WorkspaceRow = {
 	id: string;
@@ -98,6 +127,7 @@ export type WorkspaceRow = {
 	path: string;
 	private: boolean;
 	createdAt: number;
+	cwd: string;
 };
 
 export const ThingRow = obj({
@@ -176,6 +206,7 @@ export function workspaceRow(input: {
 	readonly parent?: WorkspaceRow | undefined;
 	readonly private?: boolean;
 	readonly createdAt?: number;
+	readonly cwd?: string;
 }): WorkspaceRow {
 	const parent = input.parent;
 	return {
@@ -186,6 +217,7 @@ export function workspaceRow(input: {
 		path: parent === undefined ? `/${input.id}` : `${parent.path}/${input.id}`,
 		private: input.private === true,
 		createdAt: input.createdAt ?? NO_TIME,
+		cwd: input.cwd ?? "",
 	};
 }
 
@@ -261,7 +293,10 @@ export const Things = local("acoder.things", {
 	version: 1,
 	params: {},
 	members: {
-		createWorkspace: method(obj({ kind: str(), name: str(), parent: opt(str()), private: bool() }), str()),
+		createWorkspace: method(
+			obj({ kind: str(), name: str(), parent: opt(str()), private: bool(), cwd: opt(str()) }),
+			str(),
+		),
 		createThing: method(obj({ workspace: str(), kind: str(), name: str(), data: str() }), str()),
 		listWorkspaces: method(obj({ parent: opt(str()) }), arr(WorkspaceRow)),
 		listThings: method(str(), arr(ThingRow)),
