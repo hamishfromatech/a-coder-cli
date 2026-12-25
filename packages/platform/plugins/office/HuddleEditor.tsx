@@ -4,15 +4,11 @@
  */
 
 import { useMemo, useState } from "react";
-import {
-	Button,
-	Input,
-	type OfficeHuddleSummary,
-	rpc,
-	useOfficeStore,
-	useSettingsStore,
-} from "@a-coder/desktop-host";
+import { Button, Input, useSettingsStore } from "@a-coder/desktop-host";
+import { officeDeleteHuddle, officeSaveHuddle } from "./api.ts";
 import { Face } from "./Face.tsx";
+import { useOfficeStore } from "./store.ts";
+import type { OfficeHuddleSummary } from "./types.ts";
 
 export function HuddleEditor({
 	editing,
@@ -67,7 +63,7 @@ export function HuddleEditor({
 		setBusy(true);
 		setError(null);
 		try {
-			const { huddleId } = await rpc.officeSaveHuddle({ name: name.trim(), members });
+			const { huddleId } = await officeSaveHuddle({ name: name.trim(), members });
 			await refresh();
 			await openHuddle(huddleId);
 			onClose();
@@ -180,7 +176,7 @@ export function HuddleEditor({
 								loading={busy}
 								onClick={() => {
 									setBusy(true);
-									void rpc.officeDeleteHuddle(editing.id)
+									void officeDeleteHuddle(editing.id)
 										.then(async () => {
 											await refresh();
 											onClose();

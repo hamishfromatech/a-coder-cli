@@ -37,7 +37,16 @@ export async function platformRequest<T = unknown>(
 		...(body === undefined ? {} : { body: JSON.stringify(body) }),
 	});
 	const text = await response.text();
-	return { status: response.status, body: (text === "" ? undefined : JSON.parse(text)) as T };
+	return { status: response.status, body: (text === "" ? undefined : parseResponseBody(text)) as T };
+}
+
+/** Routes answer JSON on success and the plain-text reason on failure; the text is kept so callers can report it. */
+function parseResponseBody(text: string): unknown {
+	try {
+		return JSON.parse(text);
+	} catch {
+		return text;
+	}
 }
 export type { ComposeContext, RegistryTable, TableItem };
 

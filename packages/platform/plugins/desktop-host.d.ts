@@ -735,6 +735,8 @@ export function getMonacoWorker(label: string): Worker;
 export function openSessionFile(path: string): Promise<boolean>;
 export function openPath(path: string): Promise<void>;
 export function triggerHaptic(kind?: string): void;
+/** Play one cue from the shared completion-sound bank (volume scale 0..1). */
+export function playCueVariant(variantId: number, volumeScale?: number): void;
 export const toast: {
 	success(title: string, description?: string): void;
 	error(title: string, description?: string): void;
@@ -1052,6 +1054,21 @@ export const useSettingsStore: SelectorHook<{
 	theme: "system" | "dark" | "light";
 	officeMaxHuddleMembers: number;
 	officeDefaultAutonomy: "supervised" | "auto";
+	voiceEnabled: boolean;
+	voiceSttBaseUrl: string;
+	voiceSttApiKey: string;
+	voiceSttModel: string;
+	voiceTtsBaseUrl: string;
+	voiceTtsApiKey: string;
+	voiceTtsModel: string;
+	voiceTtsVoice: string;
+	voiceCallSilenceMs: number;
+	voiceCallMaxUtteranceMs: number;
+	voiceBargeIn: boolean;
+	voiceMicSensitivity: number;
+	voiceSpeechMode: "concise" | "verbatim";
+	voiceMaxSpokenChars: number;
+	voiceCallCues: boolean;
 	cliGlobalSettings: CliSettingsLike;
 	cliProjectSettings: CliSettingsLike;
 }>;

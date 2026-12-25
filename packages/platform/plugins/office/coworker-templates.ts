@@ -1,4 +1,4 @@
-import type { OfficeFace } from "@a-coder/desktop-host";
+import type { OfficeFace } from "./types.ts";
 
 /** A prefilled hire. Fields stay editable; the soul is only a starting point. */
 export interface CoworkerTemplate {

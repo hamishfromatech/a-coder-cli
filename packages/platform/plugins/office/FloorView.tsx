@@ -9,17 +9,13 @@ import { useMemo, useState } from "react";
 import { Users } from "lucide-react";
 import {
 	Button,
-	type OfficeActivityItem,
-	type OfficeCoworker,
-	type OfficeHuddlePayload,
-	type OfficeHuddleSummary,
-	type OfficeMessage,
 	OfficeView,
 	type OfficeRoomMessage,
-	useOfficeStore,
 	useSettingsStore,
 	type VirtualOfficeFeed,
 } from "@a-coder/desktop-host";
+import { useOfficeStore } from "./store.ts";
+import type { OfficeActivityItem, OfficeCoworker, OfficeHuddlePayload, OfficeHuddleSummary, OfficeMessage } from "./types.ts";
 
 function toRoomMessages(log: OfficeMessage[]): OfficeRoomMessage[] {
 	// Links only live for a minute; the tail is all the floor needs, and long

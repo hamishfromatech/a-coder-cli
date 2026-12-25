@@ -1,4 +1,4 @@
-import type { OfficeCoworker, OfficeHuddlePayload, OfficeSearchHit, OfficeSnapshot } from "@a-coder/desktop-host";
+import type { OfficeCoworker, OfficeHuddlePayload, OfficeSearchHit, OfficeSnapshot } from "./types.ts";
 
 /** Sort rooms pinned-first, then by most recent activity. */
 export function sortOfficeRooms<T extends { id: string; lastActive?: number }>(

@@ -32,26 +32,19 @@ import {
 	Users,
 	X,
 } from "lucide-react";
-import {
-	Button,
-	cn,
-	huddleCall,
-	isHuddleUnread,
-	MarkdownTextContent,
-	type OfficeAttachment,
-	type OfficeCoworker,
-	type OfficeHuddleSummary,
-	type OfficeMessage,
-	type OfficePrompt,
-	type OfficeSearchHit,
-	rpc,
-	SearchField,
-	toast,
-	useHuddleCallStore,
-	useOfficeReadStore,
-	useOfficeStore,
-	voiceCall,
-} from "@a-coder/desktop-host";
+import { Button, cn, MarkdownTextContent, SearchField, toast, voiceCall } from "@a-coder/desktop-host";
+import { officeDeleteErrand, officeRunErrand, officeSearch } from "./api.ts";
+import { huddleCall, useHuddleCallStore } from "./huddle-call.ts";
+import { isHuddleUnread, useOfficeReadStore } from "./read-store.ts";
+import { useOfficeStore } from "./store.ts";
+import type {
+	OfficeAttachment,
+	OfficeCoworker,
+	OfficeHuddleSummary,
+	OfficeMessage,
+	OfficePrompt,
+	OfficeSearchHit,
+} from "./types.ts";
 import { Face } from "./Face.tsx";
 import { FloorView } from "./FloorView.tsx";
 import { CoworkerEditor } from "./CoworkerEditor.tsx";
@@ -1105,7 +1098,7 @@ export function OfficePanel() {
 		let cancelled = false;
 		setSearching(true);
 		const timer = setTimeout(() => {
-			void rpc.officeSearch(value, 30)
+			void officeSearch(value, 30)
 				.then((hits) => {
 					if (!cancelled) setSearchHits(hits);
 				})
@@ -1464,13 +1457,13 @@ export function OfficePanel() {
 								size="xs"
 								icon={Bot}
 								aria-label="Run now"
-								onClick={() => void rpc.officeRunErrand(errand.id).catch(() => {})}
+								onClick={() => void officeRunErrand(errand.id).catch(() => {})}
 							/>
 								<Button
 									variant="ghost"
 									size="xs"
 									aria-label="Delete errand"
-									onClick={() => void rpc.officeDeleteErrand(errand.id)}
+									onClick={() => void officeDeleteErrand(errand.id)}
 								>
 									×
 								</Button>

@@ -1,10 +1,10 @@
 // The Office plugin's web facet: the right-sidebar Office panel (roster, huddles, errands, search and virtual floor).
-// UI, floor feed mapping and office chat/search helpers moved here from the desktop shell; engine RPC, office stores
-// (fed by the session event pipeline), huddle/voice calls and the virtual-office renderer stay host services.
+// Roster, room logs, errands, search and huddle speech are served by this plugin's server facet over platform routes;
+// only generic host UI primitives (buttons, markdown, toast) stay on the desktop host bridge for now.
 
 import { defineFacet, rightSidebarPanel } from "@earendil-works/a-coder-platform/v1/web";
-import { useHuddleCallStore } from "@a-coder/desktop-host";
 import { CalendarClock } from "lucide-react";
+import { useHuddleCallStore } from "./huddle-call.ts";
 import { OfficePanel } from "./OfficePanel.tsx";
 
 function OfficeIndicator() {

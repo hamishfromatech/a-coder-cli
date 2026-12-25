@@ -112,6 +112,7 @@ export { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../lib/escap
 export { openExternalLink } from "../lib/external-link.tsx";
 export { Tip } from "../components/ui/Tip.tsx";
 export { triggerHaptic } from "../lib/haptics.ts";
+export { playCueVariant } from "../lib/completion-sound.ts";
 export { confirm } from "../stores/confirm-store.ts";
 export { MarkdownTextContent } from "../components/markdown/MarkdownText.tsx";
 export { Button, IconButton } from "../components/ui/Button.tsx";

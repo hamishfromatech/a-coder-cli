@@ -1,4 +1,4 @@
-import type { OfficeCoworker } from "@a-coder/desktop-host";
+import type { OfficeCoworker } from "./types.ts";
 
 export interface MentionMatch {
 	start: number;

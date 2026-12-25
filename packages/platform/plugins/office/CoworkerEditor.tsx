@@ -4,16 +4,12 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import {
-	Button,
-	Input,
-	type OfficeCoworker,
-	rpc,
-	useOfficeStore,
-	useSettingsStore,
-} from "@a-coder/desktop-host";
+import { Button, Input, rpc, useSettingsStore } from "@a-coder/desktop-host";
+import { officeDeleteCoworker, officeSaveCoworker } from "./api.ts";
 import { COWORKER_TEMPLATES, type CoworkerTemplate } from "./coworker-templates.ts";
 import { FACE_PALETTE, Face, type FaceShapeName } from "./Face.tsx";
+import { useOfficeStore } from "./store.ts";
+import type { OfficeCoworker } from "./types.ts";
 
 const SHAPES: FaceShapeName[] = ["circle", "hexagon", "squircle", "triangle", "drop", "cloud"];
 
@@ -116,7 +112,7 @@ export function CoworkerEditor({ editing, onClose }: Props) {
 		setBusy(true);
 		setError(null);
 		try {
-			await rpc.officeSaveCoworker({
+			await officeSaveCoworker({
 				id: editing?.id,
 				name: name.trim(),
 				title: title.trim() || undefined,
@@ -343,7 +339,7 @@ export function CoworkerEditor({ editing, onClose }: Props) {
 								loading={busy}
 								onClick={() => {
 									setBusy(true);
-									void rpc.officeDeleteCoworker(editing.id)
+									void officeDeleteCoworker(editing.id)
 										.then(async () => {
 											await refresh();
 											onClose();
