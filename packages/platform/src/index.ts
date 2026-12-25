@@ -21,6 +21,7 @@ import {
 	serverInfoPath,
 	startControlServer,
 } from "./control.ts";
+import { CronScheduler } from "./cron-scheduler.ts";
 import { PluginSwitches } from "./plugins.ts";
 import type { PlatformPrincipal } from "./principals.ts";
 import { type ReachManager, ReachManager as ReachManagerImpl } from "./reach/manager.ts";
@@ -143,6 +144,8 @@ export type PlatformOptions = {
 	readonly reach?: false | { readonly runtime?: ReachRuntime; readonly providers?: readonly ReachProvider[] };
 	/** Options for the session worker's coding-agent AgentSession. */
 	readonly session?: SessionWorkerOptions;
+	/** Cron job scheduler options; `false` turns it off. */
+	readonly cron?: false | { readonly tickMs?: number };
 	readonly onError?: (error: AppError) => void;
 };
 
@@ -400,7 +403,12 @@ export async function startPlatform(
 	const sessionsDir = join(dataDir, "sessions");
 	const sessionPreparations = new Map<
 		string,
-		{ readonly cwd?: string; readonly toolSwitches?: Readonly<Record<string, boolean>> }
+		{
+			readonly cwd?: string;
+			readonly toolSwitches?: Readonly<Record<string, boolean>>;
+			readonly durable?: boolean;
+			readonly model?: { readonly provider: string; readonly id: string };
+		}
 	>();
 	const app = await startServer<PlatformPrincipal>(
 		{
@@ -431,15 +439,17 @@ export async function startPlatform(
 								: address.key;
 						const safe = encodeURIComponent(routeId).replace(/%/g, "_");
 						const prepared = sessionPreparations.get(routeId);
+						const durable = prepared?.durable ?? sessionOptions.durable;
+						const model = prepared?.model ?? sessionOptions.model;
 						return {
 							session: address.key,
 							sessionFile: join(sessionsDir, `${safe}.jsonl`),
 							cwd: prepared?.cwd ?? sessionOptions.cwd ?? process.cwd(),
 							...(sessionOptions.agentDir === undefined ? {} : { agentDir: sessionOptions.agentDir }),
 							...(sessionOptions.faux === true ? { faux: true } : {}),
-							...(sessionOptions.durable === true ? { durable: true } : {}),
+							...(durable === true ? { durable: true } : {}),
 							...(sessionOptions.fauxHang === true ? { fauxHang: true } : {}),
-							...(sessionOptions.model === undefined ? {} : { model: sessionOptions.model }),
+							...(model === undefined ? {} : { model }),
 							...(sessionOptions.compaction === undefined ? {} : { compaction: sessionOptions.compaction }),
 							...(sessionOptions.mcpServers === undefined ? {} : { mcpServers: [...sessionOptions.mcpServers] }),
 							...(sessionOptions.codemode === true ? { codemode: true } : {}),
@@ -475,6 +485,17 @@ export async function startPlatform(
 			console.error("a-coder platform: durable session sweep failed:", error);
 		});
 	}
+
+	const cron =
+		options.cron === false
+			? undefined
+			: new CronScheduler({
+					app,
+					context,
+					...(options.cron?.tickMs === undefined ? {} : { tickMs: options.cron.tickMs }),
+					onError: (message) => console.error(`a-coder platform: ${message}`),
+				});
+	cron?.start();
 
 	const link = new URL(app.ownerLink());
 	const portNumber = Number(link.port);
@@ -570,6 +591,7 @@ export async function startPlatform(
 		if (process.platform !== "win32") await rm(socketPath, { force: true });
 		await rm(info.infoPath, { force: true });
 		await reach?.close();
+		await cron?.stop();
 		setSessionAdmin(undefined);
 		reachRef?.release();
 		reachRef = undefined;

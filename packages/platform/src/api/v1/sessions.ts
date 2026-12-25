@@ -186,7 +186,12 @@ export type SessionAdmin = {
 	/** Pre-configure a not-yet-started session worker (e.g. its working directory). */
 	prepareSession(
 		sessionId: string,
-		options: { readonly cwd?: string; readonly toolSwitches?: Readonly<Record<string, boolean>> },
+		options: {
+			readonly cwd?: string;
+			readonly toolSwitches?: Readonly<Record<string, boolean>>;
+			readonly durable?: boolean;
+			readonly model?: { readonly provider: string; readonly id: string };
+		},
 	): void;
 };
 

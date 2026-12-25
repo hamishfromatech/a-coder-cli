@@ -662,12 +662,21 @@ async function createDurableRuntime(start: StartData, changed: () => void): Prom
 	let model: { provider: string; id: string };
 	let services: AgentSessionServices | undefined;
 	if (start.faux === true) {
-		faux = createFauxHandle();
+		const requested = start.model;
+		const base = createFauxHandle();
+		const baseModel = base.getModel();
+		const wantsOtherFauxModel = requested !== undefined && requested.provider === baseModel.provider && requested.id !== baseModel.id;
+		faux = wantsOtherFauxModel
+			? createFauxHandle({ models: [{ id: baseModel.id, name: baseModel.name }, { id: requested.id, name: requested.id }] })
+			: base;
 		const mutableModels = createModels();
 		mutableModels.setProvider(faux.provider);
 		models = mutableModels;
 		faux.setResponses([]);
-		const registered = faux.getModel();
+		const registered =
+			requested !== undefined && requested.provider === faux.getModel().provider
+				? (faux.getModel(requested.id) ?? faux.getModel())
+				: faux.getModel();
 		model = { provider: registered.provider, id: registered.id };
 	} else {
 		services = await createAgentSessionServices({
