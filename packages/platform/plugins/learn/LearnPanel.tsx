@@ -22,8 +22,9 @@ import {
 	RefreshCw,
 } from "lucide-react";
 
-import { cn, MarkdownTextContent, useUiStore } from "@a-coder/desktop-host";
+import { cn, MarkdownTextContent } from "@a-coder/desktop-host";
 import { learnReadTextFile, learnThreadSessionId, openLessonInEditor } from "./api.ts";
+import { useLearnUiStore } from "./ui-store.ts";
 import { isLessonCompleted, lessonIdFromPath } from "./learn-helpers.ts";
 import { useLearnStore } from "./store.ts";
 
@@ -142,8 +143,8 @@ export function LearnPanel(): ReactNode {
 	const loadError = useLearnStore((state) => state.loadError);
 	const loaded = useLearnStore((s) => s.loaded);
 	const refresh = useLearnStore((s) => s.refresh);
-	const selectedLessonPath = useUiStore((s) => s.selectedLessonPath);
-	const setSelectedLessonPath = useUiStore((s) => s.setSelectedLessonPath);
+	const selectedLessonPath = useLearnUiStore((s) => s.selectedLessonPath);
+	const setSelectedLessonPath = useLearnUiStore((s) => s.setSelectedLessonPath);
 
 	// Retry on mount as well as on a failed attempt: reopening this tab is the recovery path users
 	// actually find, and `refresh` is idempotent.

@@ -6,14 +6,15 @@
 import { type ReactNode } from "react";
 import { Folder, GitBranch, LogOut, Search, TerminalSquare } from "lucide-react";
 
-import { cn, useIdeStore, useUiStore } from "@a-coder/desktop-host";
+import { cn, useIdeStore } from "@a-coder/desktop-host";
+import { setIdeInterfaceMode } from "./shell.ts";
 
 export function IdeRail(): ReactNode {
 	const sidebarTab = useIdeStore((s) => s.sidebarTab);
 	const setSidebarTab = useIdeStore((s) => s.setSidebarTab);
 	const terminalOpen = useIdeStore((s) => s.terminalOpen);
 	const setTerminalOpen = useIdeStore((s) => s.setTerminalOpen);
-	const setInterfaceMode = useUiStore((s) => s.setInterfaceMode);
+	const setInterfaceMode = setIdeInterfaceMode;
 
 	return (
 		<aside data-tour-id="tour-ide-rail" className="flex w-11 shrink-0 flex-col items-center gap-1 border-r border-pi-border bg-pi-surface py-2">

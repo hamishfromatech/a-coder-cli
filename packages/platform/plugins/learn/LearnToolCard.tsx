@@ -14,8 +14,9 @@
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { BookOpen, Check, ChevronDown, GraduationCap, Lightbulb, RotateCcw, X } from "lucide-react";
 
-import { Button, cn, MarkdownTextContent, useUiStore } from "@a-coder/desktop-host";
+import { Button, cn, MarkdownTextContent } from "@a-coder/desktop-host";
 import { learnThreadSessionId } from "./api.ts";
+import { useLearnUiStore } from "./ui-store.ts";
 import { gradeAnswer, gradeQuestion, type LearnToolDetails } from "./learn-card-helpers.ts";
 import { LearnExerciseEditor } from "./LearnExerciseEditor.tsx";
 import { useLearnStore } from "./store.ts";
@@ -299,7 +300,7 @@ function QuizCard({ details }: { details: Extract<LearnToolDetails, { kind: "qui
 // ---------------------------------------------------------------------------
 
 function LessonCard({ details }: { details: Extract<LearnToolDetails, { kind: "lesson" }> }): ReactNode {
-	const setSelectedLessonPath = useUiStore((s) => s.setSelectedLessonPath);
+	const setSelectedLessonPath = useLearnUiStore((s) => s.setSelectedLessonPath);
 	const refreshLessons = useLearnStore((s) => s.refreshLessons);
 	return (
 		<CardShell icon={<BookOpen className="h-3 w-3" />} label="Lesson" title={details.title}>

@@ -1,5 +1,7 @@
 import { useCallback } from "react";
-import { getDefaultViewMode, triggerHaptic, useUiStore } from "@a-coder/desktop-host";
+import { getDefaultViewMode, triggerHaptic } from "@a-coder/desktop-host";
+import { setIdeRightSidebarOpen } from "./shell.ts";
+import { useIdeUiStore } from "./ui-store.ts";
 import { ExplorerTree } from "./ExplorerTree.tsx";
 import { relativeToRoot } from "./explorer.ts";
 
@@ -17,9 +19,8 @@ interface Props {
  * or attached straight into the composer.
  */
 export function FileExplorer({ projectPath }: Props) {
-	const setSelectedArtifactPath = useUiStore((s) => s.setSelectedArtifactPath);
-	const setSelectedArtifactViewMode = useUiStore((s) => s.setSelectedArtifactViewMode);
-	const setRightSidebarOpen = useUiStore((s) => s.setRightSidebarOpen);
+	const setSelectedArtifactPath = useIdeUiStore((s) => s.setSelectedArtifactPath);
+	const setSelectedArtifactViewMode = useIdeUiStore((s) => s.setSelectedArtifactViewMode);
 
 	const openFile = useCallback(
 		(absolutePath: string) => {
@@ -28,9 +29,9 @@ export function FileExplorer({ projectPath }: Props) {
 			triggerHaptic("selection");
 			setSelectedArtifactViewMode(getDefaultViewMode(relative));
 			setSelectedArtifactPath(relative);
-			setRightSidebarOpen(true);
+			setIdeRightSidebarOpen(true);
 		},
-		[projectPath, setSelectedArtifactPath, setSelectedArtifactViewMode, setRightSidebarOpen],
+		[projectPath, setSelectedArtifactPath, setSelectedArtifactViewMode],
 	);
 
 	const attachFile = useCallback((absolutePath: string) => {

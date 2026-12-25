@@ -218,6 +218,27 @@ export interface IdePredictionResult {
 	readonly maxTokens?: number;
 }
 
+export interface IdePredictionSettings {
+	readonly enabled?: boolean;
+	readonly model?: string;
+	readonly debounceMs?: number;
+	readonly maxTokens?: number;
+	readonly timeoutMs?: number;
+	readonly suffixLimit?: number;
+}
+
+export async function predictionSettings(cwd?: string): Promise<IdePredictionSettings> {
+	const query = cwd === undefined || cwd === "" ? "" : `?cwd=${encodeURIComponent(cwd)}`;
+	const response = await platformRequest<IdePredictionSettings>(
+		"GET",
+		`/api/ide/prediction-settings${query}`,
+	);
+	if (response.status < 200 || response.status >= 300) {
+		throw new Error(typeof response.body === "string" ? response.body : `Failed to load prediction settings (${response.status})`);
+	}
+	return response.body;
+}
+
 export async function requestPrediction(request: IdePredictionRequest): Promise<IdePredictionResult> {
 	return await ideJson<IdePredictionResult>("/api/ide/prediction", { ...request });
 }

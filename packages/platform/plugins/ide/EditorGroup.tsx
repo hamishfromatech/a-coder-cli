@@ -29,10 +29,10 @@ import {
 	Tip,
 	toast,
 	useIdeStore,
-	useSettingsStore,
 } from "@a-coder/desktop-host";
 import {
 	cancelPrediction,
+	predictionSettings,
 	readTextFile,
 	requestPrediction,
 	sendPlatformPrompt,
@@ -264,6 +264,12 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 		// budget: entries from another model's prompt are not just stale, they are wrong.
 		const completionCache = createCompletionCache();
 		let completionScope: { model: string; maxTokens: number } | undefined;
+		let completionDebounceMs = INLINE_COMPLETION_DEBOUNCE_MS;
+		void predictionSettings(workspaceRoot)
+			.then((settings) => {
+				if (typeof settings.debounceMs === "number") completionDebounceMs = settings.debounceMs;
+			})
+			.catch(() => undefined);
 		const inlineCompletions = createInlineCompletionProvider({
 			cache: completionCache,
 			cacheScope: () => completionScope,
@@ -271,13 +277,7 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 			// Read at each schedule rather than captured at mount: the settings page can change
 			// the debounce while an editor is open, and a slow local server needs a longer pause
 			// than the 250 ms that feels right against a hosted model.
-			debounceMs: () => {
-				const settings = useSettingsStore.getState();
-				const configured =
-					settings.cliProjectSettings.prediction?.debounceMs ??
-					settings.cliGlobalSettings.prediction?.debounceMs;
-				return typeof configured === "number" ? configured : INLINE_COMPLETION_DEBOUNCE_MS;
-			},
+			debounceMs: () => completionDebounceMs,
 			// The model has no selection API — selection lives on the editor, which is what
 			// this closure holds — so the provider gets its answer from here.
 			selectionIsEmpty: () => {

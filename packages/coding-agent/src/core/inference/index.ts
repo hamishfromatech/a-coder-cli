@@ -112,6 +112,12 @@ async function resolveModel(
 	return available[0];
 }
 
+/** Read the merged prediction settings (global + optional project) for UI debounce/picker hints. */
+export async function readAgentPredictionSettings(cwd?: string): Promise<PredictionSettings> {
+	const settings = await readInferenceSettings(getAgentDir(), cwd);
+	return settings.prediction ?? {};
+}
+
 /** Cancel an in-flight prediction (idempotent; returns whether a request was registered under the token). */
 export function cancelAgentPrediction(requestToken: string): boolean {
 	return predictionRegistry.cancel(requestToken);

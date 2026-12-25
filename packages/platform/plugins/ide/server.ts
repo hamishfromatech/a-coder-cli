@@ -11,6 +11,7 @@ import { defineFacet, type JsonValue } from "@earendil-works/a-coder-platform/v1
 import {
 	cancelAgentPrediction,
 	generateAgentCommitMessage,
+	readAgentPredictionSettings,
 	requestAgentPrediction,
 } from "@earendil-works/pi-coding-agent/inference";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
@@ -656,6 +657,11 @@ export default defineFacet((_host, self) => {
 				}
 				const sliced = Buffer.from(raw, "utf8").subarray(0, limit).toString("utf8");
 				return { kind: "json", value: { stat: statText.trim(), diff: `${sliced}\n... [diff truncated]`, truncated: true } };
+			}),
+			"GET /api/ide/prediction-settings": route(async (request) => {
+				const cwd = (request.query.get("cwd") ?? "").trim();
+				const settings = await readAgentPredictionSettings(cwd === "" ? undefined : cwd);
+				return { kind: "json", value: { ...settings } as unknown as JsonValue };
 			}),
 			"POST /api/ide/prediction": route(async (request) => {
 				const body = bodyObject(await request.json());

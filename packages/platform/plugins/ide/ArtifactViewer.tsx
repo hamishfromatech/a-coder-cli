@@ -26,10 +26,10 @@ import {
 	PdfJsPreview,
 	SyntaxHighlighter,
 	useDarkMode,
-	useUiStore,
 	vscDarkPlus,
 } from "@a-coder/desktop-host";
 import { openInEditor, readTextFile } from "./api.ts";
+import { useIdeUiStore } from "./ui-store.ts";
 
 /** Fetch local media bytes through the authenticated platform route and hand the view a blob URL. */
 async function localFileUrl(fullPath: string): Promise<string> {
@@ -48,7 +48,7 @@ interface Props {
 
 export function ArtifactViewer({ projectPath, path }: Props) {
 	const { setSelectedArtifactPath, selectedArtifactViewMode, setSelectedArtifactViewMode } =
-		useUiStore();
+		useIdeUiStore();
 	const [content, setContent] = useState<string | null>(null);
 	const [dataUrl, setDataUrl] = useState<string | null>(null);
 	const [loading, setLoading] = useState(false);

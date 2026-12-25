@@ -397,6 +397,7 @@ function maybeRevealLesson(message: { role: string; details?: unknown }): void {
 	}
 	// `setSelectedLessonPath` also opens the sidebar and switches to the Learn tab.
 	useUiStore.getState().setSelectedLessonPath(record.filePath);
+	window.dispatchEvent(new CustomEvent("a-coder:select-lesson", { detail: { path: record.filePath } }));
 }
 
 /** When the agent reaches for a desktop-browser tool and the right rail

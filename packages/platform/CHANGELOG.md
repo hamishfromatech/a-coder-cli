@@ -4,6 +4,7 @@
 
 ### Added
 
+- **IDE/Learn UI store cleanup.** Added plugin-local UI stores for artifact selection and lesson selection, moved interface-mode/right-sidebar actions to shared window events handled by the desktop shell, and served prediction debounce settings through a platform route instead of the desktop settings store.
 - **Office/Voice host-bridge cleanup.** Office huddle calls read voice tuning/endpoint availability from the Voice plugin server settings, the office speech proxy falls back to the shared `voice-settings.json` with optional per-coworker voice overrides, desktop preferences are read from persisted settings via a local hook, and Office/Voice call cues use plugin-local Web Audio synthesis instead of the host sound bank.
 - **Plugin shell cleanup.** Cron and workflows open log/worktree paths through plugin server routes; cron/workflows/office open session files through the shared `a-coder:open-session` desktop shell event; Office huddles stop the standalone voice call through an event instead of importing the desktop voice-call store.
 - **IDE predictions and commit messages over platform routes.** Added authenticated raw-bytes requests (`platformRequestBytes` plus Tauri `platform_request_bytes`), platform routes for inline FIM prediction/cancel and commit-message generation backed by a lightweight coding-agent `./inference` subpath, and migrated the IDE artifact media previews, editor quick edit, predictions and commit-message generation off legacy desktop RPC/Tauri asset URLs.

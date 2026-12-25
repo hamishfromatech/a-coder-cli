@@ -969,6 +969,16 @@ export default function App() {
 			const path = (event as CustomEvent<{ readonly path?: unknown }>).detail?.path;
 			if (typeof path === "string" && path !== "") void openSessionFile(path);
 		};
+		const onSetInterfaceMode = (event: Event) => {
+			const mode = (event as CustomEvent<{ readonly mode?: unknown }>).detail?.mode;
+			if (mode === "simple" || mode === "advanced" || mode === "ide") {
+				useUiStore.getState().setInterfaceMode(mode);
+			}
+		};
+		const onSetRightSidebarOpen = (event: Event) => {
+			const open = (event as CustomEvent<{ readonly open?: unknown }>).detail?.open;
+			if (typeof open === "boolean") useUiStore.getState().setRightSidebarOpen(open);
+		};
 
 		const onCloseOverlay = () => {
 			setShowSettings(false);
@@ -985,6 +995,8 @@ export default function App() {
 		window.addEventListener("a-coder:open-model-picker", onOpenModel);
 		window.addEventListener("a-coder:open-session-picker", onOpenSession);
 		window.addEventListener("a-coder:open-session", onOpenSessionEvent);
+		window.addEventListener("a-coder:set-interface-mode", onSetInterfaceMode);
+		window.addEventListener("a-coder:set-right-sidebar-open", onSetRightSidebarOpen);
 		window.addEventListener("a-coder:switch-project", onSwitchProject as EventListener);
 		window.addEventListener("a-coder:open-resume", onOpenResume);
 		window.addEventListener("a-coder:open-subagents", onOpenSubagents);
@@ -1005,6 +1017,8 @@ export default function App() {
 			window.removeEventListener("a-coder:open-model-picker", onOpenModel);
 			window.removeEventListener("a-coder:open-session-picker", onOpenSession);
 			window.removeEventListener("a-coder:open-session", onOpenSessionEvent);
+			window.removeEventListener("a-coder:set-interface-mode", onSetInterfaceMode);
+			window.removeEventListener("a-coder:set-right-sidebar-open", onSetRightSidebarOpen);
 		window.removeEventListener("a-coder:switch-project", onSwitchProject as EventListener);
 		window.removeEventListener("a-coder:open-resume", onOpenResume);
 			window.removeEventListener("a-coder:open-subagents", onOpenSubagents);
