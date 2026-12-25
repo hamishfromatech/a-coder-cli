@@ -250,6 +250,17 @@ export default defineFacet((_host, self) => {
 				const info = await ctx.get(AppInfo, {});
 				return { kind: "json", value: (await controlRequest(info.dataDir.value, { command: "plugin list" })) as JsonValue };
 			}),
+			"GET /api/control/plugins/updates": route(async (request, ctx) => {
+				const info = await ctx.get(AppInfo, {});
+				const name = (request.query.get("name") ?? "").trim();
+				return {
+					kind: "json",
+					value: (await controlRequest(info.dataDir.value, {
+						command: "plugin updates",
+						...(name === "" ? {} : { name }),
+					})) as JsonValue,
+				};
+			}),
 			"POST /api/control/plugins/check": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
 				const folder = requiredString(body, "folder");

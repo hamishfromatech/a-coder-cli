@@ -12,6 +12,10 @@ const SHELL = `<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#111827">
 <link rel="manifest" href="/chord/pwa/manifest.webmanifest">
+<link rel="icon" href="/chord/pwa/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/chord/pwa/icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="A-Coder">
 <title>A-Coder</title>
 <style>body{font:14px system-ui;margin:0;background:#111827;color:#f3f4f6}main{max-width:560px;margin:0 auto;padding:24px}h1{font-size:20px}input,button{font:inherit;padding:8px;border-radius:8px;border:1px solid #374151;background:#1f2937;color:#f3f4f6}button{cursor:pointer}section{display:grid;gap:10px;margin-top:16px}pre{background:#1f2937;padding:12px;border-radius:8px;overflow:auto}</style>
 </head>
@@ -52,13 +56,27 @@ const MANIFEST = JSON.stringify(
 		display: "standalone",
 		background_color: "#111827",
 		theme_color: "#111827",
+		icons: [
+			{
+				src: "/chord/pwa/icon.svg",
+				sizes: "any",
+				type: "image/svg+xml",
+				purpose: "any maskable",
+			},
+		],
 	},
 	null,
 	2,
 );
 
+const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="A-Coder">
+<rect width="512" height="512" rx="112" fill="#111827"/>
+<path d="M128 372 236 140h44l108 232h-58l-22-50h-104l-22 50zm94-98h74l-37-84z" fill="#f9fafb"/>
+<circle cx="384" cy="128" r="32" fill="#f59e0b"/>
+</svg>`;
+
 const SERVICE_WORKER = `const CACHE = "a-coder-pwa-v1";
-const ASSETS = ["/chord/pwa", "/chord/pwa/manifest.webmanifest"];
+const ASSETS = ["/chord/pwa", "/chord/pwa/manifest.webmanifest", "/chord/pwa/icon.svg"];
 self.addEventListener("install", (event) => { event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS))); self.skipWaiting(); });
 self.addEventListener("activate", (event) => { event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE).map((key) => caches.delete(key))))); self.clients.claim(); });
 self.addEventListener("fetch", (event) => {
@@ -84,6 +102,14 @@ export default defineFacet((_host, self) => {
 					kind: "json",
 					value: JSON.parse(MANIFEST) as unknown as JsonValue,
 					headers: { "Content-Type": "application/manifest+json", "Cache-Control": "no-store" },
+				})),
+			},
+			"GET /chord/pwa/icon.svg": {
+				public: true,
+				handler: route(async () => ({
+					kind: "html",
+					body: ICON,
+					headers: { "Content-Type": "image/svg+xml", "Cache-Control": "public, max-age=86400" },
 				})),
 			},
 			"GET /chord/pwa/sw.js": {

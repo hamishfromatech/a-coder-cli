@@ -145,6 +145,29 @@ function printControl(response: ControlResponse, asJson: boolean): void {
 		}
 	}
 	if (Array.isArray(response.installed)) console.log(`installed: ${response.installed.join(", ")}`);
+	if (Array.isArray(response.updates)) {
+		const updates = response.updates as {
+			readonly name?: string;
+			readonly status?: string;
+			readonly current?: string;
+			readonly latest?: string;
+			readonly error?: string;
+		}[];
+		if (updates.length === 0) console.log("updates: (no locked plugins)");
+		for (const entry of updates) {
+			if (entry.status === "failed") {
+				console.log(`${entry.name ?? "?"}: check failed: ${entry.error ?? "unknown error"}`);
+				continue;
+			}
+			const from = entry.current === undefined ? "?" : entry.current.slice(0, 12);
+			const to = entry.latest === undefined ? "?" : entry.latest.slice(0, 12);
+			console.log(
+				entry.status === "available"
+					? `${entry.name ?? "?"}: update available ${from} -> ${to}`
+					: `${entry.name ?? "?"}: up to date (${from})`,
+			);
+		}
+	}
 	const steps = Array.isArray(response.steps)
 		? response.steps
 		: typeof response.changes === "object" && response.changes !== null
@@ -370,6 +393,11 @@ async function pluginControlCommand(parsed: Parsed): Promise<void> {
 		printControl(await request(payload), asJson);
 		return;
 	}
+	if (sub === "updates") {
+		const name = parsed.positional[2];
+		printControl(await request(name === undefined ? {} : { name }), asJson);
+		return;
+	}
 	if (sub === "rollback") {
 		const name = parsed.positional[2];
 		if (name === undefined) throw new Error("usage: plugin rollback <name>");
@@ -381,7 +409,7 @@ async function pluginControlCommand(parsed: Parsed): Promise<void> {
 		return;
 	}
 	throw new Error(
-		`unknown plugin command: ${sub} (expected list, on, off, link, unlink, remove, install, update, rollback, new or check)`,
+		`unknown plugin command: ${sub} (expected list, on, off, link, unlink, remove, install, update, updates, rollback, new or check)`,
 	);
 }
 
@@ -1499,6 +1527,7 @@ Usage:
   a-coder-platform plugin remove <name>
   a-coder-platform plugin install --git <repo> [--ref <ref>] | --npm <package> [--version <version>]
   a-coder-platform plugin update <name> [--git <repo> [--ref <ref>] | --npm <package> [--version <version>]]
+  a-coder-platform plugin updates [name] [--json]
   a-coder-platform plugin rollback <name>
   a-coder-platform plugin new <folder> [--name <package-name>]
   a-coder-platform plugin check <folder> [--json]

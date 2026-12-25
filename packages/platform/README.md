@@ -12,7 +12,7 @@ a-coder-platform start [--data-dir <dir>] [--root <plugins-dir>] [--port <port>]
 a-coder-platform status
 a-coder-platform apply
 a-coder-platform stop
-a-coder-platform plugin list | on|off <name> | link <folder> | unlink <name> | remove <name> | install --git/--npm
+a-coder-platform plugin list | on|off <name> | link <folder> | unlink <name> | remove <name> | install --git/--npm | updates [name] | update <name> | rollback <name>
 a-coder-platform plugin new <folder> | plugin check <folder>
 a-coder-platform reach status | reach on tailscale [--funnel] | reach on cloudflare [--quick | --token <t> --hostname <h>] | reach off <provider>
 a-coder-platform session status | transcript | turn <id> <prompt...> | abort | cancel
@@ -50,3 +50,8 @@ agentDir, faux }` in `startPlatform` to use the deterministic faux provider in t
 - Config: `ACODER_CONFIG_DIR` or `~/.config/a-coder`: `plugins.json` (live switches: `off`/`on`) and `policy.json`
   (`plugins.required`, `plugins.deny`; closed, fails closed on unknown fields). Apply records are written to
   `<dataDir>/server/last-apply.json`.
+
+## Operations
+
+- Install and update notes: [docs/install-and-update.md](../../docs/install-and-update.md)
+- Legacy data migration runbook: [docs/migration-runbook.md](../../docs/migration-runbook.md)

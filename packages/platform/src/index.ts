@@ -34,6 +34,7 @@ import {
 	startControlServer,
 } from "./control.ts";
 import { CronScheduler } from "./cron-scheduler.ts";
+import { checkPluginUpdates } from "./plugin-updates.ts";
 import { PluginSwitches } from "./plugins.ts";
 import type { PlatformPrincipal } from "./principals.ts";
 import { type ReachManager, ReachManager as ReachManagerImpl } from "./reach/manager.ts";
@@ -46,6 +47,13 @@ export { API, KINDS } from "./config.ts";
 export type { ControlRequest, ControlResponse } from "./control.ts";
 export { controlRequest, controlSocketPath, serverInfoPath } from "./control.ts";
 export * from "./plugin-trust.ts";
+export {
+	checkPluginUpdates,
+	compareVersions,
+	type PluginUpdateEntry,
+	type PluginUpdateOptions,
+	type PluginUpdateReport,
+} from "./plugin-updates.ts";
 export {
 	CORE_REQUIRED_PLUGINS,
 	loadPluginPolicy,
@@ -161,6 +169,8 @@ export type PlatformOptions = {
 	readonly session?: SessionWorkerOptions;
 	/** Cron job scheduler options; `false` turns it off. */
 	readonly cron?: false | { readonly tickMs?: number };
+	/** Plugin update checks: npm registry override and request timeout. */
+	readonly updateCheck?: { readonly registry?: string; readonly timeoutMs?: number };
 	readonly onError?: (error: AppError) => void;
 };
 
@@ -829,6 +839,23 @@ export async function startPlatform(
 					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
 					lastApply: record,
 				};
+			}
+			case "plugin updates": {
+				const name = request.name === undefined ? undefined : installName(request.name);
+				try {
+					const report = await checkPluginUpdates(lock, userRoot, {
+						...(name === undefined ? {} : { name }),
+						...(options.updateCheck?.registry === undefined ? {} : { registry: options.updateCheck.registry }),
+						...(options.updateCheck?.timeoutMs === undefined ? {} : { timeoutMs: options.updateCheck.timeoutMs }),
+					});
+					return {
+						ok: true,
+						checkedAt: report.checkedAt,
+						updates: report.plugins,
+					};
+				} catch (error) {
+					return { ok: false, error: errorText(error) };
+				}
 			}
 			case "plugin update": {
 				const name = installName(request.name);

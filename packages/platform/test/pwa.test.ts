@@ -20,12 +20,23 @@ describe("PWA shell", () => {
 
 		const manifest = await fetch(new URL("/chord/pwa/manifest.webmanifest", base));
 		expect(manifest.status).toBe(200);
-		expect(await manifest.json()).toMatchObject({ name: "A-Coder", start_url: "/chord/pwa", display: "standalone" });
+		expect(await manifest.json()).toMatchObject({
+			name: "A-Coder",
+			start_url: "/chord/pwa",
+			display: "standalone",
+			icons: [expect.objectContaining({ src: "/chord/pwa/icon.svg", type: "image/svg+xml" })],
+		});
+
+		const icon = await fetch(new URL("/chord/pwa/icon.svg", base));
+		expect(icon.status).toBe(200);
+		expect(icon.headers.get("content-type")).toContain("image/svg+xml");
+		expect(await icon.text()).toContain("<svg");
 
 		const sw = await fetch(new URL("/chord/pwa/sw.js", base));
 		expect(sw.status).toBe(200);
 		const script = await sw.text();
 		expect(script).toContain("caches.open(CACHE)");
 		expect(script).toContain("/chord/pwa");
+		expect(script).toContain("/chord/pwa/icon.svg");
 	}, 120_000);
 });

@@ -54,6 +54,14 @@ describe("control plugin", () => {
 		expect(plugins.ok).toBe(true);
 		expect(plugins.plugins.loaded).toEqual(expect.arrayContaining(["control", "hello", "widgets", "documents"]));
 
+		const updates = await jsonFetch<{ ok: boolean; updates: unknown[] }>(
+			platform,
+			"/api/control/plugins/updates",
+			"GET",
+		);
+		expect(updates.ok).toBe(true);
+		expect(Array.isArray(updates.updates)).toBe(true);
+
 		const checked = await jsonFetch<{ ok: boolean; facets: string[] }>(
 			platform,
 			"/api/control/plugins/check",
