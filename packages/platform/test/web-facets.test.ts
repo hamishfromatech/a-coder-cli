@@ -64,7 +64,7 @@ describe("plugin web facets", () => {
 		expect((await platformFetch(platform, "/api/web/facets/hello/not-a-digest")).status).toBe(404);
 
 		// Migrated fork features publish their own web facets and reach the desktop host bridge externally.
-		for (const migrated of ["review", "browser", "office", "learn", "cron", "voice"]) {
+		for (const migrated of ["review", "browser", "terminal", "office", "learn", "cron", "voice", "workflows"]) {
 			const entry = manifest.plugins.find((plugin) => plugin.name === migrated);
 			expect(entry).toBeDefined();
 			const response = await platformFetch(
@@ -74,7 +74,7 @@ describe("plugin web facets", () => {
 			expect(response.status).toBe(200);
 			const migratedScript = (await response.json()) as { readonly source: string };
 			expect(migratedScript.source).toContain("@a-coder/desktop-host");
-			expect(migratedScript.source).toContain("rightSidebarPanel");
+			expect(migratedScript.source).toContain(migrated === "terminal" ? "preferenceSection" : "rightSidebarPanel");
 		}
 	}, 120_000);
 

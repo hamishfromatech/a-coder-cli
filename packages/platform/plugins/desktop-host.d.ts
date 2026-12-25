@@ -364,6 +364,124 @@ export const useReviewStore: SelectorHook<{
 	removeComment: (id: string) => void;
 }>;
 
+
+export type BackgroundProcessStatus = "running" | "done" | "error" | "killed";
+export interface BackgroundProcessRecord {
+	id: string;
+	command: string;
+	pid: number | undefined;
+	startedAt: number;
+	endedAt: number | undefined;
+	status: BackgroundProcessStatus;
+	exitCode: number | undefined;
+	output: string;
+	totalLines: number;
+	totalBytes: number;
+	fullOutputPath: string | undefined;
+}
+export type SubAgentTimelineEvent =
+	| { type: "tool_use_start"; toolName: string }
+	| {
+			type: "tool_use_done";
+			toolName: string;
+			isError?: boolean;
+			resultChars?: number;
+			resultPreview?: string;
+	  }
+	| { type: "text"; text: string }
+	| {
+			type: "turn_complete";
+			turnCount: number;
+			usage?: { inputTokens: number; outputTokens: number; totalTokens: number };
+	  }
+	| { type: "completed"; finalText: string; toolUseCount: number; turnCount: number }
+	| { type: "aborted" };
+export interface WorkflowRunSummary {
+	id: string;
+	workflowName: string;
+	status: "running" | "completed" | "failed" | "stopped";
+	startedAt: number;
+	updatedAt: number;
+	agentCount: number;
+	error?: string;
+	steps: Record<string, { stepId: string; rounds: number; error?: string }>;
+}
+export interface SubAgentRecord {
+	id: string;
+	agentType: string;
+	status: "running" | "completed" | "failed" | "killed";
+	createdAt: number;
+	startedAt: number;
+	updatedAt: number;
+	goal?: string;
+	prompt?: string;
+	systemPrompt?: string;
+	maxTurns?: number;
+	tools?: string[];
+	disallowedTools?: string[];
+	detached?: boolean;
+	model?: string;
+	modelProvider?: string;
+	finalText?: string;
+	toolUseCount: number;
+	turnCount: number;
+	totalTokens?: number;
+	inputTokens?: number;
+	outputTokens?: number;
+	lastToolName?: string;
+	worktreePath?: string;
+	worktreeBranch?: string;
+	teammateName?: string;
+	teamName?: string;
+	isolation?: "none" | "worktree";
+	outputFile?: string;
+	error?: string;
+	timeline?: SubAgentTimelineEvent[];
+}
+export interface OpenTerminalFeatures {
+	terminal: boolean;
+	notebooks: boolean;
+	system: boolean;
+	git: boolean;
+	events: boolean;
+	agents: boolean;
+	browser: boolean;
+	desktop: boolean;
+}
+export interface OpenTerminalStatus {
+	configured: boolean;
+	enabled: boolean;
+	url?: string;
+	workspace?: string;
+	hasApiKey: boolean;
+	connected: boolean;
+	error?: string;
+	features?: OpenTerminalFeatures;
+}
+export interface OpenTerminalContainerInfo {
+	name: string;
+	image: string;
+	running: boolean;
+	status: string;
+	port?: number;
+}
+export interface OpenTerminalDockerStatus {
+	dockerInstalled: boolean;
+	daemonRunning: boolean;
+	version?: string;
+	container?: OpenTerminalContainerInfo;
+}
+export function confirm(options: {
+	title: string;
+	message?: string;
+	confirmLabel?: string;
+	cancelLabel?: string;
+	danger?: boolean;
+	detail?: string;
+	onConfirm?: () => Promise<void> | void;
+	secondaryAction?: { label: string; onSelect: () => void };
+}): Promise<boolean>;
+
 export const rpc: {
 	readTextFile(path: string): Promise<string>;
 	gitStatus(cwd: string): Promise<GitStatus>;
@@ -422,6 +540,28 @@ export const rpc: {
 	officeSaveErrand(errand: OfficeErrandInput): Promise<{ errand: OfficeErrand }>;
 	officeDeleteErrand(id: string): Promise<unknown>;
 	officeRunErrand(id: string): Promise<unknown>;
+	killSubagent(subagentId: string): Promise<{ subagent: SubAgentRecord }>;
+	removeSubagent(subagentId: string): Promise<{ removed: boolean }>;
+	rerunSubagent(subagentId: string): Promise<{ id: string }>;
+	stopWorkflowRun(runId: string): Promise<{ stopped: boolean }>;
+	getOpenTerminal(): Promise<OpenTerminalStatus>;
+	testOpenTerminal(url: string, apiKey?: string): Promise<OpenTerminalStatus>;
+	setOpenTerminal(patch: {
+		enabled?: boolean;
+		url?: string;
+		workspace?: string;
+		apiKey?: string | null;
+	}): Promise<OpenTerminalStatus>;
+	openTerminalDockerStatus(name?: string): Promise<OpenTerminalDockerStatus>;
+	openTerminalDockerSetup(args: {
+		name?: string;
+		image?: string;
+		apiKey: string;
+		port?: number;
+	}): Promise<{ name: string; image: string; port: number }>;
+	openTerminalDockerAction(action: "start" | "stop" | "remove", name?: string): Promise<void>;
+	openTerminalDockerLogs(name?: string, tail?: number): Promise<string>;
+	openTerminalInstallDocker(): Promise<string>;
 };
 
 export function cn(...parts: Array<string | false | null | undefined>): string;
@@ -446,6 +586,9 @@ export const useSessionStore: SelectorHook<{
 	sessionId: string | null;
 	cwd: string | null;
 	messages: AgentMessage[];
+	subAgents: SubAgentRecord[];
+	backgroundProcesses: BackgroundProcessRecord[];
+	workflowRuns: WorkflowRunSummary[];
 	model?: { input?: string[] };
 }>;
 export const useUiStore: SelectorHook<{

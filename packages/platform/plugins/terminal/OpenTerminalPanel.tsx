@@ -1,12 +1,17 @@
 import { Check, Container, Copy, ExternalLink, Loader2, RefreshCw, Server, Shield, SquareTerminal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { confirm } from "../stores/confirm-store";
-import { toast } from "../stores/toast-store";
-import { openExternalLink } from "../lib/external-link";
-import * as rpc from "../lib/rpc";
-import { Button } from "./ui/Button";
-import { Input, Select } from "./ui/Input";
-import { Switch } from "./ui/Switch";
+import {
+	Button,
+	confirm,
+	Input,
+	type OpenTerminalDockerStatus,
+	type OpenTerminalStatus,
+	openExternalLink,
+	rpc,
+	Select,
+	Switch,
+	toast,
+} from "@a-coder/desktop-host";
 
 const IMAGES = [
 	{
@@ -67,8 +72,8 @@ function FeatureChip({ enabled, children }: { enabled: boolean; children: React.
  * shell.
  */
 export function OpenTerminalPanel() {
-	const [status, setStatus] = useState<rpc.OpenTerminalStatus | null>(null);
-	const [docker, setDocker] = useState<rpc.OpenTerminalDockerStatus | null>(null);
+	const [status, setStatus] = useState<OpenTerminalStatus | null>(null);
+	const [docker, setDocker] = useState<OpenTerminalDockerStatus | null>(null);
 	const [url, setUrl] = useState("");
 	const [apiKey, setApiKey] = useState("");
 	const [workspace, setWorkspace] = useState("");

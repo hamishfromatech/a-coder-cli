@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/terminal",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder Terminal plugin: Open Terminal connection, Docker lifecycle and tool switches."
+}

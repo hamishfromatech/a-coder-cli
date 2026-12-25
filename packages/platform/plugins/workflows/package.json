@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/workflows",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder Workflows plugin: the right-sidebar Running tasks panel for sub-agents, background processes and workflow runs."
+}

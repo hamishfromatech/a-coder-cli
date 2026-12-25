@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { open as openPath } from "@tauri-apps/plugin-shell";
 import {
 	AlertCircle,
 	CheckCircle2,
@@ -13,10 +12,17 @@ import {
 	Terminal,
 	X,
 } from "lucide-react";
-import { useSessionStore } from "../stores/session-store";
-import { killSubagent, removeSubagent, rerunSubagent, stopWorkflowRun } from "../lib/rpc";
-import type { BackgroundProcessRecord, SubAgentRecord, SubAgentTimelineEvent, WorkflowRunSummary } from "../lib/rpc";
-import { Button, IconButton } from "./ui/Button";
+import {
+	type BackgroundProcessRecord,
+	Button,
+	IconButton,
+	openPath,
+	rpc,
+	type SubAgentRecord,
+	type SubAgentTimelineEvent,
+	useSessionStore,
+	type WorkflowRunSummary,
+} from "@a-coder/desktop-host";
 
 /** Escalating duration: ms -> seconds -> 1m -> 1h -> 1d (whole units). */
 function formatDuration(ms: number): string {
@@ -230,7 +236,7 @@ function SubagentRow({
 								icon={Square}
 								tone="ghost-danger"
 								disabled={busy !== undefined}
-								onClick={() => void run("stop", () => killSubagent(record.id), "Stop requested.")}
+								onClick={() => void run("stop", () => rpc.killSubagent(record.id), "Stop requested.")}
 							/>
 						) : (
 							<>
@@ -240,7 +246,7 @@ function SubagentRow({
 									disabled={busy !== undefined || !record.prompt}
 									onClick={() =>
 										void run("rerun", async () => {
-											const { id } = await rerunSubagent(record.id);
+											const { id } = await rpc.rerunSubagent(record.id);
 											setNotice(`Rerunning as ${id}`);
 										})
 									}
@@ -317,7 +323,7 @@ function WorkflowRunRow({ run }: { run: WorkflowRunSummary }) {
 	const onStop = async (): Promise<void> => {
 		setStopping(true);
 		try {
-			await stopWorkflowRun(run.id);
+			await rpc.stopWorkflowRun(run.id);
 		} finally {
 			setStopping(false);
 		}
@@ -515,7 +521,7 @@ export function TasksPanel() {
 	const visibleTotal = visibleAgents.length + visibleProcesses.length + visibleRuns.length;
 	const dismissAgent = async (id: string): Promise<void> => {
 		try {
-			await removeSubagent(id);
+			await rpc.removeSubagent(id);
 		} catch {
 			// Older engines do not have remove_subagent; leave the record in place.
 		}

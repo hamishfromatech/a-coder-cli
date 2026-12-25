@@ -4,7 +4,6 @@ import {
 	GitBranch,
 	Globe,
 	Inbox,
-	ListTodo,
 } from "lucide-react";
 import { useUiStore, type RightSidebarTab } from "../stores/ui-store";
 import { useActivityAttentionCount } from "../stores/activity-store";
@@ -12,7 +11,6 @@ import { triggerHaptic } from "../lib/haptics";
 import { ArtifactViewer } from "./panels/ArtifactViewer";
 import { FileExplorer } from "./panels/FileExplorer";
 import { ActivityPanel } from "./activity/ActivityPanel";
-import { TasksPanel } from "./TasksPanel";
 import { ProjectsPanel } from "./projects/ProjectsPanel";
 import { useProjectsStore } from "../stores/projects-store";
 import { LayoutGrid, ListChecks } from "lucide-react";
@@ -31,7 +29,6 @@ interface Props {
 const PANELS_WITH_OWN_HEADER = new Set<RightSidebarTab>([
 	"files",
 	"activity",
-	"tasks",
 	"projects",
 ]);
 
@@ -43,7 +40,6 @@ const TABS: {
 	order: number;
 }[] = [
 	{ id: "files", label: "Files", short: "Files", icon: FileText, order: 20 },
-	{ id: "tasks", label: "Running tasks", short: "Tasks", icon: ListTodo, order: 30 },
 	{ id: "projects", label: "Durable projects", short: "Projects", icon: ListChecks, order: 40 },
 	{ id: "activity", label: "Decisions", short: "Log", icon: Inbox, order: 90 },
 	{ id: "widgets", label: "Widgets", short: "Widgets", icon: LayoutGrid, order: 110 },
@@ -200,7 +196,6 @@ export function RightSidebar({ projectPath }: Props) {
 								) : (
 									<FileExplorer projectPath={projectPath} />
 								))}
-							{activeId === "tasks" && <TasksPanel />}
 							{activeId === "projects" && <ProjectsPanel />}
 							{activeId === "activity" && <ActivityPanel />}
 							{activeId === "widgets" && <WidgetsPanel />}
