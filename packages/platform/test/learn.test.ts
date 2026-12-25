@@ -72,6 +72,11 @@ describe("learn plugin routes", () => {
 			}),
 		]);
 
+		const readLesson = await jsonFetch<{ content: string }>(platform, "/api/learn/read", "POST", {
+			path: join(agentDir, "learn", "lessons", "intro-abc123.md"),
+		});
+		expect(readLesson.content).toContain("Intro to variables");
+
 		const bad = await platformFetch(platform, "/api/learn/record", {
 			method: "POST",
 			headers: { "content-type": "application/json" },

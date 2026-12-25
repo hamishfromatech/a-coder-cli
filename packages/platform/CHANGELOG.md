@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Learn panel cleanup.** Added lesson read/open routes and moved Learn panel/tool-card lesson reading, editor opening and session-thread selection onto platform routes instead of legacy desktop RPC/session store.
 - **Terminal Open Terminal and Docker routes.** Added the terminal plugin server facet for Open Terminal settings/status/probe and local Docker container status/setup/action/logs/install; the Open Terminal panel uses a plugin-local `platformRequest` client instead of legacy desktop RPC and Tauri Docker commands.
 - **IDE web client on platform routes.** Added the IDE plugin platform API/store bridge (`api.ts`/`actions.ts`) and moved explorer, quick open, search, git panel/diff, artifact reads, workspace info and the integrated PTY terminal off desktop native RPC onto the platform IDE routes.
 - **Running tasks go through the platform API.** Added the workflows plugin server facet resolving a project path to its most recent session (`GET /api/tasks`) and session task snapshot/action routes (kill/remove/rerun sub-agent, stop workflow run); the Tasks panel now polls a plugin-local platform store instead of the desktop session store and legacy RPC.

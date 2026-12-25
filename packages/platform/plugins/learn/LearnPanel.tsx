@@ -22,13 +22,8 @@ import {
 	RefreshCw,
 } from "lucide-react";
 
-import {
-	cn,
-	MarkdownTextContent,
-	rpc,
-	useSessionStore,
-	useUiStore,
-} from "@a-coder/desktop-host";
+import { cn, MarkdownTextContent, useUiStore } from "@a-coder/desktop-host";
+import { learnReadTextFile, learnThreadSessionId, openLessonInEditor } from "./api.ts";
 import { isLessonCompleted, lessonIdFromPath } from "./learn-helpers.ts";
 import { useLearnStore } from "./store.ts";
 
@@ -36,16 +31,15 @@ function LessonReader({ path, title, onBack }: { path: string; title: string; on
 	const [content, setContent] = useState<string | null>(null);
 	const [error, setError] = useState<string | null>(null);
 	const record = useLearnStore((s) => s.record);
-	const sessionId = useSessionStore((s) => s.sessionId);
+	const sessionId = learnThreadSessionId();
 	const lessonId = lessonIdFromPath(path);
 
 	useEffect(() => {
 		let cancelled = false;
 		setContent(null);
 		setError(null);
-		void rpc
-			.readTextFile(path)
-			.then((text) => {
+		void learnReadTextFile(path)
+			.then((text: string) => {
 				if (cancelled) return;
 				setContent(text);
 				// Opening the reader means the lesson was delivered; it counts once.
@@ -60,7 +54,7 @@ function LessonReader({ path, title, onBack }: { path: string; title: string; on
 	}, [path, lessonId, record, sessionId]);
 
 	const openInEditor = (): void => {
-		void rpc.openInEditor(path).catch(() => undefined);
+		void openLessonInEditor(path).catch(() => undefined);
 	};
 
 	return (

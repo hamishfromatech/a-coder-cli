@@ -2,6 +2,8 @@
 // LearnProgressStore (<agentDir>/learn/progress.json), so the panel and the PWA both use platform routes instead of
 // the legacy desktop RPC bridge.
 
+import { spawn } from "node:child_process";
+import { readFile } from "node:fs/promises";
 import { defineFacet, type JsonValue } from "@earendil-works/a-coder-platform/v1";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
 import {
@@ -110,6 +112,19 @@ export default defineFacet((_host, self) => {
 				return { kind: "json", value: { progress, badges: progressStore.listBadges() } as unknown as JsonValue };
 			}),
 			"GET /api/learn/lessons": route(async () => ({ kind: "json", value: { lessons: store().listLessons() } as unknown as JsonValue })),
+			"POST /api/learn/read": route(async (request) => {
+				const body = bodyObject(await request.json());
+				const path = requiredString(body, "path");
+				return { kind: "json", value: { content: await readFile(path, "utf8") } };
+			}),
+			"POST /api/learn/open": route(async (request) => {
+				const body = bodyObject(await request.json());
+				const path = requiredString(body, "path");
+				if (process.platform === "darwin") spawn("open", [path], { detached: true, stdio: "ignore" }).unref();
+				else if (process.platform === "win32") spawn("cmd", ["/c", "start", "", path], { detached: true, stdio: "ignore" }).unref();
+				else spawn("xdg-open", [path], { detached: true, stdio: "ignore" }).unref();
+				return { kind: "json", value: { ok: true } };
+			}),
 		},
 	});
 });

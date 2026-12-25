@@ -14,13 +14,8 @@
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { BookOpen, Check, ChevronDown, GraduationCap, Lightbulb, RotateCcw, X } from "lucide-react";
 
-import {
-	Button,
-	cn,
-	MarkdownTextContent,
-	useSessionStore,
-	useUiStore,
-} from "@a-coder/desktop-host";
+import { Button, cn, MarkdownTextContent, useUiStore } from "@a-coder/desktop-host";
+import { learnThreadSessionId } from "./api.ts";
 import { gradeAnswer, gradeQuestion, type LearnToolDetails } from "./learn-card-helpers.ts";
 import { LearnExerciseEditor } from "./LearnExerciseEditor.tsx";
 import { useLearnStore } from "./store.ts";
@@ -58,7 +53,7 @@ function CardShell({
 
 function ExerciseCard({ details }: { details: Extract<LearnToolDetails, { kind: "exercise" }> }): ReactNode {
 	const exercise = details.exercise;
-	const sessionId = useSessionStore((s) => s.sessionId);
+	const sessionId = learnThreadSessionId();
 	const record = useLearnStore((s) => s.record);
 	const [code, setCode] = useState(exercise.initialCode);
 	const [revealed, setRevealed] = useState(0);
@@ -158,7 +153,7 @@ function ExerciseCard({ details }: { details: Extract<LearnToolDetails, { kind: 
 
 function QuizCard({ details }: { details: Extract<LearnToolDetails, { kind: "quiz" }> }): ReactNode {
 	const quiz = details.quiz;
-	const sessionId = useSessionStore((s) => s.sessionId);
+	const sessionId = learnThreadSessionId();
 	const record = useLearnStore((s) => s.record);
 	const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
 	const [submitted, setSubmitted] = useState(false);
