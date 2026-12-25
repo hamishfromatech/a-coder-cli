@@ -305,12 +305,22 @@ export async function platformPrepareSession(
 	);
 }
 
-export async function platformTurn(sessionId: string, prompt: string): Promise<PlatformTurnResult> {
+export interface PlatformAttachment {
+	readonly mimeType: string;
+	readonly data: string;
+	readonly name?: string;
+}
+
+export async function platformTurn(
+	sessionId: string,
+	prompt: string,
+	attachments?: readonly PlatformAttachment[],
+): Promise<PlatformTurnResult> {
 	return await expectOk(
 		await platformRequest<PlatformTurnResult>(
 			"POST",
 			`/api/sessions/${encodeURIComponent(sessionId)}/turn`,
-			{ prompt },
+			attachments === undefined || attachments.length === 0 ? { prompt } : { prompt, attachments },
 		),
 	);
 }
@@ -438,12 +448,13 @@ export async function platformDeliver(
 	sessionId: string,
 	prompt: string,
 	mode: PlatformDeliveryMode,
+	attachments?: readonly PlatformAttachment[],
 ): Promise<PlatformDeliverResult> {
 	return await expectOk(
 		await platformRequest<PlatformDeliverResult>(
 			"POST",
 			`/api/sessions/${encodeURIComponent(sessionId)}/deliver`,
-			{ prompt, mode },
+			attachments === undefined || attachments.length === 0 ? { prompt, mode } : { prompt, mode, attachments },
 		),
 	);
 }

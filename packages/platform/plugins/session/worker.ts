@@ -17,6 +17,7 @@ import {
 	type Op,
 	type SessionEventRow,
 	type SessionLive,
+	type SessionAttachment,
 	type TranscriptMessage,
 	type WatchCall,
 	type WatchEnd,
@@ -433,16 +434,96 @@ async function readLegacyFileFromSidecar(sessionFile: string): Promise<string | 
 	return undefined;
 }
 
+const MAX_ATTACHMENTS = 8;
+const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024;
+const IMAGE_EXTENSIONS: Readonly<Record<string, string>> = {
+	"image/png": "png",
+	"image/jpeg": "jpg",
+	"image/jpg": "jpg",
+	"image/webp": "webp",
+	"image/gif": "gif",
+	"image/bmp": "bmp",
+	"image/svg+xml": "svg",
+};
+
+/** Validates a prompt's image attachments and returns normalized copies (lowercase mime, whitespace-free base64). */
+function normalizeAttachments(raw: readonly SessionAttachment[] | undefined): SessionAttachment[] {
+	if (raw === undefined) return [];
+	if (!Array.isArray(raw)) throw new Error("attachments must be an array");
+	if (raw.length > MAX_ATTACHMENTS) throw new Error(`at most ${MAX_ATTACHMENTS} attachments per message`);
+	return raw.map((rawAttachment, index) => {
+		const label = `attachment ${index + 1}`;
+		if (rawAttachment === null || typeof rawAttachment !== "object") throw new Error(`${label} must be an object`);
+		const mimeType = typeof rawAttachment.mimeType === "string" ? rawAttachment.mimeType.toLowerCase() : "";
+		if (IMAGE_EXTENSIONS[mimeType] === undefined) {
+			throw new Error(`${label} has unsupported image type: ${mimeType || "(missing)"}`);
+		}
+		const data = typeof rawAttachment.data === "string" ? rawAttachment.data.replace(/\s+/g, "") : "";
+		const unpadded = data.replace(/=+$/, "");
+		if (unpadded === "" || !/^[A-Za-z0-9+/]+$/.test(unpadded)) {
+			throw new Error(`${label} is not valid base64`);
+		}
+		const bytes = Buffer.from(data, "base64");
+		if (bytes.toString("base64").replace(/=+$/, "") !== unpadded) {
+			throw new Error(`${label} is not valid base64`);
+		}
+		if (bytes.length === 0) throw new Error(`${label} is empty`);
+		if (bytes.length > MAX_ATTACHMENT_BYTES) {
+			throw new Error(`${label} exceeds ${MAX_ATTACHMENT_BYTES / (1024 * 1024)} MB`);
+		}
+		const name =
+			typeof rawAttachment.name === "string" && rawAttachment.name.trim() !== "" ? rawAttachment.name : undefined;
+		return { mimeType, data, ...(name === undefined ? {} : { name }) };
+	});
+}
+
+/** Where a worker's attachment blobs live: a sibling directory of the session's JSONL file, keyed by run id. */
+function attachmentDir(start: StartData): string {
+	return join(dirname(start.sessionFile), "attachments", basename(start.sessionFile).replace(/\.jsonl$/i, ""));
+}
+
+/** Writes each attachment blob to the session's attachment directory, content-addressed by SHA-256. */
+async function storeAttachments(start: StartData, attachments: readonly SessionAttachment[]): Promise<void> {
+	if (attachments.length === 0) return;
+	const dir = attachmentDir(start);
+	await mkdir(dir, { recursive: true });
+	for (const attachment of attachments) {
+		const bytes = Buffer.from(attachment.data, "base64");
+		const sha256 = createHash("sha256").update(bytes).digest("hex");
+		const extension = IMAGE_EXTENSIONS[attachment.mimeType] ?? "bin";
+		await writeFile(join(dir, `${sha256}.${extension}`), bytes);
+	}
+}
+
+/** The image content parts sent to the model (Durable submit content and legacy AgentSession prompt images). */
+function imageParts(attachments: readonly SessionAttachment[]): Array<{
+	readonly type: "image";
+	readonly mimeType: string;
+	readonly data: string;
+}> {
+	return attachments.map((attachment) => ({ type: "image", mimeType: attachment.mimeType, data: attachment.data }));
+}
+
+/** Durable/model content for a user message: plain text, or a text block followed by image blocks. */
+function userContent(
+	text: string,
+	attachments: readonly SessionAttachment[],
+): string | Array<{ readonly type: "text"; readonly text: string } | { readonly type: "image"; readonly mimeType: string; readonly data: string }> {
+	if (attachments.length === 0) return text;
+	return [{ type: "text", text }, ...imageParts(attachments)];
+}
+
 async function appendLegacyMessage(
 	runtime: DurableRuntime,
 	role: "user" | "assistant",
 	text: string,
+	attachments: readonly SessionAttachment[] = [],
 ): Promise<void> {
 	const now = Date.now();
 	const timestamp = new Date(now).toISOString();
 	const message =
 		role === "user"
-			? { role: "user", content: text, timestamp: now }
+			? { role: "user", content: userContent(text, attachments), timestamp: now }
 			: assistantEventMessage(text, runtime.model.provider, runtime.model.id, now);
 	const entry = {
 		type: "message",
@@ -480,7 +561,12 @@ async function appendLegacyMessage(
  * a terminal agent_start/agent_end pair (flagged `queued`) is always pushed, even when the submission did not
  * complete, so event consumers can tell the queued turn ended.
  */
-async function emitQueuedTurn(active: DurableRuntime, prompt: string, submission: DurableSubmission): Promise<void> {
+async function emitQueuedTurn(
+	active: DurableRuntime,
+	prompt: string,
+	submission: DurableSubmission,
+	attachments: readonly SessionAttachment[] = [],
+): Promise<void> {
 	try {
 		let result: { readonly status: string; readonly text?: string };
 		try {
@@ -489,7 +575,7 @@ async function emitQueuedTurn(active: DurableRuntime, prompt: string, submission
 			result = { status: "aborted" };
 		}
 		const now = Date.now();
-		const userMessage = { role: "user", content: prompt, timestamp: now };
+		const userMessage = { role: "user", content: userContent(prompt, attachments), timestamp: now };
 		const seed = assistantEventMessage("", active.model.provider, active.model.id, now);
 		pushEvent(active.eventLog, { type: "agent_start" });
 		pushEvent(active.eventLog, { type: "message_start", message: userMessage });
@@ -513,7 +599,7 @@ async function emitQueuedTurn(active: DurableRuntime, prompt: string, submission
 			willRetry: false,
 			queued: true,
 		});
-		await appendLegacyMessage(active, "user", prompt);
+		await appendLegacyMessage(active, "user", prompt, attachments);
 		await appendLegacyMessage(active, "assistant", reply);
 		active.transcript.push({ role: "user", text: prompt });
 		active.transcript.push({ role: "assistant", text: reply });
@@ -830,20 +916,22 @@ export default defineFacet((host) => {
 
 		return {
 			live: self.follow<SessionLive>(hub.attach),
-			turn: ({ prompt }, ctx) =>
+			turn: ({ prompt, attachments: rawAttachments }, ctx) =>
 				serial(async () => {
 					void ctx;
+					const attachments = normalizeAttachments(rawAttachments);
 					const active = await ensure();
+					await storeAttachments(active.start, attachments);
 					if (active.kind === "durable") {
 						// Durable turns expand /prompt-templates like the regular CLI: the expanded text reaches the
 						// model, the transcript, the bridge events and the legacy mirror.
 						const expanded = expandPromptTemplate(prompt, active.templates);
 						const now = Date.now();
-						const userMessage = { role: "user", content: expanded, timestamp: now };
+						const userMessage = { role: "user", content: userContent(expanded, attachments), timestamp: now };
 						const seed = assistantEventMessage("", active.model.provider, active.model.id, now);
 						pushEvent(active.eventLog, { type: "agent_start" });
 						pushEvent(active.eventLog, { type: "message_start", message: userMessage });
-						await appendLegacyMessage(active, "user", expanded);
+						await appendLegacyMessage(active, "user", expanded, attachments);
 						active.transcript.push({ role: "user", text: expanded });
 						if (active.faux !== undefined) {
 							if (active.start.fauxHang === true && expanded.startsWith("hang")) {
@@ -858,7 +946,7 @@ export default defineFacet((host) => {
 							}
 						}
 						const session = await ensureSession(active);
-						const submission = await session.submit(expanded);
+						const submission = await session.submit(userContent(expanded, attachments));
 						active.currentSubmission = submission;
 						let result: { readonly status: string; readonly text?: string };
 						try {
@@ -896,7 +984,10 @@ export default defineFacet((host) => {
 							(context) => fauxAssistantMessage(`Echo: ${lastUserText(context.messages)}`),
 						]);
 					}
-					await active.session.prompt(prompt, { expandPromptTemplates: false });
+					await active.session.prompt(prompt, {
+						expandPromptTemplates: false,
+						...(attachments.length === 0 ? {} : { images: imageParts(attachments) }),
+					});
 					const visible = visibleMessages(active.session);
 					const assistant = [...visible].reverse().find((message) => message.role === "assistant");
 					return {
@@ -936,10 +1027,12 @@ export default defineFacet((host) => {
 					return { resumed: true, reply, messages: active.transcript.length };
 				}),
 
-			deliver: async ({ prompt, mode }, ctx) => {
+			deliver: async ({ prompt, mode, attachments: rawAttachments }, ctx) => {
 				void ctx;
+				const attachments = normalizeAttachments(rawAttachments);
 				const active = await ensure();
 				if (active.kind !== "durable") return { delivered: false };
+				await storeAttachments(active.start, attachments);
 				const expanded = expandPromptTemplate(prompt, active.templates);
 				if (active.faux !== undefined) {
 					active.faux.setResponses([
@@ -947,18 +1040,18 @@ export default defineFacet((host) => {
 					]);
 				}
 				const session = await ensureSession(active);
-				const submission = await session.submit(expanded, { whenBusy: mode });
+				const submission = await session.submit(userContent(expanded, attachments), { whenBusy: mode });
 				if (mode === "followUp") {
 					// The queued turn runs after the current one; its bridge record is emitted when it settles.
 					active.queuedSubmission = submission;
-					void emitQueuedTurn(active, expanded, submission).catch(() => {});
+					void emitQueuedTurn(active, expanded, submission, attachments).catch(() => {});
 				} else {
 					// A steered message joins the running turn, so it precedes that turn's assistant reply in the
 					// bridge log and is recorded immediately.
 					const now = Date.now();
-					const userMessage = { role: "user", content: expanded, timestamp: now };
+					const userMessage = { role: "user", content: userContent(expanded, attachments), timestamp: now };
 					pushEvent(active.eventLog, { type: "message_start", message: userMessage });
-					await appendLegacyMessage(active, "user", expanded);
+					await appendLegacyMessage(active, "user", expanded, attachments);
 					active.transcript.push({ role: "user", text: expanded });
 				}
 				return { delivered: true, id: submission.id };

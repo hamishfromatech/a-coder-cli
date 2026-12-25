@@ -18,6 +18,7 @@ import {
 	LiveDoc,
 	type Registry,
 	type Storage,
+	type UserInput,
 } from "@earendil-works/pi-durable";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { createCodingTools } from "@earendil-works/pi-durable/tools";
@@ -132,7 +133,7 @@ export interface DurableSession {
 	readonly root: Conversation;
 	/** Submit a prompt; `whenBusy` steers, queues as a follow-up, or rejects while a run is active. */
 	submit(
-		prompt: string,
+		prompt: UserInput,
 		options?: { readonly whenBusy?: "steer" | "followUp" | "reject" },
 	): Promise<DurableSubmission>;
 	/** Wait until the conversation's ordinary ownership scope is idle. */

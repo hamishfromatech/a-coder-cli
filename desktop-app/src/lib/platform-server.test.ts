@@ -60,6 +60,16 @@ describe("platform client", () => {
 		expect(invokeMock).toHaveBeenLastCalledWith("platform_request", {
 			args: { method: "POST", path: "/api/sessions/s%201/turn", body: { prompt: "hello" } },
 		});
+
+		invokeMock.mockResolvedValueOnce({ status: 200, body: { reply: "seen", messages: 2, sessionFile: "/x" } });
+		await platformTurn("s 1", "look", [{ mimeType: "image/png", data: "aGk=" }]);
+		expect(invokeMock).toHaveBeenLastCalledWith("platform_request", {
+			args: {
+				method: "POST",
+				path: "/api/sessions/s%201/turn",
+				body: { prompt: "look", attachments: [{ mimeType: "image/png", data: "aGk=" }] },
+			},
+		});
 	});
 
 	it("unwraps workspaces and transcripts and surfaces server errors", async () => {

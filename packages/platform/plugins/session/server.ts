@@ -10,6 +10,7 @@ import {
 	SessionConversation,
 	Things,
 	type Ctx,
+	type SessionAttachment,
 	type SessionLive,
 	type WatchHandle,
 } from "@earendil-works/a-coder-platform/v1";
@@ -27,6 +28,24 @@ function bodyString(body: Record<string, unknown>, key: string): string {
 	const value = body[key];
 	if (typeof value !== "string") throw new Error(`${key} must be a string`);
 	return value;
+}
+
+function bodyAttachments(body: Record<string, unknown>): SessionAttachment[] | undefined {
+	const value = body.attachments;
+	if (value === undefined) return undefined;
+	if (!Array.isArray(value)) throw new Error("attachments must be an array");
+	return value.map((entry, index) => {
+		if (entry === null || typeof entry !== "object" || Array.isArray(entry)) {
+			throw new Error(`attachment ${index + 1} must be an object`);
+		}
+		const record = entry as Record<string, unknown>;
+		if (typeof record.mimeType !== "string") throw new Error(`attachment ${index + 1} mimeType must be a string`);
+		if (typeof record.data !== "string") throw new Error(`attachment ${index + 1} data must be a string`);
+		if (record.name !== undefined && typeof record.name !== "string") {
+			throw new Error(`attachment ${index + 1} name must be a string`);
+		}
+		return { mimeType: record.mimeType, data: record.data, ...(record.name === undefined ? {} : { name: record.name }) };
+	});
 }
 
 /** A stored workspace `toolSwitches` JSON string as boolean-only switches; unreadable or empty text means none. */
@@ -610,8 +629,12 @@ export default defineFacet((_host, self) => {
 				const body = bodyObject(await request.json());
 				const prompt = body.prompt;
 				if (typeof prompt !== "string") throw new Error("prompt must be a string");
+				const attachments = bodyAttachments(body);
 				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
-				const result = await conversation.turn({ prompt }, ctx);
+				const result = await conversation.turn(
+					attachments === undefined ? { prompt } : { prompt, attachments },
+					ctx,
+				);
 				return { kind: "json", value: { ...result } };
 			}),
 			"POST /api/sessions/:id/prepare": route(async (request, ctx) => {
@@ -1145,7 +1168,11 @@ export default defineFacet((_host, self) => {
 					throw new Error("mode must be steer, followUp or reject");
 				}
 				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
-				const result = await conversation.deliver({ prompt, mode }, ctx);
+				const attachments = bodyAttachments(body);
+				const result = await conversation.deliver(
+					attachments === undefined ? { prompt, mode } : { prompt, mode, attachments },
+					ctx,
+				);
 				return { kind: "json", value: { ...result } };
 			}),
 			"POST /api/sessions/:id/resume": route(async (request, ctx) => {

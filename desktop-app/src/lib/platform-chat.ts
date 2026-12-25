@@ -2,7 +2,7 @@
 // (`/api/sessions/:id/turn`) instead of the legacy engine RPC. Enabled by the `platformChat` local pref.
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
-import type { AssistantMessage, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
+import type { AssistantMessage, ImageContent, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
 import { usePlatformConnectionStore } from "../stores/platform-connection-store";
 import { usePlatformSessionStore } from "../stores/platform-session-store";
 import type { UiRequest } from "../stores/session-store";
@@ -23,6 +23,7 @@ import {
 	platformTurn,
 	platformUnavailable,
 	type PlatformApproval,
+	type PlatformAttachment,
 	type PlatformDeliverResult,
 	type PlatformDeliveryMode,
 	type PlatformLive,
@@ -409,11 +410,15 @@ async function drainLiveOnce(
 	applyLive(sessionId, live, state, shownApprovals);
 }
 
+/** Converts composer image content into the platform worker's attachment shape. */
+function attachmentsOf(images: readonly ImageContent[] | undefined): PlatformAttachment[] | undefined {
+	if (images === undefined || images.length === 0) return undefined;
+	return images.map((image) => ({ mimeType: image.mimeType, data: image.data }));
+}
+
 /** Send one prompt turn to the platform session worker, streaming its events and committing its reply. */
-export async function platformChatPrompt(text: string, images?: readonly unknown[]): Promise<void> {
-	if (images !== undefined && images.length > 0) {
-		throw new Error("Attachments are not supported by the platform session worker yet.");
-	}
+export async function platformChatPrompt(text: string, images?: readonly ImageContent[]): Promise<void> {
+	const attachments = attachmentsOf(images);
 	return enqueueTurn(async () => {
 		const store = useSessionStore.getState();
 		const sessionId = platformSessionId();
@@ -457,7 +462,8 @@ export async function platformChatPrompt(text: string, images?: readonly unknown
 			}
 		})();
 		try {
-			const result = await platformTurn(sessionId, text);
+			const result =
+				attachments === undefined ? await platformTurn(sessionId, text) : await platformTurn(sessionId, text, attachments);
 			// A delivered follow-up may still be queued behind this turn: its synthesized bridge record
 			// arrives after the turn resolves, so keep following until its end marker (or the grace cap).
 			const grace = Date.now() + QUEUED_TURN_GRACE_MS;
@@ -606,21 +612,22 @@ export async function useCurrentEngineSession(): Promise<boolean> {
 export async function platformChatDeliver(
 	prompt: string,
 	mode: PlatformDeliveryMode = "steer",
-	images?: readonly unknown[],
+	images?: readonly ImageContent[],
 ): Promise<PlatformDeliverResult> {
-	if (images !== undefined && images.length > 0) {
-		throw new Error("Attachments are not supported by the platform session worker yet.");
-	}
 	let result: PlatformDeliverResult;
 	try {
-		result = await platformDeliver(platformSessionId(), prompt, mode);
+		const attachments = attachmentsOf(images);
+		result =
+			attachments === undefined
+				? await platformDeliver(platformSessionId(), prompt, mode)
+				: await platformDeliver(platformSessionId(), prompt, mode, attachments);
 	} catch (error) {
 		throw surfaced(mode === "followUp" ? "Failed to queue message" : "Failed to steer the turn", error);
 	}
 	if (!result.delivered) {
 		// Non-durable runtime: the worker cannot inject or queue mid-session, so fall back to a
 		// regular serial turn (the previous behaviour).
-		await platformChatPrompt(prompt);
+		await platformChatPrompt(prompt, images);
 		return { delivered: true };
 	}
 	const sessionId = platformSessionId();

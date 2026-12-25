@@ -97,6 +97,16 @@ export type SessionEntriesPage = {
 	readonly more: boolean;
 };
 
+export const SessionAttachment = obj({ mimeType: str(), data: str(), name: opt(str()) });
+export type SessionAttachment = {
+	/** Image MIME type (png, jpeg, webp, gif, bmp or svg+xml). */
+	readonly mimeType: string;
+	/** Base64-encoded image bytes. */
+	readonly data: string;
+	/** Optional original file name, kept for provenance only. */
+	readonly name?: string;
+};
+
 export const SessionCompactResult = obj({
 	status: str(),
 	entryId: opt(str()),
@@ -128,7 +138,7 @@ export type SessionInfo = {
 };
 
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 9,
+	version: 10,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
 	state: {
@@ -137,12 +147,12 @@ export const SessionConversation = remote("acoder.sessions.conversation", {
 	},
 	methods: {
 		/** Runs one prompt turn on the session's AgentSession and returns the last assistant text. */
-		turn: method(obj({ prompt: str() }), SessionTurnResult),
+		turn: method(obj({ prompt: str(), attachments: opt(arr(SessionAttachment)) }), SessionTurnResult),
 		/** Resumes an interrupted durable run and returns its last assistant text, when it has one. */
 		resume: method(obj({}), obj({ resumed: bool(), reply: str(), messages: int() })),
 		/** Delivers a prompt to the active conversation without starting a full turn: steer, follow-up, or reject. */
 		deliver: method(
-			obj({ prompt: str(), mode: oneOf("steer", "followUp", "reject") }),
+			obj({ prompt: str(), mode: oneOf("steer", "followUp", "reject"), attachments: opt(arr(SessionAttachment)) }),
 			obj({ delivered: bool(), id: opt(str()) }),
 		),
 		/** The session's messages as `{ role, text }` rows, restored from the JSONL file when the worker starts. */

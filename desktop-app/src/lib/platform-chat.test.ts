@@ -100,6 +100,20 @@ describe("platform chat adapter", () => {
 		expect(state.abortRequested).toBe(false);
 	});
 
+	it("forwards image attachments to platform turns and steers", async () => {
+		useSettingsStore.setState({ platformChat: true });
+		const image = { type: "image" as const, mimeType: "image/png", data: "aGk=" };
+		platformTurnMock.mockResolvedValue({ reply: "Echo: look", messages: 2, sessionFile: "/tmp/s1.jsonl" });
+		await platformChatPrompt("look", [image]);
+		expect(platformTurnMock).toHaveBeenCalledWith("s1", "look", [{ mimeType: "image/png", data: "aGk=" }]);
+
+		platformDeliverMock.mockResolvedValue({ delivered: true, id: "d-img" });
+		await platformChatDeliver("also look", "steer", [image]);
+		expect(platformDeliverMock).toHaveBeenCalledWith("s1", "also look", "steer", [
+			{ mimeType: "image/png", data: "aGk=" },
+		]);
+	});
+
 	it("restores the transcript and clears streaming when the turn fails", async () => {
 		platformTurnMock.mockRejectedValue(new Error("worker failed"));
 		const before = useSessionStore.getState().messages;
@@ -185,11 +199,6 @@ describe("platform chat adapter", () => {
 		});
 	});
 
-	it("rejects attachments on deliver before calling the worker", async () => {
-		await expect(platformChatDeliver("see this", "steer", [{ type: "image" }])).rejects.toThrow(/Attachments/);
-		expect(platformDeliverMock).not.toHaveBeenCalled();
-	});
-
 	it("keeps draining after the turn resolves until a delivered follow-up's end marker", async () => {
 		useSessionStore.setState({ sessionId: "queued1" });
 		let resolveTurn!: (value: { reply: string; messages: number; sessionFile: string }) => void;
@@ -231,11 +240,6 @@ describe("platform chat adapter", () => {
 			content: [{ type: "text", text: "turn done" }],
 		});
 		expect(state.isStreaming).toBe(false);
-	});
-
-	it("rejects attachments before calling the worker", async () => {
-		await expect(platformChatPrompt("see this", [{ type: "image" }])).rejects.toThrow(/Attachments/);
-		expect(platformTurnMock).not.toHaveBeenCalled();
 	});
 
 	it("hydrates the chat store from the platform worker transcript", async () => {

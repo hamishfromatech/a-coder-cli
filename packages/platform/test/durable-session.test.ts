@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -609,6 +610,95 @@ describe("durable session worker mode", () => {
 		for (const bad of ["?limit=0", "?limit=101", "?limit=abc", "?minEntry=0", "?maxEntry=-1", "?order=sideways"]) {
 			const response = await platformFetch(platform, `/api/sessions/p1/entries${bad}`);
 			expect(response.status, bad).toBe(400);
+		}
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 180_000);
+
+	it("stores image attachments as blobs and forwards them to durable turns and steers", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-attachments-test-"));
+		const cwd = join(base, "workspace");
+		const agentDir = join(base, "agent");
+		await mkdir(cwd, { recursive: true });
+		await mkdir(agentDir, { recursive: true });
+		const options = {
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false as const,
+			session: { cwd, agentDir, faux: true, durable: true },
+		};
+		const platform = await startPlatform(options);
+		platforms.push(platform);
+
+		const pngBytes = Buffer.from("fake png bytes");
+		const png = { mimeType: "image/png", data: pngBytes.toString("base64"), name: "pixel.png" };
+		const turn = await platformFetch(platform, "/api/sessions/att1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "look at this", attachments: [png] }),
+		});
+		expect(turn.status).toBe(200);
+		expect(await turn.json()).toMatchObject({ reply: "Echo: look at this", messages: 2 });
+
+		const pngPath = join(
+			options.dataDir,
+			"sessions",
+			"attachments",
+			"att1",
+			`${createHash("sha256").update(pngBytes).digest("hex")}.png`,
+		);
+		expect(await readFile(pngPath)).toEqual(pngBytes);
+
+		const jsonl = await readFile(join(options.dataDir, "sessions", "att1.jsonl"), "utf8");
+		const rows = jsonl
+			.trim()
+			.split("\n")
+			.map((line) => JSON.parse(line) as { type?: string; message?: { role?: string; content?: unknown } });
+		const userRow = rows.find((row) => row.type === "message" && row.message?.role === "user");
+		expect(userRow?.message?.content).toEqual([
+			{ type: "text", text: "look at this" },
+			{ type: "image", mimeType: "image/png", data: png.data },
+		]);
+		const transcript = await platformFetch(platform, "/api/sessions/att1/transcript");
+		expect(await transcript.json()).toEqual([
+			{ role: "user", text: "look at this" },
+			{ role: "assistant", text: "Echo: look at this" },
+		]);
+
+		const webpBytes = Buffer.from("fake webp bytes");
+		const deliver = await platformFetch(platform, "/api/sessions/att1/deliver", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				prompt: "steer with image",
+				mode: "steer",
+				attachments: [{ mimeType: "image/webp", data: webpBytes.toString("base64") }],
+			}),
+		});
+		expect(deliver.status).toBe(200);
+		expect(await deliver.json()).toMatchObject({ delivered: true });
+		const webpPath = join(
+			options.dataDir,
+			"sessions",
+			"attachments",
+			"att1",
+			`${createHash("sha256").update(webpBytes).digest("hex")}.webp`,
+		);
+		expect(await readFile(webpPath)).toEqual(webpBytes);
+
+		for (const [attachments, expected] of [
+			[[{ mimeType: "text/plain", data: png.data }], "unsupported image type"],
+			[[{ mimeType: "image/png", data: "not base64!!" }], "not valid base64"],
+		] as const) {
+			const response = await platformFetch(platform, "/api/sessions/att1/turn", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ prompt: "bad", attachments }),
+			});
+			expect(response.status).toBe(400);
+			expect(await response.text()).toContain(expected);
 		}
 
 		await platform.close();

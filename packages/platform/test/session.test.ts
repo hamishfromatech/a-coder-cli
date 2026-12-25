@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -580,6 +581,55 @@ describe("session worker", () => {
 		expect((await search("q=nebula&limit=0")).status).toBe(400);
 		expect((await search("q=nebula&limit=101")).status).toBe(400);
 		expect((await search("q=nebula&limit=abc")).status).toBe(400);
+
+		await platform.close();
+		await rm(dirs.base, { recursive: true, force: true });
+	}, 120_000);
+
+	it("forwards image attachments to the legacy AgentSession prompt and stores blobs", async () => {
+		const dirs = await tempBase();
+		const options = {
+			dataDir: dirs.dataDir,
+			configDir: dirs.configDir,
+			port: 0,
+			reach: false as const,
+			session: { cwd: dirs.cwd, agentDir: dirs.agentDir, faux: true },
+		};
+		const platform = await startPlatform(options);
+		platforms.push(platform);
+
+		const bytes = Buffer.from("legacy image bytes");
+		const data = bytes.toString("base64");
+		const response = await platformFetch(platform, "/api/sessions/legacy-att/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "legacy image", attachments: [{ mimeType: "image/png", data }] }),
+		});
+		const body = await response.text();
+		expect(response.status, body).toBe(200);
+		expect(JSON.parse(body)).toMatchObject({ reply: "Echo: legacy image", messages: 2 });
+
+		const blobPath = join(
+			options.dataDir,
+			"sessions",
+			"attachments",
+			"legacy-att",
+			`${createHash("sha256").update(bytes).digest("hex")}.png`,
+		);
+		expect(await readFile(blobPath)).toEqual(bytes);
+		const fileText = await readFile(join(options.dataDir, "sessions", "legacy-att.jsonl"), "utf8");
+		expect(fileText).toContain("legacy image");
+
+		const bad = await platformFetch(platform, "/api/sessions/legacy-att/deliver", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({
+				prompt: "bad attachment",
+				mode: "steer",
+				attachments: [{ mimeType: "application/pdf", data }],
+			}),
+		});
+		expect(bad.status).toBe(400);
 
 		await platform.close();
 		await rm(dirs.base, { recursive: true, force: true });
