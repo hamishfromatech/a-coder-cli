@@ -2,6 +2,7 @@
 // desktop's own modules (see desktop-app/src/extensions/host-modules.ts); these structural declarations keep the
 // platform package's Node typecheck independent of the desktop app's bundler-style imports and DOM config.
 
+import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type {
 	ButtonHTMLAttributes,
 	ComponentType,
@@ -135,8 +136,50 @@ export interface LearnProgressPayload {
 	badges: Array<{ id: string; label: string; unlocked: boolean }>;
 }
 
+export type GitFileStatus = "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflicted" | "copied" | "typechange";
+export interface GitFileChange {
+	path: string;
+	status: GitFileStatus;
+	staged: boolean;
+}
+export interface GitStatus {
+	branch: { name: string; ahead: number; behind: number } | null;
+	staged: GitFileChange[];
+	unstaged: GitFileChange[];
+	untracked: GitFileChange[];
+}
+export interface GitBranchDiff {
+	base: string | null;
+	diff: string;
+}
+export interface ReviewComment {
+	id: string;
+	projectPath: string;
+	path: string;
+	line: number;
+	body: string;
+	createdAt: number;
+	resolved: boolean;
+}
+export interface ReviewCommentInput {
+	projectPath: string;
+	path: string;
+	line: number;
+	body: string;
+}
+export const useReviewStore: SelectorHook<{
+	comments: ReviewComment[];
+	addComment: (input: ReviewCommentInput) => ReviewComment;
+	updateComment: (id: string, body: string) => void;
+	setResolved: (id: string, resolved: boolean) => void;
+	removeComment: (id: string) => void;
+}>;
+
 export const rpc: {
 	readTextFile(path: string): Promise<string>;
+	gitStatus(cwd: string): Promise<GitStatus>;
+	gitDiff(cwd: string, path: string, staged?: boolean): Promise<string>;
+	gitBranchDiff(cwd: string): Promise<GitBranchDiff>;
 	openInEditor(path: string): Promise<void>;
 	learnGetProgress(): Promise<LearnProgressPayload>;
 	learnRecord(input: {
@@ -200,6 +243,7 @@ type SelectorHook<State> = {
 export const useSessionStore: SelectorHook<{
 	sessionId: string | null;
 	cwd: string | null;
+	messages: AgentMessage[];
 	model?: { input?: string[] };
 }>;
 export const useUiStore: SelectorHook<{

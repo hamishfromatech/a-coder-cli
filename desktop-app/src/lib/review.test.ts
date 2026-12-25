@@ -7,7 +7,7 @@ import {
 	parseBranchDiff,
 	parseDisplayDiff,
 	parseUnifiedDiff,
-} from "./review";
+} from "../../../packages/platform/plugins/review/review.ts";
 
 describe("parseUnifiedDiff", () => {
 	it("numbers added, removed and context lines", () => {

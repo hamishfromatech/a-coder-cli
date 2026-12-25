@@ -5,6 +5,19 @@
 import * as rpc from "../lib/rpc.ts";
 
 export { rpc };
+export type {
+	CronCatchUpPolicy,
+	CronConcurrencyPolicy,
+	CronEnvSpec,
+	CronEventTrigger,
+	CronJob,
+	CronJobRevision,
+	CronRun,
+	CronVariable,
+	GitFileChange,
+	LearnLessonSummary,
+} from "../lib/rpc.ts";
+export type { ReviewComment } from "../stores/review-store.ts";
 export { cn } from "../lib/cn.ts";
 export { ensureMonacoTheme } from "../lib/monaco-theme.ts";
 export { getMonacoWorker } from "../lib/monaco-workers.ts";
@@ -13,6 +26,7 @@ export { useSessionStore } from "../stores/session-store.ts";
 export { useUiStore } from "../stores/ui-store.ts";
 export { toast } from "../stores/toast-store.ts";
 export { useCronStore } from "../stores/cron-store.ts";
+export { useReviewStore } from "../stores/review-store.ts";
 export { MarkdownTextContent } from "../components/markdown/MarkdownText.tsx";
 export { Button, IconButton } from "../components/ui/Button.tsx";
 export { Input, Select, Textarea } from "../components/ui/Input.tsx";

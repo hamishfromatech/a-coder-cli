@@ -1,7 +1,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ReviewPanel } from "./ReviewPanel";
+import { ReviewPanel } from "../../../../packages/platform/plugins/review/ReviewPanel.tsx";
 import { useSessionStore } from "../../stores/session-store";
 import { useReviewStore } from "../../stores/review-store";
 import { gitBranchDiff, gitDiff, gitStatus } from "../../lib/rpc";

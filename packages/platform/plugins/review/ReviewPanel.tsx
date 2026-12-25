@@ -10,10 +10,13 @@ import {
 	Send,
 	Trash2,
 } from "lucide-react";
-import { useSessionStore } from "../../stores/session-store";
-import { useReviewStore, type ReviewComment } from "../../stores/review-store";
-import { toast } from "../../stores/toast-store";
-import * as rpc from "../../lib/rpc";
+import {
+	rpc,
+	type ReviewComment,
+	toast,
+	useReviewStore,
+	useSessionStore,
+} from "@a-coder/desktop-host";
 import {
 	collectLastTurnChanges,
 	lineAnchor,
@@ -23,7 +26,7 @@ import {
 	type ReviewDiffStyle,
 	type ReviewFile,
 	type ReviewScope,
-} from "../../lib/review";
+} from "./review.ts";
 
 interface Props {
 	projectPath: string | null;

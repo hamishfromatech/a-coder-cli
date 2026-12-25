@@ -6,7 +6,7 @@
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
-import { readTextFile, type GitFileChange } from "./rpc";
+import { type GitFileChange, rpc } from "@a-coder/desktop-host";
 
 export type ReviewScope = "turn" | "working" | "branch";
 export type ReviewDiffStyle = "split" | "unified";
@@ -309,7 +309,7 @@ export async function loadWorkingReviewFiles(
 		try {
 			if (change.status === "untracked") {
 				const absolute = `${projectPath.replace(/[\\/]$/, "")}/${change.path}`;
-				const content = await readTextFile(absolute);
+				const content = await rpc.readTextFile(absolute);
 				const parsed = addedFileDiff(content);
 				files.push({
 					path: change.path,

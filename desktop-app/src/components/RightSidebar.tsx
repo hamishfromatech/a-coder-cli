@@ -1,7 +1,6 @@
 import { type ComponentType, useEffect } from "react";
 import {
 	CalendarClock,
-	FileDiff,
 	FileText,
 	GitBranch,
 	Globe,
@@ -17,7 +16,6 @@ import { FileExplorer } from "./panels/FileExplorer";
 import { OfficePanel } from "./office/OfficePanel";
 import { ActivityPanel } from "./activity/ActivityPanel";
 import { BrowserPanel } from "./browser/BrowserPanel";
-import { ReviewPanel } from "./review/ReviewPanel";
 import { TasksPanel } from "./TasksPanel";
 import { ProjectsPanel } from "./projects/ProjectsPanel";
 import { useProjectsStore } from "../stores/projects-store";
@@ -35,7 +33,6 @@ interface Props {
 
 /** Panels that render their own header; avoid stacking two titles. */
 const PANELS_WITH_OWN_HEADER = new Set<RightSidebarTab>([
-	"review",
 	"files",
 	"office",
 	"activity",
@@ -50,7 +47,6 @@ const TABS: {
 	icon: typeof GitBranch;
 	order: number;
 }[] = [
-	{ id: "review", label: "Review changes", short: "Review", icon: FileDiff, order: 10 },
 	{ id: "files", label: "Files", short: "Files", icon: FileText, order: 20 },
 	{ id: "tasks", label: "Running tasks", short: "Tasks", icon: ListTodo, order: 30 },
 	{ id: "projects", label: "Durable projects", short: "Projects", icon: ListChecks, order: 40 },
@@ -209,7 +205,6 @@ export function RightSidebar({ projectPath }: Props) {
 						<ActivePlugin projectPath={projectPath} />
 					) : (
 						<>
-							{activeId === "review" && <ReviewPanel projectPath={projectPath} />}
 							{activeId === "files" &&
 								(selectedArtifactPath ? (
 									<ArtifactViewer projectPath={projectPath} path={selectedArtifactPath} />

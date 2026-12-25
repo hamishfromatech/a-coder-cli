@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
@@ -23,6 +24,7 @@ export default defineConfig({
 	resolve: {
 		alias: {
 			"@monaco-editor-root": locateMonacoRoot(),
+			"@a-coder/desktop-host": fileURLToPath(new URL("./src/extensions/host-modules.ts", import.meta.url)),
 		},
 	},
 	test: {
