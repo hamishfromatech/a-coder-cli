@@ -2,7 +2,19 @@
 // built-in plugin root and session worker kind, plus a local control socket for the CLI (`status`, `apply`,
 // `stop`). The server binds loopback only; remote reach (Tailscale, Cloudflare Tunnel) is layered in front later.
 
-import { lstat, mkdir, readdir, readFile, realpath, rename, rm, symlink, unlink, writeFile } from "node:fs/promises";
+import {
+	appendFile,
+	lstat,
+	mkdir,
+	readdir,
+	readFile,
+	realpath,
+	rename,
+	rm,
+	symlink,
+	unlink,
+	writeFile,
+} from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -529,6 +541,17 @@ export async function startPlatform(
 	};
 	await mkdir(dataDir, { recursive: true });
 	await writeFile(info.infoPath, `${JSON.stringify(info, null, 2)}\n`, { mode: 0o600 });
+	const appendPlatformLog = async (line: string): Promise<void> => {
+		try {
+			await mkdir(join(dataDir, "logs"), { recursive: true, mode: 0o700 });
+			await appendFile(join(dataDir, "logs", "platform.log"), `${new Date().toISOString()} ${line}\n`, {
+				mode: 0o600,
+			});
+		} catch {
+			// logging is best effort
+		}
+	};
+	await appendPlatformLog(`server started ${info.url}`);
 
 	let applySeq = 0;
 	let lastApply: ApplyRecord | undefined;
@@ -615,6 +638,9 @@ export async function startPlatform(
 		applySeq = record.seq;
 		lastApply = record;
 		await writeApplyRecord(dataDir, record);
+		await appendPlatformLog(
+			`apply #${record.seq} trigger=${trigger} steps=${record.steps.map((step) => step.name).join(",")}`,
+		);
 		if (reach !== undefined) await bindReach();
 		return record;
 	};
