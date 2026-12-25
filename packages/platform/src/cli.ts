@@ -206,6 +206,7 @@ function printControl(response: ControlResponse, asJson: boolean): void {
 		response.steps === undefined &&
 		response.stopping !== true &&
 		response.reach === undefined &&
+		response.updates === undefined &&
 		response.plugins === undefined &&
 		response.installed === undefined &&
 		response.name === undefined
