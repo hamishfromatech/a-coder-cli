@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/maintenance",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder maintenance plugin: data-directory backup/restore snapshots and an AES-256-GCM secrets vault."
+}
