@@ -1,0 +1,31 @@
+import { afterEach, describe, expect, it } from "vitest";
+import { type PlatformHarness, startPlatformHarness } from "./harness.ts";
+
+const harnesses: PlatformHarness[] = [];
+afterEach(async () => {
+	for (const harness of harnesses.splice(0)) await harness.close();
+});
+
+describe("PWA shell", () => {
+	it("serves the shell, manifest and service worker publicly under /chord/pwa", async () => {
+		const harness = await startPlatformHarness();
+		harnesses.push(harness);
+		const base = harness.platform.info.url;
+		const shell = await fetch(new URL("/chord/pwa", base));
+		expect(shell.status).toBe(200);
+		const html = await shell.text();
+		expect(html).toContain('rel="manifest" href="/chord/pwa/manifest.webmanifest"');
+		expect(html).toContain("/api/signin/verify");
+		expect(html).toContain('serviceWorker.register("/chord/pwa/sw.js")');
+
+		const manifest = await fetch(new URL("/chord/pwa/manifest.webmanifest", base));
+		expect(manifest.status).toBe(200);
+		expect(await manifest.json()).toMatchObject({ name: "A-Coder", start_url: "/chord/pwa", display: "standalone" });
+
+		const sw = await fetch(new URL("/chord/pwa/sw.js", base));
+		expect(sw.status).toBe(200);
+		const script = await sw.text();
+		expect(script).toContain("caches.open(CACHE)");
+		expect(script).toContain("/chord/pwa");
+	}, 120_000);
+});
