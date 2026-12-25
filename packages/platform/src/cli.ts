@@ -9,10 +9,13 @@ import {
 	type ControlResponse,
 	defaultConfigDir,
 	defaultDataDir,
+	loadPluginTrust,
 	requestServer,
 	type ServerInfo,
 	serverInfoPath,
+	signPluginFolder,
 	startPlatform,
+	verifyPluginFolder,
 } from "./index.ts";
 
 type Parsed = {
@@ -1499,6 +1502,8 @@ Usage:
   a-coder-platform plugin rollback <name>
   a-coder-platform plugin new <folder> [--name <package-name>]
   a-coder-platform plugin check <folder> [--json]
+  a-coder-platform plugin sign <folder> --key <private-key.pem> --key-id <id>
+  a-coder-platform plugin verify <folder> [--config-dir <dir>] [--json]
   a-coder-platform import sessions [--from <sessions-dir>] [--json]
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
   a-coder-platform session list [--workspace <id>] [--q <text>] [--json]
@@ -1559,6 +1564,26 @@ async function main(argv: readonly string[]): Promise<void> {
 			}
 			if (sub === "check") {
 				await pluginCheck(parsed);
+				return;
+			}
+			if (sub === "sign") {
+				const folder = parsed.positional[2];
+				const key = stringFlag(parsed, "key");
+				const keyId = stringFlag(parsed, "key-id");
+				if (folder === undefined || key === undefined || keyId === undefined) {
+					throw new Error("usage: plugin sign <folder> --key <private-key.pem> --key-id <id>");
+				}
+				const signature = await signPluginFolder(resolve(folder), await readFile(resolve(key), "utf8"), keyId);
+				printJson(signature);
+				return;
+			}
+			if (sub === "verify") {
+				const folder = parsed.positional[2];
+				if (folder === undefined) throw new Error("usage: plugin verify <folder> [--config-dir <dir>] [--json]");
+				const configDir = resolve(stringFlag(parsed, "config-dir") ?? defaultConfigDir());
+				const result = await verifyPluginFolder(resolve(folder), await loadPluginTrust(configDir));
+				printJson(result);
+				if (!result.trusted) process.exitCode = 1;
 				return;
 			}
 			await pluginControlCommand(parsed);

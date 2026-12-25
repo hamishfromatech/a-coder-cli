@@ -45,6 +45,7 @@ export * from "./api/v1.ts";
 export { API, KINDS } from "./config.ts";
 export type { ControlRequest, ControlResponse } from "./control.ts";
 export { controlRequest, controlSocketPath, serverInfoPath } from "./control.ts";
+export * from "./plugin-trust.ts";
 export {
 	CORE_REQUIRED_PLUGINS,
 	loadPluginPolicy,
