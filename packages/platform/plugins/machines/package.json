@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/machines",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder machine environments (this device, SSH, cloud) with See/Use/Work ticks and port forwards as URLs."
+}
