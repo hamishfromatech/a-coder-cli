@@ -6,7 +6,22 @@
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
-import { type GitFileChange, rpc } from "@a-coder/desktop-host";
+
+export type GitFileStatus = "modified" | "added" | "deleted" | "renamed" | "untracked";
+
+export interface GitFileChange {
+	readonly path: string;
+	readonly status: GitFileStatus;
+	readonly staged: boolean;
+}
+
+export interface GitStatus {
+	readonly branch: { readonly name: string; readonly ahead: number; readonly behind: number } | null;
+	readonly staged: GitFileChange[];
+	readonly unstaged: GitFileChange[];
+	readonly untracked: GitFileChange[];
+}
+
 
 export type ReviewScope = "turn" | "working" | "branch";
 export type ReviewDiffStyle = "split" | "unified";
@@ -273,12 +288,9 @@ export function parseBranchDiff(raw: string): ReviewFile[] {
 export async function loadWorkingReviewFiles(
 	projectPath: string,
 	git: {
-		status: (cwd: string) => Promise<{
-			staged: GitFileChange[];
-			unstaged: GitFileChange[];
-			untracked: GitFileChange[];
-		}>;
+		status: (cwd: string) => Promise<GitStatus>;
 		diff: (cwd: string, path: string, staged?: boolean) => Promise<string>;
+		readTextFile?: (path: string) => Promise<string>;
 	},
 	maxFiles = 24,
 ): Promise<ReviewFile[]> {
@@ -309,7 +321,8 @@ export async function loadWorkingReviewFiles(
 		try {
 			if (change.status === "untracked") {
 				const absolute = `${projectPath.replace(/[\\/]$/, "")}/${change.path}`;
-				const content = await rpc.readTextFile(absolute);
+				if (git.readTextFile === undefined) continue;
+				const content = await git.readTextFile(absolute);
 				const parsed = addedFileDiff(content);
 				files.push({
 					path: change.path,

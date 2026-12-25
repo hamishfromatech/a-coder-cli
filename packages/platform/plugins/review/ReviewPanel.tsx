@@ -10,15 +10,10 @@ import {
 	Send,
 	Trash2,
 } from "lucide-react";
+import { toast } from "@a-coder/desktop-host";
+import { reviewGitBranchDiff, reviewGitDiff, reviewGitStatus, reviewReadTextFile, reviewTurnFiles } from "./api.ts";
+import { type ReviewComment, useReviewStore } from "./comments.ts";
 import {
-	rpc,
-	type ReviewComment,
-	toast,
-	useReviewStore,
-	useSessionStore,
-} from "@a-coder/desktop-host";
-import {
-	collectLastTurnChanges,
 	lineAnchor,
 	loadWorkingReviewFiles,
 	parseBranchDiff,
@@ -42,6 +37,7 @@ export function ReviewPanel({ projectPath }: Props) {
 	const [style, setStyle] = useState<ReviewDiffStyle>("unified");
 	const [filter, setFilter] = useState("");
 	const [activePath, setActivePath] = useState<string | null>(null);
+	const [turnFiles, setTurnFiles] = useState<ReviewFile[]>([]);
 	const [workingFiles, setWorkingFiles] = useState<ReviewFile[]>([]);
 	const [branchFiles, setBranchFiles] = useState<ReviewFile[]>([]);
 	const [branchBase, setBranchBase] = useState<string | null>(null);
@@ -50,31 +46,44 @@ export function ReviewPanel({ projectPath }: Props) {
 	const [showResolved, setShowResolved] = useState(false);
 	const [refreshTick, setRefreshTick] = useState(0);
 
-	const messages = useSessionStore((s) => s.messages);
 	const allComments = useReviewStore((s) => s.comments);
-	const turnFiles = useMemo(() => collectLastTurnChanges(messages), [messages]);
 
 	useEffect(() => {
-		if (scope === "turn" || !projectPath) return;
+		void useReviewStore
+			.getState()
+			.load()
+			.catch(() => undefined);
+	}, []);
+
+	useEffect(() => {
+		if (!projectPath) return;
 		let cancelled = false;
 		setLoading(true);
 		setError(null);
 		const work =
-			scope === "working"
-				? loadWorkingReviewFiles(projectPath, { status: rpc.gitStatus, diff: rpc.gitDiff }).then(
-						(files) => {
-							if (!cancelled) setWorkingFiles(files);
-						},
-					)
-				: rpc.gitBranchDiff(projectPath).then((result) => {
-						if (cancelled) return;
-						setBranchBase(result.base);
-						setBranchFiles(parseBranchDiff(result.diff));
-					});
+			scope === "turn"
+				? reviewTurnFiles(projectPath).then((files) => {
+						if (!cancelled) setTurnFiles(files);
+					})
+				: scope === "working"
+					? loadWorkingReviewFiles(projectPath, {
+							status: reviewGitStatus,
+							diff: reviewGitDiff,
+							readTextFile: reviewReadTextFile,
+						}).then((files) => {
+								if (!cancelled) setWorkingFiles(files);
+							},
+						)
+					: reviewGitBranchDiff(projectPath).then((result) => {
+							if (cancelled) return;
+							setBranchBase(result.base);
+							setBranchFiles(parseBranchDiff(result.diff));
+						});
 		void work
 			.catch((e) => {
 				if (cancelled) return;
-				if (scope === "working") setWorkingFiles([]);
+				if (scope === "turn") setTurnFiles([]);
+				else if (scope === "working") setWorkingFiles([]);
 				else setBranchFiles([]);
 				setError(e instanceof Error ? e.message : String(e));
 			})
@@ -147,7 +156,7 @@ export function ReviewPanel({ projectPath }: Props) {
 								: `vs ${branchBase ?? "HEAD"}`}{" "}
 						· {files.length} {files.length === 1 ? "file" : "files"}
 					</span>
-					{scope !== "turn" && (
+					{(
 						<button
 							type="button"
 							onClick={() => setRefreshTick((tick) => tick + 1)}

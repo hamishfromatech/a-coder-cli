@@ -1,49 +1,73 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ReviewPanel } from "../../../../packages/platform/plugins/review/ReviewPanel.tsx";
-import { useSessionStore } from "../../stores/session-store";
-import { useReviewStore } from "../../stores/review-store";
-import { gitBranchDiff, gitDiff, gitStatus } from "../../lib/rpc";
 
-vi.mock("../../lib/rpc", () => ({
-	gitStatus: vi.fn(),
-	gitDiff: vi.fn(),
-	gitBranchDiff: vi.fn(),
-	readTextFile: vi.fn(),
+const h = vi.hoisted(() => ({ request: vi.fn() }));
+
+vi.mock("@earendil-works/a-coder-platform/v1/web", () => ({
+	platformRequest: h.request,
 }));
 
-const mockedGitStatus = vi.mocked(gitStatus);
-const mockedGitDiff = vi.mocked(gitDiff);
-const mockedGitBranchDiff = vi.mocked(gitBranchDiff);
+import { useReviewStore } from "../../../../packages/platform/plugins/review/comments.ts";
+import { ReviewPanel } from "../../../../packages/platform/plugins/review/ReviewPanel.tsx";
 
 const EDIT_DIFF = ["  1 const a = 1", "-2 const tabs = []", "+2 const tabs = loadTabs()", "+3 persist();"].join(
 	"\n",
 );
 
-function seedTurn(): void {
-	useSessionStore.setState({
-		messages: [
-			{ role: "user", content: "Persist tabs" },
-			{
-				role: "assistant",
-				content: [
-					{
-						type: "toolCall",
-						id: "edit-1",
-						name: "edit",
-						arguments: { file_path: "src/stores/tabs-store.ts" },
+const TURN_FILES = [
+	{
+		path: "src/stores/tabs-store.ts",
+		added: 2,
+		removed: 1,
+		source: "turn",
+		lines: [
+			{ kind: "ctx", text: "const a = 1", oldNo: 1, newNo: 1 },
+			{ kind: "del", text: "const tabs = []", oldNo: 2 },
+			{ kind: "add", text: "const tabs = loadTabs()", newNo: 2 },
+			{ kind: "add", text: "persist();", newNo: 3 },
+		],
+	},
+];
+
+function mockPlatform(): void {
+	h.request.mockImplementation(async (method: string, path: string, body?: unknown) => {
+		if (path.startsWith("/api/review/turn")) return { status: 200, body: { files: TURN_FILES } };
+		if (path.startsWith("/api/review/git/status")) {
+			return {
+				status: 200,
+				body: {
+					status: {
+						branch: { name: "feat/x", ahead: 0, behind: 0 },
+						staged: [],
+						unstaged: [{ path: "src/working.ts", status: "modified", staged: false }],
+						untracked: [],
 					},
-				],
-			},
-			{
-				role: "toolResult",
-				toolCallId: "edit-1",
-				isError: false,
-				details: { diff: EDIT_DIFF },
-				content: [],
-			},
-		] as never,
+				},
+			};
+		}
+		if (path.startsWith("/api/review/git/diff")) {
+			return { status: 200, body: { diff: "@@ -1 +1 @@\n-old\n+new" } };
+		}
+		if (path.startsWith("/api/review/git/branch-diff")) {
+			return {
+				status: 200,
+				body: {
+					base: "origin/main",
+					diff: "diff --git a/src/branch.ts b/src/branch.ts\n--- a/src/branch.ts\n+++ b/src/branch.ts\n@@ -1 +1 @@\n-old\n+new",
+				},
+			};
+		}
+		if (path === "/api/review/comments" && method === "GET") {
+			return { status: 200, body: { comments: [] } };
+		}
+		if (path === "/api/review/comments" && method === "POST") {
+			return { status: 200, body: { comment: body } };
+		}
+		if (path.startsWith("/api/review/comments/")) {
+			return { status: 200, body: { ok: true } };
+		}
+		return { status: 404, body: { error: "not found" } };
 	});
 }
 
@@ -64,6 +88,12 @@ function findButton(root: HTMLElement, text: string): HTMLButtonElement | undefi
 	);
 }
 
+async function settle(): Promise<void> {
+	await act(async () => {
+		await new Promise((resolve) => setTimeout(resolve, 0));
+	});
+}
+
 describe("ReviewPanel", () => {
 	let container: HTMLDivElement;
 	let root: Root;
@@ -73,18 +103,7 @@ describe("ReviewPanel", () => {
 		document.body.appendChild(container);
 		root = createRoot(container);
 		useReviewStore.setState({ comments: [] });
-		seedTurn();
-		mockedGitStatus.mockResolvedValue({
-			branch: { name: "feat/x", ahead: 0, behind: 0 },
-			staged: [],
-			unstaged: [{ path: "src/working.ts", status: "modified", staged: false }],
-			untracked: [],
-		});
-		mockedGitDiff.mockResolvedValue("@@ -1 +1 @@\n-old\n+new");
-		mockedGitBranchDiff.mockResolvedValue({
-			base: "origin/main",
-			diff: "diff --git a/src/branch.ts b/src/branch.ts\n--- a/src/branch.ts\n+++ b/src/branch.ts\n@@ -1 +1 @@\n-old\n+new",
-		});
+		mockPlatform();
 	});
 
 	afterEach(() => {
@@ -95,6 +114,8 @@ describe("ReviewPanel", () => {
 
 	it("renders the last turn's edits and attaches, resolves and reopens a line comment", async () => {
 		act(() => root.render(<ReviewPanel projectPath="/repo" />));
+		await settle();
+		expect(EDIT_DIFF).toContain("persist");
 		expect(container.textContent).toContain("last turn · 1 file");
 		expect(container.textContent).toContain("tabs-store.ts");
 		expect(container.textContent).toContain("persist();");
@@ -143,22 +164,19 @@ describe("ReviewPanel", () => {
 
 	it("switches to working and branch scopes", async () => {
 		act(() => root.render(<ReviewPanel projectPath="/repo" />));
+		await settle();
 
 		await act(async () => {
 			press(findButton(container, "Working") ?? null);
 		});
-		await act(async () => {
-			await Promise.resolve();
-		});
+		await settle();
 		expect(container.textContent).toContain("working tree · 1 file");
 		expect(container.textContent).toContain("src/working.ts");
 
 		await act(async () => {
 			press(findButton(container, "Branch") ?? null);
 		});
-		await act(async () => {
-			await Promise.resolve();
-		});
+		await settle();
 		expect(container.textContent).toContain("vs origin/main");
 		expect(container.textContent).toContain("src/branch.ts");
 	});

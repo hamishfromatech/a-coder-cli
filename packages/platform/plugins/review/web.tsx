@@ -1,6 +1,6 @@
 // The Review plugin's web facet: the right-sidebar change review (turn/working/branch scopes, diff viewer and line
-// comments). UI and diff model helpers moved here from the desktop shell; git/edit data and comment persistence stay
-// host services during the feature migration.
+// comments). Git diffs, latest-turn edits and comment persistence are served by this plugin's server facet over
+// platform routes.
 
 import { defineFacet, rightSidebarPanel } from "@earendil-works/a-coder-platform/v1/web";
 import { FileDiff } from "lucide-react";

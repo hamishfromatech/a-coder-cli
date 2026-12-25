@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Review goes through the platform API.** Added the review plugin server facet (`/api/review/git/status|diff|branch-diff`, `/api/review/read-text`, `/api/review/turn` and persisted comment CRUD) backed by git and platform session files; the Review panel, diff helpers and comment store now use `platformRequest` instead of legacy git RPC, the session store and the desktop review store.
 - **Scheduled jobs on the platform API.** The cron plugin now has a server facet over `acoder.cron.job` things (`/api/cron/jobs`, runs, revisions, restore and run-now), with structured run history/revisions in `<dataDir>/cron/state.json`; the Scheduled panel uses a plugin-local store over `platformRequest` instead of the legacy cron RPC and desktop cron store. The scheduler records structured runs for due jobs.
 - **Learn goes through the platform API.** The learn plugin now has a server facet (`GET /api/learn/progress`, `POST /api/learn/record`, `POST /api/learn/reset`, `GET /api/learn/lessons`) backed by the coding agent `LearnProgressStore`; `@earendil-works/a-coder-platform/v1/web` exports `platformRequest` (desktop maps it to the Rust proxy) and the Learn panel store no longer uses the legacy desktop RPC bridge.
 - **Plugin update checks.** `a-coder-platform plugin updates [name]`, `GET /api/control/plugins/updates` and `checkPluginUpdates()` compare locked git/npm plugins with their remote ref or configured npm registry without changing the installed copy; failures are reported per plugin.
