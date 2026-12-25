@@ -55,6 +55,20 @@ export type ApprovalRow = {
 	readonly workflow?: string;
 };
 
+export const SessionLive = obj({
+	seq: int(),
+	events: arr(SessionEventRow),
+	approvals: arr(ApprovalRow),
+});
+export type SessionLive = {
+	/** Highest event sequence assigned so far (0 before the first event); a fresh worker runtime starts it at 0 again. */
+	readonly seq: number;
+	/** The bounded event log, oldest first (at most 500 rows); the newest event has sequence `seq`. */
+	events: SessionEventRow[];
+	/** Tool approvals waiting on the user right now. */
+	approvals: ApprovalRow[];
+};
+
 export const SessionEntryRow = obj({ id: str(), kind: str(), text: str() });
 export type SessionEntryRow = { readonly id: string; readonly kind: string; readonly text: string };
 
@@ -89,9 +103,13 @@ export type SessionInfo = {
 };
 
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 7,
+	version: 8,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
+	state: {
+		/** The session worker's live state (bounded event log + pending approvals), followed by the `live` HTTP bridge. */
+		live: SessionLive,
+	},
 	methods: {
 		/** Runs one prompt turn on the session's AgentSession and returns the last assistant text. */
 		turn: method(obj({ prompt: str() }), SessionTurnResult),
@@ -115,7 +133,7 @@ export const SessionConversation = remote("acoder.sessions.conversation", {
 		status: method(obj({}), SessionStatus),
 		abort: method(obj({}), obj({ aborted: bool() })),
 		cancel: method(obj({}), obj({ cancelled: bool() })),
-		/** AgentSession events after `after` (bounded log; the desktop polls this while a turn runs). */
+		/** AgentSession events after `after` from the bounded log (a one-shot snapshot; the `live` state member follows it). */
 		events: method(obj({ after: int() }), arr(SessionEventRow)),
 		/** Pending tool approvals while a turn is parked on `permissionPromptHandler`. */
 		approvals: method(obj({}), arr(ApprovalRow)),

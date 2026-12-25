@@ -344,4 +344,89 @@ describe("session worker", () => {
 		await platform.close();
 		await rm(dirs.base, { recursive: true, force: true });
 	}, 120_000);
+
+	it("serves the live state member as a snapshot and wakes a waiting long-poll when the session changes", async () => {
+		const dirs = await tempBase();
+		const platform = await startPlatform({
+			dataDir: dirs.dataDir,
+			configDir: dirs.configDir,
+			port: 0,
+			reach: false as const,
+			session: { cwd: dirs.cwd, agentDir: dirs.agentDir, faux: true },
+		});
+		platforms.push(platform);
+		type LiveBody = {
+			readonly seq: number;
+			readonly events: { readonly seq: number; readonly event: string }[];
+			readonly approvals: { readonly id: string }[];
+		};
+
+		// Before any turn the session has no runtime: an empty snapshot answers at once.
+		const idleResponse = await platformFetch(platform, "/api/sessions/s1/live?after=0&wait=0");
+		expect(idleResponse.status).toBe(200);
+		expect(await idleResponse.json()).toEqual({ seq: 0, events: [], approvals: [] });
+
+		// A waiting long-poll held at the idle seq wakes as the turn appends events; each wait answers the whole log,
+		// so following a turn means long-polling again from the newest seq until the end event shows up.
+		const waiting = platformFetch(platform, "/api/sessions/s1/live?after=0&wait=10000");
+		const turnResponse = await platformFetch(platform, "/api/sessions/s1/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "live wake" }),
+		});
+		expect(turnResponse.status).toBe(200);
+		const wokenResponse = await waiting;
+		expect(wokenResponse.status).toBe(200);
+		let woken = (await wokenResponse.json()) as LiveBody;
+		expect(woken.seq).toBeGreaterThan(0);
+		expect(woken.events.length).toBeGreaterThan(0);
+		const deadline = Date.now() + 10_000;
+		while (!woken.events.some((row) => (JSON.parse(row.event) as { readonly type?: string }).type === "agent_end")) {
+			expect(Date.now()).toBeLessThan(deadline);
+			const next = await platformFetch(platform, `/api/sessions/s1/live?after=${woken.seq}&wait=5000`);
+			expect(next.status).toBe(200);
+			const nextBody = (await next.json()) as LiveBody;
+			expect(nextBody.seq).toBeGreaterThanOrEqual(woken.seq);
+			woken = nextBody;
+		}
+		const eventTypes = woken.events.map((row) => (JSON.parse(row.event) as { readonly type?: string }).type);
+		expect(eventTypes).toContain("agent_start");
+		expect(eventTypes).toContain("agent_end");
+		expect(woken.events[woken.events.length - 1]!.seq).toBe(woken.seq);
+		expect(woken.approvals).toEqual([]);
+
+		// The snapshot is the whole bounded state, not only rows after `after`.
+		const repeatResponse = await platformFetch(platform, `/api/sessions/s1/live?after=${woken.seq}&wait=0`);
+		expect(repeatResponse.status).toBe(200);
+		const repeat = (await repeatResponse.json()) as LiveBody;
+		expect(repeat.seq).toBe(woken.seq);
+		expect(repeat.events).toHaveLength(woken.events.length);
+
+		// Already at `after` with nothing new: the long-poll holds for `wait` and answers the same snapshot.
+		const startedAt = Date.now();
+		const heldResponse = await platformFetch(platform, `/api/sessions/s1/live?after=${woken.seq}&wait=150`);
+		expect(heldResponse.status).toBe(200);
+		expect(Date.now() - startedAt).toBeGreaterThanOrEqual(120);
+		expect(((await heldResponse.json()) as LiveBody).seq).toBe(woken.seq);
+
+		await platform.close();
+		await rm(dirs.base, { recursive: true, force: true });
+	}, 120_000);
+
+	it("rejects malformed live query parameters", async () => {
+		const dirs = await tempBase();
+		const platform = await startPlatform({
+			dataDir: dirs.dataDir,
+			configDir: dirs.configDir,
+			port: 0,
+			reach: false as const,
+			session: { cwd: dirs.cwd, agentDir: dirs.agentDir, faux: true },
+		});
+		platforms.push(platform);
+		expect((await platformFetch(platform, "/api/sessions/s1/live?after=-1")).status).toBe(400);
+		expect((await platformFetch(platform, "/api/sessions/s1/live?wait=-1")).status).toBe(400);
+		expect((await platformFetch(platform, "/api/sessions/s1/live?wait=abc")).status).toBe(400);
+		await platform.close();
+		await rm(dirs.base, { recursive: true, force: true });
+	}, 120_000);
 });

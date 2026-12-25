@@ -8,11 +8,18 @@ import { appendFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import {
 	defineFacet,
+	diffRevisions,
 	SessionConversation,
 	WorkerInfo,
 	type ApprovalRow,
+	type ChordContext,
+	type JsonValue,
+	type Op,
 	type SessionEventRow,
+	type SessionLive,
 	type TranscriptMessage,
+	type WatchCall,
+	type WatchEnd,
 } from "@earendil-works/a-coder-platform/v1";
 import {
 	BACKGROUND_CONTEXT,
@@ -95,7 +102,97 @@ type ApprovalEntry = {
 	readonly resolve: (allow: boolean) => void;
 };
 
-type EventLog = { nextSeq: number; rows: SessionEventRow[] };
+type EventLog = { nextSeq: number; rows: SessionEventRow[]; readonly changed: () => void };
+
+/** The live snapshot a runtime shows through the `live` state member. */
+function liveValue(active: SessionRuntime | undefined): SessionLive {
+	if (active === undefined) return { seq: 0, events: [], approvals: [] };
+	return {
+		seq: active.eventLog.nextSeq - 1,
+		events: active.eventLog.rows.map((row) => ({ ...row })),
+		approvals: [...active.approvals.values()].map((entry) => ({ ...entry.row })),
+	};
+}
+
+/** The same snapshot as plain JSON, the base `diffRevisions` computes the ops between two snapshots from. */
+function liveJson(live: SessionLive): JsonValue {
+	return {
+		seq: live.seq,
+		events: live.events.map((row) => ({ seq: row.seq, event: row.event })),
+		approvals: live.approvals.map((row) => {
+			const approval: Record<string, JsonValue> = {
+				id: row.id,
+				toolName: row.toolName,
+				reason: row.reason,
+				args: row.args,
+			};
+			if (row.preview !== undefined) approval.preview = row.preview;
+			if (row.workflow !== undefined) approval.workflow = row.workflow;
+			return approval;
+		}),
+	};
+}
+
+/** What `self.follow` hands to an attach: Durable's `Observer<T>` shape (the chord root does not export the follow types). */
+type LiveObserver = {
+	advance(call: WatchCall<unknown>, context: ChordContext): void;
+	end(end: WatchEnd): void;
+};
+
+/**
+ * The hub behind the `live` state member: every mutation of the runtime's event log or pending approvals calls `touch`,
+ * which snapshots the runtime once per microtask and advances the followed source with the diff's ops. Several
+ * mutations in one tick therefore reach watch listeners as one value call. The hub outlives object activations (the
+ * runtime does): a new activation attaches to the same hub.
+ */
+class LiveHub {
+	readonly #observers = new Set<LiveObserver>();
+	readonly #active: () => SessionRuntime | undefined;
+	#previous: JsonValue = liveJson(liveValue(undefined));
+	#scheduled = false;
+
+	constructor(active: () => SessionRuntime | undefined) {
+		this.#active = active;
+	}
+
+	/** The `attach` of the session object's `live` state member. */
+	readonly attach = async (observer: LiveObserver, _context: ChordContext) => {
+		// Brings what was attached before to the current state first, so every observer starts from the same value.
+		if (this.#observers.size > 0) this.#flush();
+		const value = liveValue(this.#active());
+		this.#previous = liveJson(value);
+		this.#observers.add(observer);
+		return {
+			value,
+			detach: () => {
+				this.#observers.delete(observer);
+			},
+		};
+	};
+
+	/** A mutation of the runtime: one snapshot and one advance per microtask, nothing while nobody follows it. */
+	readonly touch = (): void => {
+		if (this.#observers.size === 0 || this.#scheduled) return;
+		this.#scheduled = true;
+		queueMicrotask(() => {
+			this.#scheduled = false;
+			this.#flush();
+		});
+	};
+
+	#flush(): void {
+		if (this.#observers.size === 0) return;
+		const value = liveValue(this.#active());
+		const next = liveJson(value);
+		const ops: readonly Op[] = diffRevisions(this.#previous, next);
+		if (ops.length === 0) return;
+		this.#previous = next;
+		for (const observer of [...this.#observers]) {
+			const call: WatchCall<SessionLive> = { kind: "value", value, ops, retired: false };
+			observer.advance(call, BACKGROUND_CONTEXT);
+		}
+	}
+}
 
 type AgentRuntime = {
 	readonly kind: "agent";
@@ -276,9 +373,14 @@ function hangingFauxResponse(
 	});
 }
 
-function pushEvent(eventLog: EventLog, event: Record<string, unknown>): void {
-	eventLog.rows.push({ seq: eventLog.nextSeq++, event: JSON.stringify(event) });
+function appendEvent(eventLog: EventLog, event: string): void {
+	eventLog.rows.push({ seq: eventLog.nextSeq++, event });
 	if (eventLog.rows.length > MAX_EVENTS) eventLog.rows.splice(0, eventLog.rows.length - MAX_EVENTS);
+	eventLog.changed();
+}
+
+function pushEvent(eventLog: EventLog, event: Record<string, unknown>): void {
+	appendEvent(eventLog, JSON.stringify(event));
 }
 
 async function readLegacyTranscript(file: string): Promise<{ rows: TranscriptMessage[]; lastEntryId: string | null }> {
@@ -459,7 +561,7 @@ async function resolveDurableModel(
 	);
 }
 
-async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
+async function createDurableRuntime(start: StartData, changed: () => void): Promise<DurableRuntime> {
 	await mkdir(dirname(start.sessionFile), { recursive: true });
 	const runId = basename(start.sessionFile).replace(/\.jsonl$/i, "");
 	const storeDir = join(dirname(start.sessionFile), "durable-stores");
@@ -501,7 +603,7 @@ async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
 		kind: "durable",
 		start,
 		templates,
-		eventLog: { nextSeq: 1, rows: [] },
+		eventLog: { nextSeq: 1, rows: [], changed },
 		approvals: new Map(),
 		transcript: rows,
 		models,
@@ -521,7 +623,7 @@ async function createDurableRuntime(start: StartData): Promise<DurableRuntime> {
 	};
 }
 
-async function createAgentRuntime(start: StartData): Promise<AgentRuntime> {
+async function createAgentRuntime(start: StartData, changed: () => void): Promise<AgentRuntime> {
 	await mkdir(dirname(start.sessionFile), { recursive: true });
 	const sessionsDir = dirname(start.sessionFile);
 	const sessionManager = SessionManager.open(start.sessionFile, sessionsDir, start.cwd);
@@ -589,12 +691,14 @@ async function createAgentRuntime(start: StartData): Promise<AgentRuntime> {
 				args,
 				resolve: (allow) => {
 					approvals.delete(id);
+					changed();
 					resolve(allow);
 				},
 			});
+			changed();
 		});
 	});
-	const eventLog: EventLog = { nextSeq: 1, rows: [] };
+	const eventLog: EventLog = { nextSeq: 1, rows: [], changed };
 	session.subscribe((event) => {
 		let serialized: string;
 		try {
@@ -602,14 +706,13 @@ async function createAgentRuntime(start: StartData): Promise<AgentRuntime> {
 		} catch {
 			serialized = JSON.stringify({ type: String((event as { readonly type?: unknown }).type ?? "unknown") });
 		}
-		eventLog.rows.push({ seq: eventLog.nextSeq++, event: serialized });
-		if (eventLog.rows.length > MAX_EVENTS) eventLog.rows.splice(0, eventLog.rows.length - MAX_EVENTS);
+		appendEvent(eventLog, serialized);
 	});
 	return { kind: "agent", session, faux, start, eventLog, approvals };
 }
 
-async function createRuntime(start: StartData): Promise<SessionRuntime> {
-	return start.durable === true ? await createDurableRuntime(start) : await createAgentRuntime(start);
+async function createRuntime(start: StartData, changed: () => void): Promise<SessionRuntime> {
+	return start.durable === true ? await createDurableRuntime(start, changed) : await createAgentRuntime(start, changed);
 }
 
 function unregisterFaux(runtime: SessionRuntime): void {
@@ -622,9 +725,20 @@ export default defineFacet((host) => {
 	const runtimes = new Map<string, SessionRuntime>();
 	const creating = new Map<string, Promise<SessionRuntime>>();
 	const queues = new Map<string, Promise<unknown>>();
+	// One `live` hub per session id, kept across object activations: the runtime that feeds it is per-process too.
+	const hubs = new Map<string, LiveHub>();
+	const hubFor = (key: string): LiveHub => {
+		let hub = hubs.get(key);
+		if (hub === undefined) {
+			hub = new LiveHub(() => runtimes.get(key));
+			hubs.set(key, hub);
+		}
+		return hub;
+	};
 
 	host.serve(SessionConversation, (params, _principal, self) => {
 		const key = params.id;
+		const hub = hubFor(key);
 		const info = self.get(WorkerInfo, {});
 		const startData = (): StartData => parseStart(info.start.value);
 
@@ -646,7 +760,7 @@ export default defineFacet((host) => {
 			if (existing !== undefined) return Promise.resolve(existing);
 			let pending = creating.get(key);
 			if (pending === undefined) {
-				pending = createRuntime(startData())
+				pending = createRuntime(startData(), hub.touch)
 					.then((created) => {
 						runtimes.set(key, created);
 						return created;
@@ -695,9 +809,11 @@ export default defineFacet((host) => {
 							args: request.args,
 							resolve: (allow) => {
 								active.approvals.delete(request.id);
+								hub.touch();
 								void active.session?.respondApproval(request.id, allow, allow ? "Approved" : "Denied");
 							},
 						});
+						hub.touch();
 					},
 				},
 			})
@@ -713,6 +829,7 @@ export default defineFacet((host) => {
 		};
 
 		return {
+			live: self.follow<SessionLive>(hub.attach),
 			turn: ({ prompt }, ctx) =>
 				serial(async () => {
 					void ctx;
@@ -1032,6 +1149,7 @@ export default defineFacet((host) => {
 					}
 					unregisterFaux(existing);
 					runtimes.delete(key);
+					hub.touch();
 					return { cancelled: true };
 				}),
 		};

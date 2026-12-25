@@ -12,9 +12,8 @@ import { useToolProgressStore } from "../stores/tool-progress-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { startNewSession } from "./new-session";
 import {
-	platformApprovals,
 	platformDeliver,
-	platformEvents,
+	platformLive,
 	platformPrepareSession,
 	platformRequest,
 	platformRespondApproval,
@@ -23,6 +22,7 @@ import {
 	type PlatformApproval,
 	type PlatformDeliverResult,
 	type PlatformDeliveryMode,
+	type PlatformLive,
 } from "./platform-server";
 
 const SESSION_OVERRIDE_KEY = "a-coder-platform-chat-session";
@@ -246,14 +246,12 @@ function applyPlatformEvent(raw: string): AppliedPlatformEvent {
 	return NOT_APPLIED;
 }
 
-/** Turns pending session-worker approvals into the desktop's inline permission UI requests. */
-async function drainApprovals(sessionId: string, shown: Map<string, string>): Promise<void> {
-	let approvals: PlatformApproval[];
-	try {
-		approvals = await platformApprovals(sessionId);
-	} catch {
-		return;
-	}
+/** Reconciles the live snapshot's pending session-worker approvals with the desktop's inline permission UI requests. */
+function reconcileApprovals(
+	sessionId: string,
+	approvals: readonly PlatformApproval[],
+	shown: Map<string, string>,
+): void {
 	const current = new Set(approvals.map((approval) => approval.id));
 	for (const [uiId, workerId] of [...shown]) {
 		if (!current.has(workerId)) {
@@ -335,13 +333,21 @@ function enqueueTurn(work: () => Promise<void>): Promise<void> {
 	return next;
 }
 
+/** Long-poll hold for the live state member: under the server's 30 s cap and the proxy's request timeout. */
+const LIVE_WAIT_MS = 25_000;
+/** Backoff when a live read answers without the seq moving (a worker that just went away, or a stub). */
+const LIVE_RETRY_MS = 50;
+
+function sleep(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /** Move a session's event cursor past events the desktop never streamed (initial sync/hydration). */
 async function syncEventCursor(sessionId: string): Promise<number> {
 	try {
-		const rows = await platformEvents(sessionId, 0);
-		const last = rows.reduce((max, row) => Math.max(max, row.seq), 0);
-		eventCursors.set(sessionId, last);
-		return last;
+		const live = await platformLive(sessionId, 0, 0);
+		eventCursors.set(sessionId, live.seq);
+		return live.seq;
 	} catch {
 		return eventCursors.get(sessionId) ?? 0;
 	}
@@ -349,14 +355,10 @@ async function syncEventCursor(sessionId: string): Promise<number> {
 
 type DrainState = { cursor: number; sawAssistantEnd: boolean; queuedTurnEnd?: boolean };
 
-async function drainEvents(sessionId: string, state: DrainState): Promise<void> {
-	let rows;
-	try {
-		rows = await platformEvents(sessionId, state.cursor);
-	} catch {
-		return;
-	}
-	for (const row of rows) {
+/** Applies the live snapshot's event log after the cursor; a seq behind the cursor means a fresh worker runtime. */
+function applyLiveEvents(sessionId: string, live: PlatformLive, state: DrainState): void {
+	if (live.seq < state.cursor) state.cursor = 0;
+	for (const row of live.events) {
 		if (row.seq <= state.cursor) continue;
 		state.cursor = row.seq;
 		const applied = applyPlatformEvent(row.event);
@@ -364,6 +366,32 @@ async function drainEvents(sessionId: string, state: DrainState): Promise<void> 
 		if (applied.queuedTurnEnd) state.queuedTurnEnd = true;
 	}
 	eventCursors.set(sessionId, Math.max(eventCursors.get(sessionId) ?? 0, state.cursor));
+}
+
+/** Applies one live snapshot: its events and its pending approvals. */
+function applyLive(
+	sessionId: string,
+	live: PlatformLive,
+	state: DrainState,
+	shownApprovals: Map<string, string>,
+): void {
+	applyLiveEvents(sessionId, live, state);
+	reconcileApprovals(sessionId, live.approvals, shownApprovals);
+}
+
+/** One wait-free live read for when following must stop right away (turn exit, failure). */
+async function drainLiveOnce(
+	sessionId: string,
+	state: DrainState,
+	shownApprovals: Map<string, string>,
+): Promise<void> {
+	let live: PlatformLive;
+	try {
+		live = await platformLive(sessionId, state.cursor, 0);
+	} catch {
+		return;
+	}
+	applyLive(sessionId, live, state, shownApprovals);
 }
 
 /** Send one prompt turn to the platform session worker, streaming its events and committing its reply. */
@@ -390,36 +418,48 @@ export async function platformChatPrompt(text: string, images?: readonly unknown
 		};
 		const shownApprovals = new Map<string, string>();
 		let polling = true;
+		// Follows the session's live state member through the server's long-poll route: each request is held
+		// until the live seq moves, so events and approvals arrive as they happen rather than on a timer.
 		const pollTask = (async () => {
 			while (polling) {
-				await drainEvents(sessionId, state);
-				await drainApprovals(sessionId, shownApprovals);
+				const before = state.cursor;
+				let live: PlatformLive;
+				try {
+					live = await platformLive(sessionId, state.cursor, LIVE_WAIT_MS);
+				} catch {
+					if (!polling) break;
+					await sleep(LIVE_RETRY_MS);
+					continue;
+				}
+				if (!polling) break;
+				applyLive(sessionId, live, state, shownApprovals);
 				if (state.queuedTurnEnd === true && (queuedTurns.get(sessionId) ?? 0) > 0) {
 					queuedTurns.set(sessionId, (queuedTurns.get(sessionId) ?? 0) - 1);
 					state.queuedTurnEnd = false;
 				}
-				if (!polling) break;
-				await new Promise((resolve) => setTimeout(resolve, 90));
+				// A snapshot that lands without moving the seq would come right back forever; pace it.
+				if (live.seq === before) await sleep(LIVE_RETRY_MS);
 			}
 		})();
 		try {
 			const result = await platformTurn(sessionId, text);
 			// A delivered follow-up may still be queued behind this turn: its synthesized bridge record
-			// arrives after the turn resolves, so keep draining until its end marker (or the grace cap).
+			// arrives after the turn resolves, so keep following until its end marker (or the grace cap).
 			const grace = Date.now() + QUEUED_TURN_GRACE_MS;
 			while ((queuedTurns.get(sessionId) ?? 0) > 0 && Date.now() < grace) {
-				await new Promise((resolve) => setTimeout(resolve, 90));
+				await sleep(LIVE_RETRY_MS);
 			}
 			polling = false;
-			await pollTask;
-			await drainEvents(sessionId, state);
-			await drainApprovals(sessionId, shownApprovals);
+			// The in-flight long-poll cannot be aborted through the proxy: it is abandoned (its answer is
+			// ignored once `polling` is false) and a wait-free read picks up whatever landed by now.
+			void pollTask.catch(() => undefined);
+			await drainLiveOnce(sessionId, state, shownApprovals);
 			const current = useSessionStore.getState();
 			current.setStreamingMessage(null);
 			if (!state.sawAssistantEnd) current.commitAssistantMessage(platformAssistantMessage(result.reply));
 		} catch (error) {
 			polling = false;
-			await pollTask;
+			void pollTask.catch(() => undefined);
 			const current = useSessionStore.getState();
 			current.setMessages(previousMessages);
 			current.setStreamingMessage(null);

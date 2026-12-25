@@ -37,6 +37,11 @@ export {
 	str,
 } from "@earendil-works/chord";
 export { AppInfo, Files, WorkerInfo } from "@earendil-works/chord/app";
+export type { Context as ChordContext } from "@earendil-works/chord/context";
+// Chord's delta, JSON value and watch surfaces for plugin facets: plugins import Chord only through this API.
+export { diffRevisions, type Op } from "@earendil-works/chord/delta";
+export type { JsonValue } from "@earendil-works/chord/json";
+export type { Watchable, WatchCall, WatchEnd, WatchHandle } from "@earendil-works/chord/watch";
 export * from "./v1/sessions.ts";
 export * from "./v1/things.ts";
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const platformSessionsMock = vi.fn();
 const platformTranscriptMock = vi.fn();
 const platformEventsMock = vi.fn();
-const platformApprovalsMock = vi.fn();
+const platformLiveMock = vi.fn();
 const platformTurnMock = vi.fn();
 const platformDeliverMock = vi.fn();
 const platformPrepareSessionMock = vi.fn();
@@ -29,7 +29,7 @@ vi.mock("../lib/platform-server", () => ({
 	platformSessions: (...args: unknown[]) => platformSessionsMock(...args),
 	platformTranscript: (...args: unknown[]) => platformTranscriptMock(...args),
 	platformEvents: (...args: unknown[]) => platformEventsMock(...args),
-	platformApprovals: (...args: unknown[]) => platformApprovalsMock(...args),
+	platformLive: (...args: unknown[]) => platformLiveMock(...args),
 	platformTurn: (...args: unknown[]) => platformTurnMock(...args),
 	platformDeliver: (...args: unknown[]) => platformDeliverMock(...args),
 	platformPrepareSession: (...args: unknown[]) => platformPrepareSessionMock(...args),
@@ -111,7 +111,7 @@ describe("SessionList platform sessions", () => {
 			platformSessionsMock,
 			platformTranscriptMock,
 			platformEventsMock,
-			platformApprovalsMock,
+			platformLiveMock,
 			platformTurnMock,
 			platformDeliverMock,
 			platformPrepareSessionMock,
@@ -129,7 +129,7 @@ describe("SessionList platform sessions", () => {
 		platformSessionsMock.mockResolvedValue(SESSIONS);
 		platformTranscriptMock.mockResolvedValue([]);
 		platformEventsMock.mockResolvedValue([]);
-		platformApprovalsMock.mockResolvedValue([]);
+		platformLiveMock.mockResolvedValue({ seq: 0, events: [], approvals: [] });
 		useSettingsStore.setState({ platformChat: true });
 		useSessionStore.setState({
 			messages: [],

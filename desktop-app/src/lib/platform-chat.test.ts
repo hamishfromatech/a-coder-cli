@@ -4,8 +4,7 @@ const platformTurnMock = vi.fn();
 const platformDeliverMock = vi.fn();
 const platformRequestMock = vi.fn();
 const platformTranscriptMock = vi.fn();
-const platformEventsMock = vi.fn();
-const platformApprovalsMock = vi.fn();
+const platformLiveMock = vi.fn();
 const platformPrepareSessionMock = vi.fn();
 const platformRespondApprovalMock = vi.fn();
 const startNewSessionMock = vi.fn();
@@ -15,8 +14,7 @@ vi.mock("./platform-server", () => ({
 	platformDeliver: (...args: unknown[]) => platformDeliverMock(...args),
 	platformRequest: (...args: unknown[]) => platformRequestMock(...args),
 	platformTranscript: (...args: unknown[]) => platformTranscriptMock(...args),
-	platformEvents: (...args: unknown[]) => platformEventsMock(...args),
-	platformApprovals: (...args: unknown[]) => platformApprovalsMock(...args),
+	platformLive: (...args: unknown[]) => platformLiveMock(...args),
 	platformPrepareSession: (...args: unknown[]) => platformPrepareSessionMock(...args),
 	platformRespondApproval: (...args: unknown[]) => platformRespondApprovalMock(...args),
 }));
@@ -52,8 +50,7 @@ describe("platform chat adapter", () => {
 		platformDeliverMock.mockReset();
 		platformRequestMock.mockReset();
 		platformTranscriptMock.mockReset();
-		platformEventsMock.mockReset();
-		platformApprovalsMock.mockReset();
+		platformLiveMock.mockReset();
 		platformPrepareSessionMock.mockReset();
 		platformRespondApprovalMock.mockReset();
 		startNewSessionMock.mockReset();
@@ -61,8 +58,7 @@ describe("platform chat adapter", () => {
 		useSettingsStore.setState({ platformChat: false });
 		setPlatformChatSession(null);
 		setPlatformWorkspace(null);
-		platformEventsMock.mockResolvedValue([]);
-		platformApprovalsMock.mockResolvedValue([]);
+		platformLiveMock.mockResolvedValue({ seq: 0, events: [], approvals: [] });
 		useSessionStore.setState({
 			messages: [],
 			sessionId: "s1",
@@ -193,10 +189,14 @@ describe("platform chat adapter", () => {
 		);
 		let turnDone = false;
 		let markerServed = false;
-		platformEventsMock.mockImplementation(async () => {
-			if (!turnDone) return [];
+		platformLiveMock.mockImplementation(async () => {
+			if (!turnDone) return { seq: 0, events: [], approvals: [] };
 			markerServed = true;
-			return [{ seq: 7, event: JSON.stringify({ type: "agent_end", queued: true }) }];
+			return {
+				seq: 7,
+				events: [{ seq: 7, event: JSON.stringify({ type: "agent_end", queued: true }) }],
+				approvals: [],
+			};
 		});
 		const turn = platformChatPrompt("hello");
 		// Let the poll loop start, then deliver a follow-up while the turn is still running.
@@ -208,10 +208,10 @@ describe("platform chat adapter", () => {
 		turnDone = true;
 		const resolvedAt = Date.now();
 		await turn;
-		// The drain loop must outlive the turn: the marker is only served once the turn resolved, and
-		// the grace wait only ends after the marker disarmed the follow-up counter (>= one poll cycle).
+		// The follow loop must outlive the turn: the marker is only served once the turn resolved, and
+		// the grace wait only ends after the marker disarmed the follow-up counter (>= one follow cycle).
 		expect(markerServed).toBe(true);
-		expect(Date.now() - resolvedAt).toBeGreaterThanOrEqual(80);
+		expect(Date.now() - resolvedAt).toBeGreaterThanOrEqual(30);
 		const state = useSessionStore.getState();
 		expect(state.messages).toHaveLength(3);
 		expect(state.messages[1]).toMatchObject({ role: "user", content: "later" });
@@ -290,9 +290,10 @@ describe("platform chat adapter", () => {
 			{ seq: 1, event: JSON.stringify({ type: "message_update", message: assistant("partial") }) },
 			{ seq: 2, event: JSON.stringify({ type: "message_end", message: assistant("streamed final") }) },
 		];
-		platformEventsMock.mockImplementation(async (_id: string, after: number) => {
+		platformLiveMock.mockImplementation(async (_id: string, after: number) => {
 			const pending = events.filter((row) => row.seq > after);
-			return pending.slice(0, 1);
+			const batch = pending.slice(0, 1);
+			return { seq: batch[batch.length - 1]?.seq ?? after, events: batch, approvals: [] };
 		});
 		platformTurnMock.mockImplementation(async () => {
 			await new Promise((resolve) => setTimeout(resolve, 160));
@@ -311,8 +312,7 @@ describe("platform chat adapter", () => {
 
 	it("shows a pending worker approval inline and responds when the user decides", async () => {
 		useSessionStore.setState({ sessionId: "approval1", uiRequests: [] });
-		platformEventsMock.mockResolvedValue([]);
-		platformApprovalsMock.mockResolvedValue([
+		const approvals = [
 			{
 				id: "a1",
 				toolName: "edit",
@@ -327,7 +327,13 @@ describe("platform chat adapter", () => {
 				}),
 				workflow: JSON.stringify({ name: "deploy", phases: ["build", "ship"] }),
 			},
-		]);
+		];
+		let approved = false;
+		platformLiveMock.mockImplementation(async () => ({
+			seq: 0,
+			events: [],
+			approvals: approved ? [] : approvals,
+		}));
 		let resolveTurn!: (value: { reply: string; messages: number; sessionFile: string }) => void;
 		platformTurnMock.mockReturnValue(
 			new Promise((resolve) => {
@@ -335,6 +341,7 @@ describe("platform chat adapter", () => {
 			}),
 		);
 		platformRespondApprovalMock.mockImplementation(async () => {
+			approved = true;
 			resolveTurn({ reply: "ran after approval", messages: 2, sessionFile: "/tmp/approval1.jsonl" });
 			return { resolved: true };
 		});

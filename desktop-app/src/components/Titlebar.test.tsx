@@ -23,9 +23,8 @@ vi.mock("../lib/rpc", () => ({
 // surface has to exist because `platform-chat` imports it.
 vi.mock("../lib/platform-server", () => ({
 	platformRenameSession: (...args: unknown[]) => platformRenameSessionMock(...args),
-	platformApprovals: vi.fn().mockResolvedValue([]),
 	platformDeliver: vi.fn(),
-	platformEvents: vi.fn().mockResolvedValue([]),
+	platformLive: vi.fn().mockResolvedValue({ seq: 0, events: [], approvals: [] }),
 	platformPrepareSession: vi.fn(),
 	platformRequest: vi.fn(),
 	platformRespondApproval: vi.fn(),

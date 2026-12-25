@@ -178,6 +178,27 @@ export async function platformEvents(sessionId: string, after = 0): Promise<Plat
 	);
 }
 
+/** The session's live state: the whole bounded event log and the pending approvals. */
+export interface PlatformLive {
+	/** Highest event sequence assigned so far; the events array is the whole bounded log, not only rows after `after`. */
+	readonly seq: number;
+	readonly events: PlatformEventRow[];
+	readonly approvals: PlatformApproval[];
+}
+
+/**
+ * Reads the session's live state, or holds until its seq leaves `after` when `waitMs > 0` (a new event or an
+ * approvals change woke it; the wait elapsed; or the worker went away). The answer is always the whole snapshot.
+ */
+export async function platformLive(sessionId: string, after = 0, waitMs = 0): Promise<PlatformLive> {
+	return await expectOk(
+		await platformRequest<PlatformLive>(
+			"GET",
+			`/api/sessions/${encodeURIComponent(sessionId)}/live?after=${after}&wait=${waitMs}`,
+		),
+	);
+}
+
 export async function platformSessions(): Promise<PlatformSessionSummary[]> {
 	return await expectOk(await platformRequest<PlatformSessionSummary[]>("GET", "/api/sessions"));
 }

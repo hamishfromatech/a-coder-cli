@@ -10,6 +10,8 @@ import {
 	SessionConversation,
 	Things,
 	type Ctx,
+	type SessionLive,
+	type WatchHandle,
 } from "@earendil-works/a-coder-platform/v1";
 import type { Reference } from "@earendil-works/chord";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
@@ -489,6 +491,31 @@ async function collectLegacyPromptRecords(root: string): Promise<Record<string, 
 	return records;
 }
 
+/** Longest a `/live` request holds the connection (the desktop's Rust proxy times out after 180 s). */
+const LIVE_WAIT_MAX_MS = 30_000;
+
+/**
+ * Holds a started live watch until its seq leaves `after` (a new event or a change in pending approvals), the watch
+ * ends (the request was cancelled), or `waitMs` elapses. `held.value` is the newest state after this returns.
+ */
+async function holdLiveWatch(held: WatchHandle<SessionLive>, after: number, waitMs: number): Promise<void> {
+	if (held.value.seq !== after) return;
+	await new Promise<void>((resolve) => {
+		let settled = false;
+		const done = (): void => {
+			if (settled) return;
+			settled = true;
+			clearTimeout(timer);
+			resolve();
+		};
+		const timer = setTimeout(done, waitMs);
+		held.start(async (call) => {
+			if (call.kind === "failed" || call.value.seq !== after) done();
+		});
+		void held.closed.then(done);
+	});
+}
+
 export default defineFacet((_host, self) => {
 	self.contribute(Http, {
 		routes: {
@@ -921,6 +948,30 @@ export default defineFacet((_host, self) => {
 				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
 				const rows = await conversation.events({ after }, ctx);
 				return { kind: "json", value: rows.map((row) => ({ ...row })) };
+			}),
+			"GET /api/sessions/:id/live": route(async (request, ctx) => {
+				const rawAfter = request.query.get("after");
+				const after = rawAfter === null ? 0 : Number.parseInt(rawAfter, 10);
+				if (!Number.isFinite(after) || after < 0) throw new Error("after must be a non-negative integer");
+				const rawWait = request.query.get("wait");
+				const wait = rawWait === null ? 0 : Number.parseInt(rawWait, 10);
+				if (!Number.isFinite(wait) || wait < 0) throw new Error("wait must be a non-negative integer");
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const held = await conversation.live.watch(ctx);
+				try {
+					if (wait > 0) await holdLiveWatch(held, after, Math.min(wait, LIVE_WAIT_MAX_MS));
+					const live = held.value;
+					return {
+						kind: "json",
+						value: {
+							seq: live.seq,
+							events: live.events.map((row) => ({ ...row })),
+							approvals: live.approvals.map((row) => ({ ...row })),
+						},
+					};
+				} finally {
+					await held.stop();
+				}
 			}),
 			"GET /api/sessions/:id/approvals": route(async (request, ctx) => {
 				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });

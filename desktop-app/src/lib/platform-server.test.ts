@@ -10,6 +10,7 @@ import {
 	platformApprovals,
 	platformCancelCompaction,
 	platformEvents,
+	platformLive,
 	platformSessions,
 	platformHealth,
 	platformInfo,
@@ -69,6 +70,19 @@ describe("platform client", () => {
 		expect(await platformEvents("s1", 3)).toEqual([{ seq: 4, event: "{}" }]);
 		expect(invokeMock).toHaveBeenLastCalledWith("platform_request", {
 			args: { method: "GET", path: "/api/sessions/s1/events?after=3" },
+		});
+
+		invokeMock.mockResolvedValueOnce({
+			status: 200,
+			body: { seq: 4, events: [{ seq: 4, event: "{}" }], approvals: [] },
+		});
+		expect(await platformLive("s 1", 3, 25_000)).toEqual({
+			seq: 4,
+			events: [{ seq: 4, event: "{}" }],
+			approvals: [],
+		});
+		expect(invokeMock).toHaveBeenLastCalledWith("platform_request", {
+			args: { method: "GET", path: "/api/sessions/s%201/live?after=3&wait=25000" },
 		});
 
 		invokeMock.mockResolvedValueOnce({
