@@ -136,6 +136,10 @@ export function IdeWorkspace({ projectPath, cwd }: IdeWorkspaceProps): ReactNode
 					useIdeStore.getState().closeTab(tab.path);
 				}
 			}
+			const state = useIdeStore.getState();
+			if (state.activePath == null && state.openTabs.length > 0) {
+				state.setActive(state.openTabs[0]!.path);
+			}
 		})();
 		return () => {
 			cancelled = true;

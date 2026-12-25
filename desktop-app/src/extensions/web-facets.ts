@@ -70,7 +70,12 @@ export function evaluateWebFacet(
 	pluginName: string,
 	extraModules: Readonly<Record<string, unknown>> = {},
 ): readonly RegistryContribution[] {
-	const modules = { ...hostModules(pluginName), ...extraModules };
+	const base = hostModules(pluginName);
+	const desktop = base["@a-coder/desktop-host"] as Readonly<Record<string, unknown>>;
+	const modules: Readonly<Record<string, unknown>> = {
+		...base,
+		"@a-coder/desktop-host": { ...desktop, ...extraModules },
+	};
 	const requireModule = (specifier: string): unknown => {
 		if (Object.hasOwn(modules, specifier)) return modules[specifier];
 		throw new Error(`plugin "${pluginName}" requires unavailable host package "${specifier}"`);

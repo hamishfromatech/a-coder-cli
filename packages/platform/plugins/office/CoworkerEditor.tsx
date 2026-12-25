@@ -6,14 +6,13 @@
 import { useEffect, useRef, useState } from "react";
 import {
 	Button,
-	COWORKER_TEMPLATES,
-	type CoworkerTemplate,
 	Input,
 	type OfficeCoworker,
 	rpc,
 	useOfficeStore,
 	useSettingsStore,
 } from "@a-coder/desktop-host";
+import { COWORKER_TEMPLATES, type CoworkerTemplate } from "./coworker-templates.ts";
 import { FACE_PALETTE, Face, type FaceShapeName } from "./Face.tsx";
 
 const SHAPES: FaceShapeName[] = ["circle", "hexagon", "squircle", "triangle", "drop", "cloud"];

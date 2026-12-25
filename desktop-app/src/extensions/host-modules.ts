@@ -86,6 +86,7 @@ export {
 	ptyResize,
 	ptySpawn,
 	ptyWrite,
+	readTextFile,
 	tokenColor,
 	tokenColorAlpha,
 	writeTextFile,

@@ -374,6 +374,7 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 			editorRef.current = null;
 			for (const model of modelsRef.current.values()) model.dispose();
 			modelsRef.current.clear();
+			modelsInFlight.current.clear();
 		};
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, []);
@@ -399,6 +400,10 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 	useEffect(() => {
 		const editor = editorRef.current;
 		if (!editor) return;
+		if (activePath == null && openTabs.length > 0) {
+			useIdeStore.getState().setActive(openTabs[0]!.path);
+			return;
+		}
 		for (const tab of openTabs) {
 			void ensureModel(tab.path);
 		}
@@ -408,6 +413,7 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 		} else if (!activePath) {
 			editor.setModel(null);
 		}
+
 		currentPathRef.current = activePath;
 		if (activePath) refreshDirty(activePath);
 		// eslint-disable-next-line react-hooks/exhaustive-deps
@@ -452,6 +458,10 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 		}
 		// A disposed tab may have closed while the read was in flight.
 		if (!useIdeStore.getState().openTabs.some((tab) => tab.path === path)) {
+			modelsInFlight.current.delete(path);
+			return;
+		}
+		if (modelsRef.current.has(path)) {
 			modelsInFlight.current.delete(path);
 			return;
 		}
