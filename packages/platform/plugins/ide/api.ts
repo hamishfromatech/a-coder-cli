@@ -198,3 +198,55 @@ export function onPtyExit(handler: (output: IdePtyExit) => void): () => void {
 	exitListeners.add(handler);
 	return () => exitListeners.delete(handler);
 }
+
+export interface IdePredictionRequest {
+	readonly text: string;
+	readonly cursorOffset: number;
+	readonly model?: string;
+	readonly maxTokens?: number;
+	readonly timeoutMs?: number;
+	readonly suffixLimit?: number;
+	readonly requestToken?: string;
+	readonly cwd?: string;
+}
+
+export interface IdePredictionResult {
+	readonly text: string;
+	readonly rejected?: boolean;
+	readonly reason?: string;
+	readonly model?: string;
+	readonly maxTokens?: number;
+}
+
+export async function requestPrediction(request: IdePredictionRequest): Promise<IdePredictionResult> {
+	return await ideJson<IdePredictionResult>("/api/ide/prediction", { ...request });
+}
+
+export async function cancelPrediction(requestToken: string): Promise<boolean> {
+	return (await ideJson<{ readonly cancelled: boolean }>("/api/ide/prediction/cancel", { requestToken })).cancelled;
+}
+
+export async function generateCommitMessage(stat: string, diff: string, model?: string): Promise<{ readonly message: string }> {
+	return await ideJson<{ readonly message: string }>("/api/ide/commit-message", {
+		stat,
+		diff,
+		...(model === undefined ? {} : { model }),
+	});
+}
+
+export function idePlatformSessionId(): string {
+	try {
+		const override =
+			typeof globalThis.localStorage === "undefined"
+				? null
+				: globalThis.localStorage.getItem("a-coder-platform-chat-session");
+		if (override !== null && override.trim() !== "") return override;
+	} catch {
+		// Storage unavailable: fall back to the default platform session.
+	}
+	return "desktop";
+}
+
+export async function sendPlatformPrompt(prompt: string): Promise<void> {
+	await ideJson(`/api/sessions/${encodeURIComponent(idePlatformSessionId())}/turn`, { prompt });
+}

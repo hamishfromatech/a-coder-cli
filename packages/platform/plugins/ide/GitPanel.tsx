@@ -12,12 +12,19 @@ import {
 	cn,
 	type GitFileChange,
 	type GitStatus,
-	rpc,
 	Tip,
 	useIdeStore,
 } from "@a-coder/desktop-host";
 import { openWorkspaceFile } from "./actions.ts";
-import { gitCommit, gitDiscard, gitStage, gitStagedDiff, gitStatus, gitUnstage } from "./api.ts";
+import {
+	generateCommitMessage,
+	gitCommit,
+	gitDiscard,
+	gitStage,
+	gitStagedDiff,
+	gitStatus,
+	gitUnstage,
+} from "./api.ts";
 
 const STATUS_BADGE: Record<GitFileChange["status"], { letter: string; color: string }> = {
 	modified: { letter: "M", color: "text-pi-warning" },
@@ -102,7 +109,7 @@ export function GitPanel({ root }: GitPanelProps): ReactNode {
 				setError("Stage some changes first, then generate a message.");
 				return;
 			}
-			const { message } = await rpc.generateCommitMessage(staged.stat, staged.diff);
+			const { message } = await generateCommitMessage(staged.stat, staged.diff);
 
 			// Replacing what someone typed with no undo is a bad trade for one click. An empty box
 			// takes the suggestion; a draft gets an accept button instead. A truncated diff also

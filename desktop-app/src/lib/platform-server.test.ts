@@ -19,6 +19,7 @@ import {
 	platformDeleteSession,
 	platformRenameSession,
 	platformRequest,
+	platformRequestBytes,
 	platformRespondApproval,
 	platformTranscript,
 	platformTurn,
@@ -70,6 +71,23 @@ describe("platform client", () => {
 				body: { prompt: "look", attachments: [{ mimeType: "image/png", data: "aGk=" }] },
 			},
 		});
+	});
+
+	it("proxies raw bytes and decodes base64 payloads", async () => {
+		invokeMock.mockResolvedValueOnce({
+			status: 200,
+			mime: "image/png",
+			data: "aGk=",
+			text: null,
+		});
+		const response = await platformRequestBytes("GET", "/api/ide/files/raw?path=%2Ftmp%2Fhi.png");
+		expect(invokeMock).toHaveBeenLastCalledWith("platform_request_bytes", {
+			args: { method: "GET", path: "/api/ide/files/raw?path=%2Ftmp%2Fhi.png" },
+		});
+		expect(response.status).toBe(200);
+		expect(response.mime).toBe("image/png");
+		expect(Array.from(response.bytes)).toEqual([104, 105]);
+		expect(response.text).toBeUndefined();
 	});
 
 	it("unwraps workspaces and transcripts and surfaces server errors", async () => {

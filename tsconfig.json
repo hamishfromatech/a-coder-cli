@@ -108,6 +108,7 @@
 			"@a-coder/desktop-host": ["./packages/platform/plugins/desktop-host.d.ts"],
 			"@earendil-works/pi-coding-agent/rpc-mode": ["./packages/coding-agent/src/modes/rpc/rpc-mode.ts"],
 			"@earendil-works/pi-coding-agent/durable": ["./packages/coding-agent/src/core/durable/runner.ts"],
+			"@earendil-works/pi-coding-agent/inference": ["./packages/coding-agent/src/core/inference/index.ts"],
 			"@earendil-works/pi-coding-agent/learn": ["./packages/coding-agent/src/core/learn/index.ts"],
 			"@earendil-works/pi-coding-agent/models": ["./packages/coding-agent/src/core/model-catalog.ts"],
 			"@earendil-works/pi-coding-agent/open-terminal": ["./packages/coding-agent/src/core/open-terminal/index.ts"],

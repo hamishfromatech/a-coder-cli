@@ -1,7 +1,7 @@
 // The host API module a plugin's compiled web facet receives for `@earendil-works/a-coder-platform/v1/web`. It mirrors
 // the contract helpers and registry names of the platform package; contributions go straight into the desktop host.
 
-import { platformRequest as requestPlatform } from "../lib/platform-server.ts";
+import { platformRequest as requestPlatform, platformRequestBytes as requestPlatformBytes } from "../lib/platform-server.ts";
 import type { ComponentToken } from "./contracts.ts";
 
 export type WebFacetRegistry = { readonly kind: "registry"; readonly name: string; readonly version: number };
@@ -121,6 +121,17 @@ export async function platformRequest<T = unknown>(
 	body?: unknown,
 ): Promise<PlatformClientResponse<T>> {
 	return await requestPlatform<T>(method, path, body);
+}
+
+export type PlatformBytesResponse = {
+	readonly status: number;
+	readonly mime: string;
+	readonly bytes: Uint8Array;
+	readonly text?: string;
+};
+
+export async function platformRequestBytes(method: string, path: string): Promise<PlatformBytesResponse> {
+	return await requestPlatformBytes(method, path);
 }
 
 export const TitleBarItem = defineComponent<Record<string, unknown>>("acoder.title-bar-item");

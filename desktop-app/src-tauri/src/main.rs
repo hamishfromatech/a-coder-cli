@@ -188,6 +188,7 @@ fn main() {
 			open_terminal::open_terminal_install_docker,
 			platform::platform_info,
 			platform::platform_request,
+			platform::platform_request_bytes,
 			settings::get_settings_paths,
 			settings::read_settings_file,
 			settings::write_settings_file,

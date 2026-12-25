@@ -40,6 +40,24 @@ export async function platformRequest<T = unknown>(
 	return { status: response.status, body: (text === "" ? undefined : parseResponseBody(text)) as T };
 }
 
+/** Raw bytes from an authenticated platform route (media previews, downloads). */
+export type PlatformBytesResponse = {
+	readonly status: number;
+	readonly mime: string;
+	readonly bytes: Uint8Array;
+	readonly text?: string;
+};
+
+/** Authenticated bytes request: same-origin fetch in browsers; desktop replaces it through its host module shim. */
+export async function platformRequestBytes(method: string, path: string): Promise<PlatformBytesResponse> {
+	const response = await fetch(path, { method });
+	const mime = response.headers.get("content-type") ?? "application/octet-stream";
+	if (response.status >= 200 && response.status < 300) {
+		return { status: response.status, mime, bytes: new Uint8Array(await response.arrayBuffer()) };
+	}
+	return { status: response.status, mime, bytes: new Uint8Array(), text: await response.text() };
+}
+
 /** Routes answer JSON on success and the plain-text reason on failure; the text is kept so callers can report it. */
 function parseResponseBody(text: string): unknown {
 	try {

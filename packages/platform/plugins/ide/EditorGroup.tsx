@@ -26,13 +26,18 @@ import {
 	cn,
 	ensureMonacoTheme,
 	languageForPath,
-	rpc,
 	Tip,
 	toast,
 	useIdeStore,
 	useSettingsStore,
 } from "@a-coder/desktop-host";
-import { readTextFile, writeTextFile } from "./api.ts";
+import {
+	cancelPrediction,
+	readTextFile,
+	requestPrediction,
+	sendPlatformPrompt,
+	writeTextFile,
+} from "./api.ts";
 import { createCompletionCache } from "./fim/completion-cache.ts";
 import {
 	createInlineCompletionProvider,
@@ -280,7 +285,7 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 				return !selection || selection.isEmpty();
 			},
 			transport: async ({ text, cursorOffset, requestToken }) => {
-				const result = await rpc.requestPrediction({ text, cursorOffset, requestToken });
+				const result = await requestPrediction({ text, cursorOffset, requestToken, cwd: workspaceRoot });
 				// The engine is the only side that knows which model it resolved, so the cache
 				// scope is learned from answers rather than read from settings.
 				if (result.model !== undefined && result.maxTokens !== undefined) {
@@ -297,7 +302,7 @@ export function EditorGroup({ workspaceRoot }: EditorGroupProps): ReactNode {
 				);
 				return { text: result.text };
 			},
-			cancel: (requestToken) => void rpc.cancelPrediction(requestToken).catch(() => undefined),
+			cancel: (requestToken) => void cancelPrediction(requestToken).catch(() => undefined),
 		});
 		inlineCompletionsRef.current = inlineCompletions;
 		const registrations = monaco.languages.registerInlineCompletionsProvider(
@@ -820,7 +825,7 @@ async function runQuickEdit(editor: monaco.editor.ICodeEditor, instruction: stri
 	const context = buildEditorContext(editor, workspaceRoot);
 	if (!context) return;
 	try {
-		await rpc.prompt(`${context.preamble}\n\n${instruction.trim()}`);
+		await sendPlatformPrompt(`${context.preamble}\n\n${instruction.trim()}`);
 		toast.info("Quick edit sent", `${context.path} · ${context.range}`);
 	} catch (error) {
 		toast.error("Quick edit failed", error instanceof Error ? error.message : String(error));

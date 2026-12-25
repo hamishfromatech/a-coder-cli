@@ -10,6 +10,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::Duration;
 
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -172,8 +173,7 @@ pub struct PlatformResponse {
 	pub body: Value,
 }
 
-#[tauri::command]
-pub async fn platform_request(args: PlatformRequestArgs) -> Result<PlatformResponse, String> {
+async fn send_platform_request(args: &PlatformRequestArgs) -> Result<reqwest::Response, String> {
 	let method = args.method.trim().to_uppercase();
 	if !matches!(method.as_str(), "GET" | "POST" | "PUT" | "PATCH" | "DELETE") {
 		return Err(format!("unsupported method: {}", args.method));
@@ -198,17 +198,22 @@ pub async fn platform_request(args: PlatformRequestArgs) -> Result<PlatformRespo
 		"DELETE" => client.delete(&url),
 		_ => unreachable!(),
 	};
-	let request = if let Some(body) = args.body {
-		request.json(&body)
+	let request = if let Some(body) = &args.body {
+		request.json(body)
 	} else {
 		request
 	};
-	let response = request
+	request
 		.bearer_auth(&connection.token)
 		.header(reqwest::header::ACCEPT, "application/json")
 		.send()
 		.await
-		.map_err(|error| format!("platform request failed: {error}"))?;
+		.map_err(|error| format!("platform request failed: {error}"))
+}
+
+#[tauri::command]
+pub async fn platform_request(args: PlatformRequestArgs) -> Result<PlatformResponse, String> {
+	let response = send_platform_request(&args).await?;
 	let status = response.status().as_u16();
 	let text = response.text().await.unwrap_or_default();
 	let body = if text.trim().is_empty() {
@@ -217,6 +222,44 @@ pub async fn platform_request(args: PlatformRequestArgs) -> Result<PlatformRespo
 		serde_json::from_str(&text).unwrap_or(Value::String(text))
 	};
 	Ok(PlatformResponse { status, body })
+}
+
+#[derive(Serialize)]
+pub struct PlatformBytesResponse {
+	pub status: u16,
+	pub mime: String,
+	pub data: Option<String>,
+	pub text: Option<String>,
+}
+
+#[tauri::command]
+pub async fn platform_request_bytes(args: PlatformRequestArgs) -> Result<PlatformBytesResponse, String> {
+	let response = send_platform_request(&args).await?;
+	let status = response.status().as_u16();
+	let mime = response
+		.headers()
+		.get(reqwest::header::CONTENT_TYPE)
+		.and_then(|value| value.to_str().ok())
+		.unwrap_or("application/octet-stream")
+		.to_string();
+	if status >= 200 && status < 300 {
+		let bytes = response
+			.bytes()
+			.await
+			.map_err(|error| format!("platform request failed: {error}"))?;
+		return Ok(PlatformBytesResponse {
+			status,
+			mime,
+			data: Some(base64::engine::general_purpose::STANDARD.encode(&bytes)),
+			text: None,
+		});
+	}
+	Ok(PlatformBytesResponse {
+		status,
+		mime,
+		data: None,
+		text: Some(response.text().await.unwrap_or_default()),
+	})
 }
 
 #[cfg(test)]

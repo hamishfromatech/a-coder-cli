@@ -8,6 +8,11 @@ import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "nod
 import { basename, extname, join } from "node:path";
 import { promisify } from "node:util";
 import { defineFacet, type JsonValue } from "@earendil-works/a-coder-platform/v1";
+import {
+	cancelAgentPrediction,
+	generateAgentCommitMessage,
+	requestAgentPrediction,
+} from "@earendil-works/pi-coding-agent/inference";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
 
 const execFileAsync = promisify(execFile);
@@ -651,6 +656,50 @@ export default defineFacet((_host, self) => {
 				}
 				const sliced = Buffer.from(raw, "utf8").subarray(0, limit).toString("utf8");
 				return { kind: "json", value: { stat: statText.trim(), diff: `${sliced}\n... [diff truncated]`, truncated: true } };
+			}),
+			"POST /api/ide/prediction": route(async (request) => {
+				const body = bodyObject(await request.json());
+				const text = requiredString(body, "text");
+				const cursorOffset = body.cursorOffset;
+				if (typeof cursorOffset !== "number" || !Number.isFinite(cursorOffset)) {
+					throw new Error("cursorOffset must be a number");
+				}
+				const model = optionalString(body, "model");
+				const requestToken = optionalString(body, "requestToken");
+				const cwd = optionalString(body, "cwd");
+				const maxTokens = typeof body.maxTokens === "number" ? body.maxTokens : undefined;
+				const timeoutMs = typeof body.timeoutMs === "number" ? body.timeoutMs : undefined;
+				const suffixLimit = typeof body.suffixLimit === "number" ? body.suffixLimit : undefined;
+				const result = await requestAgentPrediction({
+					text,
+					cursorOffset,
+					...(model === undefined ? {} : { model }),
+					...(requestToken === undefined ? {} : { requestToken }),
+					...(cwd === undefined ? {} : { cwd }),
+					...(maxTokens === undefined ? {} : { maxTokens }),
+					...(timeoutMs === undefined ? {} : { timeoutMs }),
+					...(suffixLimit === undefined ? {} : { suffixLimit }),
+				});
+				return { kind: "json", value: { ...result } as unknown as JsonValue };
+			}),
+			"POST /api/ide/prediction/cancel": route(async (request) => {
+				const body = bodyObject(await request.json());
+				const requestToken = requiredString(body, "requestToken");
+				return { kind: "json", value: { cancelled: cancelAgentPrediction(requestToken) } };
+			}),
+			"POST /api/ide/commit-message": route(async (request) => {
+				const body = bodyObject(await request.json());
+				const stat = requiredString(body, "stat");
+				const diff = requiredString(body, "diff");
+				const model = optionalString(body, "model");
+				const cwd = optionalString(body, "cwd");
+				const result = await generateAgentCommitMessage({
+					stat,
+					diff,
+					...(model === undefined ? {} : { model }),
+					...(cwd === undefined ? {} : { cwd }),
+				});
+				return { kind: "json", value: { message: result.message } };
 			}),
 			"POST /api/ide/git/commit": route(async (request) => {
 				const body = bodyObject(await request.json());

@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Inference subpath.** `@earendil-works/pi-coding-agent/inference` resolves configured models/credentials for one-shot inline predictions and commit-message generation without loading the full CLI entrypoint.
 - **Open Terminal subpath.** `@earendil-works/pi-coding-agent/open-terminal` exports the sandbox client, credential helpers and settings resolution for platform plugins without loading the full CLI entrypoint.
 - **Task snapshot subpath.** `@earendil-works/pi-coding-agent/tasks` exports task-state snapshot types/helpers used by the platform session worker and workflows plugin without loading the desktop RPC layer.
 - **Model catalogue subpath.** `@earendil-works/pi-coding-agent/models` exports `listAvailableModels()` without loading the full coding-agent entrypoint, keeping plugin facets free of MCP/extension modules.

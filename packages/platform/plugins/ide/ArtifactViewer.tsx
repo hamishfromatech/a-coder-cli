@@ -13,10 +13,10 @@ import {
 	RefreshCw,
 	Volume2,
 } from "lucide-react";
+import { platformRequestBytes } from "@earendil-works/a-coder-platform/v1/web";
 import {
 	canPreview,
 	canShowRaw,
-	convertFileSrc,
 	getFileKind,
 	getLanguage,
 	isTextFile,
@@ -31,11 +31,14 @@ import {
 } from "@a-coder/desktop-host";
 import { openInEditor, readTextFile } from "./api.ts";
 
-/** URL that streams a local file through Tauri's asset protocol — works for
- *  any size (no base64-over-IPC), supports Range requests for video seeking,
- *  and renders PDFs natively in WKWebView/WebView2. */
-function localFileUrl(fullPath: string): string {
-	return convertFileSrc(fullPath);
+/** Fetch local media bytes through the authenticated platform route and hand the view a blob URL. */
+async function localFileUrl(fullPath: string): Promise<string> {
+	const response = await platformRequestBytes("GET", `/api/ide/files/raw?path=${encodeURIComponent(fullPath)}`);
+	if (response.status < 200 || response.status >= 300) {
+		throw new Error(response.text?.trim() || `Failed to read file (${response.status})`);
+	}
+	const buffer = response.bytes.slice().buffer as ArrayBuffer;
+	return URL.createObjectURL(new Blob([buffer], { type: response.mime }));
 }
 
 interface Props {
@@ -50,22 +53,32 @@ export function ArtifactViewer({ projectPath, path }: Props) {
 	const [dataUrl, setDataUrl] = useState<string | null>(null);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
+	const blobUrlRef = useRef<string | null>(null);
 
 	const kind = getFileKind(path);
 	const fullPath = projectPath ? `${projectPath}/${path}` : null;
+
+	const releaseBlob = () => {
+		if (blobUrlRef.current !== null) {
+			URL.revokeObjectURL(blobUrlRef.current);
+			blobUrlRef.current = null;
+		}
+	};
 
 	const load = async () => {
 		if (!fullPath) return;
 		setLoading(true);
 		setError(null);
 		setContent(null);
+		releaseBlob();
 		setDataUrl(null);
 		try {
 			const mode = selectedArtifactViewMode;
-			if (mode === "preview" && (kind === "image" || kind === "svg" || kind === "audio" || kind === "video" || kind === "pdf")) {
-				// Binary media streams straight off disk through the asset protocol:
-				// no size cap, and video seeking works via Range requests.
-				setDataUrl(localFileUrl(fullPath));
+			if (mode === "preview" && (kind === "image" || kind === "svg" || kind === "audio" || kind === "video")) {
+				// Binary media comes through the authenticated platform route as a blob URL.
+				const url = await localFileUrl(fullPath);
+				blobUrlRef.current = url;
+				setDataUrl(url);
 			} else if (mode === "preview" && kind === "csv") {
 				setContent(await readTextFile(fullPath));
 			} else if (isTextFile(kind)) {
@@ -85,6 +98,13 @@ export function ArtifactViewer({ projectPath, path }: Props) {
 		void load();
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [fullPath, selectedArtifactViewMode, kind]);
+
+	useEffect(
+		() => () => {
+			if (blobUrlRef.current !== null) URL.revokeObjectURL(blobUrlRef.current);
+		},
+		[],
+	);
 
 	const showRaw = canShowRaw(kind);
 	const showPreview = canPreview(kind);
@@ -285,30 +305,36 @@ function HtmlPreview({ html, fullPath }: { html: string; fullPath: string | null
 	const [blobUrl, setBlobUrl] = useState<string | null>(null);
 	const fromFile = fullPath !== null;
 	useEffect(() => {
-		if (fromFile) return;
-		const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-		const url = URL.createObjectURL(blob);
-		setBlobUrl(url);
+		let cancelled = false;
+		let created: string | null = null;
+		const setUrl = (url: string) => {
+			if (cancelled) {
+				URL.revokeObjectURL(url);
+				return;
+			}
+			created = url;
+			setBlobUrl(url);
+		};
+		if (fromFile) {
+			void localFileUrl(fullPath).then(setUrl).catch(() => {
+				if (!cancelled) setBlobUrl(null);
+			});
+		} else {
+			setUrl(URL.createObjectURL(new Blob([html], { type: "text/html;charset=utf-8" })));
+		}
 		return () => {
-			URL.revokeObjectURL(url);
+			cancelled = true;
+			if (created !== null) URL.revokeObjectURL(created);
 			setBlobUrl(null);
 		};
-	}, [html, fromFile]);
-	if (fromFile) {
-		return (
-			<iframe
-				title="HTML preview"
-				src={localFileUrl(fullPath)}
-				sandbox="allow-scripts allow-forms allow-popups allow-modals allow-downloads"
-				className="h-full w-full border-0 bg-pi-bg"
-			/>
-		);
-	}
+	}, [html, fromFile, fullPath]);
 	return (
 		<div className="flex h-full flex-col">
-			<p className="shrink-0 bg-pi-surface-raised px-3 py-1 text-2xs text-pi-text-faint">
-				Inline preview: CDN-hosted scripts and fonts are blocked by the app sandbox. Open the file from disk for full rendering.
-			</p>
+			{!fromFile && (
+				<p className="shrink-0 bg-pi-surface-raised px-3 py-1 text-2xs text-pi-text-faint">
+					Inline preview: CDN-hosted scripts and fonts are blocked by the app sandbox. Open the file from disk for full rendering.
+				</p>
+			)}
 			<iframe
 				title="HTML preview"
 				src={blobUrl ?? "about:blank"}

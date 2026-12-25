@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -8,9 +8,12 @@ import { type PlatformServer, platformFetch, startPlatform } from "../src/index.
 
 const exec = promisify(execFile);
 const platforms: PlatformServer[] = [];
+const previousAgentDir = process.env.A_CODER_CLI_CODING_AGENT_DIR;
 
 afterEach(async () => {
 	for (const platform of platforms.splice(0)) await platform.close();
+	if (previousAgentDir === undefined) delete process.env.A_CODER_CLI_CODING_AGENT_DIR;
+	else process.env.A_CODER_CLI_CODING_AGENT_DIR = previousAgentDir;
 });
 
 async function jsonFetch<T>(platform: PlatformServer, path: string, body: unknown): Promise<T> {
@@ -136,4 +139,31 @@ describe("ide plugin API", () => {
 		await jsonFetch(platform, "/api/ide/pty/kill", { id: spawned.id });
 		await rm(base, { recursive: true, force: true });
 	}, 120_000);
+
+	it("reports disabled prediction from the prediction route", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-ide-prediction-"));
+		const agentDir = join(base, "agent");
+		await mkdir(agentDir, { recursive: true });
+		await writeFile(join(agentDir, "settings.json"), JSON.stringify({ prediction: { enabled: false } }));
+		process.env.A_CODER_CLI_CODING_AGENT_DIR = agentDir;
+		const platform = await startPlatform({
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false,
+			cron: false,
+		});
+		platforms.push(platform);
+		const prediction = await jsonFetch<{ text: string; rejected?: boolean; reason?: string }>(
+			platform,
+			"/api/ide/prediction",
+			{ text: "const answer = ", cursorOffset: 15 },
+		);
+		expect(prediction).toMatchObject({ text: "", rejected: true, reason: "prediction disabled" });
+		const cancelled = await jsonFetch<{ cancelled: boolean }>(platform, "/api/ide/prediction/cancel", {
+			requestToken: "missing-token",
+		});
+		expect(cancelled.cancelled).toBe(false);
+		await rm(base, { recursive: true, force: true });
+	});
 });

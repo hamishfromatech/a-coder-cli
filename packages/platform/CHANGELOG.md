@@ -4,6 +4,7 @@
 
 ### Added
 
+- **IDE predictions and commit messages over platform routes.** Added authenticated raw-bytes requests (`platformRequestBytes` plus Tauri `platform_request_bytes`), platform routes for inline FIM prediction/cancel and commit-message generation backed by a lightweight coding-agent `./inference` subpath, and migrated the IDE artifact media previews, editor quick edit, predictions and commit-message generation off legacy desktop RPC/Tauri asset URLs.
 - **Learn panel cleanup.** Added lesson read/open routes and moved Learn panel/tool-card lesson reading, editor opening and session-thread selection onto platform routes instead of legacy desktop RPC/session store.
 - **Terminal Open Terminal and Docker routes.** Added the terminal plugin server facet for Open Terminal settings/status/probe and local Docker container status/setup/action/logs/install; the Open Terminal panel uses a plugin-local `platformRequest` client instead of legacy desktop RPC and Tauri Docker commands.
 - **IDE web client on platform routes.** Added the IDE plugin platform API/store bridge (`api.ts`/`actions.ts`) and moved explorer, quick open, search, git panel/diff, artifact reads, workspace info and the integrated PTY terminal off desktop native RPC onto the platform IDE routes.

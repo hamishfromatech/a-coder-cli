@@ -146,6 +146,49 @@ export async function platformRequest<T = unknown>(
 	}
 }
 
+export interface PlatformBytesResponse {
+	readonly status: number;
+	readonly mime: string;
+	readonly bytes: Uint8Array;
+	readonly text?: string;
+}
+
+interface RawPlatformBytesResponse {
+	readonly status: number;
+	readonly mime: string;
+	readonly data: string | null;
+	readonly text: string | null;
+}
+
+function decodeBase64(value: string): Uint8Array {
+	if (typeof atob === "function") {
+		const binary = atob(value);
+		const bytes = new Uint8Array(binary.length);
+		for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+		return bytes;
+	}
+	return new Uint8Array(Buffer.from(value, "base64"));
+}
+
+/** Authenticated raw bytes request through the Rust proxy (used for media/file previews). */
+export async function platformRequestBytes(method: string, path: string): Promise<PlatformBytesResponse> {
+	try {
+		const response = await invoke<RawPlatformBytesResponse>("platform_request_bytes", {
+			args: { method, path },
+		});
+		reportPlatformConnection(true);
+		return {
+			status: response.status,
+			mime: response.mime,
+			bytes: response.data === null ? new Uint8Array() : decodeBase64(response.data),
+			...(response.text === null ? {} : { text: response.text }),
+		};
+	} catch (error) {
+		reportPlatformConnection(false);
+		throw error;
+	}
+}
+
 /** Whether the server is known to be unreachable (so platform chat falls back to the legacy engine). */
 export function platformUnavailable(error: unknown): boolean {
 	const message = error instanceof Error ? error.message : String(error);
