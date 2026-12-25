@@ -16,6 +16,7 @@ import {
 	type EntryRendererEntry,
 	type FileViewer,
 	type PreferenceSection,
+	type RightSidebarPanelEntry,
 	type RailAction,
 	type SessionPart,
 	type TableItem,
@@ -159,6 +160,12 @@ export function useTitleBarItems(slot?: "start" | "end"): readonly TableItem<Tit
 	useHostVersion(host);
 	const items = host.titleBarItems();
 	return slot === undefined ? items : items.filter(({ value }) => (value.slot ?? "start") === slot);
+}
+
+export function useRightSidebarPanels(): readonly TableItem<RightSidebarPanelEntry>[] {
+	const host = useExtensionHost();
+	useHostVersion(host);
+	return host.rightSidebarPanels();
 }
 
 export { REGISTRY, defaultExtensionHost, ExtensionHost };

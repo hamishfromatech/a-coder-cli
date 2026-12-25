@@ -7,11 +7,8 @@
  * session/log/worktree paths).
  */
 
-import { open as openPath } from "@tauri-apps/plugin-shell";
+import { openPath, openSessionFile, type CronRun, Button } from "@a-coder/desktop-host";
 import { Copy, FileText, History, X } from "lucide-react";
-import { openSessionFile } from "../../lib/open-session";
-import type { CronRun } from "../../lib/rpc";
-import { Button } from "../ui/Button";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 

@@ -6,17 +6,22 @@
 
 import { useEffect, useState } from "react";
 import { Bot, CalendarDays, ChevronDown, ChevronRight, History, List, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
-import { Button } from "../ui/Button";
-import { Switch } from "../ui/Switch";
-import { cronDelete, cronRunNow, cronRuns, cronUpdate, type CronJob, type CronRun } from "../../lib/rpc";
-import { useCronStore } from "../../stores/cron-store";
-import { useSessionStore } from "../../stores/session-store";
-import { CronCalendar } from "./CronCalendar";
-import { CronDetail } from "./CronDetail";
-import { CronEditor } from "./CronEditor";
-import { CronRunDialog } from "./CronRunDialog";
-import { CronRunDetails, CronRunRow, groupRunsByDay } from "./CronRunRow";
-import { SegmentedControl } from "../ui/SegmentedControl";
+import {
+	Button,
+	type CronJob,
+	type CronRun,
+	Input,
+	rpc,
+	SegmentedControl,
+	Switch,
+	useCronStore,
+	useSessionStore,
+} from "@a-coder/desktop-host";
+import { CronCalendar } from "./CronCalendar.tsx";
+import { CronDetail } from "./CronDetail.tsx";
+import { CronEditor } from "./CronEditor.tsx";
+import { CronRunDialog } from "./CronRunDialog.tsx";
+import { CronRunDetails, CronRunRow, groupRunsByDay } from "./CronRunRow.tsx";
 
 function relativeTime(ms: number | undefined): string {
 	if (!ms) return "";
@@ -152,7 +157,7 @@ function CronRow({ job, onOpen, onEdit }: { job: CronJob; onOpen: () => void; on
 		setExpanded(next);
 		if (next && runs === null) {
 			setRunsLoading(true);
-			void cronRuns(job.id)
+			void rpc.cronRuns(job.id)
 				.then((result) => setRuns(result.runs))
 				.catch(() => setRuns([]))
 				.finally(() => setRunsLoading(false));
@@ -167,7 +172,7 @@ function CronRow({ job, onOpen, onEdit }: { job: CronJob; onOpen: () => void; on
 		}
 		setBusy(true);
 		try {
-			await cronRunNow(job.id);
+			await rpc.cronRunNow(job.id);
 		} finally {
 			setBusy(false);
 		}
@@ -177,7 +182,7 @@ function CronRow({ job, onOpen, onEdit }: { job: CronJob; onOpen: () => void; on
 		if (busy) return;
 		setBusy(true);
 		try {
-			await cronUpdate(job.id, { enabled: next });
+			await rpc.cronUpdate(job.id, { enabled: next });
 		} finally {
 			setBusy(false);
 		}
@@ -187,7 +192,7 @@ function CronRow({ job, onOpen, onEdit }: { job: CronJob; onOpen: () => void; on
 		if (busy) return;
 		setBusy(true);
 		try {
-			await cronDelete(job.id);
+			await rpc.cronDelete(job.id);
 		} finally {
 			setBusy(false);
 		}

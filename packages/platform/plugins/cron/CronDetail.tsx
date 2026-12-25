@@ -17,19 +17,15 @@ import {
 	X,
 } from "lucide-react";
 import {
-	cronRevisions,
-	cronRestoreRevision,
-	cronRunNow,
-	cronRuns,
-	cronUpdate,
+	Button,
 	type CronJob,
 	type CronJobRevision,
 	type CronRun,
-} from "../../lib/rpc";
-import { useCronStore } from "../../stores/cron-store";
-import { Button } from "../ui/Button";
-import { CronRunDialog } from "./CronRunDialog";
-import { CronRunDetails, CronRunRow, groupRunsByDay } from "./CronRunRow";
+	rpc,
+	useCronStore,
+} from "@a-coder/desktop-host";
+import { CronRunDialog } from "./CronRunDialog.tsx";
+import { CronRunDetails, CronRunRow, groupRunsByDay } from "./CronRunRow.tsx";
 
 type DetailTab = "overview" | "runs" | "activity" | "history";
 
@@ -100,7 +96,7 @@ export function CronDetail({
 		if (!silent) setLoading(true);
 		setError(null);
 		try {
-			const [runResult, revisionResult] = await Promise.all([cronRuns(job.id), cronRevisions(job.id)]);
+			const [runResult, revisionResult] = await Promise.all([rpc.cronRuns(job.id), rpc.cronRevisions(job.id)]);
 			setRuns(runResult.runs);
 			setRevisions(revisionResult.revisions);
 		} catch (cause) {
@@ -137,7 +133,7 @@ export function CronDetail({
 		setBusy(true);
 		setError(null);
 		try {
-			await cronRunNow(job.id);
+			await rpc.cronRunNow(job.id);
 			await refreshStore();
 			await load();
 		} catch (cause) {
@@ -151,7 +147,7 @@ export function CronDetail({
 		setBusy(true);
 		setError(null);
 		try {
-			const result = await cronUpdate(job.id, { enabled: !job.enabled });
+			const result = await rpc.cronUpdate(job.id, { enabled: !job.enabled });
 			setJob(result.job);
 			await refreshStore();
 			await load();
@@ -167,7 +163,7 @@ export function CronDetail({
 		setBusy(true);
 		setError(null);
 		try {
-			const result = await cronRestoreRevision(job.id, revision.id);
+			const result = await rpc.cronRestoreRevision(job.id, revision.id);
 			setJob(result.job);
 			await refreshStore();
 			await load();

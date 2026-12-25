@@ -29,6 +29,7 @@ export const REGISTRY = {
 	fileViewers: "acoder.files.viewers",
 	preferenceSections: "acoder.preferences.sections",
 	titleBarItems: "acoder.title-bar.items",
+	rightSidebarPanels: "acoder.right-sidebar.panels",
 } as const;
 
 export type ComponentToken<Props extends object = object> = ((props: Props) => ReactNode) & {
@@ -294,6 +295,19 @@ export type TitleBarItemEntry = {
 	readonly slot?: "start" | "end";
 	readonly order?: number;
 	readonly component: WebComponent<TitleBarItemProps>;
+};
+
+
+export type RightSidebarPanelProps = { readonly projectPath: string | null };
+
+export type RightSidebarPanelEntry = {
+	readonly id: string;
+	readonly title: string;
+	readonly short?: string;
+	readonly icon?: WebComponent<{ readonly className?: string; readonly "aria-hidden"?: boolean }>;
+	readonly order?: number;
+	readonly indicator?: WebComponent;
+	readonly component: WebComponent<RightSidebarPanelProps>;
 };
 
 export type ComponentTokenChildrenProps = { readonly id?: string; readonly children?: ReactNode };

@@ -12,6 +12,7 @@ import {
 	type EntryRendererEntry,
 	type FileViewer,
 	type PreferenceSection,
+	type RightSidebarPanelEntry,
 	type RailAction,
 	type SessionPart,
 	type TableItem,
@@ -223,6 +224,17 @@ export class ExtensionHost {
 		);
 	}
 
+	rightSidebarPanels(): readonly TableItem<RightSidebarPanelEntry>[] {
+		return this.composed(REGISTRY.rightSidebarPanels, (entries, report) =>
+			this.keyedOrdered<RightSidebarPanelEntry>(
+				entries,
+				(panel) => panel.id,
+				(panel) => panel.order ?? 100,
+				report,
+			),
+		);
+	}
+
 	/** Forces every built-in registry to compose, collecting all conflicts for diagnostics. */
 	composeAll(): void {
 		this.components();
@@ -238,6 +250,7 @@ export class ExtensionHost {
 		this.fileViewers();
 		this.preferenceSections();
 		this.titleBarItems();
+		this.rightSidebarPanels();
 	}
 
 	private composed<T>(registry: string, compose: (entries: readonly RegistryEntry[], report: Report) => T): T {

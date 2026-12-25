@@ -14,14 +14,16 @@
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { BookOpen, Check, ChevronDown, GraduationCap, Lightbulb, RotateCcw, X } from "lucide-react";
 
-import { useSessionStore } from "../../stores/session-store";
-import { useLearnStore } from "../../stores/learn-store";
-import { useUiStore } from "../../stores/ui-store";
-import { MarkdownTextContent } from "../markdown/MarkdownText";
-import { Button } from "../ui/Button";
-import { cn } from "../../lib/cn.ts";
-import { gradeAnswer, gradeQuestion, type LearnToolDetails } from "./learn-card-helpers";
-import { LearnExerciseEditor } from "../learn/LearnExerciseEditor";
+import {
+	Button,
+	cn,
+	MarkdownTextContent,
+	useSessionStore,
+	useUiStore,
+} from "@a-coder/desktop-host";
+import { gradeAnswer, gradeQuestion, type LearnToolDetails } from "./learn-card-helpers.ts";
+import { LearnExerciseEditor } from "./LearnExerciseEditor.tsx";
+import { useLearnStore } from "./store.ts";
 
 // ---------------------------------------------------------------------------
 
@@ -371,4 +373,4 @@ export const LEARN_TOOL_NAMES = new Set([
 ]);
 
 
-export type { ExercisePayload, QuizPayload, QuizQuestion } from "./learn-card-helpers";
+export type { ExercisePayload, QuizPayload, QuizQuestion } from "./learn-card-helpers.ts";

@@ -30,6 +30,7 @@ export const ToolCards = defineRegistry("acoder.transcript.tool-cards", { versio
 export const FileViewers = defineRegistry("acoder.files.viewers", { version: 1 });
 export const PreferenceSections = defineRegistry("acoder.preferences.sections", { version: 1 });
 export const TitleBarItems = defineRegistry("acoder.title-bar.items", { version: 1 });
+export const RightSidebarPanels = defineRegistry("acoder.right-sidebar.panels", { version: 1 });
 
 const TOKEN_HOST = Symbol.for("acoder.component-token-host");
 
@@ -101,6 +102,9 @@ export function preferenceSection(self: WebFacetSelf, section: unknown): void {
 }
 export function titleBarItem(self: WebFacetSelf, item: unknown): void {
 	self.contribute(TitleBarItems, [item]);
+}
+export function rightSidebarPanel(self: WebFacetSelf, panel: unknown): void {
+	self.contribute(RightSidebarPanels, [panel]);
 }
 
 export const TitleBarItem = defineComponent<Record<string, unknown>>("acoder.title-bar-item");

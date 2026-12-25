@@ -7,6 +7,8 @@ import { join } from "node:path";
 import { AppInfo, defineFacet, type JsonValue } from "@earendil-works/a-coder-platform/v1";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
 
+const MIGRATED = new Set<string>(["learn", "cron"]);
+
 const CATALOG = [
 	{ id: "review", title: "Review & VCS", order: 10, target: "plugin" },
 	{ id: "files", title: "Files", order: 20, target: "plugin" },
@@ -73,8 +75,8 @@ export default defineFacet((_host, self) => {
 				const features = CATALOG.map((feature) => ({
 					...feature,
 					enabled: state.enabled[feature.id] ?? true,
-					status: "desktop-builtin",
-					migrated: false,
+					status: MIGRATED.has(feature.id) ? "plugin" : "desktop-builtin",
+					migrated: MIGRATED.has(feature.id),
 				}));
 				return { kind: "json", value: { features } as unknown as JsonValue };
 			}),
@@ -87,7 +89,12 @@ export default defineFacet((_host, self) => {
 				const dataDir = await dataDirOf(ctx);
 				const state = await readState(dataDir);
 				await writeState(dataDir, { enabled: { ...state.enabled, [id]: body.enabled } });
-				const updated = { ...feature, enabled: body.enabled, status: "desktop-builtin", migrated: false };
+				const updated = {
+					...feature,
+					enabled: body.enabled,
+					status: MIGRATED.has(feature.id) ? "plugin" : "desktop-builtin",
+					migrated: MIGRATED.has(feature.id),
+				};
 				return { kind: "json", value: { feature: updated } as unknown as JsonValue };
 			}),
 		},

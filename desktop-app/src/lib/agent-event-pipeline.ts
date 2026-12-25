@@ -28,7 +28,6 @@ import { applyHistoryPage, HISTORY_PAGE_SIZE } from "./history";
 import { applyBackgroundSessionEvent } from "./background-session-events";
 import { dropBackgroundSubscription, syncBackgroundSubscriptions } from "./background-sessions";
 import { samePath } from "./path-compare";
-import { readLearnDetails } from "../components/tool-renderers/learn-card-helpers.ts";
 import {
 	absoluteArtifactPath,
 	artifactPathFromToolCall,
@@ -388,12 +387,16 @@ function maybeRevealArtifact(message: { role: string; toolCallId?: unknown; isEr
  */
 function maybeRevealLesson(message: { role: string; details?: unknown }): void {
 	if (message.role !== "toolResult") return;
-	const lesson = readLearnDetails(message.details);
-	if (lesson?.kind !== "lesson" || !lesson.filePath) return;
-	if (lesson.lessonId === lastRevealedLessonId) return;
-	lastRevealedLessonId = lesson.lessonId;
+	const details = message.details;
+	if (details === null || typeof details !== "object" || Array.isArray(details)) return;
+	const record = details as { readonly kind?: unknown; readonly lessonId?: unknown; readonly filePath?: unknown };
+	if (record.kind !== "lesson" || typeof record.filePath !== "string") return;
+	if (typeof record.lessonId === "string") {
+		if (record.lessonId === lastRevealedLessonId) return;
+		lastRevealedLessonId = record.lessonId;
+	}
 	// `setSelectedLessonPath` also opens the sidebar and switches to the Learn tab.
-	useUiStore.getState().setSelectedLessonPath(lesson.filePath);
+	useUiStore.getState().setSelectedLessonPath(record.filePath);
 }
 
 /** When the agent reaches for a desktop-browser tool and the right rail

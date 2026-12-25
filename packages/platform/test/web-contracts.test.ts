@@ -21,7 +21,9 @@ import {
 	PreferenceSections,
 	preferenceSection,
 	type RegistryTable,
+	RightSidebarPanels,
 	railAction,
+	rightSidebarPanel,
 	SessionParts,
 	sessionPart,
 	setComponentTokenHost,
@@ -111,6 +113,7 @@ describe("web component tokens", () => {
 		expect(FileViewers.name).toBe("acoder.files.viewers");
 		expect(PreferenceSections.name).toBe("acoder.preferences.sections");
 		expect(TitleBarItems.name).toBe("acoder.title-bar.items");
+		expect(RightSidebarPanels.name).toBe("acoder.right-sidebar.panels");
 	});
 });
 
@@ -131,13 +134,14 @@ describe("web registry helpers", () => {
 			fileViewer(self, { viewer: "v", title: "V", extensions: ["v"], holds: "text", component: Empty });
 			preferenceSection(self, { name: "prefs", title: "Prefs", component: Empty });
 			titleBarItem(self, { id: "chip", title: "Chip", component: Empty });
+			rightSidebarPanel(self, { id: "learn", title: "Learn", component: Empty });
 			sessionPart(self, { slot: "header", part: "header", component: Empty });
 			sessionPart(self, { slot: "side", part: "side", title: "Side", component: Empty });
 		});
 		const { self, contributions } = collectingSelf();
 		const setup = facet.setup as unknown as (host: object, self: FacetSelf) => void;
 		setup({}, self);
-		expect(contributions).toHaveLength(11);
+		expect(contributions).toHaveLength(12);
 		const byRegistry = new Map(contributions.map(({ registry, value }) => [registry, value as unknown[]]));
 		expect(byRegistry.get(ThingPages.name)?.map((entry) => (entry as { kind: string }).kind)).toEqual([
 			"acoder.note",
@@ -156,6 +160,7 @@ describe("web registry helpers", () => {
 			"second_tool",
 		]);
 		expect(byRegistry.get(SessionParts.name)).toHaveLength(2);
+		expect(byRegistry.get(RightSidebarPanels.name)).toHaveLength(1);
 	});
 
 	it("composes apps keeping the first by plugin name and picks the first listed app", () => {

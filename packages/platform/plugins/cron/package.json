@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/cron",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder Scheduled jobs plugin: the right-sidebar cron panel, editor, calendar and run history."
+}

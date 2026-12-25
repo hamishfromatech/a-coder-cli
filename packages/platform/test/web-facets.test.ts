@@ -62,6 +62,20 @@ describe("plugin web facets", () => {
 		expect(script.source).toContain("Hello from the hello plugin");
 		expect(script.source).toContain("preferenceSection");
 		expect((await platformFetch(platform, "/api/web/facets/hello/not-a-digest")).status).toBe(404);
+
+		// Migrated fork features publish their own web facets and reach the desktop host bridge externally.
+		for (const migrated of ["learn", "cron"]) {
+			const entry = manifest.plugins.find((plugin) => plugin.name === migrated);
+			expect(entry).toBeDefined();
+			const response = await platformFetch(
+				platform,
+				`/api/web/facets/${migrated}/${encodeURIComponent(entry?.digest ?? "")}`,
+			);
+			expect(response.status).toBe(200);
+			const migratedScript = (await response.json()) as { readonly source: string };
+			expect(migratedScript.source).toContain("@a-coder/desktop-host");
+			expect(migratedScript.source).toContain("rightSidebarPanel");
+		}
 	}, 120_000);
 
 	it("publishes a linked plugin's web facet on apply and updates or removes it live", async () => {

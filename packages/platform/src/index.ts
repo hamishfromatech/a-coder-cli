@@ -499,7 +499,10 @@ export async function startPlatform(
 		return await webFacets.publish(scripts);
 	};
 	try {
-		await publishWebFacets(context);
+		const published = await publishWebFacets(context);
+		for (const failure of published.failed) {
+			console.error(`a-coder platform: web facet build failed for ${failure.plugin}: ${errorText(failure.error)}`);
+		}
 	} catch (error) {
 		console.error(
 			`a-coder platform: web facet publish failed: ${error instanceof Error ? error.message : String(error)}`,

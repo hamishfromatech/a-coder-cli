@@ -22,13 +22,15 @@ import {
 	RefreshCw,
 } from "lucide-react";
 
-import * as rpc from "../../lib/rpc";
-import { useLearnStore } from "../../stores/learn-store";
-import { isLessonCompleted, lessonIdFromPath } from "./learn-helpers";
-import { useSessionStore } from "../../stores/session-store";
-import { useUiStore } from "../../stores/ui-store";
-import { MarkdownTextContent } from "../markdown/MarkdownText";
-import { cn } from "../../lib/cn.ts";
+import {
+	cn,
+	MarkdownTextContent,
+	rpc,
+	useSessionStore,
+	useUiStore,
+} from "@a-coder/desktop-host";
+import { isLessonCompleted, lessonIdFromPath } from "./learn-helpers.ts";
+import { useLearnStore } from "./store.ts";
 
 function LessonReader({ path, title, onBack }: { path: string; title: string; onBack: () => void }): ReactNode {
 	const [content, setContent] = useState<string | null>(null);

@@ -9,10 +9,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, History, Hourglass, Zap } from "lucide-react";
-import { Button } from "../ui/Button";
-import type { CronJob, CronRun } from "../../lib/rpc";
-import { useCronStore } from "../../stores/cron-store";
-import { openSessionFile } from "../../lib/open-session";
+import { Button, type CronJob, type CronRun, openSessionFile, useCronStore } from "@a-coder/desktop-host";
 
 /** Local-date key (YYYY-MM-DD) — not toISOString, which is UTC. */
 function dayKey(date: Date): string {

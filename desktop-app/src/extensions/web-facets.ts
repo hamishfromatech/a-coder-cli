@@ -15,6 +15,10 @@ import { ExtensionHost } from "./host.ts";
 import type { RegistryContribution } from "./host.ts";
 export type { PlatformWebFacetManifest, PlatformWebFacetScript } from "../lib/platform-server.ts";
 import * as webApiShim from "./web-api-shim.ts";
+import * as desktopHost from "./host-modules.ts";
+import * as lucide from "lucide-react";
+import * as monaco from "monaco-editor";
+import * as zustand from "zustand";
 
 export type WebFacetClient = {
 	manifest(): Promise<PlatformWebFacetManifest>;
@@ -45,6 +49,10 @@ function hostModules(pluginName: string): Readonly<Record<string, unknown>> {
 		"react-dom": ReactDOM,
 		"@earendil-works/a-coder-platform/v1": api,
 		"@earendil-works/a-coder-platform/v1/web": api,
+		"@a-coder/desktop-host": desktopHost,
+		"lucide-react": lucide,
+		"monaco-editor": monaco,
+		"zustand": zustand,
 		"@earendil-works/chord/plugins": {
 			pluginFile: (path: string) => {
 				throw new Error(`plugin "${pluginName}": pluginFile("${path}") is not available in the desktop renderer`);

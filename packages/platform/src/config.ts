@@ -30,6 +30,10 @@ export const KINDS: Readonly<Record<string, AppKind>> = {
 			"react/jsx-runtime": {},
 			"react-dom": {},
 			"react-dom/client": {},
+			"lucide-react": {},
+			"monaco-editor": {},
+			zustand: {},
+			"@a-coder/desktop-host": {},
 		},
 	},
 };

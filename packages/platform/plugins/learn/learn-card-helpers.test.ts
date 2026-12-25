@@ -5,7 +5,7 @@ import {
 	monacoLanguageOf,
 	readLearnDetails,
 	type QuizQuestion,
-} from "./learn-card-helpers";
+} from "./learn-card-helpers.ts";
 
 describe("readLearnDetails", () => {
 	it("accepts the four known kinds", () => {

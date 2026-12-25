@@ -5,7 +5,7 @@
  * the component imports the RPC client, which touches Tauri at module load.
  */
 
-import type { LearnProgress } from "../../stores/learn-store";
+import type { LearnProgress } from "./store.ts";
 
 /** `…/learn/lessons/closures-abc.md` -> `closures-abc` (the id progress is keyed by). */
 export function lessonIdFromPath(path: string): string {

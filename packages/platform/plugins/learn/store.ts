@@ -8,10 +8,8 @@
  * streaks drift.
  */
 
-import { toast } from "./toast-store";
 import { create } from "zustand";
-
-import * as rpc from "../lib/rpc";
+import { type LearnLessonSummary, rpc, toast } from "@a-coder/desktop-host";
 
 export type LearnLevel = "beginner" | "intermediate" | "advanced";
 
@@ -101,7 +99,7 @@ interface LearnStore {
 	refresh: () => Promise<void>;
 	record: (input: LearnRecordInput) => Promise<void>;
 	reset: (scope?: "progress" | "all") => Promise<void>;
-	lessons: rpc.LearnLessonSummary[];
+	lessons: LearnLessonSummary[];
 	refreshLessons: () => Promise<void>;
 }
 

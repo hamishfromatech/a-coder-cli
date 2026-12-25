@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isLessonCompleted, lessonIdFromPath } from "./learn-helpers";
-import type { LearnProgress } from "../../stores/learn-store";
+import { isLessonCompleted, lessonIdFromPath } from "./learn-helpers.ts";
+import type { LearnProgress } from "./store.ts";
 
 function progressWith(threads: LearnProgress["threads"]): LearnProgress {
 	return {

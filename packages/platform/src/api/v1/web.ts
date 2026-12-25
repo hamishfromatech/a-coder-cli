@@ -561,3 +561,28 @@ export function titleBarItem(self: Pick<FacetSelf, "contribute">, item: TitleBar
 export const TitleBarItem = defineComponent<{ readonly id?: string; readonly children?: ReactNode }>(
 	"acoder.title-bar-item",
 );
+// ---------------------------------------------------------------------------------------------------------------
+// Right sidebar panels.
+// ---------------------------------------------------------------------------------------------------------------
+
+export type RightSidebarPanelProps = { readonly projectPath: string | null };
+
+export type RightSidebarPanelEntry = {
+	readonly id: string;
+	readonly title: string;
+	readonly short?: string;
+	readonly icon?: WebComponent<{ readonly className?: string; readonly "aria-hidden"?: boolean }>;
+	readonly order?: number;
+	readonly indicator?: WebComponent;
+	readonly component: WebComponent<RightSidebarPanelProps>;
+};
+
+export const RightSidebarPanels = v1.defineRegistry<
+	readonly RightSidebarPanelEntry[],
+	readonly RightSidebarPanelEntry[]
+>("acoder.right-sidebar.panels", { version: 1 });
+
+/** Contributes a right-sidebar panel (tab and content) to the shell. */
+export function rightSidebarPanel(self: Pick<FacetSelf, "contribute">, panel: RightSidebarPanelEntry): void {
+	self.contribute(RightSidebarPanels, [panel]);
+}

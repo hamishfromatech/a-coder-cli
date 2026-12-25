@@ -10,8 +10,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as monaco from "monaco-editor";
 
-import { ensureMonacoTheme } from "../../lib/monaco-theme.ts";
-import { monacoLanguageOf } from "../tool-renderers/learn-card-helpers";
+import { ensureMonacoTheme, getMonacoWorker } from "@a-coder/desktop-host";
+import { monacoLanguageOf } from "./learn-card-helpers.ts";
 
 interface Props {
 	value: string;
@@ -26,11 +26,7 @@ interface Props {
 function ensureMonacoEnvironment(): void {
 	const globalScope = globalThis as unknown as { MonacoEnvironment?: { getWorker?: unknown } };
 	if (globalScope.MonacoEnvironment?.getWorker) return;
-	import("../../lib/monaco-workers.ts")
-		.then(({ getMonacoWorker }) => {
-			globalScope.MonacoEnvironment = { getWorker: (_id: string, label: string) => getMonacoWorker(label) };
-		})
-		.catch(() => undefined);
+	globalScope.MonacoEnvironment = { getWorker: (_id: string, label: string) => getMonacoWorker(label) };
 }
 
 export function LearnExerciseEditor({ value, onChange, language, label }: Props): ReactNode {

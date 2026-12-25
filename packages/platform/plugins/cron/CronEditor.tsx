@@ -7,19 +7,18 @@
 
 import { useState } from "react";
 import { X } from "lucide-react";
-import { Button } from "../ui/Button";
-import { Input } from "../ui/Input";
-import { useCronStore } from "../../stores/cron-store";
 import {
-	cronCreate,
-	cronUpdate,
+	Button,
 	type CronCatchUpPolicy,
 	type CronConcurrencyPolicy,
 	type CronEnvSpec,
 	type CronEventTrigger,
 	type CronJob,
 	type CronVariable,
-} from "../../lib/rpc";
+	Input,
+	rpc,
+	useCronStore,
+} from "@a-coder/desktop-host";
 
 const WEEKDAYS = [
 	{ day: 1, label: "Mo" },
@@ -108,7 +107,7 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 						? { kind: "daemon" }
 						: { kind: "local" };
 			if (job) {
-				await cronUpdate(job.id, {
+				await rpc.cronUpdate(job.id, {
 					name: name.trim(),
 					prompt: prompt.trim(),
 					schedule,
@@ -119,7 +118,7 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 					env,
 				});
 			} else {
-				await cronCreate({
+				await rpc.cronCreate({
 					name: name.trim(),
 					prompt: prompt.trim(),
 					schedule,

@@ -1,0 +1,21 @@
+// The `@a-coder/desktop-host` bridge module: legacy desktop capabilities that migrated plugin web facets still need
+// while fork features move out of the shell. Plugin facets import this specifier; the web-facet loader hands them this
+// module object at runtime. New plugin code should prefer platform contracts (`@earendil-works/a-coder-platform/v1`).
+
+import * as rpc from "../lib/rpc.ts";
+
+export { rpc };
+export { cn } from "../lib/cn.ts";
+export { ensureMonacoTheme } from "../lib/monaco-theme.ts";
+export { getMonacoWorker } from "../lib/monaco-workers.ts";
+export { openSessionFile } from "../lib/open-session.ts";
+export { useSessionStore } from "../stores/session-store.ts";
+export { useUiStore } from "../stores/ui-store.ts";
+export { toast } from "../stores/toast-store.ts";
+export { useCronStore } from "../stores/cron-store.ts";
+export { MarkdownTextContent } from "../components/markdown/MarkdownText.tsx";
+export { Button, IconButton } from "../components/ui/Button.tsx";
+export { Input, Select, Textarea } from "../components/ui/Input.tsx";
+export { Switch } from "../components/ui/Switch.tsx";
+export { SegmentedControl } from "../components/ui/SegmentedControl.tsx";
+export { open as openPath } from "@tauri-apps/plugin-shell";
