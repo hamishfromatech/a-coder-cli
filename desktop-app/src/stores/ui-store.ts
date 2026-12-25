@@ -11,7 +11,8 @@ export type RightSidebarTab =
 	| "activity"
 	| "browser"
 	| "voice"
-	| "learn";
+	| "learn"
+	| "widgets";
 export type ArtifactViewMode = "raw" | "preview";
 export type InterfaceMode = "simple" | "advanced" | "ide";
 

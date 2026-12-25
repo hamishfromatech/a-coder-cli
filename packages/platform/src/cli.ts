@@ -1093,6 +1093,170 @@ async function reachCommand(parsed: Parsed): Promise<void> {
 	throw new Error(`unknown reach command: ${sub} (expected status, on or off)`);
 }
 
+async function widgetsCommand(parsed: Parsed): Promise<void> {
+	const sub = parsed.positional[1] ?? "list";
+	const asJson = parsed.flags.has("json");
+	const print = (value: unknown): void => {
+		if (asJson) {
+			printJson(value);
+			return;
+		}
+		if (Array.isArray(value)) {
+			for (const item of value) {
+				if (item !== null && typeof item === "object") {
+					const row = item as {
+						readonly id?: string;
+						readonly name?: string;
+						readonly version?: number;
+						readonly currentVersion?: number;
+						readonly writtenAt?: number;
+						readonly workspace?: string;
+					};
+					if (row.id !== undefined) {
+						console.log(
+							`${row.id}  ${row.name ?? ""}  v${row.currentVersion ?? row.version ?? "?"}${row.workspace ? `  in=${row.workspace}` : ""}`,
+						);
+					} else if (row.version !== undefined)
+						console.log(`v${row.version}  ${new Date(row.writtenAt ?? 0).toISOString()}`);
+					else console.log(JSON.stringify(item));
+				} else console.log(String(item));
+			}
+			return;
+		}
+		printJson(value);
+	};
+	if (sub === "list") {
+		const workspace = stringFlag(parsed, "workspace");
+		const suffix = workspace === undefined ? "" : `?workspace=${encodeURIComponent(workspace)}`;
+		print(await serverFetch(parsed, "GET", `/api/widgets${suffix}`));
+		return;
+	}
+	if (sub === "create") {
+		const workspace = stringFlag(parsed, "workspace");
+		const name = stringFlag(parsed, "name");
+		const file = stringFlag(parsed, "file");
+		const inlineHtml = stringFlag(parsed, "html");
+		if (workspace === undefined || name === undefined) {
+			throw new Error("usage: widgets create --workspace <id> --name <name> (--html <html> | --file <path>)");
+		}
+		if (file === undefined && inlineHtml === undefined) {
+			throw new Error("usage: widgets create --workspace <id> --name <name> (--html <html> | --file <path>)");
+		}
+		const html = file !== undefined ? await readFile(resolve(file), "utf8") : inlineHtml!;
+		print(await serverFetch(parsed, "POST", "/api/widgets", { workspace, name, html }));
+		return;
+	}
+	if (sub === "get" || sub === "versions" || sub === "state" || sub === "errors" || sub === "frame") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error(`usage: widgets ${sub} <widget-id> [--version <n>]`);
+		const version = stringFlag(parsed, "version");
+		if (sub === "versions") {
+			print(await serverFetch(parsed, "GET", `/api/widgets/${encodeURIComponent(id)}/versions`));
+			return;
+		}
+		if (sub === "state") {
+			print(await serverFetch(parsed, "GET", `/api/widgets/${encodeURIComponent(id)}/state`));
+			return;
+		}
+		if (sub === "errors") {
+			print(await serverFetch(parsed, "GET", `/api/widgets/${encodeURIComponent(id)}/errors`));
+			return;
+		}
+		const suffix = version === undefined ? "" : `?version=${encodeURIComponent(version)}`;
+		const path =
+			sub === "get"
+				? `/api/widgets/${encodeURIComponent(id)}${suffix}`
+				: `/api/widgets/${encodeURIComponent(id)}/frame${suffix}`;
+		const result = (await serverFetch(parsed, "GET", path)) as { readonly html?: string };
+		if (!asJson && sub === "frame" && typeof result.html === "string") {
+			process.stdout.write(result.html);
+			return;
+		}
+		print(result);
+		return;
+	}
+	if (sub === "version") {
+		const id = parsed.positional[2];
+		const version = parsed.positional[3];
+		if (id === undefined || version === undefined) throw new Error("usage: widgets version <widget-id> <version>");
+		print(
+			await serverFetch(
+				parsed,
+				"GET",
+				`/api/widgets/${encodeURIComponent(id)}/versions/${encodeURIComponent(version)}`,
+			),
+		);
+		return;
+	}
+	if (sub === "update") {
+		const id = parsed.positional[2];
+		if (id === undefined)
+			throw new Error(
+				"usage: widgets update <widget-id> [--name <name>] [--html <html> | --file <path> | --edits <json>]",
+			);
+		const body: Record<string, unknown> = {};
+		const name = stringFlag(parsed, "name");
+		if (name !== undefined) body.name = name;
+		const file = stringFlag(parsed, "file");
+		const inlineHtml = stringFlag(parsed, "html");
+		if (file !== undefined) body.html = await readFile(resolve(file), "utf8");
+		else if (inlineHtml !== undefined) body.html = inlineHtml;
+		const rawEdits = stringFlag(parsed, "edits");
+		if (rawEdits !== undefined) {
+			let parsedEdits: unknown;
+			try {
+				parsedEdits = JSON.parse(rawEdits);
+			} catch (error) {
+				throw new Error(`--edits needs JSON: ${(error as Error).message}`);
+			}
+			body.edits = parsedEdits;
+		}
+		print(await serverFetch(parsed, "PUT", `/api/widgets/${encodeURIComponent(id)}`, body));
+		return;
+	}
+	if (sub === "delete") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error("usage: widgets delete <widget-id>");
+		print(await serverFetch(parsed, "DELETE", `/api/widgets/${encodeURIComponent(id)}`));
+		return;
+	}
+	if (sub === "change-state") {
+		const id = parsed.positional[2];
+		const rawOps = stringFlag(parsed, "ops");
+		if (id === undefined || rawOps === undefined)
+			throw new Error("usage: widgets change-state <widget-id> --ops <json array>");
+		let ops: unknown;
+		try {
+			ops = JSON.parse(rawOps);
+		} catch (error) {
+			throw new Error(`--ops needs JSON: ${(error as Error).message}`);
+		}
+		print(await serverFetch(parsed, "POST", `/api/widgets/${encodeURIComponent(id)}/state`, { ops }));
+		return;
+	}
+	if (sub === "report-error") {
+		const id = parsed.positional[2];
+		const text = stringFlag(parsed, "text");
+		if (id === undefined || text === undefined) {
+			throw new Error(
+				"usage: widgets report-error <widget-id> --text <text> [--kind console|uncaught|blocked] [--version <n>]",
+			);
+		}
+		const version = stringFlag(parsed, "version");
+		print(
+			await serverFetch(parsed, "POST", `/api/widgets/${encodeURIComponent(id)}/errors`, {
+				text,
+				...(stringFlag(parsed, "kind") === undefined ? {} : { kind: stringFlag(parsed, "kind") }),
+				...(version === undefined || !/^\d+$/.test(version) ? {} : { version: Number(version) }),
+			}),
+		);
+		return;
+	}
+	throw new Error(
+		`unknown widgets command: ${sub} (expected list, create, get, update, delete, versions, version, frame, state, change-state, errors or report-error)`,
+	);
+}
+
 function printHelp(): void {
 	console.log(`a-coder-platform — A-Coder platform server and plugin commands
 
@@ -1122,6 +1286,14 @@ Usage:
   a-coder-platform things records <id>   the target's activity log, oldest first; add-record <id> --action <action> [--detail <text>] appends a line
   a-coder-platform things set-policy <kind> [--denied true|false] [--locked <json object>]   replaces the kind's policy row (omitted fields reset)
   a-coder-platform things tool-switches <workspace-id> --switches <json object>               replaces the workspace's per-family tool switches (e.g. {"tasks":false})
+  a-coder-platform widgets list [--workspace <id>] [--json]
+  a-coder-platform widgets create --workspace <id> --name <name> (--html <html> | --file <path>) [--json]
+  a-coder-platform widgets get|versions|frame|state|errors <id> [--version <n>] [--json]
+  a-coder-platform widgets update <id> [--name <name>] [--html <html> | --file <path> | --edits <json>] [--json]
+  a-coder-platform widgets delete <id>
+  a-coder-platform widgets version <id> <version> [--json]
+  a-coder-platform widgets change-state <id> --ops <json array> [--json]
+  a-coder-platform widgets report-error <id> --text <text> [--kind console|uncaught|blocked] [--version <n>] [--json]
   a-coder-platform reach status [--json]
   a-coder-platform reach on tailscale [--mode serve|funnel]
   a-coder-platform reach on cloudflare [--quick | --token <token> --hostname <host>]
@@ -1172,6 +1344,9 @@ async function main(argv: readonly string[]): Promise<void> {
 			return;
 		case "things":
 			await thingsCommand(parsed);
+			return;
+		case "widgets":
+			await widgetsCommand(parsed);
 			return;
 		case "session":
 		case "sessions":

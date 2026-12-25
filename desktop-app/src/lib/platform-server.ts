@@ -667,3 +667,119 @@ export async function platformWebFacetScript(name: string, digest: string): Prom
 		),
 	);
 }
+
+export interface PlatformWidgetSummary {
+	readonly id: string;
+	readonly workspace: string;
+	readonly name: string;
+	readonly currentVersion: number;
+	readonly createdAt: number;
+	readonly updatedAt: number;
+}
+
+export interface PlatformWidgetVersionItem {
+	readonly version: number;
+	readonly writtenAt: number;
+	readonly writtenBy?: string;
+}
+
+export interface PlatformWidgetDetail {
+	readonly widget: PlatformWidgetSummary;
+	readonly version: number;
+	readonly writtenAt: number;
+	readonly html: string;
+	readonly versions: readonly PlatformWidgetVersionItem[];
+}
+
+export interface PlatformWidgetFrame {
+	readonly widget: PlatformWidgetSummary;
+	readonly version: number;
+	readonly writtenAt: number;
+	readonly html: string;
+	readonly csp: string;
+}
+
+export interface PlatformWidgetState {
+	readonly revision: number;
+	readonly state: unknown;
+}
+
+export interface PlatformWidgetErrorReport {
+	readonly kind: string;
+	readonly text: string;
+	readonly at: number;
+}
+
+export interface PlatformWidgetErrors {
+	readonly version: number;
+	readonly errors: readonly PlatformWidgetErrorReport[];
+}
+
+export async function platformWidgets(workspace?: string): Promise<PlatformWidgetSummary[]> {
+	const suffix = workspace === undefined || workspace === "" ? "" : `?workspace=${encodeURIComponent(workspace)}`;
+	return await expectOk(await platformRequest<PlatformWidgetSummary[]>("GET", `/api/widgets${suffix}`));
+}
+
+export async function platformCreateWidget(input: {
+	readonly workspace: string;
+	readonly name: string;
+	readonly html: string;
+}): Promise<{ readonly widget: PlatformWidgetSummary; readonly version: number }> {
+	return await expectOk(await platformRequest("POST", "/api/widgets", input));
+}
+
+export async function platformGetWidget(id: string, version?: number): Promise<PlatformWidgetDetail> {
+	const suffix = version === undefined ? "" : `?version=${version}`;
+	return await expectOk(
+		await platformRequest<PlatformWidgetDetail>("GET", `/api/widgets/${encodeURIComponent(id)}${suffix}`),
+	);
+}
+
+export async function platformUpdateWidget(
+	id: string,
+	input: { readonly name?: string; readonly html?: string; readonly edits?: readonly { readonly old: string; readonly new: string }[] },
+): Promise<{ readonly widget: PlatformWidgetSummary; readonly version: number }> {
+	return await expectOk(await platformRequest("PUT", `/api/widgets/${encodeURIComponent(id)}`, input));
+}
+
+export async function platformDeleteWidget(id: string): Promise<{ readonly deleted: boolean }> {
+	return await expectOk(await platformRequest("DELETE", `/api/widgets/${encodeURIComponent(id)}`));
+}
+
+export async function platformWidgetVersions(id: string): Promise<PlatformWidgetVersionItem[]> {
+	return await expectOk(
+		await platformRequest<PlatformWidgetVersionItem[]>("GET", `/api/widgets/${encodeURIComponent(id)}/versions`),
+	);
+}
+
+export async function platformWidgetVersion(id: string, version: number): Promise<{ readonly version: number; readonly writtenAt: number; readonly html: string }> {
+	return await expectOk(
+		await platformRequest("GET", `/api/widgets/${encodeURIComponent(id)}/versions/${version}`),
+	);
+}
+
+export async function platformWidgetFrame(id: string, version?: number): Promise<PlatformWidgetFrame> {
+	const suffix = version === undefined ? "" : `?version=${version}`;
+	return await expectOk(
+		await platformRequest<PlatformWidgetFrame>("GET", `/api/widgets/${encodeURIComponent(id)}/frame${suffix}`),
+	);
+}
+
+export async function platformWidgetState(id: string): Promise<PlatformWidgetState> {
+	return await expectOk(await platformRequest<PlatformWidgetState>("GET", `/api/widgets/${encodeURIComponent(id)}/state`));
+}
+
+export async function platformWidgetChangeState(id: string, ops: readonly unknown[]): Promise<PlatformWidgetState> {
+	return await expectOk(await platformRequest<PlatformWidgetState>("POST", `/api/widgets/${encodeURIComponent(id)}/state`, { ops }));
+}
+
+export async function platformWidgetErrors(id: string): Promise<PlatformWidgetErrors> {
+	return await expectOk(await platformRequest<PlatformWidgetErrors>("GET", `/api/widgets/${encodeURIComponent(id)}/errors`));
+}
+
+export async function platformWidgetReportError(
+	id: string,
+	input: { readonly version?: number; readonly kind: string; readonly text: string },
+): Promise<PlatformWidgetErrors> {
+	return await expectOk(await platformRequest<PlatformWidgetErrors>("POST", `/api/widgets/${encodeURIComponent(id)}/errors`, input));
+}
