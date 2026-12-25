@@ -21,17 +21,22 @@ vi.mock("../lib/rpc", () => ({
 
 // Only the rename client is exercised here; the rest of the platform adapter's
 // surface has to exist because `platform-chat` imports it.
-vi.mock("../lib/platform-server", () => ({
-	platformRenameSession: (...args: unknown[]) => platformRenameSessionMock(...args),
-	platformDeliver: vi.fn(),
-	platformLive: vi.fn().mockResolvedValue({ seq: 0, events: [], approvals: [] }),
-	platformPrepareSession: vi.fn(),
-	platformRequest: vi.fn(),
-	platformRespondApproval: vi.fn(),
-	platformTranscript: vi.fn().mockResolvedValue([]),
-	platformMarkRead: async (id: string) => ({ id, answeredAt: 0, readAt: null, unread: false }),
-	platformTurn: vi.fn(),
-}));
+vi.mock("../lib/platform-server", async (importOriginal) => {
+	const actual = await importOriginal<Record<string, unknown>>();
+	return {
+		...actual,
+		platformRenameSession: (...args: unknown[]) => platformRenameSessionMock(...args),
+		platformDeliver: vi.fn(),
+		platformLive: vi.fn().mockResolvedValue({ seq: 0, events: [], approvals: [] }),
+		platformPrepareSession: vi.fn(),
+		platformRequest: vi.fn(),
+		platformRespondApproval: vi.fn(),
+		platformTranscript: vi.fn().mockResolvedValue([]),
+		platformMarkRead: async (id: string) => ({ id, answeredAt: 0, readAt: null, unread: false }),
+		platformTurn: vi.fn(),
+		platformReachStatus: vi.fn().mockResolvedValue([]),
+	};
+});
 
 vi.mock("../lib/new-session", () => ({ startNewSession: vi.fn() }));
 vi.mock("../lib/session-switch", () => ({ performSessionSwitch: vi.fn() }));

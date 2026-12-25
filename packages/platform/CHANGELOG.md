@@ -4,6 +4,9 @@
 
 ### Added
 
+- **Plugin update checks.** `a-coder-platform plugin updates [name]`, `GET /api/control/plugins/updates` and `checkPluginUpdates()` compare locked git/npm plugins with their remote ref or configured npm registry without changing the installed copy; failures are reported per plugin.
+- **PWA assets.** The installable shell manifest now carries an SVG icon at `/chord/pwa/icon.svg`, cached by the service worker and referenced by the shell.
+- **Release documentation.** Added `docs/install-and-update.md` and `docs/migration-runbook.md` covering CLI/desktop/daemon installs, updater validation and legacy data cutover/rollback.
 - Initial `@earendil-works/a-coder-platform` package: Chord 1.11 app-kit server on loopback with owner auth,
   one worker process per session, built-in plugin facets (hello and reach), local control socket
   (`status`, `apply`, `stop`), CLI (`start`, `plugin new|check|list`, `reach status|on|off`, `paths`).
