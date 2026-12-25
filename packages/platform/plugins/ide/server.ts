@@ -484,7 +484,6 @@ export default defineFacet((_host, self) => {
 				if (path === "") throw new Error("path is required");
 				const info = await stat(path);
 				if (!info.isFile()) throw new Error("path is not a file");
-				const handle = await open(path, "r");
 				return {
 					kind: "bytes",
 					mime: mimeOf(path),
@@ -492,9 +491,14 @@ export default defineFacet((_host, self) => {
 					inline: true,
 					download: basename(path),
 					read: async (offset, length) => {
-						const buffer = Buffer.alloc(length);
-						const result = await handle.read(buffer, 0, length, offset);
-						return new Uint8Array(buffer.buffer, buffer.byteOffset, result.bytesRead);
+						const handle = await open(path, "r");
+						try {
+							const buffer = Buffer.alloc(length);
+							const result = await handle.read(buffer, 0, length, offset);
+							return new Uint8Array(buffer.buffer, buffer.byteOffset, result.bytesRead);
+						} finally {
+							await handle.close();
+						}
 					},
 				};
 			}),
