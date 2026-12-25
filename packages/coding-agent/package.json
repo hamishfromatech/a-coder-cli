@@ -43,6 +43,11 @@
 			"types": "./dist/core/model-catalog.d.ts",
 			"import": "./dist/core/model-catalog.js",
 			"default": "./dist/core/model-catalog.js"
+		},
+		"./tasks": {
+			"types": "./dist/core/tasks/index.d.ts",
+			"import": "./dist/core/tasks/index.js",
+			"default": "./dist/core/tasks/index.js"
 		}
 	},
 	"files": [

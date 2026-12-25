@@ -12,17 +12,18 @@ import {
 	Terminal,
 	X,
 } from "lucide-react";
-import {
-	type BackgroundProcessRecord,
-	Button,
-	IconButton,
-	openPath,
-	rpc,
-	type SubAgentRecord,
-	type SubAgentTimelineEvent,
-	useSessionStore,
-	type WorkflowRunSummary,
-} from "@a-coder/desktop-host";
+import { Button, IconButton, openPath } from "@a-coder/desktop-host";
+import type {
+	SessionBackgroundProcessRecord,
+	SessionSubAgentRecord,
+	SessionSubAgentTimelineEvent,
+	SessionWorkflowRunSummary,
+} from "@earendil-works/a-coder-platform/v1/web";
+import { hasRunningTasks, useTasksStore } from "./store.ts";
+
+/** How often the panel re-reads its task snapshot: fast while something runs, slow while everything is settled. */
+const RUNNING_POLL_MS = 2000;
+const IDLE_POLL_MS = 8000;
 
 /** Escalating duration: ms -> seconds -> 1m -> 1h -> 1d (whole units). */
 function formatDuration(ms: number): string {
@@ -47,7 +48,7 @@ function formatBytes(n: number): string {
 	return `${(n / (1024 * 1024)).toFixed(1)}MB`;
 }
 
-function StatusIcon({ status }: { status: SubAgentRecord["status"] }) {
+function StatusIcon({ status }: { status: SessionSubAgentRecord["status"] }) {
 	if (status === "running") return <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-pi-accent" />;
 	if (status === "completed") return <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-pi-success" />;
 	return <AlertCircle className="h-3.5 w-3.5 shrink-0 text-pi-error" />;
@@ -61,21 +62,27 @@ function workflowNameFor(id: string): string | undefined {
 	return WORKFLOW_ID_RE.exec(id)?.[1];
 }
 
-const STATUS_LABEL: Record<SubAgentRecord["status"], string> = {
+const STATUS_LABEL: Record<SessionSubAgentRecord["status"], string> = {
 	running: "Running",
 	completed: "Done",
 	failed: "Failed",
 	killed: "Stopped",
 };
 
-const WORKFLOW_RUN_GLYPHS: Record<WorkflowRunSummary["status"], string> = {
+const WORKFLOW_RUN_GLYPHS: Record<SessionWorkflowRunSummary["status"], string> = {
 	running: "▶",
+	paused: "❙❙",
 	completed: "●",
 	failed: "✗",
 	stopped: "■",
 };
 
-function TimelineEntry({ event }: { event: SubAgentTimelineEvent }) {
+/** Whether a workflow run is still in flight: a paused run can be stopped and counts as active. */
+function isActiveRun(run: SessionWorkflowRunSummary): boolean {
+	return run.status === "running" || run.status === "paused";
+}
+
+function TimelineEntry({ event }: { event: SessionSubAgentTimelineEvent }) {
 	switch (event.type) {
 		case "tool_use_start":
 			return <div className="font-mono text-3xs text-pi-text-muted">→ {event.toolName}</div>;
@@ -138,10 +145,14 @@ function RowAction({
 function SubagentRow({
 	record,
 	now,
+	onKill,
+	onRerun,
 	onDismiss,
 }: {
-	record: SubAgentRecord;
+	record: SessionSubAgentRecord;
 	now: number;
+	onKill: (id: string) => Promise<void>;
+	onRerun: (id: string) => Promise<string>;
 	onDismiss: (id: string) => Promise<unknown>;
 }) {
 	const [open, setOpen] = useState(record.status === "running");
@@ -236,7 +247,7 @@ function SubagentRow({
 								icon={Square}
 								tone="ghost-danger"
 								disabled={busy !== undefined}
-								onClick={() => void run("stop", () => rpc.killSubagent(record.id), "Stop requested.")}
+								onClick={() => void run("stop", () => onKill(record.id), "Stop requested.")}
 							/>
 						) : (
 							<>
@@ -246,7 +257,7 @@ function SubagentRow({
 									disabled={busy !== undefined || !record.prompt}
 									onClick={() =>
 										void run("rerun", async () => {
-											const { id } = await rpc.rerunSubagent(record.id);
+											const id = await onRerun(record.id);
 											setNotice(`Rerunning as ${id}`);
 										})
 									}
@@ -314,16 +325,27 @@ function SubagentRow({
 	);
 }
 
-function WorkflowRunRow({ run }: { run: WorkflowRunSummary }) {
-	const [open, setOpen] = useState(run.status === "running");
+function WorkflowRunRow({
+	run,
+	onStop,
+}: {
+	run: SessionWorkflowRunSummary;
+	onStop: (id: string) => Promise<boolean>;
+}) {
+	const [open, setOpen] = useState(isActiveRun(run));
 	const [stopping, setStopping] = useState(false);
+	const [notice, setNotice] = useState<string | undefined>();
 	const failedSteps = Object.values(run.steps).filter((s) => s.error !== undefined);
 	const stepCount = Object.keys(run.steps).length;
 
-	const onStop = async (): Promise<void> => {
+	const stopRun = async (): Promise<void> => {
 		setStopping(true);
+		setNotice(undefined);
 		try {
-			await rpc.stopWorkflowRun(run.id);
+			const stopped = await onStop(run.id);
+			if (!stopped) setNotice("This run has already settled.");
+		} catch (error) {
+			setNotice(error instanceof Error ? error.message : String(error));
 		} finally {
 			setStopping(false);
 		}
@@ -348,14 +370,14 @@ function WorkflowRunRow({ run }: { run: WorkflowRunSummary }) {
 					) : null}
 				</div>
 				<div className="flex shrink-0 items-center gap-1">
-					{run.status === "running" ? (
+					{isActiveRun(run) ? (
 						<IconButton
 							variant="ghost"
 							size="sm"
 							icon={Square}
 							onClick={(e) => {
 								e.stopPropagation();
-								void onStop();
+								void stopRun();
 							}}
 							aria-label={stopping ? "Stopping…" : "Stop workflow run"}
 							disabled={stopping}
@@ -389,13 +411,14 @@ function WorkflowRunRow({ run }: { run: WorkflowRunSummary }) {
 							{`resume: run_workflow { workflow: "${run.workflowName}", resume: "${run.id}" }`}
 						</div>
 					) : null}
+					{notice ? <div className="text-3xs text-pi-text-faint">{notice}</div> : null}
 				</div>
 			) : null}
 		</div>
 	);
 }
 
-function BgProcessRow({ record, now }: { record: BackgroundProcessRecord; now: number }) {
+function BgProcessRow({ record, now }: { record: SessionBackgroundProcessRecord; now: number }) {
 	const [open, setOpen] = useState(record.status === "running");
 	const elapsed = (record.endedAt ?? now) - record.startedAt;
 	const subtitle = [
@@ -460,23 +483,40 @@ function BgProcessRow({ record, now }: { record: BackgroundProcessRecord; now: n
 	);
 }
 
-export function TasksPanel() {
-	const subAgents = useSessionStore((s) => s.subAgents);
-	const backgroundProcesses = useSessionStore((s) => s.backgroundProcesses);
-	const workflowRuns = useSessionStore((s) => s.workflowRuns);
-	// Tick elapsed times every second while any sub-agent or process is running.
+interface Props {
+	/** The project the panel sits in: its path names the session whose tasks are shown (null when no project is open). */
+	projectPath: string | null;
+}
+
+/** Running tasks — the project session's sub-agents, background processes and workflow runs, read from the platform
+ *  route that resolves the project to its session and driven by the session's own task actions. */
+export function TasksPanel({ projectPath }: Props) {
+	const subAgents = useTasksStore((s) => s.subAgents);
+	const backgroundProcesses = useTasksStore((s) => s.backgroundProcesses);
+	const workflowRuns = useTasksStore((s) => s.workflowRuns);
+	const error = useTasksStore((s) => s.error);
+	const refresh = useTasksStore((s) => s.refresh);
+	const killSubagent = useTasksStore((s) => s.killSubagent);
+	const rerunSubagent = useTasksStore((s) => s.rerunSubagent);
+	const removeSubagent = useTasksStore((s) => s.removeSubagent);
+	const stopWorkflowRun = useTasksStore((s) => s.stopWorkflowRun);
+	const running = hasRunningTasks({ subAgents, backgroundProcesses, workflowRuns });
+	// Tick elapsed times every second while any sub-agent, process or run is running.
 	const [now, setNow] = useState(() => Date.now());
 	const [filter, setFilter] = useState<"active" | "all">("all");
 	const [clearing, setClearing] = useState(false);
 	useEffect(() => {
-		const anyRunning =
-			subAgents.some((a) => a.status === "running") ||
-			backgroundProcesses.some((p) => p.status === "running") ||
-			workflowRuns.some((r) => r.status === "running");
-		if (!anyRunning) return;
+		if (!running) return;
 		const id = window.setInterval(() => setNow(Date.now()), 1000);
 		return () => window.clearInterval(id);
-	}, [subAgents, backgroundProcesses, workflowRuns]);
+	}, [running]);
+	// Read the project's snapshot now and follow it while the panel is open.
+	useEffect(() => {
+		void refresh(projectPath);
+		const period = running ? RUNNING_POLL_MS : IDLE_POLL_MS;
+		const id = window.setInterval(() => void refresh(projectPath), period);
+		return () => window.clearInterval(id);
+	}, [refresh, projectPath, running]);
 
 	const sortedAgents = useMemo(
 		() =>
@@ -499,16 +539,14 @@ export function TasksPanel() {
 	const sortedRuns = useMemo(
 		() =>
 			[...workflowRuns].sort(
-				(a, b) =>
-					Number(b.status === "running") - Number(a.status === "running") ||
-					b.startedAt - a.startedAt,
+				(a, b) => Number(isActiveRun(b)) - Number(isActiveRun(a)) || b.startedAt - a.startedAt,
 			),
 		[workflowRuns],
 	);
 	const active =
 		sortedAgents.filter((a) => a.status === "running").length +
 		sortedProcesses.filter((p) => p.status === "running").length +
-		sortedRuns.filter((r) => r.status === "running").length;
+		sortedRuns.filter(isActiveRun).length;
 	const total = sortedAgents.length + sortedProcesses.length + sortedRuns.length;
 	const finishedAgents = sortedAgents.filter((agent) => agent.status !== "running");
 	const visibleAgents = filter === "active" ? sortedAgents.filter((agent) => agent.status === "running") : sortedAgents;
@@ -516,14 +554,13 @@ export function TasksPanel() {
 		filter === "active"
 			? sortedProcesses.filter((process) => process.status === "running")
 			: sortedProcesses;
-	const visibleRuns =
-		filter === "active" ? sortedRuns.filter((run) => run.status === "running") : sortedRuns;
+	const visibleRuns = filter === "active" ? sortedRuns.filter(isActiveRun) : sortedRuns;
 	const visibleTotal = visibleAgents.length + visibleProcesses.length + visibleRuns.length;
 	const dismissAgent = async (id: string): Promise<void> => {
 		try {
-			await rpc.removeSubagent(id);
+			await removeSubagent(id);
 		} catch {
-			// Older engines do not have remove_subagent; leave the record in place.
+			// The project may have no live session (or an older engine may not dismiss records); leave it in place.
 		}
 	};
 	const clearFinished = async (): Promise<void> => {
@@ -554,6 +591,12 @@ export function TasksPanel() {
 						</div>
 					</div>
 				</div>
+
+				{error ? (
+					<div className="mx-3 mt-2 rounded-md bg-pi-error-soft px-2.5 py-1.5 text-2xs text-pi-error">
+						{error}
+					</div>
+				) : null}
 
 				<div className="flex shrink-0 items-center gap-4 border-b border-pi-border px-3 pb-1.5">
 					<button
@@ -599,21 +642,30 @@ export function TasksPanel() {
 						<div className="py-10 text-center">
 							<p className="text-[13px] font-medium text-pi-text-secondary">{filter === "active" ? "No active tasks" : "No tasks"}</p>
 							<p className="mt-2 text-2xs leading-relaxed text-pi-text-muted">
-								{filter === "active"
-									? "Finished tasks are hidden. Switch to All to inspect earlier runs."
-									: "Background bash processes, delegated sub-agents, and workflow runs show up here while they run. Ask the assistant to delegate a task, background a command, or run a workflow."}
+								{projectPath === null
+									? "Open a project to see the background processes, sub-agents and workflow runs its session owns."
+									: filter === "active"
+										? "Finished tasks are hidden. Switch to All to inspect earlier runs."
+										: "Background bash processes, delegated sub-agents, and workflow runs show up here while they run. Ask the assistant to delegate a task, background a command, or run a workflow."}
 							</p>
 						</div>
 					) : (
 						<div className="flex flex-col">
 							{visibleRuns.map((run) => (
-								<WorkflowRunRow key={run.id} run={run} />
+								<WorkflowRunRow key={run.id} run={run} onStop={stopWorkflowRun} />
 							))}
 							{visibleRuns.length > 0 && visibleAgents.length + visibleProcesses.length > 0 ? (
 								<div className="my-1 border-t border-pi-border" />
 							) : null}
 							{visibleAgents.map((agent) => (
-								<SubagentRow key={agent.id} record={agent} now={now} onDismiss={dismissAgent} />
+								<SubagentRow
+									key={agent.id}
+									record={agent}
+									now={now}
+									onKill={killSubagent}
+									onRerun={rerunSubagent}
+									onDismiss={dismissAgent}
+								/>
 							))}
 							{visibleAgents.length > 0 && visibleProcesses.length > 0 ? (
 								<div className="my-1 border-t border-pi-border" />

@@ -10,6 +10,7 @@ import {
 	SessionConversation,
 	Things,
 	type Ctx,
+	type JsonValue,
 	type SessionAttachment,
 	type SessionLive,
 	type WatchHandle,
@@ -76,6 +77,12 @@ function route(
 			return { kind: "error", status, message };
 		}
 	};
+}
+
+/** A session worker's JSON text as the value a route serves (the worker wrote the task records with JSON.stringify). */
+function jsonValueOf(text: string): JsonValue {
+	const parsed: unknown = JSON.parse(text);
+	return parsed as JsonValue;
 }
 
 type SessionSummary = {
@@ -1189,6 +1196,30 @@ export default defineFacet((_host, self) => {
 				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
 				const result = await conversation.cancel({}, ctx);
 				return { kind: "json", value: { ...result } };
+			}),
+			"GET /api/sessions/:id/tasks": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				return { kind: "json", value: jsonValueOf(await conversation.tasks({}, ctx)) };
+			}),
+			"POST /api/sessions/:id/subagents/:subagentId/kill": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const subagent = await conversation.killSubagent({ id: request.params.subagentId ?? "" }, ctx);
+				return { kind: "json", value: { subagent: jsonValueOf(subagent) } };
+			}),
+			"POST /api/sessions/:id/subagents/:subagentId/rerun": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const result = await conversation.rerunSubagent({ id: request.params.subagentId ?? "" }, ctx);
+				return { kind: "json", value: { id: result.id } };
+			}),
+			"DELETE /api/sessions/:id/subagents/:subagentId": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const removed = await conversation.removeSubagent({ id: request.params.subagentId ?? "" }, ctx);
+				return { kind: "json", value: { removed } };
+			}),
+			"POST /api/sessions/:id/workflow-runs/:runId/stop": route(async (request, ctx) => {
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const stopped = await conversation.stopWorkflowRun({ id: request.params.runId ?? "" }, ctx);
+				return { kind: "json", value: { stopped } };
 			}),
 		},
 	});

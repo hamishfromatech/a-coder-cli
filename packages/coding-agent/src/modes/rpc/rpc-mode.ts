@@ -68,6 +68,7 @@ import {
 	requestBackground,
 	subscribeBackgroundProcesses,
 } from "../../core/stores/index.ts";
+import { rerunSessionSubAgent } from "../../core/tasks/index.ts";
 import {
 	applyEditsToNormalizedContent,
 	computeEditsDiff,
@@ -1404,38 +1405,11 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				return success(id, "remove_subagent", { removed: session.removeSubAgent(command.subagentId) });
 
 			case "rerun_subagent": {
-				const record = session.listSubAgents().find((r) => r.id === command.subagentId);
-				if (!record) {
-					return error(id, "rerun_subagent", `Unknown sub-agent: ${command.subagentId}`);
+				try {
+					return success(id, "rerun_subagent", rerunSessionSubAgent(session, command.subagentId));
+				} catch (cause) {
+					return error(id, "rerun_subagent", cause instanceof Error ? cause.message : String(cause));
 				}
-				if (record.status === "running") {
-					return error(id, "rerun_subagent", "Sub-agent is still running. Stop it before rerunning.");
-				}
-				const prompt = record.prompt ?? record.goal;
-				if (!prompt) {
-					return error(id, "rerun_subagent", "No prompt recorded for this sub-agent.");
-				}
-				const model = record.model
-					? record.modelProvider
-						? session.modelRegistry.find(record.modelProvider, record.model)
-						: session.modelRegistry.getAll().find((m) => m.id === record.model)
-					: undefined;
-				const rerunId = `${record.agentType}-rerun-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
-				session.runSubAgentBackground({
-					id: rerunId,
-					agentType: record.agentType,
-					prompt,
-					systemPrompt: record.systemPrompt,
-					tools: record.tools,
-					disallowedTools: record.disallowedTools,
-					maxTurns: record.maxTurns,
-					model,
-					detached: record.detached,
-					isolation: record.isolation,
-					name: record.teammateName,
-					teamName: record.teamName,
-				});
-				return success(id, "rerun_subagent", { id: rerunId });
 			}
 
 			case "new_session": {

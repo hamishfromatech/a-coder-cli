@@ -174,6 +174,146 @@ export type SessionInfo = {
 	readonly compactionFailure?: SessionCompactionFailure;
 };
 
+/**
+ * The session's live tasks as the `tasks` method reports them: a JSON `SessionTasksSnapshot`. The records mirror the
+ * coding-agent task stores (`packages/coding-agent/src/core/tasks/index.ts`), which own the state and serialize it;
+ * the types live here so the session worker, the platform routes and the Running tasks panel describe it once.
+ */
+export type SessionSubAgentTimelineEvent =
+	| { readonly type: "tool_use_start"; readonly toolName: string }
+	| {
+			readonly type: "tool_use_done";
+			readonly toolName: string;
+			readonly isError?: boolean;
+			/** Total characters across the tool result's text blocks. */
+			readonly resultChars?: number;
+			/** First non-empty line of the result, capped at 80 chars (for live views). */
+			readonly resultPreview?: string;
+	  }
+	| { readonly type: "text"; readonly text: string }
+	| {
+			readonly type: "turn_complete";
+			readonly turnCount: number;
+			readonly usage?: {
+				readonly inputTokens: number;
+				readonly outputTokens: number;
+				readonly totalTokens: number;
+			};
+	  }
+	| {
+			readonly type: "completed";
+			readonly finalText: string;
+			readonly toolUseCount: number;
+			readonly turnCount: number;
+	  }
+	| { readonly type: "aborted" };
+
+export type SessionSubAgentStatus = "running" | "completed" | "failed" | "killed";
+
+/** One background sub-agent the session owns, with everything a rerun needs. */
+export type SessionSubAgentRecord = {
+	readonly id: string;
+	readonly agentType: string;
+	readonly status: SessionSubAgentStatus;
+	readonly createdAt: number;
+	readonly startedAt: number;
+	readonly updatedAt: number;
+	/** The task/prompt the sub-agent was spawned with (its goal). */
+	readonly goal?: string;
+	/** Full spawn prompt; reruns use this rather than the derived goal. */
+	readonly prompt?: string;
+	readonly systemPrompt?: string;
+	readonly maxTurns?: number;
+	readonly tools?: readonly string[];
+	readonly disallowedTools?: readonly string[];
+	/** The model id the sub-agent runs with. */
+	readonly model?: string;
+	/** Provider of the model above, so a rerun resolves the same model. */
+	readonly modelProvider?: string;
+	readonly finalText?: string;
+	readonly toolUseCount: number;
+	readonly turnCount: number;
+	readonly totalTokens?: number;
+	readonly inputTokens?: number;
+	readonly outputTokens?: number;
+	/** Ordered progress events emitted by the nested agent (for live views). */
+	readonly timeline: readonly SessionSubAgentTimelineEvent[];
+	readonly lastToolName?: string;
+	readonly worktreePath?: string;
+	readonly worktreeBranch?: string;
+	readonly teammateName?: string;
+	readonly teamName?: string;
+	readonly isolation?: "none" | "worktree";
+	/** True for detached background sub-agents; false for foreground-awaited runs whose card is transient. */
+	readonly detached: boolean;
+	/** Absolute path to the JSONL event log this sub-agent appends to while it runs. */
+	readonly outputFile?: string;
+	readonly error?: string;
+};
+
+export type SessionBackgroundProcessStatus = "running" | "done" | "error" | "killed";
+
+/** One detached bash command the session started, with the tail of its output. */
+export type SessionBackgroundProcessRecord = {
+	readonly id: string;
+	readonly command: string;
+	readonly pid?: number;
+	readonly startedAt: number;
+	readonly endedAt?: number;
+	readonly status: SessionBackgroundProcessStatus;
+	/** Session id of the session whose bash tool started the process; absent for unattributed runs. */
+	readonly ownerSessionId?: string;
+	readonly exitCode?: number;
+	/** Tail of combined stdout+stderr (capped). */
+	readonly output: string;
+	readonly totalLines: number;
+	readonly totalBytes: number;
+	/** Path to the full output temp file (if retained). */
+	readonly fullOutputPath?: string;
+	readonly error?: string;
+};
+
+export type SessionWorkflowRunStatus = "running" | "paused" | "completed" | "failed" | "stopped";
+export type SessionWorkflowAgentStatus = "running" | "completed" | "failed" | "stopped";
+
+/** One agent of a workflow run as hosts see it: identity and status, no prompt or result. */
+export type SessionWorkflowRunAgentSummary = {
+	readonly seq: number;
+	readonly label: string;
+	readonly phase: string;
+	readonly status: SessionWorkflowAgentStatus;
+	readonly error?: string;
+};
+
+/** One phase of a workflow run: how many rounds it took and its first error, when it had one. */
+export type SessionWorkflowRunStepSummary = {
+	readonly stepId: string;
+	readonly rounds: number;
+	readonly error?: string;
+};
+
+/** A workflow run as hosts see it: state without payloads. */
+export type SessionWorkflowRunSummary = {
+	readonly id: string;
+	readonly workflowName: string;
+	readonly status: SessionWorkflowRunStatus;
+	readonly startedAt: number;
+	readonly updatedAt: number;
+	readonly agentCount: number;
+	readonly error?: string;
+	readonly phases: readonly string[];
+	/** Phase summaries keyed by phase title. */
+	readonly steps: Readonly<Record<string, SessionWorkflowRunStepSummary>>;
+	readonly agents: readonly SessionWorkflowRunAgentSummary[];
+};
+
+/** One session's live tasks: what the Running tasks panel renders. */
+export type SessionTasksSnapshot = {
+	readonly subAgents: readonly SessionSubAgentRecord[];
+	readonly backgroundProcesses: readonly SessionBackgroundProcessRecord[];
+	readonly workflowRuns: readonly SessionWorkflowRunSummary[];
+};
+
 export const SessionConversation = remote("acoder.sessions.conversation", {
 	version: 12,
 	params: { id: str() },
@@ -225,6 +365,20 @@ export const SessionConversation = remote("acoder.sessions.conversation", {
 			obj({ id: str(), allow: bool(), acceptedHunks: opt(arr(str())) }),
 			obj({ resolved: bool() }),
 		),
+		/**
+		 * The session's live tasks as a JSON `SessionTasksSnapshot`: sub-agents, background bash processes and workflow
+		 * runs the session owns right now. Never starts a session runtime just to answer, so a session with no live
+		 * worker reports no sub-agents.
+		 */
+		tasks: method(obj({}), str()),
+		/** Aborts a running sub-agent; the JSON record of it, or an error when the session knows no such id. */
+		killSubagent: method(obj({ id: str() }), str()),
+		/** Drops a settled sub-agent record from the session's store. */
+		removeSubagent: method(obj({ id: str() }), bool()),
+		/** Starts a settled sub-agent again from the parameters its first run kept; returns the new id. */
+		rerunSubagent: method(obj({ id: str() }), obj({ id: str() })),
+		/** Stops a running workflow run; false when it is unknown or already settled. */
+		stopWorkflowRun: method(obj({ id: str() }), bool()),
 	},
 });
 

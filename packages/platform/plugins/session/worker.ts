@@ -18,6 +18,7 @@ import {
 	type SessionEventRow,
 	type SessionLive,
 	type SessionAttachment,
+	type SessionTasksSnapshot,
 	type TranscriptMessage,
 	type WatchCall,
 	type WatchEnd,
@@ -70,6 +71,13 @@ import {
 	resolveHunkApproval,
 	workflowPermissionInfo,
 } from "@earendil-works/pi-coding-agent/rpc-mode";
+import {
+	killSessionSubAgent,
+	removeSessionSubAgent,
+	rerunSessionSubAgent,
+	sessionTasksSnapshot,
+	stopSessionWorkflowRun,
+} from "@earendil-works/pi-coding-agent/tasks";
 import { mapToolSwitches } from "./tool-switches.ts";
 
 type CompactionPolicy = {
@@ -923,6 +931,12 @@ export default defineFacet((host) => {
 			return pending;
 		};
 
+		/** The session's live AgentSession, when it has one: only the legacy runtime owns sub-agents. */
+		const agentSession = (): AgentSession | undefined => {
+			const active = runtimes.get(key);
+			return active?.kind === "agent" ? active.session : undefined;
+		};
+
 		return {
 			live: self.follow<SessionLive>(hub.attach),
 			turn: ({ prompt, attachments: rawAttachments, voiceTurn }, ctx) =>
@@ -1281,6 +1295,42 @@ export default defineFacet((host) => {
 				if (pending === undefined) return { resolved: false };
 				pending.resolve(resolveHunkApproval(pending.args, allow, acceptedHunks));
 				return { resolved: true };
+			},
+
+			tasks: async (_args, ctx) => {
+				void ctx;
+				// Never spins a runtime up to answer: sub-agents belong to a loaded AgentSession (a durable or a
+				// not-yet-loaded session reports none), while background processes and workflow runs are
+				// process-wide registries this worker fills as the session's tools start them.
+				const snapshot: SessionTasksSnapshot = sessionTasksSnapshot(agentSession());
+				return JSON.stringify(snapshot);
+			},
+
+			killSubagent: async ({ id }, ctx) => {
+				void ctx;
+				const session = agentSession();
+				if (session === undefined) throw new Error(`Unknown sub-agent: ${id}`);
+				const record = killSessionSubAgent(session, id);
+				if (record === undefined) throw new Error(`Unknown sub-agent: ${id}`);
+				return JSON.stringify(record);
+			},
+
+			removeSubagent: async ({ id }, ctx) => {
+				void ctx;
+				const session = agentSession();
+				return session !== undefined && removeSessionSubAgent(session, id);
+			},
+
+			rerunSubagent: async ({ id }, ctx) => {
+				void ctx;
+				const session = agentSession();
+				if (session === undefined) throw new Error(`Unknown sub-agent: ${id}`);
+				return rerunSessionSubAgent(session, id);
+			},
+
+			stopWorkflowRun: async ({ id }, ctx) => {
+				void ctx;
+				return stopSessionWorkflowRun(id);
 			},
 
 			events: async ({ after }, ctx) => {
