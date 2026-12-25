@@ -1,6 +1,7 @@
 // The host API module a plugin's compiled web facet receives for `@earendil-works/a-coder-platform/v1/web`. It mirrors
 // the contract helpers and registry names of the platform package; contributions go straight into the desktop host.
 
+import { platformRequest as requestPlatform } from "../lib/platform-server.ts";
 import type { ComponentToken } from "./contracts.ts";
 
 export type WebFacetRegistry = { readonly kind: "registry"; readonly name: string; readonly version: number };
@@ -109,6 +110,17 @@ export function rightSidebarPanel(self: WebFacetSelf, panel: unknown): void {
 }
 export function modeView(self: WebFacetSelf, entry: unknown): void {
 	self.contribute(ModeViews, [entry]);
+}
+
+export type PlatformClientResponse<T = unknown> = { readonly status: number; readonly body: T };
+
+/** Authenticated platform server request for plugin web facets: the desktop routes it through the Rust proxy. */
+export async function platformRequest<T = unknown>(
+	method: string,
+	path: string,
+	body?: unknown,
+): Promise<PlatformClientResponse<T>> {
+	return await requestPlatform<T>(method, path, body);
 }
 
 export const TitleBarItem = defineComponent<Record<string, unknown>>("acoder.title-bar-item");

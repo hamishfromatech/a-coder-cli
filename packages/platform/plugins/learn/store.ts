@@ -8,8 +8,16 @@
  * streaks drift.
  */
 
+import { platformRequest } from "@earendil-works/a-coder-platform/v1/web";
 import { create } from "zustand";
-import { type LearnLessonSummary, rpc, toast } from "@a-coder/desktop-host";
+import { toast } from "@a-coder/desktop-host";
+
+export interface LearnLessonSummary {
+	id: string;
+	title: string;
+	path: string;
+	updatedAt: number;
+}
 
 export type LearnLevel = "beginner" | "intermediate" | "advanced";
 
@@ -51,6 +59,20 @@ export interface LearnProgress {
 		streak: { current: number; longest: number; lastDay: string };
 		badges: string[];
 	};
+}
+
+
+async function learnJson<T>(method: "GET" | "POST", path: string, body?: unknown): Promise<T> {
+	const response = await platformRequest<T>(method, path, body);
+	if (response.status < 200 || response.status >= 300) {
+		const reason =
+			response.body !== null && typeof response.body === "object" && !Array.isArray(response.body)
+				? ((response.body as { readonly message?: unknown; readonly error?: unknown }).message ??
+					(response.body as { readonly error?: unknown }).error)
+				: undefined;
+		throw new Error(typeof reason === "string" && reason !== "" ? reason : `Learn request failed (${response.status})`);
+	}
+	return response.body;
 }
 
 export interface BadgeState {
@@ -116,8 +138,8 @@ export const useLearnStore = create<LearnStore>()((set, get) => ({
 		set({ loading: true });
 		try {
 			const [result, lessons] = await Promise.all([
-				rpc.learnGetProgress(),
-				rpc.learnListLessons().catch(() => ({ lessons: [] })),
+				learnJson<{ progress: LearnProgress; badges: BadgeState[] }>("GET", "/api/learn/progress"),
+				learnJson<{ lessons: LearnLessonSummary[] }>("GET", "/api/learn/lessons").catch(() => ({ lessons: [] })),
 			]);
 			set({
 				progress: result.progress as LearnProgress,
@@ -140,7 +162,7 @@ export const useLearnStore = create<LearnStore>()((set, get) => ({
 
 	refreshLessons: async () => {
 		try {
-			const result = await rpc.learnListLessons();
+			const result = await learnJson<{ lessons: LearnLessonSummary[] }>("GET", "/api/learn/lessons");
 			set({ lessons: result.lessons });
 		} catch (error) {
 			console.error("learn lessons load failed", error);
@@ -150,7 +172,11 @@ export const useLearnStore = create<LearnStore>()((set, get) => ({
 	record: async (input) => {
 		const before = new Set(get().progress.global.badges ?? []);
 		try {
-			const result = await rpc.learnRecord(input);
+			const result = await learnJson<{ progress: LearnProgress; badges: BadgeState[] }>(
+				"POST",
+				"/api/learn/record",
+				input,
+			);
 			const progress = result.progress as LearnProgress;
 			const newlyUnlocked = (progress.global.badges ?? []).filter((badge) => !before.has(badge));
 			set({ progress, badges: result.badges, loaded: true });
@@ -166,7 +192,11 @@ export const useLearnStore = create<LearnStore>()((set, get) => ({
 
 	reset: async (scope = "progress") => {
 		try {
-			const result = await rpc.learnReset(scope);
+			const result = await learnJson<{ progress: LearnProgress; badges: BadgeState[] }>(
+				"POST",
+				"/api/learn/reset",
+				{ scope },
+			);
 			set({ progress: result.progress as LearnProgress, badges: result.badges });
 		} catch (error) {
 			console.error("learn reset failed", error);

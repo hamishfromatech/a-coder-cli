@@ -15,6 +15,30 @@ import * as v1 from "../v1.ts";
 
 export * from "../v1.ts";
 export { keyedEntries, orderedEntries };
+
+/** A platform server response for page hosts that call owner routes directly. */
+export type PlatformClientResponse<T = unknown> = {
+	readonly status: number;
+	readonly body: T;
+};
+
+/**
+ * Page-host default for authenticated platform routes: same-origin fetch. Desktop replaces this through its
+ * host module shim (Rust proxy); the PWA host supplies its token and direct fetch implementation.
+ */
+export async function platformRequest<T = unknown>(
+	method: string,
+	path: string,
+	body?: unknown,
+): Promise<PlatformClientResponse<T>> {
+	const response = await fetch(path, {
+		method,
+		headers: body === undefined ? undefined : { "content-type": "application/json" },
+		...(body === undefined ? {} : { body: JSON.stringify(body) }),
+	});
+	const text = await response.text();
+	return { status: response.status, body: (text === "" ? undefined : JSON.parse(text)) as T };
+}
 export type { ComposeContext, RegistryTable, TableItem };
 
 /** A page component supplied by a plugin. Structural so the platform package needs no React runtime. */

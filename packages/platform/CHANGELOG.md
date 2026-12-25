@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Learn goes through the platform API.** The learn plugin now has a server facet (`GET /api/learn/progress`, `POST /api/learn/record`, `POST /api/learn/reset`, `GET /api/learn/lessons`) backed by the coding agent `LearnProgressStore`; `@earendil-works/a-coder-platform/v1/web` exports `platformRequest` (desktop maps it to the Rust proxy) and the Learn panel store no longer uses the legacy desktop RPC bridge.
 - **Plugin update checks.** `a-coder-platform plugin updates [name]`, `GET /api/control/plugins/updates` and `checkPluginUpdates()` compare locked git/npm plugins with their remote ref or configured npm registry without changing the installed copy; failures are reported per plugin.
 - **PWA assets.** The installable shell manifest now carries an SVG icon at `/chord/pwa/icon.svg`, cached by the service worker and referenced by the shell.
 - **Release documentation.** Added `docs/install-and-update.md` and `docs/migration-runbook.md` covering CLI/desktop/daemon installs, updater validation and legacy data cutover/rollback.

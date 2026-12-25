@@ -3,5 +3,8 @@
 	"version": "0.0.1",
 	"private": true,
 	"type": "module",
-	"description": "A-Coder Learn plugin: progress dashboard, lesson reader and exercise/quiz tool cards."
+	"description": "A-Coder Learn plugin: lesson progress routes and the Learn panel/tool cards.",
+	"chord": {
+		"external": ["@earendil-works/pi-coding-agent"]
+	}
 }

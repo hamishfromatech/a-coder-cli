@@ -33,6 +33,11 @@
 			"types": "./dist/core/durable/runner.d.ts",
 			"import": "./dist/core/durable/runner.js",
 			"default": "./dist/core/durable/runner.js"
+		},
+		"./learn": {
+			"types": "./dist/core/learn/index.d.ts",
+			"import": "./dist/core/learn/index.js",
+			"default": "./dist/core/learn/index.js"
 		}
 	},
 	"files": [
