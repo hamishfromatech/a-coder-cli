@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Ported upstream v1.x telemetry updates: `telemetryNow()` anchored microsecond wall clock shared with Chord SQLite stores, memory/render span updates and the in-memory context export.
+
 ## [0.85.1] - 2026-09-05
 
 ## [0.85.0] - 2026-09-04

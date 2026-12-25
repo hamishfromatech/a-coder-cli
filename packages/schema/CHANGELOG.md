@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Ported upstream v1.x `@earendil-works/pi-schema` formats, JSON pointer helpers, resolver and TypeBox validator surface used by tool declarations and config schemas.
+
 ## [1.11.0] - 2026-12-21
 
 ## [1.10.0] - 2026-12-11

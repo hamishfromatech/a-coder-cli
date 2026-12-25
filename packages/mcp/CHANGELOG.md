@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Ported upstream v1.x MCP sign-in, auth-provider fetch injection and lazy undici loading fixes.
+
 ## [1.11.0] - 2026-12-21
 
 ### Added

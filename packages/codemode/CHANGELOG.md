@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- Ported upstream v1.x code-mode namespace lookup, pending namespaces, portable entries and tool-description updates used by durable code mode.
+
 ## [1.11.0] - 2026-12-21
 
 ### Changed

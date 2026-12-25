@@ -400,13 +400,11 @@ function readWorkspaceVersions(root) {
 }
 
 function changelogPaths(root) {
-	return [
-		...PUBLISH_PACKAGES.map((directory) => `${directory}/CHANGELOG.md`),
-		"packages/durable/CHANGELOG.md",
-		"packages/cloud/CHANGELOG.md",
-		"packages/orchestrator/CHANGELOG.md",
-		"desktop-app/src/CHANGELOG.md",
-	].filter((file) => existsSync(path.join(root, file)));
+	const packages = readdirSync(path.join(root, "packages"), { withFileTypes: true })
+		.filter((entry) => entry.isDirectory())
+		.map((entry) => `packages/${entry.name}/CHANGELOG.md`)
+		.sort();
+	return [...packages, "desktop-app/src/CHANGELOG.md"].filter((file) => existsSync(path.join(root, file)));
 }
 
 function latestTag(root) {
