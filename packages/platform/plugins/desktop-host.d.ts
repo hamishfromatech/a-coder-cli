@@ -197,7 +197,11 @@ type SelectorHook<State> = {
 	getState: () => State;
 	setState: (partial: Partial<State> | ((state: State) => Partial<State>)) => void;
 };
-export const useSessionStore: SelectorHook<{ sessionId: string | null; cwd: string | null }>;
+export const useSessionStore: SelectorHook<{
+	sessionId: string | null;
+	cwd: string | null;
+	model?: { input?: string[] };
+}>;
 export const useUiStore: SelectorHook<{
 	selectedLessonPath: string | null;
 	setSelectedLessonPath: (path: string | null) => void;
@@ -267,3 +271,67 @@ export const SegmentedControl: <T extends string>(props: {
 	className?: string;
 }) => ReactNode;
 export const MarkdownTextContent: ComponentType<{ text: string; isRunning: boolean }>;
+
+export type VoiceCallPhase = "connecting" | "listening" | "transcribing" | "speaking";
+export interface VoiceCallState {
+	active: boolean;
+	phase: VoiceCallPhase;
+	level: number;
+	transcript: string;
+	transcriptLog: string[];
+	agentBusy: boolean;
+	toolLabel: string;
+	spokenIndex: number;
+	spokenTotal: number;
+	error: string;
+	muted: boolean;
+	micDeviceId: string | null;
+}
+export const useVoiceCallStore: SelectorHook<VoiceCallState> & { (): VoiceCallState };
+export const voiceCall: {
+	start(): Promise<void>;
+	stop(): Promise<void>;
+	toggleMute(): void;
+	skipSentence(): void;
+};
+export function setMicDeviceId(id: string | null): void;
+export interface ScreenSource {
+	id: string;
+	kind: "display" | "window";
+	name: string;
+	appName: string;
+	width: number;
+	height: number;
+	primary: boolean;
+	focused: boolean;
+}
+export interface ScreenShareState {
+	active: boolean;
+	permission: boolean;
+	sources: ScreenSource[];
+	sourceId: string | null;
+	sourceName: string;
+	preview: string | null;
+	version: number;
+	error: string;
+	busy: boolean;
+}
+export const useScreenShareStore: SelectorHook<ScreenShareState> & { (): ScreenShareState };
+export const screenShare: {
+	listSources(): Promise<{ permission: boolean; sources: ScreenSource[] }>;
+	requestPermission(): Promise<boolean>;
+	start(sourceId: string): Promise<boolean>;
+	stop(): Promise<void>;
+};
+export type AgentState = null | "thinking" | "listening" | "talking";
+export const Orb: ComponentType<{
+	colors?: [string, string];
+	agentState?: AgentState;
+	volumeMode?: "auto" | "manual";
+	manualInput?: number;
+	manualOutput?: number;
+	getInputVolume?: () => number;
+	getOutputVolume?: () => number;
+	className?: string;
+}>;
+export const ShimmeringText: ComponentType<{ text: string; className?: string }>;

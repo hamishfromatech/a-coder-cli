@@ -7,17 +7,14 @@ import {
 	Globe,
 	Inbox,
 	ListTodo,
-	PhoneCall,
 } from "lucide-react";
 import { useUiStore, type RightSidebarTab } from "../stores/ui-store";
 import { useActivityAttentionCount } from "../stores/activity-store";
-import { useVoiceCallStore } from "../lib/voice-call";
 import { useHuddleCallStore } from "../lib/huddle-call";
 import { triggerHaptic } from "../lib/haptics";
 import { ArtifactViewer } from "./panels/ArtifactViewer";
 import { FileExplorer } from "./panels/FileExplorer";
 import { OfficePanel } from "./office/OfficePanel";
-import { VoicePanel } from "./voice/VoicePanel";
 import { ActivityPanel } from "./activity/ActivityPanel";
 import { BrowserPanel } from "./browser/BrowserPanel";
 import { ReviewPanel } from "./review/ReviewPanel";
@@ -59,7 +56,6 @@ const TABS: {
 	{ id: "projects", label: "Durable projects", short: "Projects", icon: ListChecks, order: 40 },
 	{ id: "browser", label: "Browser", short: "Web", icon: Globe, order: 50 },
 	{ id: "office", label: "Office", short: "Office", icon: CalendarClock, order: 60 },
-	{ id: "voice", label: "Voice call", short: "Voice", icon: PhoneCall, order: 70 },
 	{ id: "activity", label: "Decisions", short: "Log", icon: Inbox, order: 90 },
 	{ id: "widgets", label: "Widgets", short: "Widgets", icon: LayoutGrid, order: 110 },
 	{ id: "documents", label: "Documents", short: "Docs", icon: FileText, order: 120 },
@@ -83,7 +79,6 @@ export function RightSidebar({ projectPath }: Props) {
 	const attention = useActivityAttentionCount();
 	const pendingProjects = useProjectsStore((s) => s.projects.reduce((count, project) => count + project.pending.length, 0));
 	const runningProjects = useProjectsStore((s) => s.projects.filter((project) => project.status === "running").length);
-	const callActive = useVoiceCallStore((s) => s.active);
 	const officeCallActive = useHuddleCallStore((s) => s.active);
 	const pluginPanels = useRightSidebarPanels();
 	const byId = new Map<string, SidebarTab>();
@@ -165,9 +160,6 @@ export function RightSidebar({ projectPath }: Props) {
 						>
 							{Icon && <Icon className="h-3 w-3" aria-hidden />}
 							{short}
-							{id === "voice" && callActive && !active && (
-								<span className="absolute right-0.5 top-0 h-1 w-1 animate-pulse rounded-full bg-rose-400" />
-							)}
 							{id === "office" && officeCallActive && !active && (
 								<span className="absolute right-0.5 top-0 h-1 w-1 animate-pulse rounded-full bg-emerald-400" />
 							)}
@@ -225,7 +217,6 @@ export function RightSidebar({ projectPath }: Props) {
 									<FileExplorer projectPath={projectPath} />
 								))}
 							{activeId === "office" && <OfficePanel />}
-							{activeId === "voice" && <VoicePanel />}
 							{activeId === "tasks" && <TasksPanel />}
 							{activeId === "projects" && <ProjectsPanel />}
 							{activeId === "activity" && <ActivityPanel />}

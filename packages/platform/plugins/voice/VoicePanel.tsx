@@ -13,12 +13,20 @@ import {
 	SkipForward,
 	Volume2,
 } from "lucide-react";
-import { useVoiceCallStore, voiceCall, setMicDeviceId, type VoiceCallPhase } from "../../lib/voice-call";
-import { screenShare, useScreenShareStore, type ScreenSource } from "../../lib/screen-share";
-import { useSessionStore } from "../../stores/session-store";
-import { IconButton } from "../ui/Button";
-import { Orb, type AgentState } from "../ui/orb";
-import { ShimmeringText } from "../ui/shimmering-text";
+import {
+	type AgentState,
+	IconButton,
+	Orb,
+	type ScreenSource,
+	screenShare,
+	setMicDeviceId,
+	ShimmeringText,
+	useScreenShareStore,
+	useSessionStore,
+	useVoiceCallStore,
+	type VoiceCallPhase,
+	voiceCall,
+} from "@a-coder/desktop-host";
 
 /** Voice-call panel for the right sidebar's drawer rail, styled after the
  *  ElevenLabs UI voice blocks (github.com/elevenlabs/ui): the orb sits in a

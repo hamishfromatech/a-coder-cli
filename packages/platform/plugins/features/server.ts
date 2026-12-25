@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { AppInfo, defineFacet, type JsonValue } from "@earendil-works/a-coder-platform/v1";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
 
-const MIGRATED = new Set<string>(["learn", "cron"]);
+const MIGRATED = new Set<string>(["learn", "cron", "voice"]);
 
 const CATALOG = [
 	{ id: "review", title: "Review & VCS", order: 10, target: "plugin" },

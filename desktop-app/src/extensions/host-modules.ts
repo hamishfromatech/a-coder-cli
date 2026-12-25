@@ -19,3 +19,12 @@ export { Input, Select, Textarea } from "../components/ui/Input.tsx";
 export { Switch } from "../components/ui/Switch.tsx";
 export { SegmentedControl } from "../components/ui/SegmentedControl.tsx";
 export { open as openPath } from "@tauri-apps/plugin-shell";
+export {
+	setMicDeviceId,
+	type VoiceCallPhase,
+	useVoiceCallStore,
+	voiceCall,
+} from "../lib/voice-call.ts";
+export { screenShare, type ScreenSource, useScreenShareStore } from "../lib/screen-share.ts";
+export { type AgentState, Orb } from "../components/ui/orb.tsx";
+export { ShimmeringText } from "../components/ui/shimmering-text.tsx";
