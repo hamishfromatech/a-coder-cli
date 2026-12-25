@@ -8,6 +8,10 @@ const platformTurnMock = vi.fn();
 const platformTranscriptMock = vi.fn();
 const platformSessionsMock = vi.fn();
 const platformSessionInfoMock = vi.fn();
+const platformSessionStatusMock = vi.fn();
+const platformLiveMock = vi.fn();
+const platformEntriesMock = vi.fn();
+const platformSearchMock = vi.fn();
 const platformCompactMock = vi.fn();
 const platformCancelCompactionMock = vi.fn();
 const platformThingKindsMock = vi.fn();
@@ -29,6 +33,10 @@ vi.mock("../../../lib/platform-server", () => ({
 	platformMarkRead: async (id: string) => ({ id, answeredAt: 0, readAt: null, unread: false }),
 	platformSessions: (...args: unknown[]) => platformSessionsMock(...args),
 	platformSessionInfo: (...args: unknown[]) => platformSessionInfoMock(...args),
+	platformSessionStatus: (...args: unknown[]) => platformSessionStatusMock(...args),
+	platformLive: (...args: unknown[]) => platformLiveMock(...args),
+	platformEntries: (...args: unknown[]) => platformEntriesMock(...args),
+	platformSearch: (...args: unknown[]) => platformSearchMock(...args),
 	platformCompact: (...args: unknown[]) => platformCompactMock(...args),
 	platformCancelCompaction: (...args: unknown[]) => platformCancelCompactionMock(...args),
 	platformThingKinds: (...args: unknown[]) => platformThingKindsMock(...args),
@@ -71,6 +79,10 @@ describe("PlatformServerSection", () => {
 		platformTranscriptMock.mockReset();
 		platformSessionsMock.mockReset();
 		platformSessionInfoMock.mockReset();
+		platformSessionStatusMock.mockReset();
+		platformLiveMock.mockReset();
+		platformEntriesMock.mockReset();
+		platformSearchMock.mockReset();
 		platformCompactMock.mockReset();
 		platformCancelCompactionMock.mockReset();
 		platformThingKindsMock.mockReset();
@@ -102,7 +114,21 @@ describe("PlatformServerSection", () => {
 			output: 30,
 			totalTokens: 150,
 			cost: 0.0123,
+			compaction: [],
 		});
+		platformSessionStatusMock.mockResolvedValue({
+			loaded: true,
+			sessionFile: "/tmp/a-coder/sessions/s1.jsonl",
+			cwd: "/tmp/workspace",
+			messages: 4,
+			streaming: false,
+			model: "claude-test",
+		});
+		platformLiveMock.mockResolvedValue({ seq: 12, events: [], approvals: [] });
+		platformEntriesMock.mockResolvedValue({ items: [], more: false });
+		platformSearchMock.mockResolvedValue({ query: "", hits: [], more: false });
+		platformCompactMock.mockResolvedValue({ status: "completed" });
+		platformCancelCompactionMock.mockResolvedValue(true);
 		useSettingsStore.setState({ platformChat: false });
 	});
 
@@ -273,6 +299,116 @@ describe("PlatformServerSection", () => {
 		expect(container.textContent).toContain("120 in · 30 out · 150 total");
 		expect(container.textContent).toContain("$0.0123");
 		expect(container.textContent).toContain("Fix login");
+	});
+
+	it("shows diagnostics and a running compaction with its cancel control", async () => {
+		platformSessionInfoMock.mockResolvedValue({
+			model: "claude-test",
+			cwd: "/tmp/workspace",
+			entries: 7,
+			input: 120,
+			output: 30,
+			totalTokens: 150,
+			cost: 0.0123,
+			compaction: [{ taskId: "t1", trigger: "threshold", blocking: false, attempt: 2 }],
+		});
+		platformLiveMock.mockResolvedValue({
+			seq: 12,
+			events: [],
+			approvals: [{ id: "a1", toolName: "bash", reason: "run", args: "{}" }],
+		});
+		await renderWithSession();
+		expect(platformSessionStatusMock).toHaveBeenCalledWith("s1");
+		expect(platformLiveMock).toHaveBeenCalledWith("s1", 0, 0);
+		expect(container.textContent).toContain("loaded · claude-test");
+		expect(container.textContent).toContain("/tmp/a-coder/sessions/s1.jsonl");
+		expect(container.textContent).toContain("seq 12 · 1 pending approval");
+		expect(container.textContent).toContain("threshold attempt 2");
+		const cancelButton = buttonByText("Cancel compaction");
+		expect(cancelButton).not.toBeUndefined();
+		await act(async () => {
+			cancelButton!.click();
+		});
+		expect(platformCancelCompactionMock).toHaveBeenCalledWith("s1");
+	});
+
+	it("shows the last compaction failure", async () => {
+		platformSessionInfoMock.mockResolvedValue({
+			model: "claude-test",
+			cwd: "/tmp/workspace",
+			entries: 7,
+			input: 120,
+			output: 30,
+			totalTokens: 150,
+			cost: 0.0123,
+			compaction: [],
+			compactionFailure: { taskId: "t9", trigger: "manual", error: "summarizer exploded" },
+		});
+		await renderWithSession();
+		expect(container.textContent).toContain("last failure (manual): summarizer exploded");
+	});
+
+	it("pages transcript entries and searches the session transcript", async () => {
+		platformEntriesMock.mockImplementation(async (_id: string, query: { minEntry?: number }) =>
+			query.minEntry === undefined
+				? {
+						items: [
+							{ id: "21", kind: "pi.assistant", text: "newer answer" },
+							{ id: "22", kind: "pi.user", text: "newest ask" },
+						],
+						more: true,
+					}
+				: {
+						items: [
+							{ id: "19", kind: "pi.user", text: "older question" },
+							{ id: "20", kind: "pi.assistant", text: "older answer" },
+						],
+						more: false,
+					},
+		);
+		platformSearchMock.mockResolvedValue({
+			query: "deploy",
+			hits: [
+				{
+					sessionId: "s1",
+					line: 4,
+					role: "assistant",
+					text: "The deployment succeeded",
+					snippet: "deployment succeeded",
+				},
+			],
+			more: false,
+		});
+		await renderWithSession();
+		await act(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+		expect(platformEntriesMock).toHaveBeenCalledWith("s1", { limit: 20 });
+		expect(container.textContent).toContain("newer answer");
+		expect(container.textContent).toContain("newest ask");
+		const loadOlder = buttonByText("Load older");
+		expect(loadOlder).not.toBeUndefined();
+		await act(async () => {
+			loadOlder!.click();
+		});
+		expect(platformEntriesMock).toHaveBeenCalledWith("s1", { minEntry: 20, limit: 20 });
+		const entryText = container.textContent ?? "";
+		expect(entryText).toContain("older question");
+		expect(entryText.indexOf("older question")).toBeLessThan(entryText.indexOf("newer answer"));
+		expect(buttonByText("Load older")).toBeUndefined();
+
+		const searchInput = container.querySelector<HTMLInputElement>('input[aria-label="Search this transcript"]');
+		expect(searchInput).not.toBeNull();
+		await act(async () => {
+			setInputValue(searchInput!, "deploy");
+		});
+		const form = searchInput!.closest("form");
+		await act(async () => {
+			form!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+		});
+		expect(platformSearchMock).toHaveBeenCalledWith("deploy", { session: "s1", limit: 20 });
+		expect(container.textContent).toContain("deployment succeeded");
+		expect(container.textContent).toContain("line 4 · assistant");
 	});
 
 	it("compacts the active session and shows the status inline", async () => {

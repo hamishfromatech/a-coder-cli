@@ -118,6 +118,37 @@ export type SessionCompactResult = {
 	readonly submissionId?: string;
 };
 
+export const SessionCompactionRetry = obj({ from: num(), at: num(), error: str() });
+export type SessionCompactionRetry = {
+	readonly from: number;
+	readonly at: number;
+	readonly error: string;
+};
+
+export const SessionCompactionRow = obj({
+	taskId: str(),
+	trigger: str(),
+	blocking: bool(),
+	attempt: int(),
+	retry: opt(SessionCompactionRetry),
+});
+export type SessionCompactionRow = {
+	readonly taskId: string;
+	/** What started it: `compact`, a threshold, or a context overflow. */
+	readonly trigger: string;
+	/** Whether a generation waits for it; blocking compactions cannot be cancelled on their own. */
+	readonly blocking: boolean;
+	readonly attempt: number;
+	readonly retry?: SessionCompactionRetry;
+};
+
+export const SessionCompactionFailure = obj({ taskId: str(), trigger: str(), error: str() });
+export type SessionCompactionFailure = {
+	readonly taskId: string;
+	readonly trigger: string;
+	readonly error: string;
+};
+
 export const SessionInfo = obj({
 	model: str(),
 	cwd: str(),
@@ -126,6 +157,8 @@ export const SessionInfo = obj({
 	output: int(),
 	totalTokens: int(),
 	cost: num(),
+	compaction: arr(SessionCompactionRow),
+	compactionFailure: opt(SessionCompactionFailure),
 });
 export type SessionInfo = {
 	readonly model: string;
@@ -135,10 +168,14 @@ export type SessionInfo = {
 	readonly output: number;
 	readonly totalTokens: number;
 	readonly cost: number;
+	/** Compactions running on the conversation right now. */
+	readonly compaction: SessionCompactionRow[];
+	/** The newest compaction failure since the last successful summary, when one is remembered. */
+	readonly compactionFailure?: SessionCompactionFailure;
 };
 
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 10,
+	version: 11,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
 	state: {

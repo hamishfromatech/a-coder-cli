@@ -461,13 +461,29 @@ describe("durable session worker mode", () => {
 		expect(idleCancel.status).toBe(200);
 		expect(await idleCancel.json()).toEqual({ cancelled: false });
 
-		// The hanging summary stalls the compaction mid-flight; polling cancel until it lands keeps
+		// The hanging summary stalls the compaction mid-flight; polling info and cancel until each lands keeps
 		// the test off a fixed sleep.
 		const compacting = platformFetch(platform, "/api/sessions/cc1/compact", {
 			method: "POST",
 			headers: { "content-type": "application/json" },
 			body: JSON.stringify({ instructions: "hang on" }),
 		});
+		await vi.waitFor(
+			async () => {
+				const info = (await (await platformFetch(platform, "/api/sessions/cc1/info")).json()) as {
+					readonly compaction: readonly {
+						readonly taskId: string;
+						readonly trigger: string;
+						readonly blocking: boolean;
+						readonly attempt: number;
+					}[];
+				};
+				expect(info.compaction).toHaveLength(1);
+				expect(info.compaction[0]).toMatchObject({ trigger: "manual", blocking: false, attempt: 1 });
+				expect(typeof info.compaction[0]?.taskId).toBe("string");
+			},
+			{ timeout: 15_000, interval: 100 },
+		);
 		await vi.waitFor(
 			async () => {
 				const cancelled = await platformFetch(platform, "/api/sessions/cc1/cancel-compaction", {
@@ -483,6 +499,12 @@ describe("durable session worker mode", () => {
 
 		const result = (await (await compacting).json()) as { status: string };
 		expect(result.status).not.toBe("completed");
+		const after = (await (await platformFetch(platform, "/api/sessions/cc1/info")).json()) as {
+			readonly compaction: readonly unknown[];
+			readonly compactionFailure?: unknown;
+		};
+		expect(after.compaction).toEqual([]);
+		expect(after.compactionFailure).toBeUndefined();
 
 		const entries = (await (await platformFetch(platform, "/api/sessions/cc1/entries?max=100")).json()) as {
 			readonly items: readonly { readonly kind: string }[];

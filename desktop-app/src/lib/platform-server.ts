@@ -353,6 +353,26 @@ export async function platformCancelCompaction(sessionId: string): Promise<boole
 	return result.cancelled;
 }
 
+export interface PlatformCompactionRetry {
+	readonly from: number;
+	readonly at: number;
+	readonly error: string;
+}
+
+export interface PlatformCompactionRow {
+	readonly taskId: string;
+	readonly trigger: string;
+	readonly blocking: boolean;
+	readonly attempt: number;
+	readonly retry?: PlatformCompactionRetry;
+}
+
+export interface PlatformCompactionFailure {
+	readonly taskId: string;
+	readonly trigger: string;
+	readonly error: string;
+}
+
 export interface PlatformSessionInfo {
 	readonly model: string;
 	readonly cwd: string;
@@ -361,6 +381,8 @@ export interface PlatformSessionInfo {
 	readonly output: number;
 	readonly totalTokens: number;
 	readonly cost: number;
+	readonly compaction: PlatformCompactionRow[];
+	readonly compactionFailure?: PlatformCompactionFailure;
 }
 
 export async function platformSessionInfo(sessionId: string): Promise<PlatformSessionInfo> {

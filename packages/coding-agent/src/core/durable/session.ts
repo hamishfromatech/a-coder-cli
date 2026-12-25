@@ -121,6 +121,27 @@ export interface DurableEntriesPage {
 	readonly more: boolean;
 }
 
+/** One live compaction task on the conversation. */
+export interface DurableCompactionRow {
+	readonly taskId: string;
+	readonly trigger: string;
+	readonly blocking: boolean;
+	readonly attempt: number;
+	readonly retry?: { readonly from: number; readonly at: number; readonly error: string };
+}
+
+/** The newest compaction that failed since a compaction last produced a summary. */
+export interface DurableCompactionFailure {
+	readonly taskId: string;
+	readonly trigger: string;
+	readonly error: string;
+}
+
+export interface DurableCompactionState {
+	readonly running: DurableCompactionRow[];
+	readonly failure?: DurableCompactionFailure;
+}
+
 export interface DurableSubmission {
 	readonly id: string;
 	wait(): Promise<{ readonly status: string; readonly text?: string }>;
@@ -156,6 +177,8 @@ export interface DurableSession {
 	 * means nothing was cancelled.
 	 */
 	cancelCompaction(): Promise<boolean>;
+	/** Live compaction tasks and the newest compaction failure since the last summary. */
+	compactionState(): Promise<DurableCompactionState>;
 	/** Abort the conversation's ordinary ownership scope and wait until it is idle. */
 	abort(): Promise<boolean>;
 	/** Deliver an approval decision to a parked tool call. */
@@ -316,6 +339,22 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 				cancelled = cancelled || result === "marked" || result === "terminal";
 			}
 			return cancelled;
+		},
+		async compactionState() {
+			const live = await harness.snapshot(LiveDoc, root.id, context);
+			const failure = live?.compactionFailure;
+			return {
+				running: (live?.compactions ?? []).map((status) => ({
+					taskId: String(status.taskId),
+					trigger: status.trigger,
+					blocking: status.blocking,
+					attempt: status.attempt,
+					...(status.retry === undefined ? {} : { retry: { ...status.retry } }),
+				})),
+				...(failure === undefined
+					? {}
+					: { failure: { taskId: String(failure.taskId), trigger: failure.trigger, error: failure.error } }),
+			};
 		},
 		async entries(max) {
 			const page = await root.entries({}, max ?? 200, undefined, context);

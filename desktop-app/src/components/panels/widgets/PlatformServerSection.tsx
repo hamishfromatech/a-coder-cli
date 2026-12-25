@@ -22,20 +22,28 @@ import {
 	platformCompact,
 	platformCreateWorkspace,
 	platformDeleteWorkspace,
+	platformEntries,
 	platformInfo,
+	platformLive,
 	platformMoveWorkspace,
 	platformRenameWorkspace,
 	platformRoles,
+	platformSearch,
 	platformSessionInfo,
 	platformSessions,
+	platformSessionStatus,
 	platformSetRole,
 	platformThingKinds,
 	platformTranscript,
 	platformTurn,
 	platformWorkspaces,
 	type PlatformInfo,
+	type PlatformLive,
 	type PlatformRoleRow,
+	type PlatformSearchPage,
+	type PlatformSessionEntry,
 	type PlatformSessionInfo,
+	type PlatformSessionStatus,
 	type PlatformSessionSummary,
 	type PlatformThingKind,
 	type PlatformTranscriptRow,
@@ -62,6 +70,32 @@ function formatCost(value: number | undefined): string {
 
 const selectClasses =
 	"cursor-pointer rounded-md border border-pi-border bg-pi-surface px-1.5 py-0.5 text-2xs text-pi-text";
+
+const ENTRY_PAGE_SIZE = 20;
+const SEARCH_LIMIT = 20;
+
+function compactionSummary(info: PlatformSessionInfo | null): string {
+	if (info === null) return "—";
+	const parts: string[] = [];
+	for (const row of info.compaction ?? []) {
+		const retry = row.retry === undefined ? "" : ` · retry ${new Date(row.retry.at).toLocaleTimeString()}`;
+		parts.push(`${row.trigger}${row.blocking ? " (blocking)" : ""} attempt ${row.attempt}${retry}`);
+	}
+	if (parts.length === 0) {
+		return info.compactionFailure === undefined
+			? "idle"
+			: `last failure (${info.compactionFailure.trigger}): ${info.compactionFailure.error}`;
+	}
+	const failure =
+		info.compactionFailure === undefined ? "" : ` · last failure (${info.compactionFailure.trigger}): ${info.compactionFailure.error}`;
+	return `${parts.join(", ")}${failure}`;
+}
+
+function workerSummary(status: PlatformSessionStatus | null): string {
+	if (status === null) return "—";
+	if (!status.loaded) return "not loaded";
+	return status.model === "" ? "loaded" : `loaded · ${status.model}`;
+}
 
 type CompactTone = "success" | "warning" | "error";
 
@@ -118,6 +152,20 @@ export function PlatformServerSection() {
 	const [sessionInfo, setSessionInfo] = useState<PlatformSessionInfo | null>(null);
 	const [sessionInfoLoading, setSessionInfoLoading] = useState(false);
 	const [sessionInfoError, setSessionInfoError] = useState<string | null>(null);
+	const [sessionStatus, setSessionStatus] = useState<PlatformSessionStatus | null>(null);
+	const [sessionLive, setSessionLive] = useState<PlatformLive | null>(null);
+	const [sessionDiagnosticsError, setSessionDiagnosticsError] = useState<string | null>(null);
+	const [entries, setEntries] = useState<readonly PlatformSessionEntry[]>([]);
+	const [entriesMore, setEntriesMore] = useState(false);
+	const [entriesLoading, setEntriesLoading] = useState(false);
+	const [entriesHasLoaded, setEntriesHasLoaded] = useState(false);
+	const [entriesError, setEntriesError] = useState<string | null>(null);
+	const [olderLoading, setOlderLoading] = useState(false);
+	const [entriesRefreshTick, setEntriesRefreshTick] = useState(0);
+	const [searchQuery, setSearchQuery] = useState("");
+	const [searching, setSearching] = useState(false);
+	const [searchResult, setSearchResult] = useState<PlatformSearchPage | null>(null);
+	const [searchError, setSearchError] = useState<string | null>(null);
 	const [compacting, setCompacting] = useState(false);
 	const [compactStatus, setCompactStatus] = useState<CompactStatus | null>(null);
 
@@ -366,7 +414,10 @@ export function PlatformServerSection() {
 	const refreshSessionInfo = useCallback(async () => {
 		if (selectedSessionId === null) {
 			setSessionInfo(null);
+			setSessionStatus(null);
+			setSessionLive(null);
 			setSessionInfoError(null);
+			setSessionDiagnosticsError(null);
 			return;
 		}
 		setSessionInfoLoading(true);
@@ -379,12 +430,122 @@ export function PlatformServerSection() {
 		} finally {
 			setSessionInfoLoading(false);
 		}
+		try {
+			const [status, live] = await Promise.all([
+				platformSessionStatus(selectedSessionId),
+				platformLive(selectedSessionId, 0, 0),
+			]);
+			setSessionStatus(status);
+			setSessionLive(live);
+			setSessionDiagnosticsError(null);
+		} catch (diagnosticsError) {
+			setSessionStatus(null);
+			setSessionLive(null);
+			setSessionDiagnosticsError(messageOf(diagnosticsError));
+		}
 	}, [selectedSessionId]);
 
 	useEffect(() => {
 		setCompactStatus(null);
+		setSessionStatus(null);
+		setSessionLive(null);
+		setSessionDiagnosticsError(null);
 		void refreshSessionInfo();
 	}, [refreshSessionInfo]);
+
+	// Poll while a compaction is running (manual or threshold) so its state and cancel control stay current.
+	const hasRunningCompaction = (sessionInfo?.compaction?.length ?? 0) > 0;
+	useEffect(() => {
+		if (selectedSessionId === null) return;
+		if (!compacting && !hasRunningCompaction) return;
+		const timer = window.setInterval(() => {
+			void refreshSessionInfo();
+		}, 1000);
+		return () => window.clearInterval(timer);
+	}, [selectedSessionId, compacting, hasRunningCompaction, refreshSessionInfo]);
+
+	useEffect(() => {
+		setSearchQuery("");
+		setSearchResult(null);
+		setSearchError(null);
+		setSearching(false);
+	}, [selectedSessionId]);
+
+	useEffect(() => {
+		setEntries([]);
+		setEntriesMore(false);
+		setEntriesError(null);
+		setOlderLoading(false);
+		setEntriesHasLoaded(false);
+		if (selectedSessionId === null) {
+			setEntriesLoading(false);
+			return;
+		}
+		let cancelled = false;
+		setEntriesLoading(true);
+		void platformEntries(selectedSessionId, { limit: ENTRY_PAGE_SIZE })
+			.then((page) => {
+				if (cancelled) return;
+				setEntries(page.items);
+				setEntriesMore(page.more);
+				setEntriesHasLoaded(true);
+			})
+			.catch((entriesFailure) => {
+				if (cancelled) return;
+				setEntries([]);
+				setEntriesMore(false);
+				setEntriesError(messageOf(entriesFailure));
+				setEntriesHasLoaded(true);
+			})
+			.finally(() => {
+				if (!cancelled) setEntriesLoading(false);
+			});
+		return () => {
+			cancelled = true;
+		};
+	}, [selectedSessionId, entriesRefreshTick]);
+
+	const loadOlderEntries = useCallback(async () => {
+		if (selectedSessionId === null || entries.length === 0) return;
+		const firstId = Number(entries[0]?.id);
+		setOlderLoading(true);
+		setEntriesError(null);
+		try {
+			const page = await platformEntries(selectedSessionId, {
+				...(Number.isFinite(firstId) ? { minEntry: Math.max(0, firstId - 1) } : {}),
+				limit: ENTRY_PAGE_SIZE,
+			});
+			setEntries((previous) => {
+				const known = new Set(previous.map((row) => row.id));
+				return [...page.items.filter((row) => !known.has(row.id)), ...previous];
+			});
+			setEntriesMore(page.more);
+		} catch (olderError) {
+			setEntriesError(messageOf(olderError));
+		} finally {
+			setOlderLoading(false);
+		}
+	}, [selectedSessionId, entries]);
+
+	const runSearch = useCallback(async () => {
+		if (selectedSessionId === null) return;
+		const query = searchQuery.trim();
+		if (query.length === 0) {
+			setSearchResult(null);
+			setSearchError(null);
+			return;
+		}
+		setSearching(true);
+		setSearchError(null);
+		try {
+			setSearchResult(await platformSearch(query, { session: selectedSessionId, limit: SEARCH_LIMIT }));
+		} catch (searchFailure) {
+			setSearchResult(null);
+			setSearchError(messageOf(searchFailure));
+		} finally {
+			setSearching(false);
+		}
+	}, [selectedSessionId, searchQuery]);
 
 	const compact = useCallback(async () => {
 		if (selectedSessionId === null) return;
@@ -408,11 +569,15 @@ export function PlatformServerSection() {
 	const cancelCompact = useCallback(async () => {
 		if (selectedSessionId === null) return;
 		try {
-			await platformCancelCompaction(selectedSessionId);
+			const cancelled = await platformCancelCompaction(selectedSessionId);
+			if (!cancelled) {
+				setCompactStatus({ tone: "warning", text: "nothing was running to cancel" });
+				await refreshSessionInfo();
+			}
 		} catch (cancelError) {
 			setCompactStatus({ tone: "error", text: messageOf(cancelError) });
 		}
-	}, [selectedSessionId]);
+	}, [selectedSessionId, refreshSessionInfo]);
 
 	return (
 		<section className="space-y-3">
@@ -899,6 +1064,151 @@ export function PlatformServerSection() {
 										<SessionStat label="Name" value={selectedSession?.name ?? "—"} />
 									</div>
 								) : null}
+								<div className="border-t border-pi-border px-3.5 py-2.5">
+									<div className="flex items-center justify-between gap-2">
+										<span className="text-4xs font-medium uppercase tracking-wide text-pi-text-faint">
+											Diagnostics
+										</span>
+										<Button
+											variant="secondary"
+											size="xs"
+											icon={sessionInfoLoading ? Loader2 : RefreshCw}
+											onClick={() => void refreshSessionInfo()}
+										>
+											Refresh
+										</Button>
+									</div>
+									{sessionDiagnosticsError !== null && (
+										<div className="mt-1.5 flex items-start gap-1.5 text-2xs text-pi-warning">
+											<AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
+											<span className="break-words">Could not read diagnostics: {sessionDiagnosticsError}</span>
+										</div>
+									)}
+									<div className="mt-1.5 grid grid-cols-2 gap-2">
+										<SessionStat label="Worker" value={workerSummary(sessionStatus)} />
+										<SessionStat label="Messages" value={formatCount(sessionStatus?.messages)} />
+										<SessionStat label="Streaming" value={sessionStatus === null ? "—" : sessionStatus.streaming ? "yes" : "no"} />
+										<SessionStat
+											label="Live"
+											value={
+												sessionLive === null
+													? "—"
+													: `seq ${formatCount(sessionLive.seq)} · ${formatCount(sessionLive.approvals.length)} pending approval${sessionLive.approvals.length === 1 ? "" : "s"}`
+											}
+										/>
+										<SessionStat label="Session file" value={sessionStatus?.sessionFile ?? "—"} wide />
+										<SessionStat label="Compaction" value={compactionSummary(sessionInfo)} wide />
+									</div>
+								</div>
+								<div className="border-t border-pi-border">
+									<div className="flex items-center justify-between gap-2 px-3.5 py-2">
+										<span className="text-4xs font-medium uppercase tracking-wide text-pi-text-faint">
+											Transcript entries
+										</span>
+										<Button
+											variant="secondary"
+											size="xs"
+											icon={entriesLoading ? Loader2 : RefreshCw}
+											onClick={() => setEntriesRefreshTick((tick) => tick + 1)}
+										>
+											Refresh
+										</Button>
+									</div>
+									{entriesError !== null && (
+										<div className="px-3.5 pb-2 text-2xs text-pi-warning break-words">
+											Could not read transcript entries: {entriesError}
+										</div>
+									)}
+									{entriesLoading && entries.length === 0 ? (
+										<div className="px-3.5 pb-2.5 text-2xs text-pi-text-muted">Loading entries…</div>
+									) : entries.length === 0 ? (
+										<div className="px-3.5 pb-2.5 text-2xs text-pi-text-muted">
+											{entriesHasLoaded ? "No durable transcript entries yet." : "—"}
+										</div>
+									) : (
+										<>
+											{entriesMore && (
+												<div className="px-3.5 pb-2">
+													<Button
+														variant="secondary"
+														size="xs"
+														loading={olderLoading}
+														onClick={() => void loadOlderEntries()}
+													>
+														Load older
+													</Button>
+												</div>
+											)}
+											<div className="max-h-60 overflow-y-auto border-t border-pi-border">
+												{entries.map((entry) => (
+													<div
+														key={entry.id}
+														className="flex items-start gap-2 border-b border-pi-border px-3.5 py-1.5 last:border-b-0"
+													>
+														<span className="shrink-0 font-mono text-4xs text-pi-text-faint">#{entry.id}</span>
+														<span className="shrink-0 rounded bg-pi-surface-overlay px-1 font-mono text-4xs text-pi-text-muted">
+															{entry.kind}
+														</span>
+														<span className="min-w-0 whitespace-pre-wrap break-words font-mono text-2xs text-pi-text-secondary">
+															{entry.text === "" ? "—" : entry.text}
+														</span>
+													</div>
+												))}
+											</div>
+										</>
+									)}
+								</div>
+								<div className="border-t border-pi-border px-3.5 py-2.5">
+									<form
+										className="flex gap-2"
+										onSubmit={(event) => {
+											event.preventDefault();
+											void runSearch();
+										}}
+									>
+										<Input
+											scale="sm"
+											value={searchQuery}
+											onChange={(event) => setSearchQuery(event.target.value)}
+											placeholder="Search this transcript"
+											aria-label="Search this transcript"
+										/>
+										<Button variant="secondary" size="xs" type="submit" loading={searching}>
+											Search
+										</Button>
+									</form>
+									{searchError !== null && (
+										<div className="mt-1.5 text-2xs text-pi-warning break-words">
+											Search failed: {searchError}
+										</div>
+									)}
+									{searchResult !== null && (
+										<div className="mt-2">
+											{searchResult.hits.length === 0 ? (
+												<div className="text-2xs text-pi-text-muted">No matches in this transcript.</div>
+											) : (
+												<div className="max-h-48 space-y-1.5 overflow-y-auto">
+													{searchResult.hits.map((hit, index) => (
+														<div
+															key={`${hit.line}-${hit.role}-${index}`}
+															className="rounded border border-pi-border bg-pi-surface px-2 py-1"
+														>
+															<div className="font-mono text-4xs text-pi-text-faint">
+																line {hit.line} · {hit.role}
+															</div>
+															<div className="mt-0.5 whitespace-pre-wrap break-words text-2xs text-pi-text-secondary">
+																{hit.snippet !== "" ? hit.snippet : hit.text}
+															</div>
+														</div>
+													))}
+													{searchResult.more && (
+														<div className="text-4xs text-pi-text-faint">Showing the first {searchResult.hits.length} matches.</div>
+													)}
+												</div>
+											)}
+										</div>
+									)}
+								</div>
 								<div className="flex items-center justify-between gap-3 border-t border-pi-border px-3.5 py-2.5">
 									<div className="flex items-center gap-2">
 										<Button
@@ -909,7 +1219,7 @@ export function PlatformServerSection() {
 										>
 											{compacting ? "Compacting…" : "Compact"}
 										</Button>
-										{compacting && (
+										{(compacting || (sessionInfo?.compaction ?? []).some((row) => !row.blocking)) && (
 											<Button variant="secondary" size="xs" onClick={() => void cancelCompact()}>
 												Cancel compaction
 											</Button>

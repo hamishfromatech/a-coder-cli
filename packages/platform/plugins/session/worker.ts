@@ -1132,6 +1132,7 @@ export default defineFacet((host) => {
 						}
 					}
 					const entries = await session.entries(1000);
+					const compaction = await session.compactionState();
 					return {
 						model: `${active.model.provider}/${active.model.id}`,
 						cwd: active.start.cwd,
@@ -1140,6 +1141,8 @@ export default defineFacet((host) => {
 						output,
 						totalTokens,
 						cost,
+						compaction: compaction.running,
+						...(compaction.failure === undefined ? {} : { compactionFailure: compaction.failure }),
 					};
 				}
 				const visible = visibleMessages(active.session);
@@ -1152,6 +1155,7 @@ export default defineFacet((host) => {
 					output: 0,
 					totalTokens: 0,
 					cost: 0,
+					compaction: [],
 				};
 			},
 
