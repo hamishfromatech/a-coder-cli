@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/browser",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder Browser plugin: the right-sidebar embedded browser panel, tabs, find bar, downloads and agent permission UI."
+}

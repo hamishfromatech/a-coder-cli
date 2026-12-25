@@ -3,11 +3,8 @@
 // The settings surface keeps the full list; this one stays close to the page.
 
 import { Download, FileDown, FolderOpen, Trash2 } from "lucide-react";
-import browser from "../../lib/browser";
-import { useBrowserStore } from "../../stores/browser-store";
-import { BrowserPopover, MenuSeparator } from "./BrowserPopover";
-import { IconButton } from "../ui/Button";
-import { Tip } from "../ui/Tip";
+import { browser, IconButton, Tip, useBrowserStore } from "@a-coder/desktop-host";
+import { BrowserPopover, MenuSeparator } from "./BrowserPopover.tsx";
 
 function fileName(path: string): string {
 	return path.split(/[/\\]/).pop() || path;

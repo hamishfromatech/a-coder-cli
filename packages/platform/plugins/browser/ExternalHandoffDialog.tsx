@@ -3,8 +3,7 @@
 // the page — never a modal.
 
 import { ExternalLink } from "lucide-react";
-import { Button } from "../ui/Button";
-import { useBrowserStore } from "../../stores/browser-store";
+import { Button, useBrowserStore } from "@a-coder/desktop-host";
 
 export function ExternalHandoffDialog() {
 	const prompt = useBrowserStore((state) => state.externalPrompt);

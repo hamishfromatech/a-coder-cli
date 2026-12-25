@@ -12,7 +12,6 @@ import { triggerHaptic } from "../lib/haptics";
 import { ArtifactViewer } from "./panels/ArtifactViewer";
 import { FileExplorer } from "./panels/FileExplorer";
 import { ActivityPanel } from "./activity/ActivityPanel";
-import { BrowserPanel } from "./browser/BrowserPanel";
 import { TasksPanel } from "./TasksPanel";
 import { ProjectsPanel } from "./projects/ProjectsPanel";
 import { useProjectsStore } from "../stores/projects-store";
@@ -46,7 +45,6 @@ const TABS: {
 	{ id: "files", label: "Files", short: "Files", icon: FileText, order: 20 },
 	{ id: "tasks", label: "Running tasks", short: "Tasks", icon: ListTodo, order: 30 },
 	{ id: "projects", label: "Durable projects", short: "Projects", icon: ListChecks, order: 40 },
-	{ id: "browser", label: "Browser", short: "Web", icon: Globe, order: 50 },
 	{ id: "activity", label: "Decisions", short: "Log", icon: Inbox, order: 90 },
 	{ id: "widgets", label: "Widgets", short: "Widgets", icon: LayoutGrid, order: 110 },
 	{ id: "documents", label: "Documents", short: "Docs", icon: FileText, order: 120 },
@@ -209,9 +207,6 @@ export function RightSidebar({ projectPath }: Props) {
 							{activeId === "documents" && <DocumentsPanel />}
 							{activeId === "canvases" && <CanvasesPanel />}
 							{activeId === "share" && <ReachSharePanel />}
-							{activeId === "browser" && (
-								<BrowserPanel onClose={() => setRightSidebarTab("files")} />
-							)}
 						</>
 					)}
 				</div>

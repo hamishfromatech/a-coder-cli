@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Globe } from "lucide-react";
-import { cn } from "../../lib/cn";
+import { cn } from "@a-coder/desktop-host";
 
 /** The origin-rooted favicon URL for a tab, or null when it cannot have one. */
 function faviconUrlOf(tabUrl: string): string | null {

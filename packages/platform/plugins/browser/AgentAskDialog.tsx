@@ -2,9 +2,7 @@
 // approved. Rendered as a docked strip above the browser page — never a modal.
 
 import { ShieldAlert } from "lucide-react";
-import { Button } from "../ui/Button";
-import { triggerHaptic } from "../../lib/haptics";
-import { useBrowserStore } from "../../stores/browser-store";
+import { Button, triggerHaptic, useBrowserStore } from "@a-coder/desktop-host";
 
 export function AgentAskDialog() {
 	const ask = useBrowserStore((state) => state.agentAsks[0] ?? null);

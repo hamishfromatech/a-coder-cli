@@ -5,10 +5,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Search, Settings2 } from "lucide-react";
-import { normalizeUrl } from "../../lib/normalize-url";
-import { useBrowserRecentStore } from "../../stores/browser-recent-store";
-import { cn } from "../../lib/cn";
-import { TabFavicon } from "./TabFavicon";
+import { cn, normalizeUrl, useBrowserRecentStore } from "@a-coder/desktop-host";
+import { TabFavicon } from "./TabFavicon.tsx";
 
 function hostOf(url: string): string {
 	try {

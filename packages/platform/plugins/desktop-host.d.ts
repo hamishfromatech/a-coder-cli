@@ -411,6 +411,8 @@ export const rpc: {
 	cronRevisions(jobId: string): Promise<{ revisions: CronJobRevision[] }>;
 	cronRestoreRevision(jobId: string, revisionId: string): Promise<{ job: CronJob }>;
 	getAvailableModels(): Promise<{ models: Array<{ provider: string; id: string; name?: string }> }>;
+	getBrowserPermissionMode(): Promise<string>;
+	setBrowserPermissionMode(mode: "ask" | "auto"): Promise<void>;
 	officeCoworkerDetails(coworkerId: string): Promise<OfficeCoworkerDetails>;
 	officeSaveCoworker(coworker: OfficeCoworkerInput): Promise<{ coworker: OfficeCoworker }>;
 	officeDeleteCoworker(id: string): Promise<unknown>;
@@ -427,6 +429,7 @@ export function ensureMonacoTheme(): string;
 export function getMonacoWorker(label: string): Worker;
 export function openSessionFile(path: string): Promise<boolean>;
 export function openPath(path: string): Promise<void>;
+export function triggerHaptic(kind?: string): void;
 export const toast: {
 	success(title: string, description?: string): void;
 	error(title: string, description?: string): void;
@@ -448,6 +451,8 @@ export const useSessionStore: SelectorHook<{
 export const useUiStore: SelectorHook<{
 	selectedLessonPath: string | null;
 	setSelectedLessonPath: (path: string | null) => void;
+	rightSidebarTab: string;
+	setRightSidebarTab: (tab: string) => void;
 }>;
 export const useCronStore: SelectorHook<{
 	jobs: CronJob[];
@@ -579,6 +584,116 @@ export const Orb: ComponentType<{
 	className?: string;
 }>;
 export const ShimmeringText: ComponentType<{ text: string; className?: string }>;
+
+
+export interface ViewBounds {
+	x: number;
+	y: number;
+	width: number;
+	height: number;
+	viewportWidth: number;
+}
+export interface BrowserTab {
+	id: string;
+	url: string;
+	title: string;
+	loading: boolean;
+	back: boolean;
+	forward: boolean;
+	muted: boolean;
+	captureUrl?: string;
+	zoom: number;
+}
+export interface DownloadPrompt {
+	id: string;
+	tabId: string;
+	url: string;
+	site: string;
+	name: string;
+}
+export interface AgentAsk {
+	id: string;
+	tabId: string;
+	host: string;
+	url: string;
+	op: string;
+	sensitive: boolean;
+}
+export interface BrowserState {
+	open: boolean;
+	supported: boolean;
+	gateway: string | null;
+	layered: boolean;
+	captureSupported: boolean;
+	linkTarget: "default" | "desktop";
+	tabs: BrowserTab[];
+	activeId: string | null;
+	downloads: DownloadPrompt[];
+	recentDownloads: Array<{ path: string; at: number }>;
+	initialized: boolean;
+	pendingUrl: string | null;
+	externalPrompt: { id: string; url: string } | null;
+	agentAsks: AgentAsk[];
+	closedUrls: string[];
+	setOpen: (open: boolean) => void;
+	init: () => Promise<void>;
+	openTab: (url?: string) => Promise<void>;
+	activate: (tabId: string) => Promise<void>;
+	navigate: (tabId: string, url: string) => Promise<void>;
+	action: (tabId: string, action: string) => Promise<void>;
+	setZoom: (tabId: string, delta: number) => Promise<void>;
+	setMuted: (tabId: string, muted: boolean) => Promise<void>;
+	close: (tabId: string) => Promise<void>;
+	closeOthers: (tabId: string) => Promise<void>;
+	closeAll: () => Promise<void>;
+	copyUrl: (tabId: string) => Promise<void>;
+	copyMarkdownLink: (tabId: string) => Promise<void>;
+	restoreSession: () => Promise<void>;
+	requestExternalConfirm: (url: string) => void;
+	decideExternalPrompt: (accept: boolean) => void;
+	find: (query: string, backwards: boolean) => Promise<boolean | null>;
+	capture: (tabId: string) => Promise<void>;
+	captureRegion: (bounds: { x: number; y: number; width: number; height: number; viewportWidth: number }) => Promise<void>;
+	dismissCapture: (tabId: string) => void;
+	decideDownload: (id: string, action: "save" | "open" | "reveal" | "cancel") => Promise<void>;
+	decideAgentAsk: (id: string, allow: boolean, remember: boolean) => Promise<void>;
+	reorder: (tabId: string, beforeId: string) => void;
+	reopenClosed: () => Promise<void>;
+	clearRecentDownloads: () => void;
+	applyEvent: (event: unknown) => void;
+}
+export const useBrowserStore: SelectorHook<BrowserState>;
+export const normalizeUrl: (input: string) => string | null;
+export interface RecentPage {
+	url: string;
+	title: string;
+	at: number;
+}
+export const useBrowserRecentStore: SelectorHook<{
+	pages: RecentPage[];
+	record: (url: string, title: string) => void;
+	clear: () => void;
+}>;
+export const browser: {
+	viewShow(args: { tabId?: string | null; url?: string | null; bounds?: ViewBounds | null; parked?: boolean }): Promise<void>;
+	setPageInput(blocked: boolean, exclude: ViewBounds[], page: ViewBounds | null): Promise<void>;
+	downloadReveal(path: string): Promise<void>;
+	downloadOpen(path: string): Promise<void>;
+	[key: string]: unknown;
+};
+export function boundsOf(rect: DOMRect, viewportWidth: number): ViewBounds;
+export function updateHole(next: HTMLElement | null): void;
+export function closeHole(): void;
+export const ESCAPE_PRIORITY: { readonly findBar: number; readonly capture: number; readonly contextMenu: number; readonly [key: string]: number };
+export function pushEscapeLayer(priority: number): () => void;
+export function isTopEscapeLayer(priority: number): boolean;
+export function openExternalLink(href: string, options?: { forceDefault?: boolean }): void;
+export const Tip: ComponentType<{
+	content: ReactNode;
+	placement?: "control" | "toolbar" | "toolbar-end" | "row";
+	children: ReactNode;
+	className?: string;
+}>;
 
 export const COWORKER_TEMPLATES: CoworkerTemplate[];
 export const useOfficeStore: SelectorHook<{

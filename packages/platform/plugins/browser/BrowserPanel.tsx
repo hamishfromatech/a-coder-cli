@@ -32,25 +32,34 @@ import {
 	VolumeX,
 	X,
 } from "lucide-react";
-import browser, { boundsOf, type ViewBounds } from "../../lib/browser";
-import * as rpc from "../../lib/rpc";
-import { closeHole, updateHole } from "../../lib/browser-hole";
-import { openExternalLink } from "../../lib/external-link";
-import { cn } from "../../lib/cn";
-import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../../lib/escape-layers";
-import { normalizeUrl, useBrowserStore } from "../../stores/browser-store";
-import { toast } from "../../stores/toast-store";
-import { IconButton } from "../ui/Button";
-import { Tip } from "../ui/Tip";
-import { TabFavicon } from "./TabFavicon";
-import { TabContextMenu } from "./TabContextMenu";
-import { ExternalHandoffDialog } from "./ExternalHandoffDialog";
-import { AgentAskDialog } from "./AgentAskDialog";
-import { AgentPermissionPill, type AgentPermissionMode } from "./AgentPermissionPill";
-import { BrowserFindBar } from "./BrowserFindBar";
-import { BrowserDownloadsPopover } from "./BrowserDownloadsPopover";
-import { BrowserPopover, MenuRow, MenuSeparator } from "./BrowserPopover";
-import { BrowserStartPage } from "./BrowserStartPage";
+import {
+	browser,
+	boundsOf,
+	closeHole,
+	cn,
+	ESCAPE_PRIORITY,
+	IconButton,
+	isTopEscapeLayer,
+	normalizeUrl,
+	openExternalLink,
+	pushEscapeLayer,
+	rpc,
+	Tip,
+	toast,
+	updateHole,
+	useBrowserStore,
+	useUiStore,
+	type ViewBounds,
+} from "@a-coder/desktop-host";
+import { TabFavicon } from "./TabFavicon.tsx";
+import { TabContextMenu } from "./TabContextMenu.tsx";
+import { ExternalHandoffDialog } from "./ExternalHandoffDialog.tsx";
+import { AgentAskDialog } from "./AgentAskDialog.tsx";
+import { AgentPermissionPill, type AgentPermissionMode } from "./AgentPermissionPill.tsx";
+import { BrowserFindBar } from "./BrowserFindBar.tsx";
+import { BrowserDownloadsPopover } from "./BrowserDownloadsPopover.tsx";
+import { BrowserPopover, MenuRow, MenuSeparator } from "./BrowserPopover.tsx";
+import { BrowserStartPage } from "./BrowserStartPage.tsx";
 
 const TOOLBAR_TRIGGER =
 	"relative flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-md text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40";
@@ -61,7 +70,8 @@ function clampZoom(value: number): number {
 	return Math.min(5, Math.max(0.25, Math.round(value * 100) / 100));
 }
 
-export function BrowserPanel({ onClose }: { onClose: () => void }) {
+export function BrowserPanel({ onClose: closePanel }: { projectPath?: string | null; onClose?: () => void } = {}) {
+	const onClose = closePanel ?? (() => useUiStore.getState().setRightSidebarTab("files"));
 	const supported = useBrowserStore((state) => state.supported);
 	const gateway = useBrowserStore((state) => state.gateway);
 	const layered = useBrowserStore((state) => state.layered);

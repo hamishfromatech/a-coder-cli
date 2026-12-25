@@ -5,9 +5,8 @@
 
 import { useState } from "react";
 import { Check, ChevronDown, ShieldAlert, ShieldCheck } from "lucide-react";
-import { cn } from "../../lib/cn";
-import { Tip } from "../ui/Tip";
-import { BrowserPopover } from "./BrowserPopover";
+import { cn, Tip } from "@a-coder/desktop-host";
+import { BrowserPopover } from "./BrowserPopover.tsx";
 
 export type AgentPermissionMode = "ask" | "auto";
 

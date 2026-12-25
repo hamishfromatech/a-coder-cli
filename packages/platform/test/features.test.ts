@@ -28,7 +28,7 @@ describe("fork feature catalogue", () => {
 		]);
 		expect(listed.body.features.every((feature) => feature.enabled && feature.target === "plugin")).toBe(true);
 		const migrated = listed.body.features.filter((feature) => (feature as { migrated?: boolean }).migrated === true);
-		expect(migrated.map((feature) => feature.id)).toEqual(["review", "office", "learn", "cron", "voice"]);
+		expect(migrated.map((feature) => feature.id)).toEqual(["review", "browser", "office", "learn", "cron", "voice"]);
 
 		const toggled = await harness.json<{ feature: { id: string; enabled: boolean } }>("/api/features/voice", "PUT", {
 			enabled: false,
