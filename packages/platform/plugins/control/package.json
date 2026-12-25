@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/control",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder self-extension control plugin: plugin operations, widget/canvas/document tools and approval hooks."
+}

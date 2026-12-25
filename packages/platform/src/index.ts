@@ -668,6 +668,42 @@ export async function startPlatform(
 					lastApply: record,
 				};
 			}
+			case "plugin check": {
+				if (typeof request.folder !== "string" || request.folder === "") {
+					return { ok: false, error: "plugin check needs a folder" };
+				}
+				const dir = resolve(request.folder);
+				try {
+					const stat = await lstat(dir);
+					if (!stat.isDirectory()) return { ok: false, error: `not a directory: ${dir}` };
+					const manifestRaw: unknown = JSON.parse(await readFile(join(dir, "package.json"), "utf8"));
+					if (manifestRaw === null || typeof manifestRaw !== "object" || Array.isArray(manifestRaw)) {
+						return { ok: false, error: "package.json must be a JSON object" };
+					}
+					const manifest = manifestRaw as { readonly name?: unknown };
+					if (typeof manifest.name !== "string" || manifest.name === "") {
+						return { ok: false, error: "package.json needs a name" };
+					}
+					const facets: string[] = [];
+					for (const [kind, file] of [
+						["server", "server.ts"],
+						["worker", "worker.ts"],
+						["web", "web.tsx"],
+					] as const) {
+						try {
+							await lstat(join(dir, file));
+							facets.push(kind);
+						} catch {
+							// absent facet
+						}
+					}
+					if (facets.length === 0)
+						return { ok: false, error: "plugin has no facet (expected server.ts, worker.ts or web.tsx)" };
+					return { ok: true, dir, name: basename(dir), facets };
+				} catch (error) {
+					return { ok: false, error: error instanceof Error ? error.message : String(error) };
+				}
+			}
 			case "plugin link": {
 				if (typeof request.folder !== "string" || request.folder === "") {
 					return { ok: false, error: "plugin link needs a folder" };
