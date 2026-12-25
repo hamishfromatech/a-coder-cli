@@ -1,6 +1,7 @@
 // The Scheduled jobs plugin's server facet: cron jobs live as `acoder.cron.job` things, runs and revisions live in
 // the platform cron state file, and run-now executes a durable session worker just like the scheduler.
 
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { basename, join } from "node:path";
 import {
@@ -262,9 +263,21 @@ function sessionFilePath(dataDir: string, sessionId: string): string {
 	return join(dataDir, "sessions", `${encodeURIComponent(sessionId).replace(/%/g, "_")}.jsonl`);
 }
 
+function openWithShell(path: string): void {
+	if (process.platform === "darwin") spawn("open", [path], { detached: true, stdio: "ignore" }).unref();
+	else if (process.platform === "win32") spawn("cmd", ["/c", "start", "", path], { detached: true, stdio: "ignore" }).unref();
+	else spawn("xdg-open", [path], { detached: true, stdio: "ignore" }).unref();
+}
+
 export default defineFacet((_host, self) => {
 	self.contribute(Http, {
 		routes: {
+			"POST /api/cron/open-path": route(async (request) => {
+				const body = (await request.json()) as { readonly path?: unknown };
+				if (typeof body?.path !== "string" || body.path.trim() === "") throw new Error("path is required");
+				openWithShell(body.path);
+				return { kind: "json", value: { ok: true } };
+			}),
 			"GET /api/cron/jobs": route(async (_request, ctx) => {
 				const things = await ctx.get(Things, {});
 				const jobs = await listJobs(things, ctx);

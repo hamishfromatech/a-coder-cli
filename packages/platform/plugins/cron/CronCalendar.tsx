@@ -9,7 +9,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, History, Hourglass, Zap } from "lucide-react";
-import { Button, type CronJob, type CronRun, openSessionFile } from "@a-coder/desktop-host";
+import { Button, type CronJob, type CronRun } from "@a-coder/desktop-host";
+import { openCronSessionFile as openSessionFile } from "./shell.ts";
 import { useCronStore } from "./store.ts";
 
 /** Local-date key (YYYY-MM-DD) — not toISOString, which is UTC. */

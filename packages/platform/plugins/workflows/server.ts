@@ -3,6 +3,7 @@
 // only knows the project it sits in, so this facet turns a project path into that project's live session and hands the
 // session's own task snapshot back. The state stays where the work runs: nothing here starts a session runtime.
 
+import { spawn } from "node:child_process";
 import { open, readdir, readFile, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import {
@@ -102,9 +103,21 @@ async function sessionForProject(dataDir: string, cwd: string): Promise<string |
 	return newest?.id;
 }
 
+function openWithShell(path: string): void {
+	if (process.platform === "darwin") spawn("open", [path], { detached: true, stdio: "ignore" }).unref();
+	else if (process.platform === "win32") spawn("cmd", ["/c", "start", "", path], { detached: true, stdio: "ignore" }).unref();
+	else spawn("xdg-open", [path], { detached: true, stdio: "ignore" }).unref();
+}
+
 export default defineFacet((_host, self) => {
 	self.contribute(Http, {
 		routes: {
+			"POST /api/workflows/open-path": route(async (request) => {
+				const body = (await request.json()) as { readonly path?: unknown };
+				if (typeof body?.path !== "string" || body.path.trim() === "") throw new Error("path is required");
+				openWithShell(body.path);
+				return { kind: "json", value: { ok: true } };
+			}),
 			"GET /api/tasks": route(async (request, ctx) => {
 				const session = (request.query.get("session") ?? "").trim();
 				const cwd = (request.query.get("cwd") ?? "").trim();

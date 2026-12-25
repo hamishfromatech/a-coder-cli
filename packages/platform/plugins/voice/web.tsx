@@ -4,6 +4,7 @@
 
 import { defineFacet, rightSidebarPanel } from "@earendil-works/a-coder-platform/v1/web";
 import { PhoneCall } from "lucide-react";
+import { voiceCall } from "./call.ts";
 import { useVoiceCallStore } from "./store.ts";
 import { VoicePanel } from "./VoicePanel.tsx";
 
@@ -13,6 +14,11 @@ function VoiceIndicator() {
 }
 
 export default defineFacet((_host, self) => {
+	// Other plugins (Office huddles) stop the standalone voice call before starting their own audio loop.
+	window.addEventListener("a-coder:voice-stop", (event) => {
+		const detail = (event as CustomEvent<{ readonly done?: () => void }>).detail;
+		void voiceCall.stop().finally(() => detail?.done?.());
+	});
 	rightSidebarPanel(self, {
 		id: "voice",
 		title: "Voice call",

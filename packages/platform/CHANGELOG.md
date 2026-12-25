@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Plugin shell cleanup.** Cron and workflows open log/worktree paths through plugin server routes; cron/workflows/office open session files through the shared `a-coder:open-session` desktop shell event; Office huddles stop the standalone voice call through an event instead of importing the desktop voice-call store.
 - **IDE predictions and commit messages over platform routes.** Added authenticated raw-bytes requests (`platformRequestBytes` plus Tauri `platform_request_bytes`), platform routes for inline FIM prediction/cancel and commit-message generation backed by a lightweight coding-agent `./inference` subpath, and migrated the IDE artifact media previews, editor quick edit, predictions and commit-message generation off legacy desktop RPC/Tauri asset URLs.
 - **Learn panel cleanup.** Added lesson read/open routes and moved Learn panel/tool-card lesson reading, editor opening and session-thread selection onto platform routes instead of legacy desktop RPC/session store.
 - **Terminal Open Terminal and Docker routes.** Added the terminal plugin server facet for Open Terminal settings/status/probe and local Docker container status/setup/action/logs/install; the Open Terminal panel uses a plugin-local `platformRequest` client instead of legacy desktop RPC and Tauri Docker commands.

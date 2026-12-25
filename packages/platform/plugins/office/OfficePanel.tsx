@@ -32,9 +32,10 @@ import {
 	Users,
 	X,
 } from "lucide-react";
-import { Button, cn, MarkdownTextContent, SearchField, toast, voiceCall } from "@a-coder/desktop-host";
+import { Button, cn, MarkdownTextContent, SearchField, toast } from "@a-coder/desktop-host";
 import { officeDeleteErrand, officeRunErrand, officeSearch } from "./api.ts";
 import { huddleCall, useHuddleCallStore } from "./huddle-call.ts";
+import { stopStandaloneVoiceCall } from "./shell.ts";
 import { isHuddleUnread, useOfficeReadStore } from "./read-store.ts";
 import { useOfficeStore } from "./store.ts";
 import type {
@@ -640,7 +641,7 @@ function HuddleChat({ huddleId, onEdit }: { huddleId: string; onEdit?: () => voi
 		}
 		if (text === "/call") {
 			setDraft("");
-			if (voiceCall.active) await voiceCall.stop();
+			await stopStandaloneVoiceCall();
 			await huddleCall.start(huddleId, title);
 			return;
 		}
@@ -768,7 +769,7 @@ function HuddleChat({ huddleId, onEdit }: { huddleId: string; onEdit?: () => voi
 								await huddleCall.stop();
 								return;
 							}
-							if (voiceCall.active) await voiceCall.stop();
+							await stopStandaloneVoiceCall();
 							await huddleCall.start(huddleId, title);
 						})();
 					}}

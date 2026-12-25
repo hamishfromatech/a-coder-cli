@@ -6,7 +6,8 @@
 
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { Button, openSessionFile } from "@a-coder/desktop-host";
+import { Button } from "@a-coder/desktop-host";
+import { openOfficeSessionFile as openSessionFile } from "./shell.ts";
 import { officeCoworkerDetails } from "./api.ts";
 import { Face } from "./Face.tsx";
 import type { OfficeCoworker, OfficeCoworkerDetails } from "./types.ts";

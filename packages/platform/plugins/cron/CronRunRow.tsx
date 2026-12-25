@@ -7,7 +7,8 @@
  * session/log/worktree paths).
  */
 
-import { openPath, openSessionFile, type CronRun, Button } from "@a-coder/desktop-host";
+import { type CronRun, Button } from "@a-coder/desktop-host";
+import { openCronPath as openPath, openCronSessionFile as openSessionFile } from "./shell.ts";
 import { Copy, FileText, History, X } from "lucide-react";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];

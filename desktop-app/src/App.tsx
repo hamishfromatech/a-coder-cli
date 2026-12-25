@@ -17,6 +17,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { initDesktopAnalytics } from "./lib/analytics";
+import { openSessionFile } from "./lib/open-session";
 import { toggleHud } from "./lib/hud";
 import * as rpc from "./lib/rpc";
 import { processAgentEvent, mergeUserEchoes } from "./lib/agent-event-pipeline";
@@ -964,6 +965,10 @@ export default function App() {
 		const onQuit = () => {
 			void getCurrentWindow().close();
 		};
+		const onOpenSessionEvent = (event: Event) => {
+			const path = (event as CustomEvent<{ readonly path?: unknown }>).detail?.path;
+			if (typeof path === "string" && path !== "") void openSessionFile(path);
+		};
 
 		const onCloseOverlay = () => {
 			setShowSettings(false);
@@ -979,6 +984,7 @@ export default function App() {
 		window.addEventListener("a-coder:open-account", onOpenAccount);
 		window.addEventListener("a-coder:open-model-picker", onOpenModel);
 		window.addEventListener("a-coder:open-session-picker", onOpenSession);
+		window.addEventListener("a-coder:open-session", onOpenSessionEvent);
 		window.addEventListener("a-coder:switch-project", onSwitchProject as EventListener);
 		window.addEventListener("a-coder:open-resume", onOpenResume);
 		window.addEventListener("a-coder:open-subagents", onOpenSubagents);
@@ -998,6 +1004,7 @@ export default function App() {
 			window.removeEventListener("a-coder:open-account", onOpenAccount);
 			window.removeEventListener("a-coder:open-model-picker", onOpenModel);
 			window.removeEventListener("a-coder:open-session-picker", onOpenSession);
+			window.removeEventListener("a-coder:open-session", onOpenSessionEvent);
 		window.removeEventListener("a-coder:switch-project", onSwitchProject as EventListener);
 		window.removeEventListener("a-coder:open-resume", onOpenResume);
 			window.removeEventListener("a-coder:open-subagents", onOpenSubagents);
