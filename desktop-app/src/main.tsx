@@ -25,6 +25,7 @@ import { applyNamedTheme } from "./lib/themes";
 import { primeAudio } from "./lib/completion-sound";
 import { applyChatTextScale, useChatTextStore } from "./stores/chat-text-store";
 import "./index.css";
+import "@xterm/xterm/css/xterm.css";
 
 // Apply the persisted chat typography scale before first paint of the transcript.
 applyChatTextScale(useChatTextStore.getState().scale);

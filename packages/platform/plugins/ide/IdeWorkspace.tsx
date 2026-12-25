@@ -8,18 +8,22 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { GitBranch } from "lucide-react";
 
-import { EditorGroup } from "./EditorGroup";
-import { GitDiffView } from "./GitDiffDialog";
-import { ExplorerTree } from "./ExplorerTree";
-import { GitPanel } from "./GitPanel";
-import { IdeRail } from "./IdeRail";
-import { IdeTerminal } from "./IdeTerminal";
-import { QuickOpen } from "./QuickOpen";
-import { SearchPanel } from "./SearchPanel";
-import { clampSize, ResizeHandle } from "./ResizeHandle";
-import { gitStatus, type GitStatus } from "../../lib/rpc.ts";
-import { fileInfo } from "../../lib/rpc.ts";
-import { useIdeStore } from "../../stores/ide-store";
+import {
+	clampSize,
+	fileInfo,
+	type GitStatus,
+	ResizeHandle,
+	rpc,
+	useIdeStore,
+} from "@a-coder/desktop-host";
+import { EditorGroup } from "./EditorGroup.tsx";
+import { GitDiffView } from "./GitDiffDialog.tsx";
+import { ExplorerTree } from "./ExplorerTree.tsx";
+import { GitPanel } from "./GitPanel.tsx";
+import { IdeRail } from "./IdeRail.tsx";
+import { IdeTerminal } from "./IdeTerminal.tsx";
+import { QuickOpen } from "./QuickOpen.tsx";
+import { SearchPanel } from "./SearchPanel.tsx";
 
 interface IdeWorkspaceProps {
 	/** Absolute workspace directory (project path). */
@@ -102,7 +106,7 @@ export function IdeWorkspace({ projectPath, cwd }: IdeWorkspaceProps): ReactNode
 		let cancelled = false;
 		const load = async (): Promise<void> => {
 			try {
-				const status = await gitStatus(workspace);
+				const status = await rpc.gitStatus(workspace);
 				if (!cancelled) setBranch(status);
 			} catch {
 				if (!cancelled) setBranch(null);

@@ -7,12 +7,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CaseSensitive, WholeWord } from "lucide-react";
 
-import { searchWorkspace, type WorkspaceSearchMatch } from "../../lib/rpc.ts";
-import { openWorkspaceFile } from "../../lib/ide.ts";
-import { highlightSegments } from "../../lib/search-highlight.ts";
-import { useIdeStore } from "../../stores/ide-store";
-import { Tip } from "../ui/Tip";
-import { cn } from "../../lib/cn.ts";
+import {
+	cn,
+	openWorkspaceFile,
+	rpc,
+	Tip,
+	useIdeStore,
+	type WorkspaceSearchMatch,
+} from "@a-coder/desktop-host";
+import { highlightSegments } from "./search-highlight.ts";
 
 const DEBOUNCE_MS = 220;
 /** The backend caps at 200 matches; keep the UI honest about it. */
@@ -48,7 +51,7 @@ export function SearchPanel({ root }: SearchPanelProps): ReactNode {
 			const id = ++runId.current;
 			setSearching(true);
 			try {
-				const next = await searchWorkspace(root, trimmed, {
+				const next = await rpc.searchWorkspace(root, trimmed, {
 					caseSensitive: caseFlag,
 					wholeWord: wordFlag,
 				});

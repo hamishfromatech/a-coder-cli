@@ -15,6 +15,7 @@ import {
 	type ComposerPart,
 	type EntryRendererEntry,
 	type FileViewer,
+	type ModeViewEntry,
 	type PreferenceSection,
 	type RightSidebarPanelEntry,
 	type RailAction,
@@ -166,6 +167,17 @@ export function useRightSidebarPanels(): readonly TableItem<RightSidebarPanelEnt
 	const host = useExtensionHost();
 	useHostVersion(host);
 	return host.rightSidebarPanels();
+}
+
+export function useModeViews(): ReadonlyMap<string, TableItem<ModeViewEntry>> {
+	const host = useExtensionHost();
+	useHostVersion(host);
+	return host.modeViews();
+}
+
+export function useModeView<Props extends object>(id: string): WebComponent<Props> | undefined {
+	const views = useModeViews();
+	return views.get(id)?.value.component as WebComponent<Props> | undefined;
 }
 
 export { REGISTRY, defaultExtensionHost, ExtensionHost };

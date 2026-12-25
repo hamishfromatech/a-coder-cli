@@ -9,7 +9,7 @@
  * every keystroke. Models are disposed when their tab closes.
  */
 
-import { getMonacoWorker } from "../../lib/monaco-workers.ts";
+import { getMonacoWorker } from "@a-coder/desktop-host";
 import * as monaco from "monaco-editor";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -21,21 +21,25 @@ import {
 	X,
 } from "lucide-react";
 
-import { languageForPath, readTextFile, writeTextFile } from "../../lib/ide.ts";
-import { createCompletionCache } from "../../lib/fim/completion-cache.ts";
+import {
+	Button,
+	cn,
+	ensureMonacoTheme,
+	languageForPath,
+	readTextFile,
+	rpc,
+	Tip,
+	toast,
+	useIdeStore,
+	useSettingsStore,
+	writeTextFile,
+} from "@a-coder/desktop-host";
+import { createCompletionCache } from "./fim/completion-cache.ts";
 import {
 	createInlineCompletionProvider,
 	type InlineCompletionProvider,
-} from "../../lib/fim/inline-completion-provider.ts";
-import { COMPLETION_LANGUAGES } from "../../lib/fim/language-gating.ts";
-import * as rpc from "../../lib/rpc.ts";
-import { ensureMonacoTheme } from "../../lib/monaco-theme.ts";
-import { toast } from "../../stores/toast-store";
-import { useIdeStore } from "../../stores/ide-store";
-import { useSettingsStore } from "../../stores/settings-store";
-import { Tip } from "../ui/Tip";
-import { Button } from "../ui/Button";
-import { cn } from "../../lib/cn.ts";
+} from "./fim/inline-completion-provider.ts";
+import { COMPLETION_LANGUAGES } from "./fim/language-gating.ts";
 
 // Monaco web workers (vite: relative-in-node_modules wrapper). TS/JS rides
 // the ts worker, so TypeScript is IntelliSense-complete with no LSP setup.

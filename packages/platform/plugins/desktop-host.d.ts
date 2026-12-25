@@ -325,7 +325,7 @@ export interface VirtualOfficeFeed {
 	roomId?: string;
 }
 
-export type GitFileStatus = "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflicted" | "copied" | "typechange";
+export type GitFileStatus = "modified" | "added" | "deleted" | "renamed" | "untracked";
 export interface GitFileChange {
 	path: string;
 	status: GitFileStatus;
@@ -482,6 +482,176 @@ export function confirm(options: {
 	secondaryAction?: { label: string; onSelect: () => void };
 }): Promise<boolean>;
 
+
+export interface FileInfo {
+	size: number;
+	mimeType: string;
+}
+export interface IdeDirEntry {
+	path: string;
+	name: string;
+	is_dir: boolean;
+}
+export interface WorkspaceSearchMatch {
+	path: string;
+	line: number;
+	text: string;
+}
+export interface StagedDiff {
+	stat: string;
+	diff: string;
+	truncated: boolean;
+}
+export interface PredictionRequest {
+	text: string;
+	cursorOffset: number;
+	model?: string;
+	maxTokens?: number;
+	timeoutMs?: number;
+	suffixLimit?: number;
+	requestToken?: string;
+}
+export interface PredictionResult {
+	text: string;
+	rejected?: boolean;
+	reason?: string;
+	model?: string;
+	maxTokens?: number;
+}
+export type FileKind =
+	| "html"
+	| "markdown"
+	| "mermaid"
+	| "svg"
+	| "image"
+	| "audio"
+	| "video"
+	| "pdf"
+	| "csv"
+	| "code"
+	| "text"
+	| "binary";
+export type ArtifactViewMode = "raw" | "preview";
+export interface IdeTab {
+	path: string;
+	lastSaved: string;
+}
+export type IdeSidebarTab = "explorer" | "git" | "search" | null;
+export interface IdeRevealRequest {
+	path: string;
+	line: number;
+	nonce: number;
+}
+export interface IdeState {
+	openTabs: IdeTab[];
+	activePath: string | null;
+	sidebarTab: IdeSidebarTab;
+	sidebarWidth: number;
+	terminalOpen: boolean;
+	terminalHeight: number;
+	explorerExpanded: Record<string, string[]>;
+	editorFontSize: number;
+	editorMinimap: boolean;
+	editorWordWrap: boolean;
+	editorRenderWhitespace: boolean;
+	editorAutoSave: boolean;
+	editorTabSize: number;
+	editorInlineCompletions: boolean;
+	inlineCompletionsBlockedByEngine: boolean;
+	pendingReveal: IdeRevealRequest | null;
+	gitDiff: { change: GitFileChange; staged: boolean } | null;
+	setExplorerExpanded: (root: string, paths: string[]) => void;
+	openFile: (path: string, content: string) => void;
+	closeTab: (path: string) => void;
+	setActive: (path: string) => void;
+	setSaved: (path: string, content: string) => void;
+	setSidebarTab: (tab: IdeSidebarTab) => void;
+	setSidebarWidth: (width: number) => void;
+	setTerminalOpen: (open: boolean) => void;
+	setTerminalHeight: (height: number) => void;
+	setEditorFontSize: (size: number) => void;
+	setEditorMinimap: (enabled: boolean) => void;
+	setEditorWordWrap: (enabled: boolean) => void;
+	setEditorRenderWhitespace: (enabled: boolean) => void;
+	setEditorAutoSave: (enabled: boolean) => void;
+	setEditorTabSize: (size: number) => void;
+	setEditorInlineCompletions: (enabled: boolean) => void;
+	setInlineCompletionsBlockedByEngine: (blocked: boolean) => void;
+	moveTab: (path: string, beforePath: string) => void;
+	setPendingReveal: (request: IdeRevealRequest | null) => void;
+	setGitDiff: (diff: { change: GitFileChange; staged: boolean } | null) => void;
+}
+export const useIdeStore: SelectorHook<IdeState>;
+export function useDarkMode(): boolean;
+export function fileInfo(path: string): Promise<FileInfo>;
+export function indexWorkspaceFiles(root: string): Promise<string[]>;
+export function getFileKind(path: string): FileKind;
+export function getExtension(path: string): string;
+export function getLanguage(path: string): string | null;
+export function canPreview(kind: FileKind): boolean;
+export function canShowRaw(kind: FileKind): boolean;
+export function getDefaultViewMode(path: string): ArtifactViewMode;
+export function isTextFile(kind: FileKind): boolean;
+export function languageForPath(path: string): string | undefined;
+export function openWorkspaceFile(root: string, path: string): Promise<void>;
+export function writeTextFile(path: string, content: string): Promise<void>;
+export function ptySpawn(cwd: string): Promise<number>;
+export function ptyWrite(id: number, data: string): Promise<void>;
+export function ptyResize(id: number, cols: number, rows: number): Promise<void>;
+export function ptyKill(id: number): Promise<void>;
+export function onPtyOutput(handler: (output: { id: number; chunk: string }) => void): Promise<() => void>;
+export function onPtyExit(handler: (output: { id: number; code?: number | null }) => void): Promise<() => void>;
+export function tokenColor(token: string, fallback: string): string;
+export function tokenColorAlpha(token: string, alpha: number, fallback: string): string;
+export function readTextFile(path: string): Promise<string>;
+export const convertFileSrc: (path: string) => string;
+export const SyntaxHighlighter: ComponentType<{
+	language?: string;
+	style?: unknown;
+	showLineNumbers?: boolean;
+	lineNumberStyle?: CSSProperties;
+	customStyle?: CSSProperties;
+	codeTagProps?: { style?: CSSProperties };
+	children?: ReactNode;
+}>;
+export const oneLight: Record<string, unknown>;
+export const vscDarkPlus: Record<string, unknown>;
+export const PdfJsPreview: ComponentType<{ fullPath: string; onOpenExternal?: () => void }>;
+export const MermaidPreview: ComponentType<{ code: string }>;
+export const FILE_ATTACHMENT_MIME: string;
+export const ResizeHandle: ComponentType<{
+	orientation: "horizontal" | "vertical";
+	value: number;
+	step?: 1 | -1;
+	onResize: (next: number) => void;
+	className?: string;
+	ariaLabel?: string;
+}>;
+export function clampSize(value: number, min: number, max: number): number;
+export class Terminal {
+	constructor(options?: {
+		fontSize?: number;
+		fontFamily?: string;
+		cursorBlink?: boolean;
+		scrollback?: number;
+		theme?: Record<string, string>;
+	});
+	loadAddon(addon: unknown): void;
+	onData(handler: (data: string) => void): { dispose(): void };
+	open(element: HTMLElement): void;
+	reset(): void;
+	write(data: string): void;
+	clear(): void;
+	dispose(): void;
+}
+export class FitAddon {
+	fit(): void;
+	proposeDimensions(): { cols: number; rows: number } | undefined;
+}
+export class WebLinksAddon {
+	constructor();
+}
+
 export const rpc: {
 	readTextFile(path: string): Promise<string>;
 	gitStatus(cwd: string): Promise<GitStatus>;
@@ -540,6 +710,25 @@ export const rpc: {
 	officeSaveErrand(errand: OfficeErrandInput): Promise<{ errand: OfficeErrand }>;
 	officeDeleteErrand(id: string): Promise<unknown>;
 	officeRunErrand(id: string): Promise<unknown>;
+	gitFileContent(cwd: string, path: string, rev: "HEAD" | "index"): Promise<string | null>;
+	gitStage(cwd: string, paths: string[]): Promise<void>;
+	gitUnstage(cwd: string, paths: string[]): Promise<void>;
+	gitDiscard(cwd: string, path: string): Promise<void>;
+	gitStagedDiff(cwd: string, limit?: number): Promise<StagedDiff>;
+	gitCommit(cwd: string, message: string, amend?: boolean): Promise<string>;
+	generateCommitMessage(stat: string, diff: string, model?: string): Promise<{ message: string }>;
+	listDir(path: string): Promise<IdeDirEntry[]>;
+	createDirectory(path: string): Promise<void>;
+	createFile(path: string): Promise<void>;
+	deletePath(path: string, isDir: boolean): Promise<void>;
+	revealPath(path: string): Promise<void>;
+	renamePath(from: string, to: string): Promise<void>;
+	searchWorkspace(root: string, query: string, options?: { caseSensitive?: boolean; wholeWord?: boolean }): Promise<WorkspaceSearchMatch[]>;
+	indexWorkspaceFiles(root: string): Promise<string[]>;
+	fileInfo(path: string): Promise<FileInfo>;
+	requestPrediction(request: PredictionRequest): Promise<PredictionResult>;
+	cancelPrediction(requestToken: string): Promise<{ cancelled: boolean }>;
+	prompt(message: string): Promise<unknown>;
 	killSubagent(subagentId: string): Promise<{ subagent: SubAgentRecord }>;
 	removeSubagent(subagentId: string): Promise<{ removed: boolean }>;
 	rerunSubagent(subagentId: string): Promise<{ id: string }>;
@@ -579,6 +768,7 @@ export const toast: {
 
 type SelectorHook<State> = {
 	<U>(selector: (state: State) => U): U;
+	(): State;
 	getState: () => State;
 	setState: (partial: Partial<State> | ((state: State) => Partial<State>)) => void;
 };
@@ -596,6 +786,13 @@ export const useUiStore: SelectorHook<{
 	setSelectedLessonPath: (path: string | null) => void;
 	rightSidebarTab: string;
 	setRightSidebarTab: (tab: string) => void;
+	selectedArtifactPath: string | null;
+	setSelectedArtifactPath: (path: string | null) => void;
+	selectedArtifactViewMode: "raw" | "preview";
+	setSelectedArtifactViewMode: (mode: "raw" | "preview") => void;
+	rightSidebarOpen: boolean;
+	setRightSidebarOpen: (open: boolean) => void;
+	setInterfaceMode: (mode: "simple" | "advanced" | "ide") => void;
 }>;
 export const useCronStore: SelectorHook<{
 	jobs: CronJob[];
@@ -874,10 +1071,13 @@ export function isHuddleUnread(
 	initializedAt: number,
 	huddleId: string,
 ): boolean;
+export type CliSettingsLike = { prediction?: { debounceMs?: number } } & Record<string, unknown>;
 export const useSettingsStore: SelectorHook<{
 	theme: "system" | "dark" | "light";
 	officeMaxHuddleMembers: number;
 	officeDefaultAutonomy: "supervised" | "auto";
+	cliGlobalSettings: CliSettingsLike;
+	cliProjectSettings: CliSettingsLike;
 }>;
 export type HuddleCallPhase = "connecting" | "listening" | "transcribing" | "thinking" | "speaking";
 export const useHuddleCallStore: SelectorHook<{

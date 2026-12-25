@@ -18,6 +18,8 @@ import {
 	entryRenderer,
 	FileViewers,
 	fileViewer,
+	ModeViews,
+	modeView,
 	PreferenceSections,
 	preferenceSection,
 	type RegistryTable,
@@ -114,6 +116,7 @@ describe("web component tokens", () => {
 		expect(PreferenceSections.name).toBe("acoder.preferences.sections");
 		expect(TitleBarItems.name).toBe("acoder.title-bar.items");
 		expect(RightSidebarPanels.name).toBe("acoder.right-sidebar.panels");
+		expect(ModeViews.name).toBe("acoder.mode-views");
 	});
 });
 
@@ -135,13 +138,14 @@ describe("web registry helpers", () => {
 			preferenceSection(self, { name: "prefs", title: "Prefs", component: Empty });
 			titleBarItem(self, { id: "chip", title: "Chip", component: Empty });
 			rightSidebarPanel(self, { id: "learn", title: "Learn", component: Empty });
+			modeView(self, { id: "ide", component: Empty });
 			sessionPart(self, { slot: "header", part: "header", component: Empty });
 			sessionPart(self, { slot: "side", part: "side", title: "Side", component: Empty });
 		});
 		const { self, contributions } = collectingSelf();
 		const setup = facet.setup as unknown as (host: object, self: FacetSelf) => void;
 		setup({}, self);
-		expect(contributions).toHaveLength(12);
+		expect(contributions).toHaveLength(13);
 		const byRegistry = new Map(contributions.map(({ registry, value }) => [registry, value as unknown[]]));
 		expect(byRegistry.get(ThingPages.name)?.map((entry) => (entry as { kind: string }).kind)).toEqual([
 			"acoder.note",
@@ -161,6 +165,7 @@ describe("web registry helpers", () => {
 		]);
 		expect(byRegistry.get(SessionParts.name)).toHaveLength(2);
 		expect(byRegistry.get(RightSidebarPanels.name)).toHaveLength(1);
+		expect(byRegistry.get(ModeViews.name)).toHaveLength(1);
 	});
 
 	it("composes apps keeping the first by plugin name and picks the first listed app", () => {

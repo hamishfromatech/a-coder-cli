@@ -6,9 +6,7 @@
 import { type ReactNode } from "react";
 import { Folder, GitBranch, LogOut, Search, TerminalSquare } from "lucide-react";
 
-import { cn } from "../../lib/cn.ts";
-import { useIdeStore } from "../../stores/ide-store";
-import { useUiStore } from "../../stores/ui-store";
+import { cn, useIdeStore, useUiStore } from "@a-coder/desktop-host";
 
 export function IdeRail(): ReactNode {
 	const sidebarTab = useIdeStore((s) => s.sidebarTab);

@@ -1,9 +1,7 @@
 import { useCallback } from "react";
-import { ExplorerTree } from "../ide/ExplorerTree";
-import { getDefaultViewMode } from "../../lib/files";
-import { relativeToRoot } from "../../lib/explorer";
-import { triggerHaptic } from "../../lib/haptics";
-import { useUiStore } from "../../stores/ui-store";
+import { getDefaultViewMode, triggerHaptic, useUiStore } from "@a-coder/desktop-host";
+import { ExplorerTree } from "./ExplorerTree.tsx";
+import { relativeToRoot } from "./explorer.ts";
 
 interface Props {
 	projectPath: string | null;

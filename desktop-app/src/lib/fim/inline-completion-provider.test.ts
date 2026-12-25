@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createInlineCompletionProvider, toInlineCompletions, type CompletionModel } from "./inline-completion-provider.ts";
+import { createInlineCompletionProvider, toInlineCompletions, type CompletionModel } from "../../../../packages/platform/plugins/ide/fim/inline-completion-provider.ts";
 
 /** A model with the caret at the end of `lineText`. Pass `lines` to exercise which line
  *  the provider reads; without it every line reports `lineText`.

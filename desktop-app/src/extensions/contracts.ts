@@ -30,6 +30,7 @@ export const REGISTRY = {
 	preferenceSections: "acoder.preferences.sections",
 	titleBarItems: "acoder.title-bar.items",
 	rightSidebarPanels: "acoder.right-sidebar.panels",
+	modeViews: "acoder.mode-views",
 } as const;
 
 export type ComponentToken<Props extends object = object> = ((props: Props) => ReactNode) & {
@@ -308,6 +309,14 @@ export type RightSidebarPanelEntry = {
 	readonly order?: number;
 	readonly indicator?: WebComponent;
 	readonly component: WebComponent<RightSidebarPanelProps>;
+};
+
+export type ModeViewProps = { readonly projectPath: string; readonly cwd?: string };
+
+export type ModeViewEntry = {
+	readonly id: string;
+	readonly title?: string;
+	readonly component: WebComponent<ModeViewProps>;
 };
 
 export type ComponentTokenChildrenProps = { readonly id?: string; readonly children?: ReactNode };

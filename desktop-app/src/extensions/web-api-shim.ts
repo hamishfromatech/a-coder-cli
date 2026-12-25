@@ -31,6 +31,7 @@ export const FileViewers = defineRegistry("acoder.files.viewers", { version: 1 }
 export const PreferenceSections = defineRegistry("acoder.preferences.sections", { version: 1 });
 export const TitleBarItems = defineRegistry("acoder.title-bar.items", { version: 1 });
 export const RightSidebarPanels = defineRegistry("acoder.right-sidebar.panels", { version: 1 });
+export const ModeViews = defineRegistry("acoder.mode-views", { version: 1 });
 
 const TOKEN_HOST = Symbol.for("acoder.component-token-host");
 
@@ -105,6 +106,9 @@ export function titleBarItem(self: WebFacetSelf, item: unknown): void {
 }
 export function rightSidebarPanel(self: WebFacetSelf, panel: unknown): void {
 	self.contribute(RightSidebarPanels, [panel]);
+}
+export function modeView(self: WebFacetSelf, entry: unknown): void {
+	self.contribute(ModeViews, [entry]);
 }
 
 export const TitleBarItem = defineComponent<Record<string, unknown>>("acoder.title-bar-item");

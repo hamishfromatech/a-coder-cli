@@ -9,11 +9,16 @@ import * as monaco from "monaco-editor";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, Minus, Plus, X } from "lucide-react";
 
-import { gitFileContent, gitStage, gitUnstage, type GitFileChange } from "../../lib/rpc.ts";
-import { languageForPath, openWorkspaceFile, readTextFile } from "../../lib/ide.ts";
-import { ensureMonacoTheme } from "../../lib/monaco-theme.ts";
-import { toast } from "../../stores/toast-store";
-import { cn } from "../../lib/cn.ts";
+import {
+	cn,
+	ensureMonacoTheme,
+	type GitFileChange,
+	languageForPath,
+	openWorkspaceFile,
+	readTextFile,
+	rpc,
+	toast,
+} from "@a-coder/desktop-host";
 
 interface GitDiffDialogProps {
 	root: string;
@@ -37,9 +42,9 @@ export function GitDiffView({ root, change, staged, onClose, onChanged }: GitDif
 		void (async () => {
 			try {
 				const [original, modified] = await Promise.all([
-					gitFileContent(root, change.path, staged ? "HEAD" : "index"),
+					rpc.gitFileContent(root, change.path, staged ? "HEAD" : "index"),
 					staged
-						? gitFileContent(root, change.path, "index")
+						? rpc.gitFileContent(root, change.path, "index")
 						: // A deleted working file has no text; the diff shows it as removed.
 							readTextFile(`${root.replace(/[/\\]+$/, "")}/${change.path}`).catch(() => ""),
 				]);
@@ -90,8 +95,8 @@ export function GitDiffView({ root, change, staged, onClose, onChanged }: GitDif
 
 	const act = async (kind: "stage" | "unstage"): Promise<void> => {
 		try {
-			if (kind === "stage") await gitStage(root, [change.path]);
-			else await gitUnstage(root, [change.path]);
+			if (kind === "stage") await rpc.gitStage(root, [change.path]);
+			else await rpc.gitUnstage(root, [change.path]);
 			toast.success(kind === "stage" ? "Staged" : "Unstaged", fileBase(change.path));
 			onChanged();
 			window.dispatchEvent(new CustomEvent("a-coder:agent-files-changed"));

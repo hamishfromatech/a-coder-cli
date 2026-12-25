@@ -586,3 +586,24 @@ export const RightSidebarPanels = v1.defineRegistry<
 export function rightSidebarPanel(self: Pick<FacetSelf, "contribute">, panel: RightSidebarPanelEntry): void {
 	self.contribute(RightSidebarPanels, [panel]);
 }
+// ---------------------------------------------------------------------------------------------------------------
+// Full-shell mode views.
+// ---------------------------------------------------------------------------------------------------------------
+
+export type ModeViewProps = { readonly projectPath: string; readonly cwd?: string };
+
+export type ModeViewEntry = {
+	readonly id: string;
+	readonly title?: string;
+	readonly component: WebComponent<ModeViewProps>;
+};
+
+export const ModeViews = v1.defineRegistry<readonly ModeViewEntry[], ReadonlyMap<string, TableItem<ModeViewEntry>>>(
+	"acoder.mode-views",
+	{ version: 1 },
+);
+
+/** Contributes a full-shell mode view (for example the IDE workspace). */
+export function modeView(self: Pick<FacetSelf, "contribute">, entry: ModeViewEntry): void {
+	self.contribute(ModeViews, [entry]);
+}

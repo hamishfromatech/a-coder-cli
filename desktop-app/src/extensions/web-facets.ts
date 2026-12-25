@@ -65,8 +65,12 @@ function hostModules(pluginName: string): Readonly<Record<string, unknown>> {
  * Evaluates one compiled web facet script (Chord's wrapped CommonJS form) and runs its default facet setup, returning
  * the registry contributions it declared. Throws on a bad module shape or setup error.
  */
-export function evaluateWebFacet(source: string, pluginName: string): readonly RegistryContribution[] {
-	const modules = hostModules(pluginName);
+export function evaluateWebFacet(
+	source: string,
+	pluginName: string,
+	extraModules: Readonly<Record<string, unknown>> = {},
+): readonly RegistryContribution[] {
+	const modules = { ...hostModules(pluginName), ...extraModules };
 	const requireModule = (specifier: string): unknown => {
 		if (Object.hasOwn(modules, specifier)) return modules[specifier];
 		throw new Error(`plugin "${pluginName}" requires unavailable host package "${specifier}"`);
@@ -180,7 +184,11 @@ export class WebFacetLoader {
 				if (script.digest !== plugin.digest) {
 					throw new Error(`script digest mismatch (${script.digest} != ${plugin.digest})`);
 				}
-				const contributions = evaluateWebFacet(script.source, plugin.name);
+				const needsHeavy = /PdfJsPreview|FitAddon|WebLinksAddon|\bTerminal\b/.test(script.source);
+				const heavy = needsHeavy
+					? ((await import("./host-modules-heavy.ts")) as unknown as Record<string, unknown>)
+					: {};
+				const contributions = evaluateWebFacet(script.source, plugin.name, heavy);
 				this.#host.applyPlugin(plugin.name, contributions);
 				this.#digests.set(plugin.name, plugin.digest);
 				this.#applyStyle(plugin.name, plugin.digest, plugin.css);

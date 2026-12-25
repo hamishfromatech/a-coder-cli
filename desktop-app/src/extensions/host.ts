@@ -11,6 +11,7 @@ import {
 	type ComposerPart,
 	type EntryRendererEntry,
 	type FileViewer,
+	type ModeViewEntry,
 	type PreferenceSection,
 	type RightSidebarPanelEntry,
 	type RailAction,
@@ -235,6 +236,12 @@ export class ExtensionHost {
 		);
 	}
 
+	modeViews(): ReadonlyMap<string, TableItem<ModeViewEntry>> {
+		return this.composed(REGISTRY.modeViews, (entries, report) =>
+			this.keyed<ModeViewEntry>(entries, (entry) => entry.id, report),
+		);
+	}
+
 	/** Forces every built-in registry to compose, collecting all conflicts for diagnostics. */
 	composeAll(): void {
 		this.components();
@@ -251,6 +258,7 @@ export class ExtensionHost {
 		this.preferenceSections();
 		this.titleBarItems();
 		this.rightSidebarPanels();
+		this.modeViews();
 	}
 
 	private composed<T>(registry: string, compose: (entries: readonly RegistryEntry[], report: Report) => T): T {

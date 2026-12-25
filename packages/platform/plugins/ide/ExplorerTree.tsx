@@ -37,33 +37,28 @@ import {
 } from "lucide-react";
 
 import {
-	gitStatus,
-	listDir,
-	createDirectory,
-	createFile,
-	deletePath,
-	revealPath,
-	renamePath,
+	cn,
+	confirm,
+	FILE_ATTACHMENT_MIME,
 	type IdeDirEntry,
-} from "../../lib/rpc.ts";
-import { openWorkspaceFile, writeTextFile } from "../../lib/ide.ts";
-import { FILE_ATTACHMENT_MIME } from "../../lib/composer-attachments";
-import { invalidateQuickOpenIndex } from "./QuickOpen";
+	openWorkspaceFile,
+	rpc,
+	Tip,
+	toast,
+	triggerHaptic,
+	useIdeStore,
+	writeTextFile,
+} from "@a-coder/desktop-host";
+import { invalidateQuickOpenIndex } from "./QuickOpen.tsx";
 import {
 	decorationFor,
 	fileKind,
+	type FileKind,
 	flattenVisible,
 	isNoisyDir,
 	parentOf,
 	relativeToRoot,
-	type FileKind,
-} from "../../lib/explorer.ts";
-import { toast } from "../../stores/toast-store";
-import { triggerHaptic } from "../../lib/haptics";
-import { confirm } from "../../stores/confirm-store";
-import { useIdeStore } from "../../stores/ide-store";
-import { Tip } from "../ui/Tip";
-import { cn } from "../../lib/cn.ts";
+} from "./explorer.ts";
 
 const KIND_ICON: Record<FileKind, { Icon: LucideIcon; className: string }> = {
 	code: { Icon: FileCode2, className: "text-sky-400/85" },
@@ -184,7 +179,7 @@ export function ExplorerTree({
 		async (path: string): Promise<void> => {
 			setLoadingDirs((prev) => new Set(prev).add(path));
 			try {
-				const entries = (await listDir(path)).filter((entry) => !hideNoise || !isNoisyDir(entry));
+				const entries = (await rpc.listDir(path)).filter((entry) => !hideNoise || !isNoisyDir(entry));
 				setChildren((prev) => new Map(prev).set(path, entries));
 				setErrors((prev) => {
 					if (!prev.has(path)) return prev;
@@ -209,7 +204,7 @@ export function ExplorerTree({
 
 	const refreshGit = useCallback(async (): Promise<void> => {
 		try {
-			const status = await gitStatus(root);
+			const status = await rpc.gitStatus(root);
 			const map = new Map<string, string>();
 			for (const change of status.staged) map.set(change.path, "M");
 			for (const change of status.unstaged) map.set(change.path, (map.get(change.path) ?? "") + "M");
@@ -395,10 +390,10 @@ export function ExplorerTree({
 		const target = `${parent.replace(/[/\\]+$/, "")}/${name}`;
 		try {
 			if (isFolder) {
-				await createDirectory(target);
+				await rpc.createDirectory(target);
 				expand(target, true);
 			} else {
-				await createFile(target);
+				await rpc.createFile(target);
 				await writeTextFile(target, "");
 				openFile(target);
 			}
@@ -417,7 +412,7 @@ export function ExplorerTree({
 		const parent = parentOf(path);
 		const to = `${parent}/${name}`;
 		try {
-			await renamePath(path, to);
+			await rpc.renamePath(path, to);
 			const store = useIdeStore.getState();
 			store.closeTab(path);
 			if (store.activePath === path) openFile(to);
@@ -438,7 +433,7 @@ export function ExplorerTree({
 			confirmLabel: "Delete",
 			danger: true,
 			onConfirm: async () => {
-				await deletePath(target.path, target.isDir);
+				await rpc.deletePath(target.path, target.isDir);
 				const store = useIdeStore.getState();
 				const prefix = `${target.path.replace(/[/\\]+$/, "")}/`;
 				for (const tab of [...store.openTabs]) {
@@ -529,7 +524,7 @@ export function ExplorerTree({
 				Icon: FolderOpen,
 				run: () => {
 					setMenu(null);
-					void revealPath(state.path).catch((e) =>
+					void rpc.revealPath(state.path).catch((e) =>
 						toast.error("Could not reveal", e instanceof Error ? e.message : String(e)),
 					);
 				},

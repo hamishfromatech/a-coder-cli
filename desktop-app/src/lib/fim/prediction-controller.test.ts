@@ -4,7 +4,7 @@ import {
 	MAX_COMPLETION_CHARS,
 	sanitizeCompletion,
 	type PredictionTransportRequest,
-} from "./prediction-controller.ts";
+} from "../../../../packages/platform/plugins/ide/fim/prediction-controller.ts";
 
 /** A transport whose every call stays open until the test resolves it individually. */
 function deferredTransport() {

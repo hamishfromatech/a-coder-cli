@@ -4,9 +4,6 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { PrismLight as SyntaxHighlighter } from "react-syntax-highlighter";
-import oneLight from "react-syntax-highlighter/dist/esm/styles/prism/one-light";
-import vscDarkPlus from "react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus";
 import {
 	ArrowLeft,
 	ExternalLink,
@@ -16,16 +13,23 @@ import {
 	RefreshCw,
 	Volume2,
 } from "lucide-react";
-import { convertFileSrc } from "@tauri-apps/api/core";
 import {
 	canPreview,
 	canShowRaw,
+	convertFileSrc,
 	getFileKind,
 	getLanguage,
 	isTextFile,
-} from "../../lib/files";
-import { openInEditor, readTextFile } from "../../lib/rpc";
-import { PdfJsPreview } from "./PdfJsPreview";
+	MarkdownTextContent,
+	MermaidPreview,
+	oneLight,
+	PdfJsPreview,
+	rpc,
+	SyntaxHighlighter,
+	useDarkMode,
+	useUiStore,
+	vscDarkPlus,
+} from "@a-coder/desktop-host";
 
 /** URL that streams a local file through Tauri's asset protocol — works for
  *  any size (no base64-over-IPC), supports Range requests for video seeking,
@@ -33,13 +37,6 @@ import { PdfJsPreview } from "./PdfJsPreview";
 function localFileUrl(fullPath: string): string {
 	return convertFileSrc(fullPath);
 }
-import { useUiStore } from "../../stores/ui-store";
-import { useDarkMode } from "../../hooks/useDarkMode";
-import { MarkdownTextContent } from "../markdown/MarkdownText";
-import { lazy, Suspense } from "react";
-
-// Lazy: pulls mermaid (~600KB) only when a .mmd/.mermaid file is previewed.
-const MermaidPreview = lazy(() => import("./MermaidPreview"));
 
 interface Props {
 	projectPath: string | null;
@@ -70,10 +67,10 @@ export function ArtifactViewer({ projectPath, path }: Props) {
 				// no size cap, and video seeking works via Range requests.
 				setDataUrl(localFileUrl(fullPath));
 			} else if (mode === "preview" && kind === "csv") {
-				setContent(await readTextFile(fullPath));
+				setContent(await rpc.readTextFile(fullPath));
 			} else if (isTextFile(kind)) {
 				// Preview mode renders text kinds as rich content; raw mode as code.
-				setContent(await readTextFile(fullPath));
+				setContent(await rpc.readTextFile(fullPath));
 			} else {
 				setError("This file can't be previewed.");
 			}
@@ -138,7 +135,7 @@ aria-label="Refresh"
 				</button>
 
 				<button
-					onClick={() => fullPath && void openInEditor(fullPath)}
+					onClick={() => fullPath && void rpc.openInEditor(fullPath)}
 					className="rounded p-1 text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 aria-label="Open in editor"
 				>
@@ -159,7 +156,7 @@ aria-label="Open in editor"
 						<p className="text-2xs text-pi-error">{error}</p>
 						{fullPath && (
 							<button
-								onClick={() => void openInEditor(fullPath)}
+								onClick={() => void rpc.openInEditor(fullPath)}
 								className="text-2xs text-pi-accent underline underline-offset-2 hover:text-pi-accent-hover"
 							>
 								Open in editor
@@ -256,7 +253,7 @@ function PreviewBody({
 	}
 
 	if (kind === "pdf" && fullPath !== null) {
-		return <PdfJsPreview fullPath={fullPath} onOpenExternal={() => void openInEditor(fullPath)} />;
+		return <PdfJsPreview fullPath={fullPath} onOpenExternal={() => void rpc.openInEditor(fullPath)} />;
 	}
 
 	if (kind === "csv" && content !== null) {
@@ -264,17 +261,7 @@ function PreviewBody({
 	}
 
 	if (kind === "mermaid" && content !== null) {
-		return (
-			<Suspense
-				fallback={
-					<div className="flex h-full items-center justify-center gap-2 text-2xs text-pi-text-muted">
-						<Loader2 className="h-3 w-3 animate-spin" /> Loading…
-					</div>
-				}
-			>
-				<MermaidPreview code={content} />
-			</Suspense>
-		);
+		return <MermaidPreview code={content} />;
 	}
 
 	return (
@@ -489,7 +476,7 @@ function MediaPlayer({ kind, src, title, fullPath }: { kind: "audio" | "video"; 
 				</p>
 				{fullPath && (
 					<button
-						onClick={() => void openInEditor(fullPath)}
+						onClick={() => void rpc.openInEditor(fullPath)}
 						className="text-2xs text-pi-accent underline underline-offset-2 hover:text-pi-accent-hover"
 					>
 						Open with system player

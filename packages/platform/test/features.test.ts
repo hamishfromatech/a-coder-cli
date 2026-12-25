@@ -30,12 +30,14 @@ describe("fork feature catalogue", () => {
 		const migrated = listed.body.features.filter((feature) => (feature as { migrated?: boolean }).migrated === true);
 		expect(migrated.map((feature) => feature.id)).toEqual([
 			"review",
+			"files",
 			"browser",
 			"terminal",
 			"office",
 			"learn",
 			"cron",
 			"voice",
+			"ide",
 			"workflows",
 		]);
 

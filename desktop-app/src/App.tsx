@@ -38,7 +38,7 @@ import { useSessionStore, type QuestionUiRequest } from "./stores/session-store"
 import { loadCliSettings, persistCliSettings, useSettingsStore, type Skin, type Theme } from "./stores/settings-store";
 import { useWorkspaceStore } from "./stores/workspace-store";
 import { type LeftSidebarSection } from "./stores/ui-store";
-import { clampSize, ResizeHandle } from "./components/ide/ResizeHandle";
+import { clampSize, ResizeHandle } from "./components/ui/ResizeHandle";
 import { useSessionTreeStore } from "./stores/session-tree-store";
 // Bind the desktop browser's event channel at startup: the agent's openPanel
 // event must arrive even while the panel is closed, and browser-store is
@@ -59,7 +59,6 @@ import { Tip } from "./components/ui/Tip";
 import { ChangelogPage } from "./components/ChangelogPage";
 import { ChatBackdrop } from "./components/ChatBackdrop";
 import { CommandCenter } from "./components/CommandCenter";
-import { IdeWorkspace } from "./components/ide/IdeWorkspace";
 import { CommandPalette, type CommandItem } from "./components/CommandPalette";
 import { Composer } from "./components/Composer";
 import { FindBar } from "./components/FindBar";
@@ -74,6 +73,7 @@ import { GuidedTour } from "./components/GuidedTour";
 import { useTourStore } from "./stores/tour-store";
 import { ProjectSwitcher } from "./components/ProjectSwitcher";
 import { RightSidebar } from "./components/RightSidebar";
+import { useModeView } from "./extensions";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { listNavItems } from "./lib/settings-schema";
 import { TodoPanel } from "./components/TodoPanel";
@@ -395,6 +395,7 @@ export default function App() {
 	const setInterfaceMode = useUiStore((state) => state.setInterfaceMode);
 	const simple = interfaceMode === "simple";
 	const ideMode = interfaceMode === "ide";
+	const IdeWorkspaceView = useModeView<{ readonly projectPath: string; readonly cwd?: string }>("ide");
 
 	// Entering IDE mode leaves the chat-only surfaces (Home, Capabilities,
 	// Settings); otherwise the titlebar says "Back to agent chat" while Home
@@ -1728,7 +1729,13 @@ export default function App() {
 						</>
 					) : ideMode ? (
 						projectPath ? (
-							<IdeWorkspace projectPath={projectPath} cwd={cwd ?? undefined} />
+							IdeWorkspaceView ? (
+								<IdeWorkspaceView projectPath={projectPath} cwd={cwd ?? undefined} />
+							) : (
+								<div className="flex flex-1 items-center justify-center text-sm text-pi-text-muted">
+									The IDE workspace plugin is not loaded.
+								</div>
+							)
 						) : (
 							<div className="flex flex-1 items-center justify-center text-sm text-pi-text-muted">
 								Open a project (⌘K → Open project) to use the IDE workspace.

@@ -8,8 +8,6 @@ import {
 import { useUiStore, type RightSidebarTab } from "../stores/ui-store";
 import { useActivityAttentionCount } from "../stores/activity-store";
 import { triggerHaptic } from "../lib/haptics";
-import { ArtifactViewer } from "./panels/ArtifactViewer";
-import { FileExplorer } from "./panels/FileExplorer";
 import { ActivityPanel } from "./activity/ActivityPanel";
 import { ProjectsPanel } from "./projects/ProjectsPanel";
 import { useProjectsStore } from "../stores/projects-store";
@@ -27,7 +25,6 @@ interface Props {
 
 /** Panels that render their own header; avoid stacking two titles. */
 const PANELS_WITH_OWN_HEADER = new Set<RightSidebarTab>([
-	"files",
 	"activity",
 	"projects",
 ]);
@@ -39,7 +36,6 @@ const TABS: {
 	icon: typeof GitBranch;
 	order: number;
 }[] = [
-	{ id: "files", label: "Files", short: "Files", icon: FileText, order: 20 },
 	{ id: "projects", label: "Durable projects", short: "Projects", icon: ListChecks, order: 40 },
 	{ id: "activity", label: "Decisions", short: "Log", icon: Inbox, order: 90 },
 	{ id: "widgets", label: "Widgets", short: "Widgets", icon: LayoutGrid, order: 110 },
@@ -59,7 +55,7 @@ interface SidebarTab {
 }
 
 export function RightSidebar({ projectPath }: Props) {
-	const { rightSidebarTab, setRightSidebarTab, selectedArtifactPath, rightSidebarWidth, setRightSidebarWidth } =
+	const { rightSidebarTab, setRightSidebarTab, rightSidebarWidth, setRightSidebarWidth } =
 		useUiStore();
 	const attention = useActivityAttentionCount();
 	const pendingProjects = useProjectsStore((s) => s.projects.reduce((count, project) => count + project.pending.length, 0));
@@ -190,12 +186,6 @@ export function RightSidebar({ projectPath }: Props) {
 						<ActivePlugin projectPath={projectPath} />
 					) : (
 						<>
-							{activeId === "files" &&
-								(selectedArtifactPath ? (
-									<ArtifactViewer projectPath={projectPath} path={selectedArtifactPath} />
-								) : (
-									<FileExplorer projectPath={projectPath} />
-								))}
 							{activeId === "projects" && <ProjectsPanel />}
 							{activeId === "activity" && <ActivityPanel />}
 							{activeId === "widgets" && <WidgetsPanel />}

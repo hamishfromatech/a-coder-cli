@@ -3,8 +3,14 @@
 // module object at runtime. New plugin code should prefer platform contracts (`@earendil-works/a-coder-platform/v1`).
 
 import * as rpc from "../lib/rpc.ts";
+import { convertFileSrc } from "@tauri-apps/api/core";
+import oneLight from "react-syntax-highlighter/dist/esm/styles/prism/one-light";
+import vscDarkPlus from "react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus";
+import { PrismLight } from "react-syntax-highlighter";
 
 export { rpc };
+export { fileInfo, indexWorkspaceFiles } from "../lib/rpc.ts";
+export { convertFileSrc, PrismLight as SyntaxHighlighter, oneLight, vscDarkPlus };
 export type {
 	CronCatchUpPolicy,
 	CronConcurrencyPolicy,
@@ -43,12 +49,47 @@ export type {
 	OfficePrompt,
 	OfficeSearchHit,
 	OfficeSnapshot,
+	FileInfo,
+	IdeDirEntry,
+	PredictionRequest,
+	PredictionResult,
+	StagedDiff,
+	WorkspaceSearchMatch,
 } from "../lib/rpc.ts";
+export type { IdeRevealRequest, IdeSidebarTab, IdeTab } from "../stores/ide-store.ts";
+export type { ArtifactViewMode, FileKind } from "../lib/files.ts";
 export type { ReviewComment } from "../stores/review-store.ts";
 export { huddleCall, useHuddleCallStore } from "../lib/huddle-call.ts";
 export { useOfficeStore } from "../stores/office-store.ts";
 export { isHuddleUnread, useOfficeReadStore } from "../stores/office-read-store.ts";
 export { useSettingsStore } from "../stores/settings-store.ts";
+export { useIdeStore } from "../stores/ide-store.ts";
+export { useDarkMode } from "../hooks/useDarkMode.ts";
+export { MermaidPreview } from "../components/panels/MermaidPreview.tsx";
+export { FILE_ATTACHMENT_MIME } from "../lib/composer-attachments.ts";
+export { clampSize, ResizeHandle } from "../components/ui/ResizeHandle.tsx";
+export {
+	canPreview,
+	canShowRaw,
+	getDefaultViewMode,
+	getExtension,
+	getFileKind,
+	getLanguage,
+	isTextFile,
+} from "../lib/files.ts";
+export {
+	languageForPath,
+	onPtyExit,
+	onPtyOutput,
+	openWorkspaceFile,
+	ptyKill,
+	ptyResize,
+	ptySpawn,
+	ptyWrite,
+	tokenColor,
+	tokenColorAlpha,
+	writeTextFile,
+} from "../lib/ide.ts";
 export { SearchField } from "../components/ui/SearchField.tsx";
 export {
 	type OfficeRoomMessage,

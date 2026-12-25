@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { canRequestCompletions, MIN_PREFIX_CHARS, supportsInlineCompletions } from "./language-gating.ts";
+import { canRequestCompletions, MIN_PREFIX_CHARS, supportsInlineCompletions } from "../../../../packages/platform/plugins/ide/fim/language-gating.ts";
 
 describe("supportsInlineCompletions", () => {
 	it("accepts programming languages", () => {

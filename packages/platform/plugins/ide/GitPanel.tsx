@@ -9,20 +9,14 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CheckCheck, FileText, GitBranch, Loader2, Minus, Plus, RotateCcw, Sparkles } from "lucide-react";
 
 import {
-	generateCommitMessage,
-	gitCommit,
-	gitDiscard,
-	gitStage,
-	gitStagedDiff,
-	gitStatus,
-	gitUnstage,
+	cn,
 	type GitFileChange,
 	type GitStatus,
-} from "../../lib/rpc.ts";
-import { openWorkspaceFile } from "../../lib/ide.ts";
-import { Tip } from "../ui/Tip";
-import { cn } from "../../lib/cn.ts";
-import { useIdeStore } from "../../stores/ide-store";
+	openWorkspaceFile,
+	rpc,
+	Tip,
+	useIdeStore,
+} from "@a-coder/desktop-host";
 
 const STATUS_BADGE: Record<GitFileChange["status"], { letter: string; color: string }> = {
 	modified: { letter: "M", color: "text-pi-warning" },
@@ -50,7 +44,7 @@ export function GitPanel({ root }: GitPanelProps): ReactNode {
 
 	const refresh = useCallback(async () => {
 		try {
-			const next = await gitStatus(root);
+			const next = await rpc.gitStatus(root);
 			setStatus(next);
 			setError(null);
 		} catch (e) {
@@ -79,9 +73,9 @@ export function GitPanel({ root }: GitPanelProps): ReactNode {
 		const list = Array.isArray(paths) ? paths : [paths];
 		if (list.length === 0) return;
 		try {
-			if (kind === "stage") await gitStage(root, list);
-			else if (kind === "unstage") await gitUnstage(root, list);
-			else await gitDiscard(root, list[0]);
+			if (kind === "stage") await rpc.gitStage(root, list);
+			else if (kind === "unstage") await rpc.gitUnstage(root, list);
+			else await rpc.gitDiscard(root, list[0]);
 			setConfirmDiscard(null);
 			// Refresh after the change landed. `refresh()` clears `error`, so refreshing
 			// unconditionally wiped the failure message a moment after it was set.
@@ -102,12 +96,12 @@ export function GitPanel({ root }: GitPanelProps): ReactNode {
 		setGenerating(true);
 		setError(null);
 		try {
-			const staged = await gitStagedDiff(root);
+			const staged = await rpc.gitStagedDiff(root);
 			if (!staged.diff.trim()) {
 				setError("Stage some changes first, then generate a message.");
 				return;
 			}
-			const { message } = await generateCommitMessage(staged.stat, staged.diff);
+			const { message } = await rpc.generateCommitMessage(staged.stat, staged.diff);
 
 			// Replacing what someone typed with no undo is a bad trade for one click. An empty box
 			// takes the suggestion; a draft gets an accept button instead. A truncated diff also
@@ -128,7 +122,7 @@ export function GitPanel({ root }: GitPanelProps): ReactNode {
 		setCommitting(true);
 		setError(null);
 		try {
-			await gitCommit(root, commitMessage);
+			await rpc.gitCommit(root, commitMessage);
 			setCommitMessage("");
 			setSuggestedMessage(null);
 			await refresh(); // inside the try: a failed refresh would otherwise look like a failure

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createCompletionCache } from "./completion-cache.ts";
-import { createPredictionController } from "./prediction-controller.ts";
+import { createCompletionCache } from "../../../../packages/platform/plugins/ide/fim/completion-cache.ts";
+import { createPredictionController } from "../../../../packages/platform/plugins/ide/fim/prediction-controller.ts";
 
 const base = {
 	model: "ollama/qwen2.5-coder:0.5b",
