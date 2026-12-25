@@ -27,6 +27,7 @@ import type { PlatformPrincipal } from "./principals.ts";
 import { type ReachManager, ReachManager as ReachManagerImpl } from "./reach/manager.ts";
 import type { ReachId, ReachProvider, ReachRuntime } from "./reach/types.ts";
 import { backupCurrent, latestBackup, PluginLock } from "./sources.ts";
+import { WebFacetPublisher } from "./web-facets.ts";
 
 export * from "./api/v1.ts";
 export { API, KINDS } from "./config.ts";
@@ -48,6 +49,7 @@ export {
 	type SourcePrevious,
 	type SourceRecord,
 } from "./sources.ts";
+export * from "./web-facets.ts";
 
 /** The default data directory (`~/.local/share/a-coder`), overridden by `ACODER_DATA_DIR`. */
 export function defaultDataDir(): string {
@@ -478,6 +480,19 @@ export async function startPlatform(
 		},
 	});
 
+	const webFacets = new WebFacetPublisher(dataDir);
+	const publishWebFacets = async (ctx: Context) => {
+		const scripts = await app.plugins.component.scripts("web", ctx);
+		return await webFacets.publish(scripts);
+	};
+	try {
+		await publishWebFacets(context);
+	} catch (error) {
+		console.error(
+			`a-coder platform: web facet publish failed: ${error instanceof Error ? error.message : String(error)}`,
+		);
+	}
+
 	if (sessionOptions.autoResume === true) {
 		void resumeInterruptedDurableSessions(app, sessionsDir, context, (message) => {
 			console.error(`a-coder platform: ${message}`);
@@ -574,7 +589,28 @@ export async function startPlatform(
 	};
 
 	const runApply = async (trigger: string): Promise<ApplyRecord> => {
-		const changes = await app.applyChanges(context);
+		await app.baseWatched;
+		const steps = [
+			app.plugins.component.step("server", app.host),
+			...[...app.workers].map(([name, each]) => each.step(name)),
+			{
+				name: "web",
+				kinds: ["web"],
+				reload: async (_built: unknown, ctx: Context) => {
+					const publication = await publishWebFacets(ctx);
+					return {
+						hosts: [
+							{
+								kind: "reloaded" as const,
+								host: "web",
+								report: { plugins: publication.plugins, failed: publication.failed, objects: [] },
+							},
+						],
+					};
+				},
+			},
+		];
+		const changes: AppliedChanges = await app.plugins.component.apply(steps, context);
 		const record = applyRecordOf(applySeq + 1, trigger, changes, switches);
 		applySeq = record.seq;
 		lastApply = record;

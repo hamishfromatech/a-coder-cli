@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/web",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder web plugin: serves published plugin web facet scripts to the desktop renderer."
+}

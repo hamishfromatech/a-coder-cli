@@ -635,3 +635,35 @@ export async function platformAddRecord(
 		await platformRequest<{ readonly id: string }>("POST", `/api/things/${encodeURIComponent(at)}/records`, input),
 	);
 }
+
+export interface PlatformWebFacet {
+	readonly name: string;
+	readonly digest: string;
+	readonly css?: string;
+}
+
+export interface PlatformWebFacetManifest {
+	readonly version: string;
+	readonly plugins: readonly PlatformWebFacet[];
+}
+
+export interface PlatformWebFacetScript {
+	readonly name: string;
+	readonly digest: string;
+	readonly source: string;
+}
+
+/** The plugin web facets the platform server currently publishes. */
+export async function platformWebFacets(): Promise<PlatformWebFacetManifest> {
+	return await expectOk(await platformRequest<PlatformWebFacetManifest>("GET", "/api/web/facets"));
+}
+
+/** One published plugin web facet script by content digest. */
+export async function platformWebFacetScript(name: string, digest: string): Promise<PlatformWebFacetScript> {
+	return await expectOk(
+		await platformRequest<PlatformWebFacetScript>(
+			"GET",
+			`/api/web/facets/${encodeURIComponent(name)}/${encodeURIComponent(digest)}`,
+		),
+	);
+}

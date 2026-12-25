@@ -22,5 +22,14 @@ export const API: AppApi = {
 export const KINDS: Readonly<Record<string, AppKind>> = {
 	server: { platform: "node" },
 	worker: { platform: "node" },
-	web: { platform: "browser" },
+	web: {
+		platform: "browser",
+		// Host packages the desktop renderer supplies to plugin web facets; builds keep these imports external.
+		packages: {
+			react: {},
+			"react/jsx-runtime": {},
+			"react-dom": {},
+			"react-dom/client": {},
+		},
+	},
 };

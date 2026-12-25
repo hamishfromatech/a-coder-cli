@@ -19,7 +19,7 @@ import { HudShell } from "./components/hud/HudShell";
 import { isHudWindow } from "./lib/hud";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { HapticsProvider } from "./components/HapticsProvider";
-import { ExtensionProvider } from "./extensions";
+import { ExtensionProvider, WebFacetsBridge } from "./extensions";
 import { useSettingsStore } from "./stores/settings-store";
 import { applyNamedTheme } from "./lib/themes";
 import { primeAudio } from "./lib/completion-sound";
@@ -70,6 +70,7 @@ if (hudWindow) {
 			<ErrorBoundary label="app">
 				<HapticsProvider>
 					<ExtensionProvider>
+						<WebFacetsBridge />
 						<App />
 					</ExtensionProvider>
 				</HapticsProvider>
