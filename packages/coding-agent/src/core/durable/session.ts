@@ -11,8 +11,10 @@ import {
 	type Conversation,
 	createRegistry,
 	Harness as DurableHarness,
+	type EntryId,
 	type Harness,
 	type HarnessSettings,
+	idFromNumber,
 	LiveDoc,
 	type Registry,
 	type Storage,
@@ -100,6 +102,24 @@ export interface DurableEntryRow {
 	readonly text: string;
 }
 
+export interface DurableEntriesQuery {
+	/** Oldest entry id the page may include (inclusive). */
+	readonly minEntry?: number;
+	/** Newest entry id the page may include (inclusive). */
+	readonly maxEntry?: number;
+	/** Scan order; `descending` (the default) walks back from the newest entry. */
+	readonly order?: "ascending" | "descending";
+	/** Most entries to return (default 50). */
+	readonly limit?: number;
+}
+
+export interface DurableEntriesPage {
+	/** Entries oldest first within the page. */
+	readonly items: DurableEntryRow[];
+	/** Whether entries exist past this page in the requested scan order. */
+	readonly more: boolean;
+}
+
 export interface DurableSubmission {
 	readonly id: string;
 	wait(): Promise<{ readonly status: string; readonly text?: string }>;
@@ -121,6 +141,8 @@ export interface DurableSession {
 	lastAnswer(): Promise<string | undefined>;
 	/** Conversation entries, oldest first, as `{ id, kind, text }` rows. */
 	entries(max?: number): Promise<DurableEntryRow[]>;
+	/** One grow-only page of conversation entries bounded by id, oldest first within the page, with `more` past it. */
+	entriesPage(query: DurableEntriesQuery): Promise<DurableEntriesPage>;
 	/** The conversation's usage ledger (model and tool spend). */
 	usage(): Promise<import("@earendil-works/pi-durable").UsageState>;
 	/** Manually compact the conversation; resolves with the compaction outcome. */
@@ -155,6 +177,10 @@ function entryText(entry: { model?: readonly unknown[] } | undefined): string {
 		)
 		.flatMap((text) => (typeof text === "string" ? [text] : []))
 		.join("");
+}
+
+function shownEntry(entry: { id: unknown; kind: string; model?: readonly unknown[] }): DurableEntryRow {
+	return { id: String(entry.id), kind: entry.kind, text: entryText(entry) };
 }
 
 function answerText(entry: { model?: readonly unknown[] } | undefined): string | undefined {
@@ -293,11 +319,23 @@ export async function openDurableSession(options: DurableSessionOptions): Promis
 		async entries(max) {
 			const page = await root.entries({}, max ?? 200, undefined, context);
 			// `entries()` pages newest first; the contract exposes oldest first.
-			return [...page.items].reverse().map((entry) => ({
-				id: String(entry.id),
-				kind: entry.kind,
-				text: entryText(entry),
-			}));
+			return [...page.items].reverse().map(shownEntry);
+		},
+		async entriesPage(query) {
+			const order = query.order ?? "descending";
+			const page = await root.entries(
+				{
+					...(query.minEntry === undefined ? {} : { minEntryId: idFromNumber<EntryId>(query.minEntry) }),
+					...(query.maxEntry === undefined ? {} : { maxEntryId: idFromNumber<EntryId>(query.maxEntry) }),
+					order,
+				},
+				query.limit ?? 50,
+				undefined,
+				context,
+			);
+			// Pages arrive in scan order; each page is returned oldest first and `more` points past it in that order.
+			const items = page.items.map(shownEntry);
+			return { items: order === "descending" ? items.reverse() : items, more: page.next !== undefined };
 		},
 		async abort() {
 			await root.abort(context);

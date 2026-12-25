@@ -1,9 +1,8 @@
 import { AlertCircle, Check, Loader2 } from "lucide-react";
 import { useCallback, useState } from "react";
-import { platformSessionId } from "../lib/platform-chat";
+import { platformSessionId, usePlatformChatEnabled } from "../lib/platform-chat";
 import { platformCancelCompaction, platformCompact } from "../lib/platform-server";
 import { useSessionStore } from "../stores/session-store";
-import { useSettingsStore } from "../stores/settings-store";
 import { toast } from "../stores/toast-store";
 
 type CompactTone = "success" | "warning" | "error";
@@ -20,7 +19,7 @@ interface CompactStatus {
  * (and toasted) so the chat never has to open a panel to compact itself.
  */
 export function PlatformCompactAction() {
-	const platformMode = useSettingsStore((state) => state.platformChat);
+	const platformMode = usePlatformChatEnabled();
 	const isStreaming = useSessionStore((state) => state.isStreaming);
 	const [compacting, setCompacting] = useState(false);
 	const [status, setStatus] = useState<CompactStatus | null>(null);

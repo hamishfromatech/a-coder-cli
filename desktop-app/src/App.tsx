@@ -24,7 +24,7 @@ import { useVoiceCallStore, voiceCall } from "./lib/voice-call";
 import { ESCAPE_PRIORITY, isTopEscapeLayer } from "./lib/escape-layers";
 import { hydrateLinkTarget } from "./stores/browser-store";
 import { abortRun } from "./lib/session-abort";
-import { hydratePlatformTranscript, platformSessionId } from "./lib/platform-chat";
+import { hydratePlatformTranscript, platformSessionId, usePlatformChatEnabled } from "./lib/platform-chat";
 import { triggerHaptic } from "./lib/haptics";
 import { rafCoalesce } from "./lib/raf-coalesce";
 import { applyKeepAwake, keepAwakeWanted, useKeepAwakeStore } from "./lib/keep-awake";
@@ -1174,7 +1174,7 @@ export default function App() {
 	// Platform chat mode: when the local pref is on, hydrate the conversation from the session worker's
 	// transcript whenever the engine session changes (or the flag is toggled on). The engine keeps its own
 	// history; platform chat uses the worker's JSONL until the flag is off (and the next session switch).
-	const platformChatEnabledPref = useSettingsStore((s) => s.platformChat);
+	const platformChatEnabledPref = usePlatformChatEnabled();
 	const sessionStatus = useSessionStore((s) => s.status);
 	const sessionIdForHydration = useSessionStore((s) => s.sessionId);
 	useEffect(() => {

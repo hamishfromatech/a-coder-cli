@@ -5,6 +5,7 @@
 // webview never needs loopback CORS access or the token itself.
 
 import { invoke } from "@tauri-apps/api/core";
+import { reportPlatformConnection } from "../stores/platform-connection-store";
 
 export interface PlatformLastApply {
 	readonly seq?: number;
@@ -106,13 +107,32 @@ export async function platformRequest<T = unknown>(
 	path: string,
 	body?: unknown,
 ): Promise<PlatformResponse<T>> {
-	return await invoke<PlatformResponse<T>>("platform_request", {
-		args: {
-			method,
-			path,
-			...(body === undefined ? {} : { body }),
-		},
-	});
+	try {
+		const response = await invoke<PlatformResponse<T>>("platform_request", {
+			args: {
+				method,
+				path,
+				...(body === undefined ? {} : { body }),
+			},
+		});
+		reportPlatformConnection(true);
+		return response;
+	} catch (error) {
+		// The Rust proxy only rejects when it cannot reach or authenticate to the server.
+		reportPlatformConnection(false);
+		throw error;
+	}
+}
+
+/** Whether the server is known to be unreachable (so platform chat falls back to the legacy engine). */
+export function platformUnavailable(error: unknown): boolean {
+	const message = error instanceof Error ? error.message : String(error);
+	return (
+		message.includes("no platform server found") ||
+		message.includes("platform request failed") ||
+		message.includes("could not read owner token") ||
+		message.includes("server is not answering")
+	);
 }
 
 function errorMessageOf(body: unknown): string | undefined {
@@ -323,10 +343,32 @@ export interface PlatformSessionEntry {
 	readonly text: string;
 }
 
-export async function platformEntries(sessionId: string, max?: number): Promise<PlatformSessionEntry[]> {
-	const query = max === undefined ? "" : `?max=${encodeURIComponent(String(max))}`;
+export interface PlatformEntriesQuery {
+	readonly minEntry?: number;
+	readonly maxEntry?: number;
+	readonly order?: "ascending" | "descending";
+	readonly limit?: number;
+}
+
+export interface PlatformEntriesPage {
+	/** Entries oldest first within the page. */
+	readonly items: PlatformSessionEntry[];
+	/** Whether more entries exist past this page in the requested scan order. */
+	readonly more: boolean;
+}
+
+export async function platformEntries(sessionId: string, query: PlatformEntriesQuery = {}): Promise<PlatformEntriesPage> {
+	const params = new URLSearchParams();
+	for (const name of ["minEntry", "maxEntry", "order", "limit"] as const) {
+		const value = query[name];
+		if (value !== undefined) params.set(name, String(value));
+	}
+	const suffix = params.size === 0 ? "" : `?${params.toString()}`;
 	return await expectOk(
-		await platformRequest<PlatformSessionEntry[]>("GET", `/api/sessions/${encodeURIComponent(sessionId)}/entries${query}`),
+		await platformRequest<PlatformEntriesPage>(
+			"GET",
+			`/api/sessions/${encodeURIComponent(sessionId)}/entries${suffix}`,
+		),
 	);
 }
 

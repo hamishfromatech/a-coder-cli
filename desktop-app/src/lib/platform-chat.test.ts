@@ -17,6 +17,8 @@ vi.mock("./platform-server", () => ({
 	platformLive: (...args: unknown[]) => platformLiveMock(...args),
 	platformPrepareSession: (...args: unknown[]) => platformPrepareSessionMock(...args),
 	platformRespondApproval: (...args: unknown[]) => platformRespondApprovalMock(...args),
+	platformUnavailable: (error: unknown) =>
+		(error instanceof Error ? error.message : String(error)).includes("no platform server found"),
 }));
 
 vi.mock("./new-session", () => ({
@@ -102,6 +104,14 @@ describe("platform chat adapter", () => {
 		const before = useSessionStore.getState().messages;
 		await expect(platformChatPrompt("hello")).rejects.toThrow("worker failed");
 		expect(useSessionStore.getState().messages).toBe(before);
+		expect(useSessionStore.getState().isStreaming).toBe(false);
+	});
+
+	it("rethrows an unreachable-server failure without a toast so the composer can fall back", async () => {
+		platformTurnMock.mockRejectedValue(new Error("no platform server found (no server.json)"));
+		const failure = await platformChatPrompt("hello").catch((error: unknown) => error);
+		expect(failure).toBeInstanceOf(PlatformChatError);
+		expect(useToastStore.getState().toasts).toHaveLength(0);
 		expect(useSessionStore.getState().isStreaming).toBe(false);
 	});
 

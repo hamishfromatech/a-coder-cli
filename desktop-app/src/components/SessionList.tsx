@@ -24,12 +24,12 @@ import {
 	writeSessionListPrefs,
 } from "../lib/session-list-prefs";
 import { Tip } from "./ui/Tip";
-import { useSettingsStore } from "../stores/settings-store";
 import {
 	newPlatformSession,
 	openPlatformSession,
 	platformSessionId,
 	platformWorkspace,
+	usePlatformChatEnabled,
 } from "../lib/platform-chat";
 import { usePlatformSessionStore } from "../stores/platform-session-store";
 import {
@@ -229,7 +229,7 @@ export function SessionList() {
 	const isStreaming = useSessionStore((s) => s.isStreaming);
 	const engineActivePath = useTabsStore((s) => s.activePath);
 	const workspaceCurrent = useWorkspaceStore((s) => s.current);
-	const platformMode = useSettingsStore((s) => s.platformChat);
+	const platformMode = usePlatformChatEnabled();
 	// Reactive: any surface that opens a platform session (rail, platform server
 	// panel, project switcher) moves the rail's active row with it.
 	const platformActiveId = usePlatformSessionStore((s) => s.activeId);

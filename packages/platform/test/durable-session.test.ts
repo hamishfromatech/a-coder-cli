@@ -250,8 +250,10 @@ describe("durable session worker mode", () => {
 		await vi.waitFor(
 			async () => {
 				const response = await platformFetch(platform, "/api/sessions/del1/entries?max=50");
-				const rows = (await response.json()) as { readonly kind: string; readonly text: string }[];
-				expect(rows.some((row) => row.kind === "pi.user" && row.text.includes("delivered hello"))).toBe(true);
+				const page = (await response.json()) as {
+					readonly items: readonly { readonly kind: string; readonly text: string }[];
+				};
+				expect(page.items.some((row) => row.kind === "pi.user" && row.text.includes("delivered hello"))).toBe(true);
 			},
 			{ timeout: 60_000 },
 		);
@@ -409,10 +411,10 @@ describe("durable session worker mode", () => {
 		expect(compacted.status).toBe(200);
 		expect(await compacted.json()).toMatchObject({ status: "completed" });
 
-		const entries = (await (await platformFetch(platform, "/api/sessions/c1/entries?max=200")).json()) as {
-			readonly kind: string;
-		}[];
-		expect(entries.some((row) => row.kind === "pi.compaction")).toBe(true);
+		const entries = (await (await platformFetch(platform, "/api/sessions/c1/entries?max=100")).json()) as {
+			readonly items: readonly { readonly kind: string }[];
+		};
+		expect(entries.items.some((row) => row.kind === "pi.compaction")).toBe(true);
 
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
@@ -481,10 +483,10 @@ describe("durable session worker mode", () => {
 		const result = (await (await compacting).json()) as { status: string };
 		expect(result.status).not.toBe("completed");
 
-		const entries = (await (await platformFetch(platform, "/api/sessions/cc1/entries?max=200")).json()) as {
-			readonly kind: string;
-		}[];
-		expect(entries.some((row) => row.kind === "pi.compaction")).toBe(false);
+		const entries = (await (await platformFetch(platform, "/api/sessions/cc1/entries?max=100")).json()) as {
+			readonly items: readonly { readonly kind: string }[];
+		};
+		expect(entries.items.some((row) => row.kind === "pi.compaction")).toBe(false);
 
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
@@ -537,4 +539,79 @@ describe("durable session worker mode", () => {
 		await platform.close();
 		await rm(base, { recursive: true, force: true });
 	}, 120_000);
+
+	it("pages durable entries grow-only by id and rejects malformed page queries", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-durable-page-test-"));
+		const cwd = join(base, "workspace");
+		const agentDir = join(base, "agent");
+		await mkdir(cwd, { recursive: true });
+		await mkdir(agentDir, { recursive: true });
+		const platform = await startPlatform({
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false as const,
+			session: { cwd, agentDir, faux: true, durable: true },
+		});
+		platforms.push(platform);
+		const turn = async (prompt: string): Promise<void> => {
+			const response = await platformFetch(platform, "/api/sessions/p1/turn", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ prompt }),
+			});
+			expect(response.status).toBe(200);
+			expect(await response.json()).toMatchObject({ reply: `Echo: ${prompt}` });
+		};
+		interface Row {
+			readonly id: string;
+			readonly kind: string;
+			readonly text: string;
+		}
+		interface Page {
+			readonly items: readonly Row[];
+			readonly more: boolean;
+		}
+		const page = async (query: string): Promise<Page> => {
+			const response = await platformFetch(platform, `/api/sessions/p1/entries${query}`);
+			const text = await response.text();
+			expect(response.status, `${query}: ${text}`).toBe(200);
+			return JSON.parse(text) as Page;
+		};
+		await turn("page one");
+		await turn("page two");
+		const all = await page("?order=ascending&limit=100");
+		expect(all.more).toBe(false);
+		expect(all.items.length).toBeGreaterThanOrEqual(4);
+		expect(all.items.some((row) => row.text === "page one")).toBe(true);
+		expect(all.items.some((row) => row.text === "Echo: page two")).toBe(true);
+
+		const newest = await page("?order=descending&limit=2");
+		expect(newest.items).toHaveLength(2);
+		expect(newest.more).toBe(true);
+		expect(Number(newest.items[0]?.id)).toBeLessThan(Number(newest.items[1]?.id));
+		expect(newest.items).toEqual(all.items.slice(-2));
+
+		const older = await page(`?order=descending&limit=2&maxEntry=${Number(newest.items[0]?.id) - 1}`);
+		expect(older.items).toEqual(all.items.slice(-4, -2));
+		expect(older.more).toBe(all.items.length > 4);
+		expect(new Set([...older.items, ...newest.items].map((row) => row.id)).size).toBe(4);
+
+		// Appending entries never changes committed ids or text; new entries land after the seen range.
+		await turn("page three");
+		const grown = await page("?order=ascending&limit=100");
+		expect(grown.items.slice(0, all.items.length)).toEqual(all.items);
+		expect(grown.items.length).toBeGreaterThan(all.items.length);
+		const added = grown.items.slice(all.items.length);
+		expect(added.every((row) => Number(row.id) > Number(all.items.at(-1)?.id))).toBe(true);
+		expect(added.some((row) => row.text === "page three")).toBe(true);
+
+		for (const bad of ["?limit=0", "?limit=101", "?limit=abc", "?minEntry=0", "?maxEntry=-1", "?order=sideways"]) {
+			const response = await platformFetch(platform, `/api/sessions/p1/entries${bad}`);
+			expect(response.status, bad).toBe(400);
+		}
+
+		await platform.close();
+		await rm(base, { recursive: true, force: true });
+	}, 180_000);
 });

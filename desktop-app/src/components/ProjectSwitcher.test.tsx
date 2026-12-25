@@ -20,6 +20,7 @@ vi.mock("../lib/platform-server", () => ({
 
 vi.mock("../lib/platform-chat", () => ({
 	openPlatformWorkspace: (...args: unknown[]) => openPlatformWorkspaceMock(...args),
+	usePlatformChatEnabled: () => useSettingsStore.getState().platformChat,
 }));
 
 const mockedOpen = vi.mocked(open);

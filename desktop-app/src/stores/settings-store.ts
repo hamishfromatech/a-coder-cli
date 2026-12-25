@@ -229,7 +229,7 @@ export const useSettingsStore = create<SettingsState>()(
 			hapticsEnabled: true,
 			setHapticsEnabled: (hapticsEnabled) => set({ hapticsEnabled }),
 
-			platformChat: false,
+			platformChat: true,
 			setPlatformChat: (platformChat) => set({ platformChat }),
 
 			voiceEnabled: false,
@@ -304,6 +304,13 @@ export const useSettingsStore = create<SettingsState>()(
 		}),
 		{
 			name: "a-coder-desktop-settings",
+			// v1: platform chat became the default. Settings saved before v1 carried the old `false` default, so a
+			// v0 -> v1 migration turns it on once; later user choices persist as-is.
+			version: 1,
+			migrate: (persisted, version) => {
+				const state = (persisted !== null && typeof persisted === "object" ? persisted : {}) as Record<string, unknown>;
+				return (version < 1 ? { ...state, platformChat: true } : state) as never;
+			},
 			// Only persist local UI prefs — cli settings come from the cli on connect.
 			partialize: (state) => ({
 				cliPath: state.cliPath,

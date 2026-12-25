@@ -4,10 +4,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useModalA11y } from "../hooks/useModalA11y";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { useSwitchStore } from "../stores/switch-store";
-import { useSettingsStore } from "../stores/settings-store";
 import { toast } from "../stores/toast-store";
 import { triggerHaptic } from "../lib/haptics";
-import { openPlatformWorkspace } from "../lib/platform-chat";
+import { openPlatformWorkspace, usePlatformChatEnabled } from "../lib/platform-chat";
 import { platformRequest, platformWorkspaces, type PlatformWorkspace } from "../lib/platform-server";
 
 export interface ProjectSwitcherProps {
@@ -38,7 +37,7 @@ export function ProjectSwitcher({ onClose, onSelect }: ProjectSwitcherProps) {
 	useModalA11y(panelRef, true, onClose);
 	const { current, recentProjects, clearRecent, removeRecent } = useWorkspaceStore();
 	const pending = useSwitchStore((s) => s.pending);
-	const platformMode = useSettingsStore((s) => s.platformChat);
+	const platformMode = usePlatformChatEnabled();
 	const [platformList, setPlatformList] = useState<PlatformWorkspace[]>([]);
 	const [openingId, setOpeningId] = useState<string | null>(null);
 	const [query, setQuery] = useState("");

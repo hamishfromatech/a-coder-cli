@@ -40,6 +40,7 @@ import {
 	platformChatPrompt,
 	PlatformChatError,
 } from "../lib/platform-chat";
+import { platformUnavailable } from "../lib/platform-server";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -396,6 +397,24 @@ export function Composer() {
 	}, []);
 
 	// ---- Send / abort ----
+	/**
+	 * Send a prompt through platform chat when it is the active pipeline. If the
+	 * platform server turns out to be unreachable (the connection store flips to
+	 * disconnected), fall through to the legacy engine RPC for this send.
+	 */
+	const promptThroughPipeline = async (message: string, images?: Parameters<typeof rpc.prompt>[1]) => {
+		if (platformChatEnabled()) {
+			try {
+				await platformChatPrompt(message, images);
+				return;
+			} catch (error) {
+				if (!platformUnavailable(error)) throw error;
+			}
+		}
+		setIsStreaming(true);
+		await rpc.prompt(message, images);
+	};
+
 	const handleSend = async () => {
 		if ((!text.trim() && attachments.length === 0) || !connected) return;
 		const trimmed = text.trim();
@@ -436,12 +455,7 @@ export function Composer() {
 			const payload = await buildAttachmentPrompt(text, pending);
 			const message = payload.text || "Please review the attached file(s).";
 			const images = payload.images.length > 0 ? payload.images : undefined;
-			if (platformChatEnabled()) {
-				await platformChatPrompt(message, images);
-			} else {
-				setIsStreaming(true);
-				await rpc.prompt(message, images);
-			}
+			await promptThroughPipeline(message, images);
 			for (const attachment of pending) {
 				evictThumbnail(attachment.id);
 				releaseAttachmentBlob(attachment.id);
@@ -499,12 +513,7 @@ export function Composer() {
 					const payload = await buildAttachmentPrompt(transcribed, pending);
 					const message = payload.text || transcribed;
 					const images = payload.images.length > 0 ? payload.images : undefined;
-					if (platformChatEnabled()) {
-						await platformChatPrompt(message, images);
-					} else {
-						setIsStreaming(true);
-						await rpc.prompt(message, images);
-					}
+					await promptThroughPipeline(message, images);
 					for (const attachment of pending) {
 						evictThumbnail(attachment.id);
 						releaseAttachmentBlob(attachment.id);
@@ -819,9 +828,17 @@ export function Composer() {
 			if (platformChatEnabled()) {
 				// Platform sessions inject or queue mid-session through the deliver API; a plain prompt while
 				// streaming keeps the serial-turn behaviour.
-				if (kind === "steer") await platformChatDeliver(message, "steer", images);
-				else if (kind === "followUp") await platformChatDeliver(message, "followUp", images);
-				else await platformChatPrompt(message, images);
+				try {
+					if (kind === "steer") await platformChatDeliver(message, "steer", images);
+					else if (kind === "followUp") await platformChatDeliver(message, "followUp", images);
+					else await platformChatPrompt(message, images);
+				} catch (error) {
+					if (!platformUnavailable(error)) throw error;
+					// Server unreachable: this send falls back to the legacy engine mid-run commands.
+					if (kind === "steer") await rpc.steer(message, images);
+					else if (kind === "followUp") await rpc.followUp(message, images);
+					else await rpc.prompt(message, images);
+				}
 			} else if (kind === "steer") await rpc.steer(message, images);
 			else if (kind === "followUp") await rpc.followUp(message, images);
 			else await rpc.prompt(message, images);

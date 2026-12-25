@@ -8,6 +8,7 @@ const performSessionSwitchMock = vi.fn();
 
 vi.mock("../lib/platform-chat", () => ({
 	newPlatformSession: (...args: unknown[]) => newPlatformSessionMock(...args),
+	usePlatformChatEnabled: () => useSettingsStore.getState().platformChat,
 }));
 
 vi.mock("../lib/new-session", () => ({

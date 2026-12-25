@@ -964,12 +964,26 @@ export default defineFacet((host) => {
 				return { delivered: true, id: submission.id };
 			},
 
-			entries: async ({ max }, ctx) => {
+			entries: async (query, ctx) => {
 				void ctx;
+				const { minEntry, maxEntry, order, limit } = query;
+				for (const [name, value] of [["minEntry", minEntry], ["maxEntry", maxEntry]] as const) {
+					if (value !== undefined && (!Number.isInteger(value) || value < 1)) {
+						throw new Error(`${name} must be a positive integer`);
+					}
+				}
+				if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 100)) {
+					throw new Error("limit must be an integer between 1 and 100");
+				}
 				const active = await ensure();
-				if (active.kind !== "durable") return [];
+				if (active.kind !== "durable") return { items: [], more: false };
 				const session = await ensureSession(active);
-				return session.entries(max);
+				return session.entriesPage({
+					...(minEntry === undefined ? {} : { minEntry }),
+					...(maxEntry === undefined ? {} : { maxEntry }),
+					...(order === undefined ? {} : { order }),
+					...(limit === undefined ? {} : { limit }),
+				});
 			},
 
 			compact: async ({ instructions }, ctx) => {

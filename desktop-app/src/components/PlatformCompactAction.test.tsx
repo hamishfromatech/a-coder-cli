@@ -13,6 +13,7 @@ vi.mock("../lib/platform-server", () => ({
 
 vi.mock("../lib/platform-chat", () => ({
 	platformSessionId: () => platformSessionIdMock() as string,
+	usePlatformChatEnabled: () => useSettingsStore.getState().platformChat,
 }));
 
 import { PlatformCompactAction } from "./PlatformCompactAction";

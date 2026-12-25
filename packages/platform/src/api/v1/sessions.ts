@@ -72,6 +72,31 @@ export type SessionLive = {
 export const SessionEntryRow = obj({ id: str(), kind: str(), text: str() });
 export type SessionEntryRow = { readonly id: string; readonly kind: string; readonly text: string };
 
+export const SessionEntriesQuery = obj({
+	minEntry: opt(int()),
+	maxEntry: opt(int()),
+	order: opt(oneOf("ascending", "descending")),
+	limit: opt(int()),
+});
+export type SessionEntriesQuery = {
+	/** Oldest entry id the page may include (inclusive). */
+	readonly minEntry?: number;
+	/** Newest entry id the page may include (inclusive). */
+	readonly maxEntry?: number;
+	/** Scan order; `descending` (the default) walks back from the newest entry. */
+	readonly order?: "ascending" | "descending";
+	/** Most entries to return (default 50, at most 100). */
+	readonly limit?: number;
+};
+
+export const SessionEntriesPage = obj({ items: arr(SessionEntryRow), more: bool() });
+export type SessionEntriesPage = {
+	/** Entries oldest first within the page. */
+	readonly items: SessionEntryRow[];
+	/** Whether entries exist past this page in the requested scan order (older entries for `descending`). */
+	readonly more: boolean;
+};
+
 export const SessionCompactResult = obj({
 	status: str(),
 	entryId: opt(str()),
@@ -103,7 +128,7 @@ export type SessionInfo = {
 };
 
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 8,
+	version: 9,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
 	state: {
@@ -122,8 +147,8 @@ export const SessionConversation = remote("acoder.sessions.conversation", {
 		),
 		/** The session's messages as `{ role, text }` rows, restored from the JSONL file when the worker starts. */
 		transcript: method(obj({}), arr(TranscriptMessage)),
-		/** Durable conversation entries (oldest first) for the session's harness run. */
-		entries: method(obj({ max: opt(int()) }), arr(SessionEntryRow)),
+		/** One grow-only page of durable conversation entries for the session's harness run (ids never change once committed). */
+		entries: method(SessionEntriesQuery, SessionEntriesPage),
 		/** Session info: model, cwd, entry count and aggregated usage. */
 		info: method(obj({}), SessionInfo),
 		/** Manually compact the durable conversation; returns the compaction outcome. */

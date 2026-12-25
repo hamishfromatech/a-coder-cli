@@ -929,12 +929,38 @@ export default defineFacet((_host, self) => {
 				return { kind: "json", value: { ...info } };
 			}),
 			"GET /api/sessions/:id/entries": route(async (request, ctx) => {
+				const query: {
+					minEntry?: number;
+					maxEntry?: number;
+					order?: "ascending" | "descending";
+					limit?: number;
+				} = {};
+				for (const name of ["minEntry", "maxEntry", "limit"] as const) {
+					const raw = request.query.get(name);
+					if (raw === null) continue;
+					const value = Number(raw);
+					if (!Number.isInteger(value) || value < 1) throw new Error(`${name} must be a positive integer`);
+					query[name] = value;
+				}
+				const rawOrder = request.query.get("order");
+				if (rawOrder !== null) {
+					if (rawOrder !== "ascending" && rawOrder !== "descending") {
+						throw new Error("order must be ascending or descending");
+					}
+					query.order = rawOrder;
+				}
 				const rawMax = request.query.get("max");
-				const max = rawMax === null ? undefined : Number.parseInt(rawMax, 10);
-				if (max !== undefined && (!Number.isFinite(max) || max <= 0)) throw new Error("max must be a positive integer");
+				if (rawMax !== null && query.limit === undefined) {
+					const max = Number(rawMax);
+					if (!Number.isInteger(max) || max < 1) throw new Error("max must be a positive integer");
+					query.limit = max;
+				}
 				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
-				const rows = await conversation.entries(max === undefined ? {} : { max }, ctx);
-				return { kind: "json", value: rows.map((row) => ({ ...row })) };
+				const page = await conversation.entries(query, ctx);
+				return {
+					kind: "json",
+					value: { items: page.items.map((row) => ({ ...row })), more: page.more },
+				};
 			}),
 			"GET /api/sessions/:id/transcript": route(async (request, ctx) => {
 				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });

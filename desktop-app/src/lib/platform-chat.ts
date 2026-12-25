@@ -3,6 +3,7 @@
 
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
+import { usePlatformConnectionStore } from "../stores/platform-connection-store";
 import { usePlatformSessionStore } from "../stores/platform-session-store";
 import type { UiRequest } from "../stores/session-store";
 import { useSessionStore } from "../stores/session-store";
@@ -19,6 +20,7 @@ import {
 	platformRespondApproval,
 	platformTranscript,
 	platformTurn,
+	platformUnavailable,
 	type PlatformApproval,
 	type PlatformDeliverResult,
 	type PlatformDeliveryMode,
@@ -103,8 +105,20 @@ function readSessionOverride(): string | null {
 // titlebar tab) re-renders on a switch, wherever it was triggered from.
 usePlatformSessionStore.getState().setActiveId(readSessionOverride());
 
+/**
+ * Platform chat is the desktop default; it stays off when the user turned the
+ * pref off or when the platform server is known to be unreachable (the legacy
+ * engine pipeline is the fallback).
+ */
 export function platformChatEnabled(): boolean {
-	return useSettingsStore.getState().platformChat;
+	return useSettingsStore.getState().platformChat && usePlatformConnectionStore.getState().status !== "disconnected";
+}
+
+/** Reactive form of `platformChatEnabled` for components that render platform vs legacy UI. */
+export function usePlatformChatEnabled(): boolean {
+	const pref = useSettingsStore((state) => state.platformChat);
+	const disconnected = usePlatformConnectionStore((state) => state.status === "disconnected");
+	return pref && !disconnected;
 }
 
 /** Choose a listed platform session to chat in (null returns to the engine session id mapping). */
@@ -466,6 +480,10 @@ export async function platformChatPrompt(text: string, images?: readonly unknown
 			// The transcript is restored silently above; the failure itself still
 			// has to reach the user, so it is toasted here (and marked so the
 			// composer does not toast it a second time).
+			// An unreachable server is not toasted here: the composer falls back to the legacy engine pipeline.
+			if (platformUnavailable(error)) {
+				throw error instanceof PlatformChatError ? error : new PlatformChatError(error instanceof Error ? error.message : String(error));
+			}
 			throw error instanceof PlatformChatError ? error : surfaced("Platform turn failed", error);
 		} finally {
 			polling = false;

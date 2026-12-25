@@ -967,15 +967,14 @@ async function sessionCommand(parsed: Parsed): Promise<void> {
 		const rawMax = stringFlag(parsed, "max");
 		const max = rawMax === undefined ? undefined : Number.parseInt(rawMax, 10);
 		const query = max === undefined ? "" : `?max=${encodeURIComponent(String(max))}`;
-		const rows = (await serverFetch(parsed, "GET", `${base}/entries${query}`)) as {
-			readonly id?: string;
-			readonly kind?: string;
-			readonly text?: string;
-		}[];
+		const page = (await serverFetch(parsed, "GET", `${base}/entries${query}`)) as {
+			readonly items?: readonly { readonly id?: string; readonly kind?: string; readonly text?: string }[];
+			readonly more?: boolean;
+		};
 		if (asJson) {
-			printJson(rows);
+			printJson(page);
 		} else {
-			for (const row of rows) console.log(`${row.kind ?? "?"}  ${(row.text ?? "").replace(/\n/g, " ")}`);
+			for (const row of page.items ?? []) console.log(`${row.kind ?? "?"}  ${(row.text ?? "").replace(/\n/g, " ")}`);
 		}
 		return;
 	}

@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, Loader2, Pencil, Plus, X } from "lucide-react";
 import { startNewSession } from "../lib/new-session";
-import { newPlatformSession } from "../lib/platform-chat";
+import { newPlatformSession, usePlatformChatEnabled } from "../lib/platform-chat";
 import { useTabsStore } from "../stores/tabs-store";
 import { useSessionStore } from "../stores/session-store";
-import { useSettingsStore } from "../stores/settings-store";
 import { performSessionSwitch } from "../lib/session-switch";
 import { useRuntimeStatusStore } from "../stores/runtime-status-store";
 import { useSessionTranscriptsStore } from "../stores/session-transcripts-store";
@@ -37,7 +36,7 @@ export function SessionTabs({
 	const moveTab = useTabsStore((s) => s.moveTab);
 	const isStreaming = useSessionStore((s) => s.isStreaming);
 	const sessionName = useSessionStore((s) => s.sessionName);
-	const platformMode = useSettingsStore((s) => s.platformChat);
+	const platformMode = usePlatformChatEnabled();
 	const pending = useSwitchStore((s) => s.pending);
 	const bgRunning = useRuntimeStatusStore((s) => s.running);
 	const finishedWhileAway = useRuntimeStatusStore((s) => s.finishedWhileAway);
