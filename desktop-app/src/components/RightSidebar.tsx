@@ -32,6 +32,7 @@ import { LayoutGrid, ListChecks } from "lucide-react";
 import { WidgetsPanel } from "./widgets/WidgetsPanel";
 import { DocumentsPanel } from "./documents/DocumentsPanel";
 import { CanvasesPanel } from "./documents/CanvasesPanel";
+import { ReachSharePanel } from "./reach/ReachSharePanel";
 
 interface Props {
 	projectPath: string | null;
@@ -68,6 +69,7 @@ const TABS: {
 	{ id: "widgets", label: "Widgets", short: "Widgets", icon: LayoutGrid },
 	{ id: "documents", label: "Documents", short: "Docs", icon: FileText },
 	{ id: "canvases", label: "Canvas boards", short: "Canvas", icon: LayoutGrid },
+	{ id: "share", label: "Roam & Share", short: "Share", icon: Globe },
 ];
 
 export function RightSidebar({ projectPath }: Props) {
@@ -187,6 +189,7 @@ export function RightSidebar({ projectPath }: Props) {
 					{rightSidebarTab === "widgets" && <WidgetsPanel />}
 					{rightSidebarTab === "documents" && <DocumentsPanel />}
 					{rightSidebarTab === "canvases" && <CanvasesPanel />}
+					{rightSidebarTab === "share" && <ReachSharePanel />}
 					{rightSidebarTab === "browser" && (
 						<BrowserPanel onClose={() => setRightSidebarTab("files")} />
 					)}

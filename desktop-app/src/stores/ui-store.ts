@@ -14,7 +14,8 @@ export type RightSidebarTab =
 	| "learn"
 	| "widgets"
 	| "documents"
-	| "canvases";
+	| "canvases"
+	| "share";
 export type ArtifactViewMode = "raw" | "preview";
 export type InterfaceMode = "simple" | "advanced" | "ide";
 

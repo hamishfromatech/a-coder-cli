@@ -960,3 +960,50 @@ export async function platformLeaveCanvasPresence(id: string, client: string): P
 		),
 	);
 }
+
+export type PlatformReachId = "local" | "tailscale" | "cloudflare";
+
+export interface PlatformReachStatus {
+	readonly id: PlatformReachId;
+	readonly title: string;
+	readonly available: boolean;
+	readonly active: boolean;
+	readonly baseUrl?: string;
+	readonly joinUrl?: string;
+	readonly allowedHosts: readonly string[];
+	readonly detail?: string;
+	readonly hint?: string;
+}
+
+interface PlatformReachResponse {
+	readonly ok?: boolean;
+	readonly error?: string;
+	readonly reach?: readonly PlatformReachStatus[] | PlatformReachStatus;
+}
+
+export async function platformReachStatus(): Promise<readonly PlatformReachStatus[]> {
+	const body = await expectOk(await platformRequest<PlatformReachResponse>("GET", "/api/control/reach"));
+	if (body.ok === false) throw new Error(body.error ?? "reach is disabled");
+	const reach = body.reach;
+	if (reach === undefined) return [];
+	if (Array.isArray(reach)) return reach as readonly PlatformReachStatus[];
+	return [reach as PlatformReachStatus];
+}
+
+export async function platformReachOn(input: {
+	readonly provider: "tailscale" | "cloudflare";
+	readonly mode?: "serve" | "funnel";
+	readonly token?: string;
+	readonly hostname?: string;
+	readonly quick?: boolean;
+}): Promise<PlatformReachStatus> {
+	const body = await expectOk(await platformRequest<PlatformReachResponse>("POST", "/api/control/reach/on", input));
+	if (body.ok === false || body.reach === undefined) throw new Error(body.error ?? "reach provider failed to start");
+	return body.reach as PlatformReachStatus;
+}
+
+export async function platformReachOff(provider: "tailscale" | "cloudflare"): Promise<PlatformReachStatus> {
+	const body = await expectOk(await platformRequest<PlatformReachResponse>("POST", "/api/control/reach/off", { provider }));
+	if (body.ok === false || body.reach === undefined) throw new Error(body.error ?? "reach provider failed to stop");
+	return body.reach as PlatformReachStatus;
+}

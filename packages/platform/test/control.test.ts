@@ -67,6 +67,9 @@ describe("control plugin", () => {
 		});
 		expect(missing.ok).toBe(false);
 
+		const reach = await jsonFetch<{ ok: boolean; error?: string }>(platform, "/api/control/reach", "GET");
+		expect(reach.ok).toBe(false);
+		expect(reach.error).toContain("reach is disabled");
 		const docs = await jsonFetch<{ markdown: string }>(platform, "/api/control/docs", "GET");
 		expect(docs.markdown).toContain("widget.create");
 		expect(docs.markdown).toContain("Approvals");

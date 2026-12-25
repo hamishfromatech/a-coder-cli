@@ -1519,7 +1519,7 @@ Usage:
   a-coder-platform widgets version <id> <version> [--json]
   a-coder-platform widgets change-state <id> --ops <json array> [--json]
   a-coder-platform widgets report-error <id> --text <text> [--kind console|uncaught|blocked] [--version <n>] [--json]
-  a-coder-platform reach status [--json]
+  a-coder-platform roam|reach status [--json]
   a-coder-platform reach on tailscale [--mode serve|funnel]
   a-coder-platform reach on cloudflare [--quick | --token <token> --hostname <host>]
   a-coder-platform reach off tailscale|cloudflare
@@ -1565,6 +1565,7 @@ async function main(argv: readonly string[]): Promise<void> {
 			return;
 		}
 		case "reach":
+		case "roam":
 			await reachCommand(parsed);
 			return;
 		case "things":

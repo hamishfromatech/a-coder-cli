@@ -367,6 +367,32 @@ export default defineFacet((_host, self) => {
 					ctx,
 				);
 			}),
+			"GET /api/control/reach": route(async (_request, ctx) => {
+				const info = await ctx.get(AppInfo, {});
+				return { kind: "json", value: (await controlRequest(info.dataDir.value, { command: "reach status" })) as JsonValue };
+			}),
+			"POST /api/control/reach/on": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const provider = requiredString(body, "provider");
+				if (provider !== "tailscale" && provider !== "cloudflare") throw new Error("provider must be tailscale or cloudflare");
+				const info = await ctx.get(AppInfo, {});
+				const requestBody: Record<string, unknown> = { command: "reach on", provider };
+				if (body.mode === "serve" || body.mode === "funnel") requestBody.mode = body.mode;
+				if (typeof body.token === "string" && body.token !== "") requestBody.token = body.token;
+				if (typeof body.hostname === "string" && body.hostname !== "") requestBody.hostname = body.hostname;
+				if (body.quick === true) requestBody.quick = true;
+				return { kind: "json", value: (await controlRequest(info.dataDir.value, requestBody as ControlRequest)) as JsonValue };
+			}),
+			"POST /api/control/reach/off": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const provider = requiredString(body, "provider");
+				if (provider !== "tailscale" && provider !== "cloudflare") throw new Error("provider must be tailscale or cloudflare");
+				const info = await ctx.get(AppInfo, {});
+				return {
+					kind: "json",
+					value: (await controlRequest(info.dataDir.value, { command: "reach off", provider })) as JsonValue,
+				};
+			}),
 			"GET /api/control/tools/list": route(async () => ({
 				kind: "json",
 				value: { tools: TOOL_CATALOG, approvals: ["approve", "deny"] } as unknown as JsonValue,

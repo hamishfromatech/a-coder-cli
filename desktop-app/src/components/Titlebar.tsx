@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useUiStore } from "../stores/ui-store";
 import { ExtensionTitleBarSlot } from "../extensions";
+import { ReachStatusChip } from "./reach/ReachStatusChip";
 import { useSessionStore } from "../stores/session-store";
 import * as rpc from "../lib/rpc";
 import { startNewSession } from "../lib/new-session";
@@ -259,6 +260,7 @@ export function Titlebar({
 			    in every interface mode; the palette and rail stay secondary). */}
 			<div className="flex h-full shrink-0 items-center gap-0.5 pl-1">
 				<ExtensionTitleBarSlot slot="end" session={sessionFile ?? undefined} />
+				<ReachStatusChip />
 				{!simple && (
 					<button
 						type="button"
