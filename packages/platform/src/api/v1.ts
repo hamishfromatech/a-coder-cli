@@ -4,11 +4,17 @@
 
 import {
 	arr as arrSchema,
+	defineFacet as chordDefineFacet,
 	defineRegistry,
+	type Facet,
+	type FacetHost,
+	type FacetSelf,
 	local as localContract,
 	hostKind as makeHostKind,
 	method as methodMember,
 	obj as objSchema,
+	type Principal,
+	type Registry,
 	str as stringSchema,
 } from "@earendil-works/chord";
 
@@ -19,7 +25,6 @@ export {
 	type Ctx,
 	constant,
 	defineDocument,
-	defineFacet,
 	defineRegistry,
 	defineTable,
 	eq,
@@ -53,6 +58,54 @@ export type NavSection = { readonly title: string; readonly path: string };
 export const NavSections = defineRegistry<NavSection, readonly NavSection[]>("acoder.nav.sections", {
 	version: 1,
 });
+
+/** Registry names whose contributions are arrays that one facet may add to through several `thingPage`-style helpers. */
+const BATCHED_REGISTRIES = new Set([
+	"acoder.components",
+	"acoder.things.pages",
+	"acoder.things.workspace-pages",
+	"acoder.apps",
+	"acoder.coding.rail-sections",
+	"acoder.coding.rail-actions",
+	"acoder.session.parts",
+	"acoder.composer.parts",
+	"acoder.transcript.entry-renderers",
+	"acoder.transcript.tool-cards",
+	"acoder.files.viewers",
+	"acoder.preferences.sections",
+	"acoder.title-bar.items",
+]);
+
+/**
+ * Defines a facet. Web registries take array contributions; helpers such as `thingPage` and `toolCard` may be called
+ * several times in one facet, so they are batched into a single contribution per registry. Other registries pass
+ * through unchanged.
+ */
+export function defineFacet<P extends Principal>(setup: (host: FacetHost<P>, self: FacetSelf) => void): Facet<P> {
+	return chordDefineFacet((host, self) => {
+		const pending = new Map<string, { readonly registry: Registry<unknown, unknown>; readonly values: unknown[] }>();
+		const wrapped: FacetSelf = {
+			contribute: (registry, value) => {
+				if (!BATCHED_REGISTRIES.has(registry.name) || !Array.isArray(value)) {
+					self.contribute(registry, value);
+					return;
+				}
+				const existing = pending.get(registry.name);
+				if (existing !== undefined) existing.values.push(...value);
+				else pending.set(registry.name, { registry: registry as Registry<unknown, unknown>, values: [...value] });
+			},
+		};
+		let ok = false;
+		try {
+			setup(host, wrapped);
+			ok = true;
+		} finally {
+			if (ok) {
+				for (const { registry, values } of pending.values()) self.contribute(registry, values);
+			}
+		}
+	});
+}
 
 /** The reach plugin's server object: lets the platform update the HTTP admission guard's allowed hosts. */
 export const ReachHost = localContract("acoder.reach.host", {

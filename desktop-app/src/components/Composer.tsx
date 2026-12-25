@@ -67,6 +67,7 @@ import {
 import { CommandPalette } from "./panels/CommandPalette";
 import { QueuePanel } from "./QueuePanel";
 import { ExtensionWidgets } from "./ExtensionWidgets";
+import { ExtensionComposerSlot } from "../extensions";
 import { Autocomplete } from "./Autocomplete";
 import { AttachmentChip } from "./AttachmentChip";
 import { ComposerBreadcrumb } from "./ComposerBreadcrumb";
@@ -1031,6 +1032,7 @@ export function Composer() {
 						)}
 					</>
 				)}
+				<ExtensionComposerSlot slot="controls" session={sessionFile ?? undefined} text={text} />
 				<div
 					className="flex shrink-0 items-center gap-px rounded-pi-md border border-pi-border bg-pi-surface p-0.5"
 					role="group"
@@ -1115,6 +1117,7 @@ export function Composer() {
 			<div className="flex items-center justify-between gap-3 px-2 pt-1.5 text-3xs text-pi-text-faint">
 				<div className="flex min-w-0 items-center gap-2">
 					<ComposerPills />
+					<ExtensionComposerSlot slot="footer" session={sessionFile ?? undefined} text={text} />
 					<div className="hidden min-w-0 items-center gap-3 md:flex">
 						<span className="flex items-center gap-1">
 							<kbd className="rounded-pi-sm border border-pi-border bg-pi-surface px-1 font-mono text-4xs text-pi-text-muted">
@@ -1151,6 +1154,7 @@ export function Composer() {
 				</span>
 			</div>
 		</div>
+			<ExtensionComposerSlot slot="below" session={sessionFile ?? undefined} text={text} />
 			<ExtensionWidgets placement="belowEditor" />
 		</div>
 	);

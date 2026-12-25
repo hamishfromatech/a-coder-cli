@@ -19,6 +19,7 @@ import { HudShell } from "./components/hud/HudShell";
 import { isHudWindow } from "./lib/hud";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { HapticsProvider } from "./components/HapticsProvider";
+import { ExtensionProvider } from "./extensions";
 import { useSettingsStore } from "./stores/settings-store";
 import { applyNamedTheme } from "./lib/themes";
 import { primeAudio } from "./lib/completion-sound";
@@ -68,7 +69,9 @@ if (hudWindow) {
 		<React.StrictMode>
 			<ErrorBoundary label="app">
 				<HapticsProvider>
-					<App />
+					<ExtensionProvider>
+						<App />
+					</ExtensionProvider>
 				</HapticsProvider>
 			</ErrorBoundary>
 		</React.StrictMode>,

@@ -88,6 +88,7 @@ import { SidebarProjects } from "./components/SidebarProjects";
 import { StatusBar } from "./components/StatusBar";
 import { Butterbar } from "./components/Butterbar";
 import { Titlebar } from "./components/Titlebar";
+import { ExtensionRailSlot, ExtensionSessionHeaderSlot } from "./extensions";
 import { TeamsPage } from "./components/TeamsPage";
 import { Toaster } from "./components/Toaster";
 import { ConfirmHost } from "./components/ui/ConfirmDialog";
@@ -1746,6 +1747,7 @@ export default function App() {
 						<>
 					<ChatContainer>
 						<ChatBackdrop />
+						<ExtensionSessionHeaderSlot session={sessionFile ?? projectPath ?? ""} />
 						<MessageList />
 						<TodoPanel />
 						<TaskPanel />
@@ -1880,6 +1882,7 @@ function SidebarContent({
 				/>
 				<SidebarNavItem icon={CalendarClock} label="Scheduled" onClick={onOpenScheduled} />
 			</nav>
+			<ExtensionRailSlot slot="header" root={projectPath ?? ""} />
 
 			<div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 py-2">
 				<SessionList />
@@ -1933,6 +1936,7 @@ function SidebarContent({
 					</div>
 					<SidebarProjects onSelect={onPickProject} onAdd={onOpenPicker} />
 				</div>
+				<ExtensionRailSlot slot="body" root={projectPath ?? ""} />
 			</div>
 
 			{/* Footer: working-directory switcher pinned bottom-left. */}

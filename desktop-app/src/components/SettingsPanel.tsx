@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useModalA11y } from "../hooks/useModalA11y";
+import { usePreferenceSections } from "../extensions";
 import { triggerHaptic } from "../lib/haptics";
 import {
 	loadCliSettings,
@@ -1283,6 +1284,7 @@ export function SettingsPanel({
 	const isPage = true;
 	const projectCwd = cwd?.trim() || undefined;
 	const projectAvailable = Boolean(projectCwd);
+	const preferenceSections = usePreferenceSections();
 	const [scope, setScope] = useState<Scope>("global");
 	const [activeNavId, setActiveNavId] = useState<string>(() => {
 		if (typeof window !== "undefined" && window.location.hash) {
@@ -1329,6 +1331,10 @@ export function SettingsPanel({
 	const navGroups = useMemo(() => listNavGroups(), []);
 	const sections = useMemo(() => sectionsForNavId(activeNavId), [activeNavId]);
 	const section = sections[0];
+	const activePreferenceSection = preferenceSections.find(
+		({ value }) => `ext:${value.name}` === activeNavId,
+	)?.value;
+	const ActivePreferenceComponent = activePreferenceSection?.component;
 	// Merged pages (Models, Integrations) render several sections; the first
 	// provides the page heading, later ones get sub-headings in the body.
 	const isMergedPage = sections.length > 1;
@@ -1558,12 +1564,14 @@ export function SettingsPanel({
 
 	const headerTitle = searching
 		? "Search results"
-		: (section?.label ?? "Settings");
+		: (section?.label ?? activePreferenceSection?.title ?? "Settings");
 	const headerDescription = searching
 		? search.trim().length < 2
 			? "Type at least two characters to search every settings page."
 			: `${searchCount} matching setting${searchCount === 1 ? "" : "s"} across every page.`
-		: section?.description;
+		: activePreferenceSection !== undefined && section === undefined
+			? "Added by an extension."
+			: section?.description;
 
 	const inner = (
 		<>
@@ -1654,6 +1662,39 @@ export function SettingsPanel({
 									</div>
 								</div>
 							))}
+						{preferenceSections.length > 0 && (
+							<div>
+								<div className="mb-1 mt-4 border-t border-pi-border/60 pt-3 font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
+									Extensions
+								</div>
+								<div>
+									{preferenceSections.map(({ value }) => {
+										const Icon = (value.icon ?? SettingsIcon) as React.ComponentType<{ className?: string }>;
+										const id = `ext:${value.name}`;
+										const active = activeNavId === id;
+										return (
+											<button
+												key={value.name}
+												type="button"
+												onClick={() => selectNav(id)}
+												aria-current={active ? "page" : undefined}
+												className={`relative flex w-full items-center gap-2 py-1.5 pl-2 pr-1 text-left transition-colors focus-visible:outline-none hover:bg-pi-surface/40 ${
+													active ? "text-pi-text" : "text-pi-text-muted hover:text-pi-text"
+												}`}
+											>
+												{active && (
+													<span className="absolute inset-y-1 left-0 w-px bg-pi-accent" />
+												)}
+												<Icon className={`h-3.5 w-3.5 shrink-0 ${active ? "text-pi-text" : "text-pi-text-faint"}`} />
+												<span className={`truncate text-xs ${active ? "font-medium" : ""}`}>
+													{value.title}
+												</span>
+											</button>
+										);
+									})}
+								</div>
+							</div>
+						)}
 						</div>
 					</nav>
 
@@ -1756,6 +1797,8 @@ export function SettingsPanel({
 										searchInputRef.current?.focus();
 									}}
 								/>
+							) : ActivePreferenceComponent !== undefined ? (
+								<ActivePreferenceComponent piece={[]} />
 							) : (
 								<>
 									{sections.map((s, index) => (

@@ -26,6 +26,7 @@ import {
 import { Badge } from "../ui/Badge";
 import { Tip } from "../ui/Tip";
 import { ToolApprovalBar } from "../ToolApprovalBar";
+import { useToolCards } from "../../extensions";
 import { diffStats, EditDiff } from "./EditDiff";
 import { LearnToolCard, LEARN_TOOL_NAMES } from "./LearnToolCard";
 import { readLearnDetails } from "./learn-card-helpers";
@@ -100,6 +101,8 @@ export const RichToolCall = memo(function RichToolCall({
 	const [copied, setCopied] = useState(false);
 	const isStreaming = useSessionStore((s) => s.isStreaming);
 	const progress = useToolProgressStore((s) => (toolCall.id ? s.streams[toolCall.id] : undefined));
+	const toolCards = useToolCards();
+	const customCard = toolCards.get(toolCall.name)?.value.card;
 
 	const status: ToolStatus = result
 		? result.isError
@@ -187,6 +190,26 @@ export const RichToolCall = memo(function RichToolCall({
 		) : (
 			<Hammer className="h-3.5 w-3.5 shrink-0 text-pi-text-faint" />
 		);
+
+	if (customCard !== undefined) {
+		const Card = customCard.component;
+		return (
+			<div className="group/tool relative w-full">
+				<Card
+					call={{
+						id: toolCall.id,
+						name: toolCall.name,
+						arguments: toolCall.arguments,
+						status,
+						result,
+						details: result?.details,
+					}}
+					session={sessionFile ?? undefined}
+				/>
+				{approvalRequest && <ToolApprovalBar request={approvalRequest} surface="inline" />}
+			</div>
+		);
+	}
 
 	return (
 		<div className="group/tool relative w-full">

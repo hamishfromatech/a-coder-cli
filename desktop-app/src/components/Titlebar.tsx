@@ -16,6 +16,7 @@ import {
 	Trash2,
 } from "lucide-react";
 import { useUiStore } from "../stores/ui-store";
+import { ExtensionTitleBarSlot } from "../extensions";
 import { useSessionStore } from "../stores/session-store";
 import * as rpc from "../lib/rpc";
 import { startNewSession } from "../lib/new-session";
@@ -217,6 +218,7 @@ export function Titlebar({
 				>
 					<PanelLeft className="h-3.5 w-3.5 transition-smooth" />
 				</SidebarToggle>
+				<ExtensionTitleBarSlot slot="start" session={sessionFile ?? undefined} />
 			</div>
 
 			{/* Brand, then the open-session tabs. One row carries the identity, the
@@ -256,6 +258,7 @@ export function Titlebar({
 			{/* IDE workspace toggle: one click into the editor surface (visible
 			    in every interface mode; the palette and rail stay secondary). */}
 			<div className="flex h-full shrink-0 items-center gap-0.5 pl-1">
+				<ExtensionTitleBarSlot slot="end" session={sessionFile ?? undefined} />
 				{!simple && (
 					<button
 						type="button"
