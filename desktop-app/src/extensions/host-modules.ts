@@ -58,7 +58,6 @@ export type {
 } from "../lib/rpc.ts";
 export type { IdeRevealRequest, IdeSidebarTab, IdeTab } from "../stores/ide-store.ts";
 export type { ArtifactViewMode, FileKind } from "../lib/files.ts";
-export type { ReviewComment } from "../stores/review-store.ts";
 export { huddleCall, useHuddleCallStore } from "../lib/huddle-call.ts";
 export { useOfficeStore } from "../stores/office-store.ts";
 export { isHuddleUnread, useOfficeReadStore } from "../stores/office-read-store.ts";
@@ -114,7 +113,6 @@ export { openExternalLink } from "../lib/external-link.tsx";
 export { Tip } from "../components/ui/Tip.tsx";
 export { triggerHaptic } from "../lib/haptics.ts";
 export { confirm } from "../stores/confirm-store.ts";
-export { useReviewStore } from "../stores/review-store.ts";
 export { MarkdownTextContent } from "../components/markdown/MarkdownText.tsx";
 export { Button, IconButton } from "../components/ui/Button.tsx";
 export { Input, Select, Textarea } from "../components/ui/Input.tsx";

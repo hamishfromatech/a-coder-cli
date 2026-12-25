@@ -341,30 +341,6 @@ export interface GitBranchDiff {
 	base: string | null;
 	diff: string;
 }
-export interface ReviewComment {
-	id: string;
-	projectPath: string;
-	path: string;
-	line: number;
-	body: string;
-	createdAt: number;
-	resolved: boolean;
-}
-export interface ReviewCommentInput {
-	projectPath: string;
-	path: string;
-	line: number;
-	body: string;
-}
-export const useReviewStore: SelectorHook<{
-	comments: ReviewComment[];
-	addComment: (input: ReviewCommentInput) => ReviewComment;
-	updateComment: (id: string, body: string) => void;
-	setResolved: (id: string, resolved: boolean) => void;
-	removeComment: (id: string) => void;
-}>;
-
-
 export type BackgroundProcessStatus = "running" | "done" | "error" | "killed";
 export interface BackgroundProcessRecord {
 	id: string;
