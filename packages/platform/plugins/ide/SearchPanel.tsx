@@ -9,12 +9,12 @@ import { CaseSensitive, WholeWord } from "lucide-react";
 
 import {
 	cn,
-	openWorkspaceFile,
-	rpc,
 	Tip,
 	useIdeStore,
 	type WorkspaceSearchMatch,
 } from "@a-coder/desktop-host";
+import { openWorkspaceFile } from "./actions.ts";
+import { searchWorkspace } from "./api.ts";
 import { highlightSegments } from "./search-highlight.ts";
 
 const DEBOUNCE_MS = 220;
@@ -51,7 +51,7 @@ export function SearchPanel({ root }: SearchPanelProps): ReactNode {
 			const id = ++runId.current;
 			setSearching(true);
 			try {
-				const next = await rpc.searchWorkspace(root, trimmed, {
+				const next = await searchWorkspace(root, trimmed, {
 					caseSensitive: caseFlag,
 					wholeWord: wordFlag,
 				});

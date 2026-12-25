@@ -41,14 +41,22 @@ import {
 	confirm,
 	FILE_ATTACHMENT_MIME,
 	type IdeDirEntry,
-	openWorkspaceFile,
-	rpc,
 	Tip,
 	toast,
 	triggerHaptic,
 	useIdeStore,
-	writeTextFile,
 } from "@a-coder/desktop-host";
+import { openWorkspaceFile } from "./actions.ts";
+import {
+	createDirectory,
+	createFile,
+	deletePath,
+	gitStatus,
+	listDir,
+	renamePath,
+	revealPath,
+	writeTextFile,
+} from "./api.ts";
 import { invalidateQuickOpenIndex } from "./QuickOpen.tsx";
 import {
 	decorationFor,
@@ -179,7 +187,7 @@ export function ExplorerTree({
 		async (path: string): Promise<void> => {
 			setLoadingDirs((prev) => new Set(prev).add(path));
 			try {
-				const entries = (await rpc.listDir(path)).filter((entry) => !hideNoise || !isNoisyDir(entry));
+				const entries = (await listDir(path)).filter((entry) => !hideNoise || !isNoisyDir(entry));
 				setChildren((prev) => new Map(prev).set(path, entries));
 				setErrors((prev) => {
 					if (!prev.has(path)) return prev;
@@ -204,7 +212,7 @@ export function ExplorerTree({
 
 	const refreshGit = useCallback(async (): Promise<void> => {
 		try {
-			const status = await rpc.gitStatus(root);
+			const status = await gitStatus(root);
 			const map = new Map<string, string>();
 			for (const change of status.staged) map.set(change.path, "M");
 			for (const change of status.unstaged) map.set(change.path, (map.get(change.path) ?? "") + "M");
@@ -390,10 +398,10 @@ export function ExplorerTree({
 		const target = `${parent.replace(/[/\\]+$/, "")}/${name}`;
 		try {
 			if (isFolder) {
-				await rpc.createDirectory(target);
+				await createDirectory(target);
 				expand(target, true);
 			} else {
-				await rpc.createFile(target);
+				await createFile(target);
 				await writeTextFile(target, "");
 				openFile(target);
 			}
@@ -412,7 +420,7 @@ export function ExplorerTree({
 		const parent = parentOf(path);
 		const to = `${parent}/${name}`;
 		try {
-			await rpc.renamePath(path, to);
+			await renamePath(path, to);
 			const store = useIdeStore.getState();
 			store.closeTab(path);
 			if (store.activePath === path) openFile(to);
@@ -433,7 +441,7 @@ export function ExplorerTree({
 			confirmLabel: "Delete",
 			danger: true,
 			onConfirm: async () => {
-				await rpc.deletePath(target.path, target.isDir);
+				await deletePath(target.path, target.isDir);
 				const store = useIdeStore.getState();
 				const prefix = `${target.path.replace(/[/\\]+$/, "")}/`;
 				for (const tab of [...store.openTabs]) {
@@ -524,7 +532,7 @@ export function ExplorerTree({
 				Icon: FolderOpen,
 				run: () => {
 					setMenu(null);
-					void rpc.revealPath(state.path).catch((e) =>
+					void revealPath(state.path).catch((e) =>
 						toast.error("Could not reveal", e instanceof Error ? e.message : String(e)),
 					);
 				},

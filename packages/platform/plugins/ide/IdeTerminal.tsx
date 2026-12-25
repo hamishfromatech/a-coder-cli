@@ -11,17 +11,8 @@ import { useEffect, useRef, useState } from "react";
 import { FitAddon, Terminal, WebLinksAddon } from "@a-coder/desktop-host";
 import { Eraser, RotateCcw, X } from "lucide-react";
 
-import {
-	onPtyExit,
-	onPtyOutput,
-	ptyKill,
-	ptyResize,
-	ptySpawn,
-	ptyWrite,
-	Tip,
-	tokenColor,
-	useIdeStore,
-} from "@a-coder/desktop-host";
+import { Tip, tokenColor, useIdeStore } from "@a-coder/desktop-host";
+import { onPtyExit, onPtyOutput, ptyKill, ptyResize, ptySpawn, ptyWrite } from "./api.ts";
 
 function resolvedXtermTheme(): { background: string; foreground: string; cursor: string; selectionBackground: string } {
 	return {
@@ -52,10 +43,9 @@ export function IdeTerminal({ cwd }: IdeTerminalProps) {
 
 		const offOut = onPtyOutput(({ id, chunk }) => {
 			if (id === ptyIdRef.current) xtermRef.current?.write(chunk);
-		}).then((off) => {
-			if (disposed) off();
-			else unlisteners.push(off);
 		});
+		if (disposed) offOut();
+		else unlisteners.push(offOut);
 		const offExit = onPtyExit(({ id, code }) => {
 			// Even a superseded id may still be visible until restart; only the
 			// CURRENT one prints the exit banner.
@@ -64,12 +54,11 @@ export function IdeTerminal({ cwd }: IdeTerminalProps) {
 			xtermRef.current?.write(
 				`\r\n\x1b[2m[process exited${typeof code === "number" ? ` (${code})` : ""} — ↻ restarts]\x1b[0m\r\n`,
 			);
-		}).then((off) => {
-			if (disposed) off();
-			else unlisteners.push(off);
 		});
+		if (disposed) offExit();
+		else unlisteners.push(offExit);
 
-		void Promise.all([offOut, offExit]).then(async () => {
+		void (async () => {
 			if (disposed || !containerRef.current) return;
 			if (!xtermRef.current) {
 				const term = new Terminal({
@@ -105,7 +94,7 @@ export function IdeTerminal({ cwd }: IdeTerminalProps) {
 			} catch (e) {
 				xtermRef.current?.write(`\r\n\x1b[31mterminal: ${e instanceof Error ? e.message : String(e)}\x1b[0m\r\n`);
 			}
-		});
+		})();
 
 		return () => {
 			disposed = true;

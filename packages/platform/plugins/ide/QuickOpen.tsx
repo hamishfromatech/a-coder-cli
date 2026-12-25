@@ -6,7 +6,9 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { cn, indexWorkspaceFiles, openWorkspaceFile, useIdeStore } from "@a-coder/desktop-host";
+import { cn, useIdeStore } from "@a-coder/desktop-host";
+import { openWorkspaceFile } from "./actions.ts";
+import { indexWorkspaceFiles } from "./api.ts";
 import { parseFileLocation, relativeDir } from "./quick-open.ts";
 
 const INDEX_TTL_MS = 10_000;

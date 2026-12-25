@@ -601,6 +601,13 @@ export default defineFacet((_host, self) => {
 				reveal(path);
 				return { kind: "json", value: { ok: true } };
 			}),
+			"POST /api/ide/files/open": route(async (request) => {
+				const path = requiredString(bodyObject(await request.json()), "path");
+				if (process.platform === "darwin") spawn("open", [path], { detached: true, stdio: "ignore" }).unref();
+				else if (process.platform === "win32") spawn("cmd", ["/c", "start", "", path], { detached: true, stdio: "ignore" }).unref();
+				else spawn("xdg-open", [path], { detached: true, stdio: "ignore" }).unref();
+				return { kind: "json", value: { ok: true } };
+			}),
 			"POST /api/ide/git/status": route(async (request) => {
 				const cwd = requiredString(bodyObject(await request.json()), "cwd");
 				const raw = await git(cwd, ["status", "--porcelain=v1", "--branch", "--untracked-files=normal"]);

@@ -14,11 +14,10 @@ import {
 	ensureMonacoTheme,
 	type GitFileChange,
 	languageForPath,
-	openWorkspaceFile,
-	readTextFile,
-	rpc,
 	toast,
 } from "@a-coder/desktop-host";
+import { openWorkspaceFile } from "./actions.ts";
+import { gitFileContent, gitStage, gitUnstage, readTextFile } from "./api.ts";
 
 interface GitDiffDialogProps {
 	root: string;
@@ -42,9 +41,9 @@ export function GitDiffView({ root, change, staged, onClose, onChanged }: GitDif
 		void (async () => {
 			try {
 				const [original, modified] = await Promise.all([
-					rpc.gitFileContent(root, change.path, staged ? "HEAD" : "index"),
+					gitFileContent(root, change.path, staged ? "HEAD" : "index"),
 					staged
-						? rpc.gitFileContent(root, change.path, "index")
+						? gitFileContent(root, change.path, "index")
 						: // A deleted working file has no text; the diff shows it as removed.
 							readTextFile(`${root.replace(/[/\\]+$/, "")}/${change.path}`).catch(() => ""),
 				]);
@@ -95,8 +94,8 @@ export function GitDiffView({ root, change, staged, onClose, onChanged }: GitDif
 
 	const act = async (kind: "stage" | "unstage"): Promise<void> => {
 		try {
-			if (kind === "stage") await rpc.gitStage(root, [change.path]);
-			else await rpc.gitUnstage(root, [change.path]);
+			if (kind === "stage") await gitStage(root, [change.path]);
+			else await gitUnstage(root, [change.path]);
 			toast.success(kind === "stage" ? "Staged" : "Unstaged", fileBase(change.path));
 			onChanged();
 			window.dispatchEvent(new CustomEvent("a-coder:agent-files-changed"));

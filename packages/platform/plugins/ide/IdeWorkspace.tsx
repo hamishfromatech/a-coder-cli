@@ -8,14 +8,8 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { GitBranch } from "lucide-react";
 
-import {
-	clampSize,
-	fileInfo,
-	type GitStatus,
-	ResizeHandle,
-	rpc,
-	useIdeStore,
-} from "@a-coder/desktop-host";
+import { clampSize, type GitStatus, ResizeHandle, useIdeStore } from "@a-coder/desktop-host";
+import { fileInfo, gitStatus } from "./api.ts";
 import { EditorGroup } from "./EditorGroup.tsx";
 import { GitDiffView } from "./GitDiffDialog.tsx";
 import { ExplorerTree } from "./ExplorerTree.tsx";
@@ -106,7 +100,7 @@ export function IdeWorkspace({ projectPath, cwd }: IdeWorkspaceProps): ReactNode
 		let cancelled = false;
 		const load = async (): Promise<void> => {
 			try {
-				const status = await rpc.gitStatus(workspace);
+				const status = await gitStatus(workspace);
 				if (!cancelled) setBranch(status);
 			} catch {
 				if (!cancelled) setBranch(null);

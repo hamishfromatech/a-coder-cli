@@ -12,11 +12,12 @@ import {
 	cn,
 	type GitFileChange,
 	type GitStatus,
-	openWorkspaceFile,
 	rpc,
 	Tip,
 	useIdeStore,
 } from "@a-coder/desktop-host";
+import { openWorkspaceFile } from "./actions.ts";
+import { gitCommit, gitDiscard, gitStage, gitStagedDiff, gitStatus, gitUnstage } from "./api.ts";
 
 const STATUS_BADGE: Record<GitFileChange["status"], { letter: string; color: string }> = {
 	modified: { letter: "M", color: "text-pi-warning" },
@@ -44,7 +45,7 @@ export function GitPanel({ root }: GitPanelProps): ReactNode {
 
 	const refresh = useCallback(async () => {
 		try {
-			const next = await rpc.gitStatus(root);
+			const next = await gitStatus(root);
 			setStatus(next);
 			setError(null);
 		} catch (e) {
@@ -73,9 +74,9 @@ export function GitPanel({ root }: GitPanelProps): ReactNode {
 		const list = Array.isArray(paths) ? paths : [paths];
 		if (list.length === 0) return;
 		try {
-			if (kind === "stage") await rpc.gitStage(root, list);
-			else if (kind === "unstage") await rpc.gitUnstage(root, list);
-			else await rpc.gitDiscard(root, list[0]);
+			if (kind === "stage") await gitStage(root, list);
+			else if (kind === "unstage") await gitUnstage(root, list);
+			else await gitDiscard(root, list[0]);
 			setConfirmDiscard(null);
 			// Refresh after the change landed. `refresh()` clears `error`, so refreshing
 			// unconditionally wiped the failure message a moment after it was set.
@@ -96,7 +97,7 @@ export function GitPanel({ root }: GitPanelProps): ReactNode {
 		setGenerating(true);
 		setError(null);
 		try {
-			const staged = await rpc.gitStagedDiff(root);
+			const staged = await gitStagedDiff(root);
 			if (!staged.diff.trim()) {
 				setError("Stage some changes first, then generate a message.");
 				return;
@@ -122,7 +123,7 @@ export function GitPanel({ root }: GitPanelProps): ReactNode {
 		setCommitting(true);
 		setError(null);
 		try {
-			await rpc.gitCommit(root, commitMessage);
+			await gitCommit(root, commitMessage);
 			setCommitMessage("");
 			setSuggestedMessage(null);
 			await refresh(); // inside the try: a failed refresh would otherwise look like a failure

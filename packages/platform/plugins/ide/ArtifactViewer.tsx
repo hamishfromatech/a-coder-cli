@@ -24,12 +24,12 @@ import {
 	MermaidPreview,
 	oneLight,
 	PdfJsPreview,
-	rpc,
 	SyntaxHighlighter,
 	useDarkMode,
 	useUiStore,
 	vscDarkPlus,
 } from "@a-coder/desktop-host";
+import { openInEditor, readTextFile } from "./api.ts";
 
 /** URL that streams a local file through Tauri's asset protocol — works for
  *  any size (no base64-over-IPC), supports Range requests for video seeking,
@@ -67,10 +67,10 @@ export function ArtifactViewer({ projectPath, path }: Props) {
 				// no size cap, and video seeking works via Range requests.
 				setDataUrl(localFileUrl(fullPath));
 			} else if (mode === "preview" && kind === "csv") {
-				setContent(await rpc.readTextFile(fullPath));
+				setContent(await readTextFile(fullPath));
 			} else if (isTextFile(kind)) {
 				// Preview mode renders text kinds as rich content; raw mode as code.
-				setContent(await rpc.readTextFile(fullPath));
+				setContent(await readTextFile(fullPath));
 			} else {
 				setError("This file can't be previewed.");
 			}
@@ -135,7 +135,7 @@ aria-label="Refresh"
 				</button>
 
 				<button
-					onClick={() => fullPath && void rpc.openInEditor(fullPath)}
+					onClick={() => fullPath && void openInEditor(fullPath)}
 					className="rounded p-1 text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 aria-label="Open in editor"
 				>
@@ -156,7 +156,7 @@ aria-label="Open in editor"
 						<p className="text-2xs text-pi-error">{error}</p>
 						{fullPath && (
 							<button
-								onClick={() => void rpc.openInEditor(fullPath)}
+								onClick={() => void openInEditor(fullPath)}
 								className="text-2xs text-pi-accent underline underline-offset-2 hover:text-pi-accent-hover"
 							>
 								Open in editor
@@ -253,7 +253,7 @@ function PreviewBody({
 	}
 
 	if (kind === "pdf" && fullPath !== null) {
-		return <PdfJsPreview fullPath={fullPath} onOpenExternal={() => void rpc.openInEditor(fullPath)} />;
+		return <PdfJsPreview fullPath={fullPath} onOpenExternal={() => void openInEditor(fullPath)} />;
 	}
 
 	if (kind === "csv" && content !== null) {
@@ -476,7 +476,7 @@ function MediaPlayer({ kind, src, title, fullPath }: { kind: "audio" | "video"; 
 				</p>
 				{fullPath && (
 					<button
-						onClick={() => void rpc.openInEditor(fullPath)}
+						onClick={() => void openInEditor(fullPath)}
 						className="text-2xs text-pi-accent underline underline-offset-2 hover:text-pi-accent-hover"
 					>
 						Open with system player

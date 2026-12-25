@@ -26,14 +26,13 @@ import {
 	cn,
 	ensureMonacoTheme,
 	languageForPath,
-	readTextFile,
 	rpc,
 	Tip,
 	toast,
 	useIdeStore,
 	useSettingsStore,
-	writeTextFile,
 } from "@a-coder/desktop-host";
+import { readTextFile, writeTextFile } from "./api.ts";
 import { createCompletionCache } from "./fim/completion-cache.ts";
 import {
 	createInlineCompletionProvider,
