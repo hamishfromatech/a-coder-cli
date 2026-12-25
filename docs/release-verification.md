@@ -31,7 +31,7 @@ approve a release, and only the release owner pushes the tag.
 
 - Candidate tag, for example `v0.80.191`.
 - Approved scope comment on the release task.
-- Local checkout: `/Users/hamishfromatech/Downloads/Code/A-Coder/a-coder`,
+- Local checkout: `/Users/hamishfromatech/Downloads/Code/A-Coder/a-coder-cli`,
   branch `feat/desktop-unified-release`, clean working tree.
 - Repo: `hamishfromatech/a-coder-cli`.
 

@@ -6,7 +6,7 @@ See [AGENTS.md](../../AGENTS.md) for additional guidelines.
 
 ```bash
 git clone https://github.com/hamishfromatech/a-coder-cli.git a-coder
-cd a-coder
+cd a-coder-cli
 npm install --ignore-scripts
 npm run build
 ./test.sh

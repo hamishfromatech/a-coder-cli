@@ -95,7 +95,7 @@ On macOS, builds are ad-hoc signed unless the Developer ID signing secrets are c
 
 ```bash
 git clone https://github.com/hamishfromatech/a-coder-cli.git
-cd a-coder
+cd a-coder-cli
 npm install --ignore-scripts        # monorepo deps
 cd desktop-app
 npm install --ignore-scripts        # desktop-app deps

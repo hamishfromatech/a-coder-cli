@@ -4,11 +4,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 
 const PORT = 18787;
-const cliPath = "/Users/hamishfromatech/Downloads/Code/A-Coder/a-coder/packages/coding-agent/dist/cli.js";
+const cliPath = "/Users/hamishfromatech/Downloads/Code/A-Coder/a-coder-cli/packages/coding-agent/dist/cli.js";
 const run =
 	process.env.A_CODER_CONFORMANCE === "1" &&
 	fs.existsSync(cliPath) &&
-	fs.existsSync("/Users/hamishfromatech/Downloads/Code/A-Coder/a-coder/packages/coding-agent/dist/main.js");
+	fs.existsSync("/Users/hamishfromatech/Downloads/Code/A-Coder/a-coder-cli/packages/coding-agent/dist/main.js");
 
 let proc: ChildProcess | undefined;
 
