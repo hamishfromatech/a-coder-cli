@@ -6,7 +6,6 @@ import {
 	ShimmeringText,
 	screenShare,
 	useScreenShareStore,
-	useSessionStore,
 } from "@a-coder/desktop-host";
 import {
 	AppWindow,
@@ -80,7 +79,7 @@ function ScreenShareControl() {
 	const [picking, setPicking] = useState(false);
 	const [localError, setLocalError] = useState("");
 	const [requesting, setRequesting] = useState(false);
-	const canSeeImages = useSessionStore((state) => state.model?.input?.includes("image") ?? true);
+	const canSeeImages = true;
 
 	const openPicker = async () => {
 		setPickerOpen(true);

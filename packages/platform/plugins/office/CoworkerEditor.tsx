@@ -4,7 +4,8 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Button, Input, useSettingsStore } from "@a-coder/desktop-host";
+import { Button, Input } from "@a-coder/desktop-host";
+import { useDesktopSetting } from "./prefs.ts";
 import { officeDeleteCoworker, officeModels, officeSaveCoworker } from "./api.ts";
 import { COWORKER_TEMPLATES, type CoworkerTemplate } from "./coworker-templates.ts";
 import { FACE_PALETTE, Face, type FaceShapeName } from "./Face.tsx";
@@ -52,7 +53,7 @@ interface Props {
 
 export function CoworkerEditor({ editing, onClose }: Props) {
 	const refresh = useOfficeStore((s) => s.refresh);
-	const defaultAutonomy = useSettingsStore((s) => s.officeDefaultAutonomy);
+	const defaultAutonomy = useDesktopSetting<"supervised" | "auto">("officeDefaultAutonomy", "supervised");
 	const [name, setName] = useState(editing?.name ?? "");
 	const [title, setTitle] = useState(editing?.title ?? "");
 	const [description, setDescription] = useState(editing?.description ?? "");

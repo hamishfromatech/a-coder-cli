@@ -408,3 +408,10 @@ export const THINKING_LEVELS: ThinkingLevel[] = [
 	"high",
 	"xhigh",
 ];
+
+// Let plugin web facets reading persisted UI preferences through localStorage update immediately.
+if (typeof window !== "undefined") {
+	useSettingsStore.subscribe(() => {
+		window.dispatchEvent(new Event("a-coder:settings-changed"));
+	});
+}

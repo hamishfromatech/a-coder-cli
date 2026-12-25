@@ -14,8 +14,9 @@
  */
 
 import { create } from "zustand";
-import { playCueVariant, toast, useSettingsStore } from "@a-coder/desktop-host";
-import { officeSend, officeSynthesize, officeTranscribe, type OfficeVoiceSettings } from "./api.ts";
+import { toast } from "@a-coder/desktop-host";
+import { officeCallSettings, officeSend, officeSynthesize, officeTranscribe, type OfficeCallSettings } from "./api.ts";
+import { playCallCue } from "./cues.ts";
 import { officeHuddleListeners, useOfficeStore } from "./store.ts";
 import { speechify } from "./speech.ts";
 import type { OfficeHuddleDelta, OfficeHuddlePayload, OfficeMessage } from "./types.ts";
@@ -31,9 +32,17 @@ import {
 	type MicRecorder,
 } from "./voice.ts";
 
-// Cue variants from the shared completion-sound bank.
-const CUE_CALL_CONNECTED = 7;
-const CUE_CALL_HANGUP = 5;
+const DEFAULT_CALL_SETTINGS: OfficeCallSettings = {
+	voiceSttBaseUrl: "",
+	voiceTtsBaseUrl: "",
+	voiceCallSilenceMs: 1200,
+	voiceCallMaxUtteranceMs: 15_000,
+	voiceBargeIn: false,
+	voiceMicSensitivity: 0.5,
+	voiceSpeechMode: "concise",
+	voiceMaxSpokenChars: 1200,
+	voiceCallCues: true,
+};
 
 /** Fallback until the first meter tick calibrates the room. */
 const DEFAULT_OPEN_THRESHOLD = 0.05;
@@ -85,19 +94,6 @@ export const useHuddleCallStore = create<HuddleCallState>()(() => ({
 
 function setCall(patch: Partial<HuddleCallState>): void {
 	useHuddleCallStore.setState(patch);
-}
-
-function voiceSettingsFromStore(): OfficeVoiceSettings {
-	const s = useSettingsStore.getState();
-	return {
-		sttBaseUrl: s.voiceSttBaseUrl,
-		sttApiKey: s.voiceSttApiKey,
-		sttModel: s.voiceSttModel,
-		ttsBaseUrl: s.voiceTtsBaseUrl,
-		ttsApiKey: s.voiceTtsApiKey,
-		ttsModel: s.voiceTtsModel,
-		ttsVoice: s.voiceTtsVoice,
-	};
 }
 
 /** Truncate a long reply for speaking, marking the elision with "…". */
@@ -164,6 +160,7 @@ class HuddleCallController {
 	/** Drop the captured turn (echo from TTS / mute boundary). */
 	private discardTurn = false;
 	private bargeSettleUntil = 0;
+	private callSettings: OfficeCallSettings = DEFAULT_CALL_SETTINGS;
 
 	get active(): boolean {
 		return useHuddleCallStore.getState().active;
@@ -176,7 +173,7 @@ class HuddleCallController {
 			if (this.huddleId === huddleId) return;
 			await this.stop();
 		}
-		const s = useSettingsStore.getState();
+		const s = await officeCallSettings().catch(() => DEFAULT_CALL_SETTINGS);
 		if (!s.voiceSttBaseUrl.trim() || !s.voiceTtsBaseUrl.trim()) {
 			toast.warning(
 				"Speech endpoints not configured",
@@ -184,6 +181,7 @@ class HuddleCallController {
 			);
 			return;
 		}
+		this.callSettings = { ...DEFAULT_CALL_SETTINGS, ...s };
 
 		this.generation += 1;
 		this.speechToken += 1;
@@ -216,7 +214,7 @@ class HuddleCallController {
 		try {
 			await this.openMic();
 			if (!this.active) return;
-			if (s.voiceCallCues) playCueVariant(CUE_CALL_CONNECTED);
+			if (this.callSettings.voiceCallCues) playCallCue("connected");
 			// A huddle payload may already hold messages posted since start.
 			const warm = useOfficeStore.getState().huddles[huddleId];
 			if (warm) this.pending.push(...collectCoworkerLines(warm.data.log, this.spoken, this.startedAt));
@@ -256,7 +254,7 @@ class HuddleCallController {
 		this.draining = false;
 		this.stopSpeechAudio();
 		this.teardownMic();
-		if (useSettingsStore.getState().voiceCallCues) playCueVariant(CUE_CALL_HANGUP);
+		if (this.callSettings.voiceCallCues) playCallCue("hangup");
 		this.huddleId = null;
 		this.spoken.clear();
 		setCall({
@@ -356,7 +354,7 @@ class HuddleCallController {
 	}
 
 	private async speakMessage(message: OfficeMessage, generation: number, token: number): Promise<void> {
-		const settings = useSettingsStore.getState();
+		const settings = this.callSettings;
 		const spokenText = speechify(message.text, { mode: settings.voiceSpeechMode });
 		const capped = capForSpeech(spokenText, settings.voiceMaxSpokenChars);
 		const sentences = splitForSpeech(capped);
@@ -364,11 +362,9 @@ class HuddleCallController {
 
 		// A coworker's own TTS voice makes a group call legible without the
 		// name prefix doing all the work; fall back to the configured voice.
-		const base = voiceSettingsFromStore();
 		const coworkerVoice = message.from.id
 			? useOfficeStore.getState().snapshot?.coworkers.find((c) => c.id === message.from.id)?.voice
 			: undefined;
-		const voice = coworkerVoice?.trim() ? { ...base, ttsVoice: coworkerVoice.trim() } : base;
 
 		const name = message.from.name;
 		setCall({
@@ -384,7 +380,7 @@ class HuddleCallController {
 			const line = i === 0 ? `${name} says: ${sentences[i] ?? ""}` : (sentences[i] ?? "");
 			let blob: Blob;
 			try {
-				blob = base64ToBlob(await officeSynthesize(line, voice), "audio/mpeg");
+				blob = base64ToBlob(await officeSynthesize(line, coworkerVoice), "audio/mpeg");
 			} catch (e) {
 				setCall({ error: e instanceof Error ? e.message : String(e) });
 				continue;
@@ -528,7 +524,7 @@ class HuddleCallController {
 			let sum = 0;
 			for (let i = 0; i < buffer.length; i += 1) sum += buffer[i]! * buffer[i]!;
 			const rms = Math.sqrt(sum / buffer.length);
-			const sensitivity = useSettingsStore.getState().voiceMicSensitivity;
+			const sensitivity = this.callSettings.voiceMicSensitivity;
 			const now = Date.now();
 			if (now < this.calibratingUntil) {
 				this.calibrationSamples.push(rms);
@@ -560,8 +556,8 @@ class HuddleCallController {
 			return;
 		}
 		if (state.phase !== "listening") return;
-		const silenceMs = useSettingsStore.getState().voiceCallSilenceMs;
-		const maxUtteranceMs = useSettingsStore.getState().voiceCallMaxUtteranceMs;
+		const silenceMs = this.callSettings.voiceCallSilenceMs;
+		const maxUtteranceMs = this.callSettings.voiceCallMaxUtteranceMs;
 
 		if (this.discardTurn) {
 			if (now >= this.bargeSettleUntil) this.discardTurn = false;
@@ -588,7 +584,7 @@ class HuddleCallController {
 
 	/** Open-mic barge while a coworker is being voiced. */
 	private onSpeechLevel(rms: number, now: number): void {
-		if (!useSettingsStore.getState().voiceBargeIn) return;
+		if (!this.callSettings.voiceBargeIn) return;
 		const bargeThreshold = Math.max(0.035, this.openThreshold * 1.7);
 		if (rms < bargeThreshold) {
 			this.bargeLoudSince = 0;
@@ -661,7 +657,7 @@ class HuddleCallController {
 		let text = "";
 		try {
 			const blob = await blobPromise;
-			text = (await officeTranscribe(await blobToBase64(blob), blob.type || "audio/webm", voiceSettingsFromStore())).trim();
+			text = (await officeTranscribe(await blobToBase64(blob), blob.type || "audio/webm")).trim();
 		} catch (e) {
 			if (this.active) {
 				setCall({ error: e instanceof Error ? e.message : String(e) });

@@ -11,9 +11,9 @@ import {
 	Button,
 	OfficeView,
 	type OfficeRoomMessage,
-	useSettingsStore,
 	type VirtualOfficeFeed,
 } from "@a-coder/desktop-host";
+import { useDesktopSetting } from "./prefs.ts";
 import { useOfficeStore } from "./store.ts";
 import type { OfficeActivityItem, OfficeCoworker, OfficeHuddlePayload, OfficeHuddleSummary, OfficeMessage } from "./types.ts";
 
@@ -70,7 +70,7 @@ export function FloorView() {
 	const openHuddleId = useOfficeStore((s) => s.openHuddleId);
 	const huddles = useOfficeStore((s) => s.huddles);
 	const openHuddle = useOfficeStore((s) => s.openHuddle);
-	const theme = useSettingsStore((s) => s.theme);
+	const theme = useDesktopSetting<"system" | "dark" | "light">("theme", "system");
 	const [roomsOpen, setRoomsOpen] = useState(false);
 
 	const shown = useMemo<ShownRoom | undefined>(() => {

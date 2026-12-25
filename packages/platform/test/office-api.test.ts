@@ -482,7 +482,7 @@ describe("office plugin API", () => {
 	});
 
 	it("proxies huddle speech through the server without the webview", async () => {
-		const { platform } = await startOfficePlatform();
+		const { platform, dataDir } = await startOfficePlatform();
 		const seen: Array<{ url: string; authorization?: string; body: string }> = [];
 		let fail = false;
 		const server = createServer((request, response) => {
@@ -571,5 +571,38 @@ describe("office plugin API", () => {
 		expect(unconfigured.text).toBe("Speech endpoint base URL is not configured");
 		expect((await send(platform, "/api/office/voice/synthesize", "POST", { text: "  " })).status).toBe(400);
 		expect((await send(platform, "/api/office/voice/transcribe", "POST", { audio: "" })).status).toBe(400);
+
+		// Without a per-request settings body, the office speech proxy reads the shared voice-settings file.
+		await writeFile(
+			join(dataDir, "voice-settings.json"),
+			JSON.stringify({
+				version: 1,
+				settings: {
+					voiceSttBaseUrl: base,
+					voiceSttApiKey: "stt-key",
+					voiceSttModel: "",
+					voiceTtsBaseUrl: base,
+					voiceTtsApiKey: "tts-key",
+					voiceTtsModel: "",
+					voiceTtsVoice: "nova",
+				},
+			}),
+		);
+		fail = false;
+		const storedTranscription = await jsonFetch<{ readonly text: string }>(
+			platform,
+			"/api/office/voice/transcribe",
+			"POST",
+			{ audio: "aGk=", mimeType: "audio/webm" },
+		);
+		expect(storedTranscription.text).toBe("hello there");
+		const storedSynthesis = await jsonFetch<{ readonly audio: string }>(
+			platform,
+			"/api/office/voice/synthesize",
+			"POST",
+			{ text: "stored settings", ttsVoice: "echo" },
+		);
+		expect(storedSynthesis.audio).toBe(Buffer.from("mp3bytes").toString("base64"));
+		expect(JSON.parse(seen.at(-1)?.body ?? "{}")).toMatchObject({ input: "stored settings", voice: "echo" });
 	}, 60_000);
 });

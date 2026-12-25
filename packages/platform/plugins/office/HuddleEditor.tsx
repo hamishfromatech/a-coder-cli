@@ -4,7 +4,8 @@
  */
 
 import { useMemo, useState } from "react";
-import { Button, Input, useSettingsStore } from "@a-coder/desktop-host";
+import { Button, Input } from "@a-coder/desktop-host";
+import { useDesktopSetting } from "./prefs.ts";
 import { officeDeleteHuddle, officeSaveHuddle } from "./api.ts";
 import { Face } from "./Face.tsx";
 import { useOfficeStore } from "./store.ts";
@@ -20,7 +21,7 @@ export function HuddleEditor({
 	const snapshot = useOfficeStore((s) => s.snapshot);
 	const refresh = useOfficeStore((s) => s.refresh);
 	const openHuddle = useOfficeStore((s) => s.openHuddle);
-	const maxMembers = useSettingsStore((s) => s.officeMaxHuddleMembers);
+	const maxMembers = useDesktopSetting("officeMaxHuddleMembers", 24);
 	const [name, setName] = useState(editing?.name ?? "");
 	const [members, setMembers] = useState<string[]>(editing?.members ?? []);
 	const [filter, setFilter] = useState("");

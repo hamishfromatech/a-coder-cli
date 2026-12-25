@@ -135,24 +135,45 @@ export async function officeRunErrand(id: string): Promise<{ readonly ok: boolea
 }
 
 /** Speech-to-text through the server proxy (bypasses webview CORS like the desktop's native helper did). */
+export interface OfficeCallSettings {
+	readonly voiceSttBaseUrl: string;
+	readonly voiceTtsBaseUrl: string;
+	readonly voiceCallSilenceMs: number;
+	readonly voiceCallMaxUtteranceMs: number;
+	readonly voiceBargeIn: boolean;
+	readonly voiceMicSensitivity: number;
+	readonly voiceSpeechMode: "concise" | "verbatim";
+	readonly voiceMaxSpokenChars: number;
+	readonly voiceCallCues: boolean;
+}
+
+/** Voice call tuning + endpoint availability from the Voice plugin's public settings route. */
+export async function officeCallSettings(): Promise<OfficeCallSettings> {
+	const response = await officeJson<{ readonly settings: OfficeCallSettings }>("GET", "/api/voice/settings");
+	return response.settings;
+}
+
 export async function officeTranscribe(
 	audio: string,
 	mimeType: string,
-	settings: OfficeVoiceSettings,
+	settings?: OfficeVoiceSettings,
 ): Promise<string> {
 	return (
 		await officeJson<{ readonly text: string }>("POST", "/api/office/voice/transcribe", {
 			audio,
 			mimeType,
-			settings,
+			...(settings === undefined ? {} : { settings }),
 		})
 	).text;
 }
 
 /** Text-to-speech through the server proxy; returns base64 mp3 audio. */
-export async function officeSynthesize(text: string, settings: OfficeVoiceSettings): Promise<string> {
+export async function officeSynthesize(text: string, voiceOverride?: string): Promise<string> {
 	return (
-		await officeJson<{ readonly audio: string }>("POST", "/api/office/voice/synthesize", { text, settings })
+		await officeJson<{ readonly audio: string }>("POST", "/api/office/voice/synthesize", {
+			text,
+			...(voiceOverride === undefined || voiceOverride.trim() === "" ? {} : { ttsVoice: voiceOverride }),
+		})
 	).audio;
 }
 

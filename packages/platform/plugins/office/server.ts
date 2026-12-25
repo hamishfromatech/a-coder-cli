@@ -619,6 +619,32 @@ function speechSettingsOf(value: unknown): SpeechSettings {
 	};
 }
 
+/** Read the shared voice-settings file the Voice plugin writes (`<dataDir>/voice-settings.json`). */
+async function voiceSpeechSettings(dataDir: string): Promise<SpeechSettings> {
+	let text = (key: string): string => "";
+	try {
+		const parsed: unknown = JSON.parse(await readFile(join(dataDir, "voice-settings.json"), "utf8"));
+		if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
+			const stored = (parsed as { readonly settings?: unknown }).settings;
+			if (stored !== null && typeof stored === "object" && !Array.isArray(stored)) {
+				const record = stored as Record<string, unknown>;
+				text = (key: string): string => (typeof record[key] === "string" ? (record[key] as string) : "");
+			}
+		}
+	} catch {
+		// Settings file missing: endpoints stay unconfigured.
+	}
+	return {
+		sttBaseUrl: text("voiceSttBaseUrl"),
+		sttApiKey: text("voiceSttApiKey"),
+		sttModel: text("voiceSttModel"),
+		ttsBaseUrl: text("voiceTtsBaseUrl"),
+		ttsApiKey: text("voiceTtsApiKey"),
+		ttsModel: text("voiceTtsModel"),
+		ttsVoice: text("voiceTtsVoice"),
+	};
+}
+
 /** Normalize a user base URL to end with `/v1` (no trailing slash). */
 function normalizeBaseUrl(raw: string): string {
 	let url = raw.trim().replace(/\/+$/, "");
@@ -1152,19 +1178,34 @@ export default defineFacet((_host, self) => {
 					things.release();
 				}
 			}),
-			"POST /api/office/voice/transcribe": route(async (request) => {
+			"POST /api/office/voice/transcribe": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
 				const audio = optionalString(body, "audio") ?? "";
 				if (audio.trim() === "") throw new Error("audio is required");
 				const mimeType = optionalString(body, "mimeType") ?? "audio/webm";
-				const text = await transcribeAudio(audio, mimeType, speechSettingsOf(body.settings));
+				const info = await ctx.get(AppInfo, {});
+				const settings =
+					body.settings === undefined
+						? await voiceSpeechSettings(info.dataDir.value)
+						: speechSettingsOf(body.settings);
+				const text = await transcribeAudio(audio, mimeType, settings);
 				return { kind: "json", value: { text } };
 			}),
-			"POST /api/office/voice/synthesize": route(async (request) => {
+			"POST /api/office/voice/synthesize": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
 				const text = optionalString(body, "text") ?? "";
 				if (text.trim() === "") throw new Error("text is required");
-				const audio = await synthesizeSpeech(text, speechSettingsOf(body.settings));
+				const info = await ctx.get(AppInfo, {});
+				const base =
+					body.settings === undefined
+						? await voiceSpeechSettings(info.dataDir.value)
+						: speechSettingsOf(body.settings);
+				const voiceOverride = optionalString(body, "ttsVoice");
+				const settings =
+					voiceOverride !== undefined && voiceOverride.trim() !== ""
+						? { ...base, ttsVoice: voiceOverride.trim() }
+						: base;
+				const audio = await synthesizeSpeech(text, settings);
 				return { kind: "json", value: { audio } };
 			}),
 		},

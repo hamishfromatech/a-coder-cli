@@ -25,7 +25,8 @@
  * transcription), so after a barge the user speaks fresh.
  */
 
-import { playCueVariant, screenShare, useScreenShareStore, useSessionStore } from "@a-coder/desktop-host";
+import { screenShare, useScreenShareStore } from "@a-coder/desktop-host";
+import { playCallCue } from "./cues.ts";
 import {
 	getVoiceSettings,
 	type VoiceAttachment,
@@ -348,7 +349,7 @@ class VoiceCallController {
 			await voiceSetAddendum(sessionId, VOICE_CALL_ADDENDUM).catch(() => undefined);
 			this.startEventWatch();
 			this.installKeyHandlers();
-			if (this.settings.voiceCallCues) playCueVariant(CUE_CALL_CONNECTED);
+			if (this.settings.voiceCallCues) playCallCue("connected");
 			await this.enterListening();
 		} catch (e) {
 			this.teardownMic();
@@ -381,7 +382,7 @@ class VoiceCallController {
 			// The transient addendum only belongs to this call.
 			await voiceSetAddendum(sessionId, "").catch(() => undefined);
 		}
-		if (this.settings.voiceCallCues) playCueVariant(CUE_CALL_HANGUP);
+		if (this.settings.voiceCallCues) playCallCue("hangup");
 		patchCall({
 			active: false,
 			phase: "listening",
@@ -507,7 +508,7 @@ class VoiceCallController {
 	 */
 	private async screenAttachments(): Promise<VoiceAttachment[] | undefined> {
 		if (!useScreenShareStore.getState().active) return undefined;
-		const canSeeImages = useSessionStore.getState().model?.input?.includes("image") ?? true;
+		const canSeeImages = true;
 		if (!canSeeImages) {
 			if (!this.warnedNoVision) {
 				this.warnedNoVision = true;
