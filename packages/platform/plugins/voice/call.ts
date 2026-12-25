@@ -25,7 +25,7 @@
  * transcription), so after a barge the user speaks fresh.
  */
 
-import { screenShare, useScreenShareStore } from "@a-coder/desktop-host";
+import { screenShare, useScreenShareStore } from "./screen-share.ts";
 import { playCallCue } from "./cues.ts";
 import {
 	getVoiceSettings,

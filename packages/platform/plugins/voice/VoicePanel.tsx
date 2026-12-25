@@ -2,10 +2,7 @@ import {
 	type AgentState,
 	IconButton,
 	Orb,
-	type ScreenSource,
 	ShimmeringText,
-	screenShare,
-	useScreenShareStore,
 } from "@a-coder/desktop-host";
 import {
 	AppWindow,
@@ -23,6 +20,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { voiceCall } from "./call.ts";
+import { screenShare, useScreenShareStore, type ScreenSource } from "./screen-share.ts";
 import { setMicDeviceId, useVoiceCallStore, type VoiceCallPhase } from "./store.ts";
 
 /** Voice-call panel for the right sidebar's drawer rail, styled after the

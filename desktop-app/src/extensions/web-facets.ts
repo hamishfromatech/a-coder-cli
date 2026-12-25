@@ -20,6 +20,7 @@ import * as lucide from "lucide-react";
 import * as monaco from "monaco-editor";
 import * as zustand from "zustand";
 import * as zustandMiddleware from "zustand/middleware";
+import * as tauriCore from "@tauri-apps/api/core";
 
 export type WebFacetClient = {
 	manifest(): Promise<PlatformWebFacetManifest>;
@@ -55,6 +56,7 @@ function hostModules(pluginName: string): Readonly<Record<string, unknown>> {
 		"monaco-editor": monaco,
 		"zustand": zustand,
 		"zustand/middleware": zustandMiddleware,
+		"@tauri-apps/api/core": tauriCore,
 		"@earendil-works/chord/plugins": {
 			pluginFile: (path: string) => {
 				throw new Error(`plugin "${pluginName}": pluginFile("${path}") is not available in the desktop renderer`);
