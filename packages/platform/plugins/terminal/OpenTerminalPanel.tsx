@@ -7,11 +7,20 @@ import {
 	type OpenTerminalDockerStatus,
 	type OpenTerminalStatus,
 	openExternalLink,
-	rpc,
 	Select,
 	Switch,
 	toast,
 } from "@a-coder/desktop-host";
+import {
+	getOpenTerminal,
+	openTerminalDockerAction,
+	openTerminalDockerLogs,
+	openTerminalDockerSetup,
+	openTerminalDockerStatus,
+	openTerminalInstallDocker,
+	setOpenTerminal,
+	testOpenTerminal,
+} from "./api.ts";
 
 const IMAGES = [
 	{
@@ -90,11 +99,11 @@ export function OpenTerminalPanel() {
 
 	const refresh = useCallback(async () => {
 		const [engineStatus, dockerStatus] = await Promise.all([
-			rpc.getOpenTerminal().catch((e) => {
+			getOpenTerminal().catch((e) => {
 				setError(errorText(e));
 				return null;
 			}),
-			rpc.openTerminalDockerStatus().catch(() => null),
+			openTerminalDockerStatus().catch(() => null),
 		]);
 		if (engineStatus) {
 			setStatus(engineStatus);
@@ -118,7 +127,7 @@ export function OpenTerminalPanel() {
 		if (!waitingForDocker && !waitingForServer) return;
 		const tick = async () => {
 			if (waitingForDocker) {
-				const next = await rpc.openTerminalDockerStatus().catch(() => null);
+				const next = await openTerminalDockerStatus().catch(() => null);
 				if (next) setDocker(next);
 				if (next?.daemonRunning) {
 					setWaitingForDocker(false);
@@ -128,12 +137,12 @@ export function OpenTerminalPanel() {
 			}
 			if (waitingForServer) {
 				const { url: target, key, port } = waitingForServer;
-				const probe = await rpc.testOpenTerminal(target, key).catch(() => null);
-				const container = await rpc.openTerminalDockerStatus().catch(() => null);
+				const probe = await testOpenTerminal(target, key).catch(() => null);
+				const container = await openTerminalDockerStatus().catch(() => null);
 				if (container) setDocker(container);
 				if (probe?.connected) {
 					// The server is up: save the connection and turn the tools on.
-					const saved = await rpc.setOpenTerminal({ enabled: true, url: target, apiKey: key });
+					const saved = await setOpenTerminal({ enabled: true, url: target, apiKey: key });
 					setStatus(saved);
 					setCreated({ url: target, key });
 					setKeySaved(true);
@@ -162,7 +171,7 @@ export function OpenTerminalPanel() {
 		setBusy("save");
 		setError(null);
 		try {
-			const next = await rpc.setOpenTerminal({
+			const next = await setOpenTerminal({
 				...(url.trim() ? { url: url.trim() } : {}),
 				...(workspace.trim() ? { workspace: workspace.trim() } : {}),
 				...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
@@ -186,7 +195,7 @@ export function OpenTerminalPanel() {
 		setBusy("test");
 		setError(null);
 		try {
-			const probe = await rpc.testOpenTerminal(url.trim(), apiKey.trim() || undefined);
+			const probe = await testOpenTerminal(url.trim(), apiKey.trim() || undefined);
 			// A test is not a save. Keep the saved configuration (configured/enabled/key)
 			// and only adopt what the probe learned about connectivity and features, so a
 			// failed test cannot make the UI claim the sandbox is on.
@@ -221,7 +230,7 @@ export function OpenTerminalPanel() {
 		if (!confirmed) return;
 		setBusy("docker-install");
 		try {
-			const message = await rpc.openTerminalInstallDocker();
+			const message = await openTerminalInstallDocker();
 			toast.info("Docker install started", message);
 			setWaitingForDocker(true);
 		} catch (e) {
@@ -252,7 +261,7 @@ export function OpenTerminalPanel() {
 		setBusy("docker-setup");
 		setError(null);
 		try {
-			const result = await rpc.openTerminalDockerSetup({ image, apiKey: key });
+			const result = await openTerminalDockerSetup({ image, apiKey: key });
 			const target = `http://127.0.0.1:${result.port}`;
 			startedServerAt.current = Date.now();
 			setCreated({ url: target, key });
@@ -279,7 +288,7 @@ export function OpenTerminalPanel() {
 		}
 		setBusy(`container-${action}`);
 		try {
-			await rpc.openTerminalDockerAction(action);
+			await openTerminalDockerAction(action);
 			await refresh();
 		} catch (e) {
 			setError(errorText(e));
@@ -291,7 +300,7 @@ export function OpenTerminalPanel() {
 	async function loadLogs() {
 		setBusy("logs");
 		try {
-			setLogs(await rpc.openTerminalDockerLogs(undefined, 40));
+			setLogs(await openTerminalDockerLogs(undefined, 40));
 		} catch (e) {
 			setError(errorText(e));
 		} finally {
@@ -430,7 +439,7 @@ export function OpenTerminalPanel() {
 									confirmLabel: "Disconnect",
 									danger: true,
 									onConfirm: async () => {
-										await rpc.setOpenTerminal({ enabled: false, apiKey: null });
+										await setOpenTerminal({ enabled: false, apiKey: null });
 									},
 								});
 								if (confirmed) {

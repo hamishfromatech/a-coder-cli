@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Open Terminal subpath.** `@earendil-works/pi-coding-agent/open-terminal` exports the sandbox client, credential helpers and settings resolution for platform plugins without loading the full CLI entrypoint.
 - **Task snapshot subpath.** `@earendil-works/pi-coding-agent/tasks` exports task-state snapshot types/helpers used by the platform session worker and workflows plugin without loading the desktop RPC layer.
 - **Model catalogue subpath.** `@earendil-works/pi-coding-agent/models` exports `listAvailableModels()` without loading the full coding-agent entrypoint, keeping plugin facets free of MCP/extension modules.
 - **Learn subpath export.** `@earendil-works/pi-coding-agent/learn` exports `LearnProgressStore`, progress types and `getAgentDir` for the platform learn plugin and other hosts.

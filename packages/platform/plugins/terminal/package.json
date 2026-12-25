@@ -3,5 +3,8 @@
 	"version": "0.0.1",
 	"private": true,
 	"type": "module",
-	"description": "A-Coder Terminal plugin: Open Terminal connection, Docker lifecycle and tool switches."
+	"description": "A-Coder Terminal plugin: Open Terminal sandbox settings and the Open Terminal panel.",
+	"chord": {
+		"external": ["@earendil-works/pi-coding-agent"]
+	}
 }

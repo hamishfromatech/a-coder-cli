@@ -110,6 +110,7 @@
 			"@earendil-works/pi-coding-agent/durable": ["./packages/coding-agent/src/core/durable/runner.ts"],
 			"@earendil-works/pi-coding-agent/learn": ["./packages/coding-agent/src/core/learn/index.ts"],
 			"@earendil-works/pi-coding-agent/models": ["./packages/coding-agent/src/core/model-catalog.ts"],
+			"@earendil-works/pi-coding-agent/open-terminal": ["./packages/coding-agent/src/core/open-terminal/index.ts"],
 			"@earendil-works/pi-coding-agent/tasks": ["./packages/coding-agent/src/core/tasks/index.ts"],
 			"@earendil-works/pi-env": [
 				"./packages/env/src/index.ts"
