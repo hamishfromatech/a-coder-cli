@@ -16,5 +16,5 @@ a resumable session when it finishes.
 - `a-coder cloud review <task-id>` — report, commits, workflow runs, resume instructions
 - `a-coder cloud stop <task-id>` — stop a running task
 
-Part of the a-coder-cli monorepo. See `docs/cloud/README.md` in the Open-PC
+Part of the a-coder monorepo. See `docs/cloud/README.md` in the Open-PC
 repository for the full architecture and roadmap.

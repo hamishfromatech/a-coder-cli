@@ -1,8 +1,8 @@
-> a-coder-cli can help you use the SDK. Ask it to build an integration for your use case.
+> a-coder can help you use the SDK. Ask it to build an integration for your use case.
 
 # SDK
 
-The SDK provides programmatic access to the agent capabilities of a-coder-cli. Use it to embed a-coder-cli in other applications, build custom interfaces, or integrate with automated workflows.
+The SDK provides programmatic access to the agent capabilities of a-coder. Use it to embed a-coder in other applications, build custom interfaces, or integrate with automated workflows.
 
 **Example use cases:**
 - Build a custom UI (web, desktop, mobile)
@@ -1109,7 +1109,7 @@ See [RPC documentation](rpc.md) for the JSON protocol.
 For subprocess-based integration without building with the SDK, use the CLI directly:
 
 ```bash
-a-coder-cli --mode rpc --no-session
+a-coder --mode rpc --no-session
 ```
 
 See [RPC documentation](rpc.md) for the JSON protocol.

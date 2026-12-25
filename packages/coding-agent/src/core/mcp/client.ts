@@ -132,7 +132,7 @@ export class McpClient {
 		this.client =
 			options.client ??
 			new Client(
-				{ name: `a-coder-cli-mcp-${config.name}`, version: VERSION },
+				{ name: `a-coder-mcp-${config.name}`, version: VERSION },
 				// Advertise the roots capability so servers can learn the session's
 				// workspace directory. Roots-aware servers (chrome-devtools-mcp) use
 				// it to scope their file-writing tools to the project instead of

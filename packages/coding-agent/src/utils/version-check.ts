@@ -6,7 +6,7 @@ import { getPiUserAgent } from "./pi-user-agent.ts";
 // This fork publishes releases via GitHub, so the latest-version check
 // queries the repo's releases/latest API (tag_name) rather than the
 // upstream a-coder-cli.dev endpoint. Override with A_CODER_LATEST_VERSION_URL.
-// The repository was renamed from `pi-mono` to `a-coder-cli`; name it directly
+// The repository was renamed from `pi-mono` to `a-coder`; name it directly
 // so every check does not spend a 301 redirect first.
 const LATEST_VERSION_URL =
 	process.env.A_CODER_LATEST_VERSION_URL ?? "https://api.github.com/repos/hamishfromatech/a-coder-cli/releases/latest";

@@ -1,6 +1,6 @@
 <p align="center">
   <a href="https://github.com/hamishfromatech/a-coder-cli">
-    <img alt="A-Coder CLI" src="../website/assets/logo-trans.png" width="128">
+    <img alt="A-Coder" src="../website/assets/logo-trans.png" width="128">
   </a>
 </p>
 <p align="center">
@@ -12,15 +12,15 @@
 
 ---
 
-A-Coder CLI is a self-extensible terminal coding harness. Adapt it to your workflows, not the other way around, without having to fork and modify a-coder-cli internals. Extend it with TypeScript [Extensions](#extensions), [Skills](#skills), [Prompt Templates](#prompt-templates), and [Themes](#themes). Put your extensions, skills, prompt templates, and themes in [Packages](#packages) and share them with others via npm or git.
+A-Coder is a self-extensible terminal coding harness. Adapt it to your workflows, not the other way around, without having to fork and modify a-coder internals. Extend it with TypeScript [Extensions](#extensions), [Skills](#skills), [Prompt Templates](#prompt-templates), and [Themes](#themes). Put your extensions, skills, prompt templates, and themes in [Packages](#packages) and share them with others via npm or git.
 
-A-Coder CLI ships with powerful defaults and adds sub-agents, plan mode, multi-agent workflows, a virtual office, and scheduled tasks on top. You can also ask a-coder-cli to build what you want or install a third-party package that matches your workflow.
+A-Coder ships with powerful defaults and adds sub-agents, plan mode, multi-agent workflows, a virtual office, and scheduled tasks on top. You can also ask a-coder to build what you want or install a third-party package that matches your workflow.
 
-A-Coder CLI runs in four modes: interactive, print or JSON, RPC for process integration, and an SDK for embedding in your own apps.
+A-Coder runs in four modes: interactive, print or JSON, RPC for process integration, and an SDK for embedding in your own apps.
 
 ## Share your OSS coding agent sessions
 
-If you use a-coder-cli for open source work, please share your coding agent sessions.
+If you use a-coder for open source work, please share your coding agent sessions.
 
 Public OSS session data helps improve models, prompts, tools, and evaluations using real development workflows.
 
@@ -77,23 +77,23 @@ Windows (PowerShell):
 powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/hamishfromatech/a-coder-cli/feat/desktop-unified-release/Install-A-Coder.ps1 | iex"
 ```
 
-`--ignore-scripts` disables dependency lifecycle scripts during install. A-Coder CLI does not require install scripts for normal npm installs.
+`--ignore-scripts` disables dependency lifecycle scripts during install. A-Coder does not require install scripts for normal npm installs.
 
 Authenticate with an API key:
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
-a-coder-cli
+a-coder
 ```
 
 Or use your existing subscription:
 
 ```bash
-a-coder-cli
+a-coder
 /login  # Then select provider
 ```
 
-Then just talk to the agent. By default, a-coder-cli enables `read`, `bash`, `edit`, `write`, `plan_mode`, `task_*` (a persistent task graph), `memory`, `schedule_task`, `team_*`/`send_message` (agent teams), and `ask_user_question`; `grep`, `find`, `ls`, `todo`, `computer`, and `skill` are registered but off until needed — enable them via the `defaultTools` setting or `--tools`. The model uses these tools to fulfill your requests. Add capabilities via [skills](#skills), [prompt templates](#prompt-templates), [extensions](#extensions), or [packages](#packages).
+Then just talk to the agent. By default, a-coder enables `read`, `bash`, `edit`, `write`, `plan_mode`, `task_*` (a persistent task graph), `memory`, `schedule_task`, `team_*`/`send_message` (agent teams), and `ask_user_question`; `grep`, `find`, `ls`, `todo`, `computer`, and `skill` are registered but off until needed — enable them via the `defaultTools` setting or `--tools`. The model uses these tools to fulfill your requests. Add capabilities via [skills](#skills), [prompt templates](#prompt-templates), [extensions](#extensions), or [packages](#packages).
 
 **Platform notes:** [Windows](docs/windows.md) | [Termux (Android)](docs/termux.md) | [tmux](docs/tmux.md) | [Terminal setup](docs/terminal-setup.md) | [Shell aliases](docs/shell-aliases.md)
 
@@ -101,7 +101,7 @@ Then just talk to the agent. By default, a-coder-cli enables `read`, `bash`, `ed
 
 ## Providers & Models
 
-For each built-in provider, a-coder-cli maintains a list of tool-capable models, updated with every release. Authenticate via subscription (`/login`) or API key, then select any model from that provider via `/model` (or Ctrl+L).
+For each built-in provider, a-coder maintains a list of tool-capable models, updated with every release. Authenticate via subscription (`/login`) or API key, then select any model from that provider via `/model` (or Ctrl+L).
 
 **Subscriptions:**
 - Anthropic Claude Pro/Max
@@ -241,7 +241,7 @@ Submit messages while the agent is working:
 - **Escape** aborts and restores queued messages to editor
 - **Alt+Up** retrieves queued messages back to editor
 
-On Windows Terminal, `Alt+Enter` is fullscreen by default. Remap it in [docs/terminal-setup.md](docs/terminal-setup.md) so a-coder-cli can receive the follow-up shortcut.
+On Windows Terminal, `Alt+Enter` is fullscreen by default. Remap it in [docs/terminal-setup.md](docs/terminal-setup.md) so a-coder can receive the follow-up shortcut.
 
 Configure delivery in [settings](docs/settings.md): `steeringMode` and `followUpMode` can be `"one-at-a-time"` (default, waits for response) or `"all"` (delivers all queued at once). `transport` selects provider transport preference (`"sse"`, `"websocket"`, or `"auto"`) for providers that support multiple transports.
 
@@ -256,12 +256,12 @@ Sessions are stored as JSONL files with a tree structure. Each entry has an `id`
 Sessions auto-save to `~/.a-coder/cli/agent/sessions/` organized by working directory.
 
 ```bash
-a-coder-cli -c             # Continue most recent session
-a-coder-cli -r             # Browse and select from past sessions
-a-coder-cli --no-session   # Ephemeral mode (don't save)
-a-coder-cli --session <path|id> # Use specific session file or ID
-a-coder-cli --fork <path|id>    # Fork specific session file or ID into a new session
-a-coder-cli --name "my task"    # Set session display name at startup
+a-coder -c             # Continue most recent session
+a-coder -r             # Browse and select from past sessions
+a-coder --no-session   # Ephemeral mode (don't save)
+a-coder --session <path|id> # Use specific session file or ID
+a-coder --fork <path|id>    # Fork specific session file or ID into a new session
+a-coder --name "my task"    # Set session display name at startup
 ```
 
 Use `/session` in interactive mode to see the current session ID before reusing it with `--session <id>` or `--fork <id>`.
@@ -307,21 +307,21 @@ See [docs/settings.md](docs/settings.md) for all options.
 
 ### Project Trust
 
-On interactive startup, a-coder-cli asks before trusting a project folder that contains project-local settings, resources, or project `.agents/skills` and has no saved decision for the folder or a parent folder in `~/.a-coder/cli/agent/trust.json`. Trusting a project allows a-coder-cli to load `.a-coder-cli/settings.json` and project resources, install missing project packages, and execute project extensions.
+On interactive startup, a-coder asks before trusting a project folder that contains project-local settings, resources, or project `.agents/skills` and has no saved decision for the folder or a parent folder in `~/.a-coder/cli/agent/trust.json`. Trusting a project allows a-coder to load `.a-coder-cli/settings.json` and project resources, install missing project packages, and execute project extensions.
 
-Before the trust decision, a-coder-cli loads only context files, user/global extensions, and CLI `-e` extensions so they can handle the `project_trust` event. Project-local extensions, project package-managed extensions, and project settings are loaded only after the project is trusted. This split also applies when switching to a session from a different cwd whose trust has not been resolved in the current process.
+Before the trust decision, a-coder loads only context files, user/global extensions, and CLI `-e` extensions so they can handle the `project_trust` event. Project-local extensions, project package-managed extensions, and project settings are loaded only after the project is trusted. This split also applies when switching to a session from a different cwd whose trust has not been resolved in the current process.
 
 Non-interactive modes (`-p`, `--mode json`, and `--mode rpc`) do not show a trust prompt. Without an applicable saved trust decision, they use `defaultProjectTrust` from global settings: `ask` (default) and `never` ignore those project resources, while `always` trusts them. Pass `--approve`/`-a` or `--no-approve`/`-na` to override project trust for one run.
 
 If no extension or saved decision applies, `defaultProjectTrust` controls the fallback behavior. Set it to `"ask"`, `"always"`, or `"never"` in `~/.a-coder/cli/agent/settings.json`, or change it with `/settings`.
 
-`a-coder-cli config` and package commands use the same project trust flow, except `a-coder-cli update` never prompts. Pass `--approve` to trust project-local settings for one command or `--no-approve` to ignore them.
+`a-coder config` and package commands use the same project trust flow, except `a-coder update` never prompts. Pass `--approve` to trust project-local settings for one command or `--no-approve` to ignore them.
 
-Use `/trust` in interactive mode to save a project trust decision for future sessions, including trust for the immediate parent folder. It writes `~/.a-coder/cli/agent/trust.json` only; the current session is not reloaded, so restart a-coder-cli for changes to take effect.
+Use `/trust` in interactive mode to save a project trust decision for future sessions, including trust for the immediate parent folder. It writes `~/.a-coder/cli/agent/trust.json` only; the current session is not reloaded, so restart a-coder for changes to take effect.
 
 ### Telemetry and update checks
 
-A-Coder CLI has three separate startup features:
+A-Coder has three separate startup features:
 
 - **Update check:** queries the repo's GitHub releases API (`api.github.com/repos/hamishfromatech/a-coder-cli/releases/latest`, override with `A_CODER_LATEST_VERSION_URL`) to check whether a newer version exists. Disable it with `A_CODER_CLI_SKIP_VERSION_CHECK=1`. Disabling update checks only turns off this check.
 - **Install telemetry:** gates optional provider attribution headers for OpenRouter, Cloudflare, and direct NVIDIA NIM requests. Opt out by setting `enableInstallTelemetry` to `false` in `settings.json`, or by setting `A_CODER_CLI_TELEMETRY=0`. This does not disable update checks; the CLI may still contact the GitHub API for the latest version unless update checks are disabled or offline mode is enabled.
@@ -333,7 +333,7 @@ Use `--offline` or `A_CODER_CLI_OFFLINE=1` to disable all startup network operat
 
 ## Context Files
 
-A-Coder CLI loads `AGENTS.md` (or `CLAUDE.md`) at startup from:
+A-Coder loads `AGENTS.md` (or `CLAUDE.md`) at startup from:
 - `~/.a-coder/cli/agent/AGENTS.md` (global)
 - Parent directories (walking up from cwd)
 - Current directory
@@ -386,7 +386,7 @@ Named agent profiles the main agent can delegate to: two built-ins (`general-pur
 
 <p align="center"><img src="docs/images/doom-extension.png" alt="Doom Extension" width="600"></p>
 
-TypeScript modules that extend a-coder-cli with custom tools, commands, keyboard shortcuts, event handlers, and UI components.
+TypeScript modules that extend a-coder with custom tools, commands, keyboard shortcuts, event handlers, and UI components.
 
 ```typescript
 export default function (pi: ExtensionAPI) {
@@ -396,7 +396,7 @@ export default function (pi: ExtensionAPI) {
 }
 ```
 
-The default export can also be `async`. a-coder-cli waits for async extension factories before startup continues, which is useful for one-time initialization such as fetching remote model lists before calling `pi.registerProvider()`.
+The default export can also be `async`. a-coder waits for async extension factories before startup continues, which is useful for one-time initialization such as fetching remote model lists before calling `pi.registerProvider()`.
 
 **What's possible:**
 - Custom tools (or replace built-in tools entirely)
@@ -408,7 +408,7 @@ The default export can also be `async`. a-coder-cli waits for async extension fa
 - Git checkpointing and auto-commit
 - SSH and sandbox execution
 - MCP server integration
-- Make a-coder-cli look like Claude Code
+- Make a-coder look like Claude Code
 - Games while waiting (yes, Doom runs)
 - ...anything you can dream up
 
@@ -416,7 +416,7 @@ Place in `~/.a-coder/cli/agent/extensions/`, `.a-coder-cli/extensions/` (project
 
 ### Themes
 
-Built-in: `dark`, `light`. Themes hot-reload: modify the active theme file and a-coder-cli immediately applies changes.
+Built-in: `dark`, `light`. Themes hot-reload: modify the active theme file and a-coder immediately applies changes.
 
 Place in `~/.a-coder/cli/agent/themes/`, `.a-coder-cli/themes/` (project), or a [package](#packages) to share with others. See [docs/themes.md](docs/themes.md).
 
@@ -427,31 +427,31 @@ Bundle and share extensions, skills, prompts, and themes via npm or git. Find pa
 > **Security:** Pi packages run with full system access. Extensions execute arbitrary code, and skills can instruct the model to perform any action including running executables. Review source code before installing third-party packages.
 
 ```bash
-a-coder-cli install npm:@foo/pi-tools
-a-coder-cli install npm:@foo/pi-tools@1.2.3      # pinned version
-a-coder-cli install git:github.com/user/repo
-a-coder-cli install git:github.com/user/repo@v1  # tag or commit
-a-coder-cli install git:git@github.com:user/repo
-a-coder-cli install git:git@github.com:user/repo@v1  # tag or commit
-a-coder-cli install https://github.com/user/repo
-a-coder-cli install https://github.com/user/repo@v1      # tag or commit
-a-coder-cli install ssh://git@github.com/user/repo
-a-coder-cli install ssh://git@github.com/user/repo@v1    # tag or commit
-a-coder-cli remove npm:@foo/pi-tools
-a-coder-cli uninstall npm:@foo/pi-tools          # alias for remove
-a-coder-cli list
-a-coder-cli update                               # update a-coder-cli only
-a-coder-cli update --all                         # update a-coder-cli and packages
-a-coder-cli update --extensions                  # update packages only
-a-coder-cli update --self                        # update a-coder-cli only
-a-coder-cli update --self --force                # reinstall a-coder-cli even if current
-a-coder-cli update npm:@foo/pi-tools             # update one package
-a-coder-cli config                               # enable/disable extensions, skills, prompts, themes
+a-coder install npm:@foo/pi-tools
+a-coder install npm:@foo/pi-tools@1.2.3      # pinned version
+a-coder install git:github.com/user/repo
+a-coder install git:github.com/user/repo@v1  # tag or commit
+a-coder install git:git@github.com:user/repo
+a-coder install git:git@github.com:user/repo@v1  # tag or commit
+a-coder install https://github.com/user/repo
+a-coder install https://github.com/user/repo@v1      # tag or commit
+a-coder install ssh://git@github.com/user/repo
+a-coder install ssh://git@github.com/user/repo@v1    # tag or commit
+a-coder remove npm:@foo/pi-tools
+a-coder uninstall npm:@foo/pi-tools          # alias for remove
+a-coder list
+a-coder update                               # update a-coder only
+a-coder update --all                         # update a-coder and packages
+a-coder update --extensions                  # update packages only
+a-coder update --self                        # update a-coder only
+a-coder update --self --force                # reinstall a-coder even if current
+a-coder update npm:@foo/pi-tools             # update one package
+a-coder config                               # enable/disable extensions, skills, prompts, themes
 ```
 
-Packages install to `~/.a-coder/cli/agent/git/` (git) or `~/.a-coder/cli/agent/npm/` (npm). Use `-l` for project-local installs (`.pi/git/`, `.pi/npm/`). Git `@ref` values are pinned tags or commits; pinned packages are skipped by `a-coder-cli update --extensions` and `a-coder-cli update --all`, so use `a-coder-cli install git:host/user/repo@new-ref` to move an existing package to a new ref. Git packages install dependencies with `npm install --omit=dev` by default, so runtime deps must be listed under `dependencies`; when `npmCommand` is configured, git packages use plain `install` for compatibility with wrappers. If you use a Node version manager and want package installs to reuse a stable npm context, set `npmCommand` in `settings.json`, for example `["mise", "exec", "node@20", "--", "npm"]`.
+Packages install to `~/.a-coder/cli/agent/git/` (git) or `~/.a-coder/cli/agent/npm/` (npm). Use `-l` for project-local installs (`.pi/git/`, `.pi/npm/`). Git `@ref` values are pinned tags or commits; pinned packages are skipped by `a-coder update --extensions` and `a-coder update --all`, so use `a-coder install git:host/user/repo@new-ref` to move an existing package to a new ref. Git packages install dependencies with `npm install --omit=dev` by default, so runtime deps must be listed under `dependencies`; when `npmCommand` is configured, git packages use plain `install` for compatibility with wrappers. If you use a Node version manager and want package installs to reuse a stable npm context, set `npmCommand` in `settings.json`, for example `["mise", "exec", "node@20", "--", "npm"]`.
 
-Create a package by adding a `a-coder-cli` key to `package.json`:
+Create a package by adding a `a-coder` key to `package.json`:
 
 ```json
 {
@@ -466,7 +466,7 @@ Create a package by adding a `a-coder-cli` key to `package.json`:
 }
 ```
 
-Without a `a-coder-cli` manifest, a-coder-cli auto-discovers from conventional directories (`extensions/`, `skills/`, `prompts/`, `themes/`).
+Without a `a-coder` manifest, a-coder auto-discovers from conventional directories (`extensions/`, `skills/`, `prompts/`, `themes/`).
 
 See [docs/packages.md](docs/packages.md).
 
@@ -499,7 +499,7 @@ See [docs/sdk.md](docs/sdk.md) and [examples/sdk/](examples/sdk/).
 For non-Node.js integrations, use RPC mode over stdin/stdout:
 
 ```bash
-a-coder-cli --mode rpc
+a-coder --mode rpc
 ```
 
 RPC mode uses strict LF-delimited JSONL framing. Clients must split records on `\n` only. Do not use generic line readers like Node `readline`, which also split on Unicode separators inside JSON payloads.
@@ -510,7 +510,7 @@ See [docs/rpc.md](docs/rpc.md) for the protocol.
 
 ## Philosophy
 
-A-Coder CLI is aggressively extensible so it doesn't have to dictate your workflow. Anything the built-in tools or commands don't cover can be built with [extensions](#extensions), [skills](#skills), or installed from third-party [packages](#packages).
+A-Coder is aggressively extensible so it doesn't have to dictate your workflow. Anything the built-in tools or commands don't cover can be built with [extensions](#extensions), [skills](#skills), or installed from third-party [packages](#packages).
 
 The core ships with what nearly every coding session needs — a strong default toolset, a persistent task graph, memory that survives sessions, agent teams, MCP servers, plan mode, and a permission layer — while remaining small enough to reshape completely. Features other agents bake in as one-size-fits-all behavior, you can replace, disable, or extend here without forking the CLI.
 
@@ -519,27 +519,27 @@ The core ships with what nearly every coding session needs — a strong default 
 ## CLI Reference
 
 ```bash
-a-coder-cli [options] [@files...] [messages...]
+a-coder [options] [@files...] [messages...]
 ```
 
 ### Package Commands
 
 ```bash
-a-coder-cli install <source> [-l]     # Install package, -l for project-local
-a-coder-cli remove <source> [-l]      # Remove package
-a-coder-cli uninstall <source> [-l]   # Alias for remove
-a-coder-cli update [source|self|pi]   # Update a-coder-cli only, or one package source
-a-coder-cli update --all              # Update a-coder-cli and packages
-a-coder-cli update --extensions       # Update packages only
-a-coder-cli update --self             # Update a-coder-cli only
-a-coder-cli update --self --force     # Reinstall a-coder-cli even if current
-a-coder-cli update --extension <src>  # Update one package
-a-coder-cli list                      # List installed packages
-a-coder-cli config                    # Enable/disable package resources
-a-coder-cli doctor [--json]           # Diagnose version, config, auth, MCP, and the session store
+a-coder install <source> [-l]     # Install package, -l for project-local
+a-coder remove <source> [-l]      # Remove package
+a-coder uninstall <source> [-l]   # Alias for remove
+a-coder update [source|self|pi]   # Update a-coder only, or one package source
+a-coder update --all              # Update a-coder and packages
+a-coder update --extensions       # Update packages only
+a-coder update --self             # Update a-coder only
+a-coder update --self --force     # Reinstall a-coder even if current
+a-coder update --extension <src>  # Update one package
+a-coder list                      # List installed packages
+a-coder config                    # Enable/disable package resources
+a-coder doctor [--json]           # Diagnose version, config, auth, MCP, and the session store
 ```
 
-`a-coder-cli config` and project package commands accept `--approve`/`--no-approve` to trust or ignore project-local settings for one command. `a-coder-cli update` never prompts for project trust.
+`a-coder config` and project package commands accept `--approve`/`--no-approve` to trust or ignore project-local settings for one command. `a-coder update` never prompts for project trust.
 
 ### Modes
 
@@ -552,10 +552,10 @@ a-coder-cli doctor [--json]           # Diagnose version, config, auth, MCP, and
 | `--rpc-log <path>` | Append a JSONL trace of RPC commands and events (RPC mode) |
 | `--export <file>` | Export current session to HTML and exit |
 
-In print mode, a-coder-cli also reads piped stdin and merges it into the initial prompt:
+In print mode, a-coder also reads piped stdin and merges it into the initial prompt:
 
 ```bash
-cat README.md | a-coder-cli -p "Summarize this text"
+cat README.md | a-coder -p "Summarize this text"
 ```
 
 ### Model Options
@@ -625,46 +625,46 @@ Combine `--no-*` with explicit flags to load exactly what you need, ignoring set
 Prefix files with `@` to include in the message:
 
 ```bash
-a-coder-cli @prompt.md "Answer this"
-a-coder-cli -p @screenshot.png "What's in this image?"
-a-coder-cli @code.ts @test.ts "Review these files"
+a-coder @prompt.md "Answer this"
+a-coder -p @screenshot.png "What's in this image?"
+a-coder @code.ts @test.ts "Review these files"
 ```
 
 ### Examples
 
 ```bash
 # Interactive with initial prompt
-a-coder-cli "List all .ts files in src/"
+a-coder "List all .ts files in src/"
 
 # Non-interactive
-a-coder-cli -p "Summarize this codebase"
+a-coder -p "Summarize this codebase"
 
 # Non-interactive with piped stdin
-cat README.md | a-coder-cli -p "Summarize this text"
+cat README.md | a-coder -p "Summarize this text"
 
 # Named one-shot session
-a-coder-cli --name "release audit" -p "Audit this repository"
+a-coder --name "release audit" -p "Audit this repository"
 
 # Different model
-a-coder-cli --provider openai --model gpt-4o "Help me refactor"
+a-coder --provider openai --model gpt-4o "Help me refactor"
 
 # Model with provider prefix (no --provider needed)
-a-coder-cli --model openai/gpt-4o "Help me refactor"
+a-coder --model openai/gpt-4o "Help me refactor"
 
 # Model with thinking level shorthand
-a-coder-cli --model sonnet:high "Solve this complex problem"
+a-coder --model sonnet:high "Solve this complex problem"
 
 # Limit model cycling
-a-coder-cli --models "claude-*,gpt-4o"
+a-coder --models "claude-*,gpt-4o"
 
 # Read-only mode
-a-coder-cli --tools read,grep,find,ls -p "Review the code"
+a-coder --tools read,grep,find,ls -p "Review the code"
 
 # Disable one extension or built-in tool while keeping the rest available
-a-coder-cli --exclude-tools ask_user_question
+a-coder --exclude-tools ask_user_question
 
 # High thinking level
-a-coder-cli --thinking high "Solve this complex problem"
+a-coder --thinking high "Solve this complex problem"
 ```
 
 ### Environment Variables
@@ -678,7 +678,7 @@ a-coder-cli --thinking high "Solve this complex problem"
 | `A_CODER_CLI_SKIP_VERSION_CHECK` | Skip the version update check at startup. This prevents the GitHub releases latest-version request |
 | `A_CODER_CLI_TELEMETRY` | Override install/update telemetry and provider attribution headers. Use `1`/`true`/`yes` to enable or `0`/`false`/`no` to disable. This does not disable update checks |
 | `A_CODER_CLI_ANALYTICS` | Override the opt-in `enableAnalytics` PostHog events. `1`/`true`/`yes` force-enable (still requires a `trackingId`), `0`/`false`/`no` force-disable. Offline mode always disables analytics |
-| `AI_AGENT` | Set to `a-coder-cli` by the CLI and RPC entry points so generic tooling can attribute child processes to A-Coder |
+| `AI_AGENT` | Set to `a-coder` by the CLI and RPC entry points so generic tooling can attribute child processes to A-Coder |
 
 | `VISUAL`, `EDITOR` | Fallback external editor for Ctrl+G when `externalEditor` is unset; defaults to Notepad on Windows and `nano` elsewhere |
 | `A_CODER_DESKTOP_BINARY` | Custom A-Coder Desktop binary to launch with `--desktop` |

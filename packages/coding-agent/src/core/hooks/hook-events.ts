@@ -1,6 +1,6 @@
 /**
  * Hook event-name compatibility — maps the A-Coder IDE's Claude-Code-compatible
- * hook event names (PascalCase) to a-coder-cli's extension events (snake_case).
+ * hook event names (PascalCase) to a-coder's extension events (snake_case).
  *
  * The IDE stores hooks in settings.json keyed by PascalCase event names:
  *   PreToolUse, PostToolUse, Stop, StopFailure, UserPromptSubmit,
@@ -8,7 +8,7 @@
  *   (plus A-Coder-native: DiffZoneApply, DiffZoneApply, AutocompleteSuggest,
  *    ContextGather, ModeSwitch — not applicable to the CLI).
  *
- * a-coder-cli fires extension events with snake_case names. This module is the
+ * a-coder fires extension events with snake_case names. This module is the
  * bridge: it translates an IDE hook event name to the corresponding CLI
  * extension event name(s), so a hook config written for the IDE can fire at
  * the right moment in the CLI.
@@ -29,7 +29,7 @@ export type ClaudeHookEventName =
 	| "SubagentStop"
 	| "PreCompact";
 
-/** a-coder-cli extension event names that have a hook analogue. */
+/** a-coder extension event names that have a hook analogue. */
 export type CliHookEventName =
 	| "tool_call"
 	| "tool_result"
@@ -42,7 +42,7 @@ export type CliHookEventName =
 
 /**
  * Map a Claude-Code PascalCase hook event name to the corresponding
- * a-coder-cli extension event name. Returns undefined for events that have
+ * a-coder extension event name. Returns undefined for events that have
  * no CLI analogue (e.g. IDE-only DiffZoneApply).
  *
  * Mappings:

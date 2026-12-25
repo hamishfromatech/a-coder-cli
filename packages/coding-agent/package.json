@@ -4,12 +4,13 @@
 	"description": "Coding agent CLI with read, bash, edit, write tools and session management",
 	"type": "module",
 	"piConfig": {
-		"name": "a-coder-cli",
+		"name": "a-coder",
 		"configDir": ".a-coder-cli",
-		"userConfigDir": ".a-coder/cli"
+		"userConfigDir": ".a-coder/cli",
+		"envPrefix": "A_CODER_CLI"
 	},
 	"bin": {
-		"a-coder-cli": "./dist/cli.js"
+		"a-coder": "./dist/cli.js"
 	},
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",

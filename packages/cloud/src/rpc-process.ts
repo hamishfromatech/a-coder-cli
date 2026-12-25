@@ -79,7 +79,7 @@ export class RpcProcessInstance {
 	private getSpawnCommand(): { command: string; args: string[] } {
 		if (isBunBinary) {
 			return {
-				command: join(dirname(process.execPath), process.platform === "win32" ? "a-coder-cli.exe" : "a-coder-cli"),
+				command: join(dirname(process.execPath), process.platform === "win32" ? "a-coder.exe" : "a-coder"),
 				args: ["--mode", "rpc"],
 			};
 		}

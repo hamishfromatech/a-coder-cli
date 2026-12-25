@@ -1,25 +1,25 @@
 # Containerization
 
-A-Coder CLI runs with all permissions by default, but in some cases, you will want to have more control over what directories A-Coder CLI can write to and which accesses it has.
+A-Coder runs with all permissions by default, but in some cases, you will want to have more control over what directories A-Coder can write to and which accesses it has.
 
 There are two general options. You can either
-1. run the whole `a-coder-cli` process inside an isolated environment, or
-2. run `a-coder-cli` on the host and route tool execution into an isolated environment.
+1. run the whole `a-coder` process inside an isolated environment, or
+2. run `a-coder` on the host and route tool execution into an isolated environment.
 
 ## Choose a pattern
 
 | Pattern | What is isolated | Best for | Notes |
 | --- | --- | --- | --- |
 | Gondolin extension | Built-in tools and `!` commands | Local micro-VM isolation while keeping auth on host | See [`examples/extensions/gondolin/`](../examples/extensions/gondolin/). |
-| Plain Docker | Whole `a-coder-cli` process in a local container | Simple local isolation | Provider API keys enter the container. |
-| OpenShell | Whole `a-coder-cli` process in a policy-controlled sandbox | Local or remote managed sandbox | Requires an OpenShell gateway |
+| Plain Docker | Whole `a-coder` process in a local container | Simple local isolation | Provider API keys enter the container. |
+| OpenShell | Whole `a-coder` process in a policy-controlled sandbox | Local or remote managed sandbox | Requires an OpenShell gateway |
 
-Extensions run wherever the `a-coder-cli` process runs. If you run host `a-coder-cli` with a tool-routing extension, other custom extension tools still run on the host unless they also delegate their operations.
+Extensions run wherever the `a-coder` process runs. If you run host `a-coder` with a tool-routing extension, other custom extension tools still run on the host unless they also delegate their operations.
 
 ## Gondolin
 
 [Gondolin](https://github.com/earendil-works/gondolin) is a local Linux micro-VM.
-Use the [example extension](../examples/extensions/gondolin) when you want `a-coder-cli` on the host but all built-in tools routed into the VM.
+Use the [example extension](../examples/extensions/gondolin) when you want `a-coder` on the host but all built-in tools routed into the VM.
 
 Setup:
 
@@ -33,7 +33,7 @@ Run from the project you want mounted:
 
 ```bash
 cd /path/to/project
-a-coder-cli -e ~/.a-coder/cli/agent/extensions/gondolin
+a-coder -e ~/.a-coder/cli/agent/extensions/gondolin
 ```
 
 The extension mounts the host cwd at `/workspace` in the VM and overrides `read`, `write`, `edit`, `bash`, `grep`, `find`, and `ls`.
@@ -44,7 +44,7 @@ Requirements: Node.js >= 23.6.0 for `@earendil-works/gondolin`, plus QEMU (requi
 
 ## Plain Docker
 
-Run the whole `a-coder-cli` process in Docker when you want the simplest local container boundary.
+Run the whole `a-coder` process in Docker when you want the simplest local container boundary.
 
 `Dockerfile.a-coder`:
 
@@ -57,7 +57,7 @@ RUN apt-get update \
 RUN npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 
 WORKDIR /workspace
-ENTRYPOINT ["a-coder-cli"]
+ENTRYPOINT ["a-coder"]
 ```
 
 Build and run:
@@ -89,13 +89,13 @@ openshell gateway add <gateway-url> --name <name>
 openshell gateway select <name>
 ```
 
-Launch `a-coder-cli` inside an OpenShell sandbox:
+Launch `a-coder` inside an OpenShell sandbox:
 
 ```bash
-openshell sandbox create --name a-coder-sandbox --from a-coder-cli -- a-coder-cli
+openshell sandbox create --name a-coder-sandbox --from a-coder -- a-coder
 ```
 
-In this pattern, the whole `a-coder-cli` process runs inside the sandbox.
+In this pattern, the whole `a-coder` process runs inside the sandbox.
 Built-in tools, `!` commands, and extension tools execute inside the OpenShell boundary.
 
 If the gateway is remote, project files are not bind-mounted from the host, meaning writes in the sandbox are not reflected on your machine.
@@ -108,4 +108,4 @@ openshell sandbox download a-coder-sandbox /workspace/repo ./repo-out
 
 OpenShell providers can keep raw model API keys outside the sandbox.
 When inference routing is configured, code inside the sandbox can call `https://inference.local`, and the gateway injects the configured provider credentials upstream.
-Configure A-Coder CLI to use the corresponding OpenAI-compatible or Anthropic-compatible endpoint if you want model traffic to use this route.
+Configure A-Coder to use the corresponding OpenAI-compatible or Anthropic-compatible endpoint if you want model traffic to use this route.

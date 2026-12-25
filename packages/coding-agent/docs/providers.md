@@ -1,6 +1,6 @@
 # Providers
 
-Pi supports subscription-based providers via OAuth and API key providers via environment variables or auth file. For each provider, a-coder-cli knows all available models. The list is updated with every a-coder-cli release.
+Pi supports subscription-based providers via OAuth and API key providers via environment variables or auth file. For each provider, a-coder knows all available models. The list is updated with every a-coder release.
 
 ## Table of Contents
 
@@ -110,7 +110,7 @@ Reference for environment variables and `auth.json` keys: [`const envMap`](https
 
 #### Inception Labs (Mercury)
 
-Mercury models are diffusion language models. Turn on **Diffusion visuals** in `/settings` (or set `"diffusionVisuals": true` in `settings.json`) and a-coder-cli sends `diffusing: true`, so Inception streams each denoising step and the reply is redrawn in place as it converges instead of only appending tokens. The setting is a no-op for models without the diffusion capability; every other provider's request and output are unchanged.
+Mercury models are diffusion language models. Turn on **Diffusion visuals** in `/settings` (or set `"diffusionVisuals": true` in `settings.json`) and a-coder sends `diffusing: true`, so Inception streams each denoising step and the reply is redrawn in place as it converges instead of only appending tokens. The setting is a no-op for models without the diffusion capability; every other provider's request and output are unchanged.
 
 #### Auth File
 
@@ -152,7 +152,7 @@ API key credentials can also include provider-scoped environment values. These v
 }
 ```
 
-Use this when a-coder-cli should use different provider settings than the project shell environment.
+Use this when a-coder should use different provider settings than the project shell environment.
 
 ### Key Resolution
 
@@ -200,7 +200,7 @@ For llama.cpp, the engine also reads `/props` to detect the loaded context windo
 
 ### Ollama Cloud usage
 
-`/usage [24h|7d|30d] [models]` (interactive) and `a-coder-cli usage [--range 24h|7d|30d] [--by-model] [--json]` report account-wide request, token and cost totals plus the remaining session/weekly allowance (or included credit balance) from `GET https://ollama.com/api/usage` and `GET https://ollama.com/api/balance`. The desktop Account section shows the same card for a signed-in Ollama Cloud account, and `get_cloud_usage` exposes it over RPC. These endpoints use the normal `OLLAMA_API_KEY`.
+`/usage [24h|7d|30d] [models]` (interactive) and `a-coder usage [--range 24h|7d|30d] [--by-model] [--json]` report account-wide request, token and cost totals plus the remaining session/weekly allowance (or included credit balance) from `GET https://ollama.com/api/usage` and `GET https://ollama.com/api/balance`. The desktop Account section shows the same card for a signed-in Ollama Cloud account, and `get_cloud_usage` exposes it over RPC. These endpoints use the normal `OLLAMA_API_KEY`.
 
 Start a server (`vllm serve <model>`, `sglang.launch_server`, `lmstudio`, ...) and the models appear in `/model` within two minutes, or run `/login <provider>` to set a custom base URL (no key needed) and refresh immediately. The desktop Settings "Local models" section edits the same `localProviders.*` settings. Model IDs match the server's served names, for example `--model "vllm/meta-llama/Llama-3.1-8B-Instruct"`.
 
@@ -246,14 +246,14 @@ export AWS_REGION=us-west-2
 Also supports ECS task roles (`AWS_CONTAINER_CREDENTIALS_*`) and IRSA (`AWS_WEB_IDENTITY_TOKEN_FILE`).
 
 ```bash
-a-coder-cli --provider amazon-bedrock --model us.anthropic.claude-sonnet-4-20250514-v1:0
+a-coder --provider amazon-bedrock --model us.anthropic.claude-sonnet-4-20250514-v1:0
 ```
 
 Prompt caching is enabled automatically for Claude models whose ID contains a recognizable model name (base models and system-defined inference profiles). For application inference profiles (whose ARNs don't contain the model name), set `AWS_BEDROCK_FORCE_CACHE=1` to enable cache points:
 
 ```bash
 export AWS_BEDROCK_FORCE_CACHE=1
-a-coder-cli --provider amazon-bedrock --model arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123
+a-coder --provider amazon-bedrock --model arn:aws:bedrock:us-east-1:123456789012:application-inference-profile/abc123
 ```
 
 If you are connecting to a Bedrock API proxy, the following environment variables can be used:
@@ -277,7 +277,7 @@ export AWS_BEDROCK_FORCE_HTTP1=1
 export CLOUDFLARE_API_KEY=...           # or use /login
 export CLOUDFLARE_ACCOUNT_ID=...
 export CLOUDFLARE_GATEWAY_ID=...        # create at dash.cloudflare.com → AI → AI Gateway
-a-coder-cli --provider cloudflare-ai-gateway --model "claude-sonnet-4-5"
+a-coder --provider cloudflare-ai-gateway --model "claude-sonnet-4-5"
 ```
 
 Routes to OpenAI, Anthropic, and Workers AI through Cloudflare AI Gateway. Workers AI uses the Unified API (`/compat`) and prefixed model IDs (`workers-ai/@cf/...`). OpenAI uses the OpenAI passthrough route (`/openai`) with native OpenAI model IDs such as `gpt-5.1`. Anthropic uses the Anthropic passthrough route (`/anthropic`) with native Anthropic model IDs such as `claude-sonnet-4-5`.
@@ -291,7 +291,7 @@ AI Gateway authentication uses `CLOUDFLARE_API_KEY` as `cf-aig-authorization`. U
 | Stored BYOK | Cloudflare token only | Cloudflare injects provider keys stored in the AI Gateway dashboard |
 | Inline BYOK | Cloudflare token plus upstream `Authorization` header | The request supplies the upstream provider key |
 
-For normal a-coder-cli usage, prefer unified billing or stored BYOK. Inline BYOK requires configuring an additional upstream `Authorization` header for the Cloudflare AI Gateway provider, for example via a `models.json` provider/model override.
+For normal a-coder usage, prefer unified billing or stored BYOK. Inline BYOK requires configuring an additional upstream `Authorization` header for the Cloudflare AI Gateway provider, for example via a `models.json` provider/model override.
 
 ### Cloudflare Workers AI
 
@@ -300,10 +300,10 @@ For normal a-coder-cli usage, prefer unified billing or stored BYOK. Inline BYOK
 ```bash
 export CLOUDFLARE_API_KEY=...           # or use /login
 export CLOUDFLARE_ACCOUNT_ID=...
-a-coder-cli --provider cloudflare-workers-ai --model "@cf/moonshotai/kimi-k2.6"
+a-coder --provider cloudflare-workers-ai --model "@cf/moonshotai/kimi-k2.6"
 ```
 
-a-coder-cli automatically sets `x-session-affinity` for [prefix caching](https://developers.cloudflare.com/workers-ai/features/prompt-caching/) discounts.
+a-coder automatically sets `x-session-affinity` for [prefix caching](https://developers.cloudflare.com/workers-ai/features/prompt-caching/) discounts.
 
 ### Google Vertex AI
 

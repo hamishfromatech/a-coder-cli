@@ -1,4 +1,4 @@
-# Release CLI — build the self-contained a-coder-cli binaries (pi-* archives)
+# Release CLI — build the self-contained a-coder binaries (pi-* archives)
 # and publish a GitHub Release so the install scripts (install-a-coder.sh /
 # Install-A-Coder.ps1) can download them. This is CLI-only (no desktop, no npm
 # publish) so the installers work independently of the desktop build status.
@@ -94,7 +94,7 @@ jobs:
           VERSION="${RELEASE_TAG#v}"
           # Release notes are best-effort; fall back to a simple note if extraction fails.
           if ! node scripts/release-notes.mjs generate --version "${VERSION}" --tag "${RELEASE_TAG}" --out release-assets/RELEASE_NOTES.md 2>/dev/null; then
-            echo "A-Coder CLI ${RELEASE_TAG}" > release-assets/RELEASE_NOTES.md
+            echo "A-Coder ${RELEASE_TAG}" > release-assets/RELEASE_NOTES.md
           fi
 
           cd packages/coding-agent/binaries
@@ -127,7 +127,7 @@ jobs:
             gh release upload "${TAG}" release-assets/* --clobber
           else
             gh release create "${TAG}" release-assets/* \
-              --title "A-Coder CLI ${TAG}" \
+              --title "A-Coder ${TAG}" \
               --notes-file release-assets/RELEASE_NOTES.md
           fi
 

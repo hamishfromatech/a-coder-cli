@@ -4,9 +4,9 @@
  *
  * Hermes writes its skills for its own tool names and config paths. The
  * porting pass below keeps the instructions but normalises them for
- * a-coder-cli: `~/.hermes` becomes the agent dir, `terminal` becomes `bash`,
+ * a-coder: `~/.hermes` becomes the agent dir, `terminal` becomes `bash`,
  * and so on. A header on every ported SKILL.md spells out the mapping,
- * including Hermes tools that have no a-coder-cli equivalent.
+ * including Hermes tools that have no a-coder equivalent.
  *
  * Usage:
  *   node scripts/sync-hermes-skills.mjs [--source ../hermes-agent] [--check]
@@ -65,7 +65,7 @@ const SELECTION = [
 
 const PORTING_NOTE = [
 	"> Ported from [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous Research).",
-	"> In a-coder-cli: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;",
+	"> In a-coder: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;",
 	"> `search_files` is `bash` (`rg`); `delegate_task` is `spawn_subagent` (one call per subagent);",
 	"> `computer_use` is `computer`; `browser_exec` is `browser_run_script`; `browser_vision` is",
 	"> `browser_screenshot`; `cronjob` is `schedule_task`. `web_search`, `web_extract`,",
@@ -93,7 +93,7 @@ const GENERIC_REPLACEMENTS = [
 	["read_file(\"", "read(\""],
 ];
 
-/** Path/identifier rewrites. `SKILL_DIR` follows the a-coder-cli token spelling. */
+/** Path/identifier rewrites. `SKILL_DIR` follows the a-coder token spelling. */
 const PATH_REPLACEMENTS = [
 	["~/.hermes", "~/.a-coder/cli/agent"],
 	["${HERMES_HOME:-$HOME/.hermes}", "$HOME/.a-coder/cli/agent"],
@@ -103,17 +103,17 @@ const PATH_REPLACEMENTS = [
 	["HERMES_HOME", "~/.a-coder/cli/agent"],
 	["Hermes has no such UI layer", "The CLI has no such UI layer"],
 	["HERMES.md", "AGENTS.md"],
-	["Code review from Hermes Agent", "Code review from a-coder-cli"],
-	["Reviewed by Hermes Agent.", "Reviewed by a-coder-cli."],
-	["Reviewed by Hermes Agent", "Reviewed by a-coder-cli"],
+	["Code review from Hermes Agent", "Code review from a-coder"],
+	["Reviewed by Hermes Agent.", "Reviewed by a-coder."],
+	["Reviewed by Hermes Agent", "Reviewed by a-coder"],
 	["_hermes_env", "_a_coder_env"],
 	["template's Hermes notes", "template's implementation notes"],
-	["hermes chat -q", "a-coder-cli -p"],
-	["`hermes update`", "update a-coder-cli"],
-	["**Tester:** Hermes Agent", "**Tester:** a-coder-cli"],
+	["hermes chat -q", "a-coder -p"],
+	["`hermes update`", "update a-coder"],
+	["**Tester:** Hermes Agent", "**Tester:** a-coder"],
 	["HERMES_CITATION_LEDGER", "A_CODER_CITATION_LEDGER"],
-	["Hermes Agent — Implementation Notes", "a-coder-cli — Implementation Notes"],
-	["Hermes Implementation Notes", "a-coder-cli Implementation Notes"],
+	["Hermes Agent — Implementation Notes", "a-coder — Implementation Notes"],
+	["Hermes Implementation Notes", "a-coder Implementation Notes"],
 ];
 
 /** Per-skill fixes for prose that only makes sense inside Hermes. */
@@ -121,7 +121,7 @@ const SKILL_OVERRIDES = {
 	"autonomous-ai-agents/computer-use": [
 		[
 			/Hermes drives \[cua-driver\]\(https:\/\/github\.com\/trycua\/cua\) under the hood\.\nThis skill teaches the Hermes `computer` \*\*action vocabulary\*\*, which is\nNOT the driver's raw MCP vocabulary\./,
-			"a-coder-cli's `computer` tool drives [cua-driver](https://github.com/trycua/cua)\nunder the hood. This skill teaches the `computer` **action vocabulary**, which\nis NOT the driver's raw MCP vocabulary.",
+			"a-coder's `computer` tool drives [cua-driver](https://github.com/trycua/cua)\nunder the hood. This skill teaches the `computer` **action vocabulary**, which\nis NOT the driver's raw MCP vocabulary.",
 		],
 		[
 			/`capture` is a Hermes action that maps to\nthe driver's `get_window_state`; `element=N` is a Hermes argument that the\nwrapper translates into the driver's `element_token` handle\./,
@@ -135,30 +135,30 @@ const SKILL_OVERRIDES = {
 			/\*\*No vision model\?\*\* [\s\S]*?drive by element index without a screenshot at all\.\n\n/,
 			"**No vision model?** Use `mode=\"ax\"` and drive by element index without a\nscreenshot.\n\n",
 		],
-		[/\(Hermes has no such argument\)/, "(a-coder-cli has no such argument)"],
-		[/the Hermes side/g, "the a-coder-cli side"],
-		[/Hermes intentionally keeps THIS skill focused on the Hermes-side/, "This skill is focused on the a-coder-cli side"],
-		[/`hermes computer-use doctor`/g, "`a-coder-cli` doctor output"],
+		[/\(Hermes has no such argument\)/, "(a-coder has no such argument)"],
+		[/the Hermes side/g, "the a-coder side"],
+		[/Hermes intentionally keeps THIS skill focused on the Hermes-side/, "This skill is focused on the a-coder side"],
+		[/`hermes computer-use doctor`/g, "`a-coder` doctor output"],
 		[/HERMES_CUA_DRIVER_CMD/g, "A_CODER_CUA_DRIVER_CMD"],
 		[/Run `hermes computer-use install`, or `hermes tools` and enable Computer Use/, "Install cua-driver for your platform, then re-run `computer(action=\"doctor\")`"],
 		[/The Hermes venv interpreter can't execute a binary/, "The runtime can't execute a binary"],
 		[/any other `WindowsApps` binary Hermes spawns/, "any other `WindowsApps` binary the tool spawns"],
-		[/\(Hermes is a detected\nagent;/, "(a-coder-cli is a detected\nagent;"],
+		[/\(Hermes is a detected\nagent;/, "(a-coder is a detected\nagent;"],
 		[/calling the Hermes actions from this file/, "calling the actions from this file"],
 	],
-	"creative/claude-design": [[/Hermes has three design-related skills/, "a-coder-cli has three design-related skills"]],
+	"creative/claude-design": [[/Hermes has three design-related skills/, "a-coder has three design-related skills"]],
 	"creative/baoyu-infographic": [
-		[/for Hermes Agent's tool ecosystem/, "for a-coder-cli's tool ecosystem"],
+		[/for Hermes Agent's tool ecosystem/, "for a-coder's tool ecosystem"],
 	],
 	"creative/humanizer": [
-		[/Hermes's baseline voice/, "a-coder-cli's baseline voice"],
-		[/## How to use it in Hermes/, "## How to use it in a-coder-cli"],
+		[/Hermes's baseline voice/, "a-coder's baseline voice"],
+		[/## How to use it in Hermes/, "## How to use it in a-coder"],
 	],
 	"creative/popular-web-designs": [
-		[/\*\*a-coder-cli Implementation Notes\*\* block/, "**Implementation Notes** block"],
+		[/\*\*a-coder Implementation Notes\*\* block/, "**Implementation Notes** block"],
 	],
 	"software-development/test-driven-development": [
-		[/## Hermes Agent Integration/, "## a-coder-cli Integration"],
+		[/## Hermes Agent Integration/, "## a-coder Integration"],
 		[/### With delegate_task/, "### With subagents"],
 		[
 			/```python\nspawn_subagent\(\n    goal="Implement \[feature\] using strict TDD",[\s\S]*?\n\)\n```/,
@@ -166,7 +166,7 @@ const SKILL_OVERRIDES = {
 		],
 	],
 	"software-development/systematic-debugging": [
-		[/## Hermes Agent Integration/, "## a-coder-cli Integration"],
+		[/## Hermes Agent Integration/, "## a-coder Integration"],
 		[/### With delegate_task/, "### With subagents"],
 		[/Use these Hermes tools during Phase 1:/, "Use these tools during Phase 1:"],
 		[/\*\*`web_search`\/`web_extract`\*\*/, "**web search/extract tools (if available)**"],
@@ -182,29 +182,29 @@ const SKILL_OVERRIDES = {
 		],
 		[
 			/For long-lived processes: Hermes gateway, tui_gateway, a daemon, a process that's already misbehaving and can't be restarted clean\./,
-			"For long-lived processes: `a-coder-cli serve`, a gateway, a daemon, or a process that is already misbehaving and cannot be restarted cleanly.",
+			"For long-lived processes: `a-coder serve`, a gateway, a daemon, or a process that is already misbehaving and cannot be restarted cleanly.",
 		],
-		[/\(hermes gateway, tui_gateway\)/, "(`a-coder-cli serve`)"],
-		[/From inside Hermes you have two practical options:/, "From inside a-coder-cli you have two practical options:"],
-		[/## Debugging Hermes-specific Processes/, "## Debugging a-coder-cli-specific Processes"],
-		[/run `python hermes`/, "run `a-coder-cli`"],
+		[/\(hermes gateway, tui_gateway\)/, "(`a-coder serve`)"],
+		[/From inside Hermes you have two practical options:/, "From inside a-coder you have two practical options:"],
+		[/## Debugging Hermes-specific Processes/, "## Debugging a-coder-specific Processes"],
+		[/run `python hermes`/, "run `a-coder`"],
 		[/### `tui_gateway` subprocess \(spawned by `hermes --tui`\)/, "### TUI subprocess"],
 		[/Start `python hermes --tui` from the prepared debug checkout\./, "Start the TUI from the prepared debug checkout."],
 		[/For Hermes subagents, debug one process at a time\./, "For subagents, debug one process at a time."],
-		[/"name": "Attach to Hermes"/, '"name": "Attach to a-coder-cli"'],
+		[/"name": "Attach to Hermes"/, '"name": "Attach to a-coder"'],
 		[/"remoteRoot": "<hermes-agent-repo>"/, '"remoteRoot": "${workspaceFolder}"'],
 		[
 			/This is not a Hermes SDK install recipe\. For\nHermes, prefer the declared debugpy dependency; the remote-pdb examples below\nrequire a separately declared, freshly built debug environment, never an\nin-place pip install into the selected application generation\./,
-			"This is not an a-coder-cli SDK install recipe. Use the isolated debug\nenvironment above; the remote-pdb examples below require a separately\ndeclared debug environment, never an in-place pip install into the running app.",
+			"This is not an a-coder SDK install recipe. Use the isolated debug\nenvironment above; the remote-pdb examples below require a separately\ndeclared debug environment, never an in-place pip install into the running app.",
 		],
 	],
 	"software-development/node-inspect-debugger": [
 		[/Hermes-specific note:/, "Note:"],
-		[/## Debugging Hermes ui-tui/, "## Debugging the a-coder-cli TUI"],
+		[/## Debugging Hermes ui-tui/, "## Debugging the a-coder TUI"],
 		[/`ui-tui\/package\.json`/g, "`packages/tui/package.json`"],
 		[/<hermes-agent-repo>\/ui-tui/g, "packages/tui"],
 		[/### Debugging a running `hermes --tui`/, "### Debugging a running TUI"],
-		[/hermes --tui &/, "a-coder-cli &"],
+		[/hermes --tui &/, "a-coder &"],
 		[
 			/In Hermes, launch it with `terminal\(pty=true\)` or `background=true` \+ `process\(action='submit', data='\.\.\.'\)`\./,
 			"Launch it in a background `bash` call and drive it with input; interactive\nstepping needs a PTY-capable terminal.",
@@ -216,8 +216,8 @@ const SKILL_OVERRIDES = {
 		[/Hermes tool calls/g, "tool calls"],
 		[/Hermes subprocess HOME/g, "tool subprocess HOME"],
 		[/Hermes-run/g, "tool-run"],
-		[/Hermes adaptation:/g, "a-coder-cli adaptation:"],
-		[/reformatted for Hermes skill conventions/, "reformatted for a-coder-cli skill conventions"],
+		[/Hermes adaptation:/g, "a-coder adaptation:"],
+		[/reformatted for Hermes skill conventions/, "reformatted for a-coder skill conventions"],
 	],
 	"media/youtube-content": [
 		[
@@ -285,7 +285,7 @@ const TEXT_EXTENSIONS = new Set([
 	".xml",
 ]);
 
-const README = `# Hermes skills vendored for a-coder-cli
+const README = `# Hermes skills vendored for a-coder
 
 The built-in skills in this directory come from
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous
@@ -295,9 +295,9 @@ Hermes library is deliberately omitted.
 
 ## Tool mapping
 
-Hermes and a-coder-cli expose the same capabilities under different tool names:
+Hermes and a-coder expose the same capabilities under different tool names:
 
-| Hermes | a-coder-cli |
+| Hermes | a-coder |
 |---|---|
 | \`terminal\` | \`bash\` |
 | \`read_file\` / \`write_file\` / \`patch\` | \`read\` / \`write\` / \`edit\` |
@@ -309,7 +309,7 @@ Hermes and a-coder-cli expose the same capabilities under different tool names:
 | \`cronjob\` | \`schedule_task\` |
 
 \`web_search\`, \`web_extract\`, \`image_generate\` and \`vision_analyze\` have no
-built-in a-coder-cli equivalent. Use an available MCP or browser tool, or skip
+built-in a-coder equivalent. Use an available MCP or browser tool, or skip
 that step.
 
 ## Refreshing the set
@@ -425,7 +425,7 @@ function portText(text) {
 	let result = text;
 	for (const [from, to] of PATH_REPLACEMENTS) result = result.replaceAll(from, to);
 	for (const [from, to] of GENERIC_REPLACEMENTS) result = result.replaceAll(from, to);
-	// `SKILL_DIR` is a-coder-cli's token; keep bare Hermes occurrences working.
+	// `SKILL_DIR` is a-coder's token; keep bare Hermes occurrences working.
 	result = result.replace(/(?<!\$)\bSKILL_DIR\b/g, "${SKILL_DIR}");
 	return result;
 }

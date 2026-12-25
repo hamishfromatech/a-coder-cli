@@ -152,7 +152,7 @@ The script runs, in order and fail-fast:
 5. `git commit -m "chore: version bump to <version>"`
 6. `node scripts/verify-release.mjs pre-tag --version <version> --approval "<approval>"`
 7. `git push origin HEAD`
-8. `git tag -a v<version> -m "A-Coder CLI <version>"`
+8. `git tag -a v<version> -m "A-Coder <version>"`
 9. `git push origin refs/tags/v<version>`
 
 The pre-tag verify runs after the bump is committed (so the clean-tree gate sees a clean checkout) and before anything is pushed.
@@ -228,7 +228,7 @@ Pushing a `desktop-v*` tag (e.g. `desktop-v0.80.30`) triggers `desktop-build.yml
 - **Install locally** to verify the release:
    ```bash
    curl -sSf https://raw.githubusercontent.com/hamishfromatech/pi-mono/feat/desktop-unified-release/install-a-coder.sh | bash
-   a-coder-cli --version
+   a-coder --version
    ```
 
 ## User Override

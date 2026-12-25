@@ -11,9 +11,9 @@ The opt-in `computer` tool lets the agent see and drive the desktop: screenshots
 
 ## The cua-driver backend
 
-The tool is a client for [cua-driver](https://github.com/trycua/cua) (the `cua-driver-rs` releases) — an external MCP server binary that performs the actual desktop control. a-coder-cli never bundles it; you install it once per machine.
+The tool is a client for [cua-driver](https://github.com/trycua/cua) (the `cua-driver-rs` releases) — an external MCP server binary that performs the actual desktop control. a-coder never bundles it; you install it once per machine.
 
-a-coder-cli resolves the binary in this order:
+a-coder resolves the binary in this order:
 
 1. `A_CODER_CUA_DRIVER_CMD` — explicit path override
 2. `cua-driver` on `PATH` (`where` on Windows, `which` elsewhere)

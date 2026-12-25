@@ -1851,7 +1851,7 @@ export class DefaultPackageManager implements PackageManager {
 		// npm writes broken nested package-lock.json paths when --prefix goes through a symlink.
 		const installRoot = existsSync(root) ? realpathSync(root) : root;
 		const packageManagerName = this.getPackageManagerName();
-		// Extension packages run inside a-coder-cli and resolve APIs through loader aliases/virtual modules.
+		// Extension packages run inside a-coder and resolve APIs through loader aliases/virtual modules.
 		// Disable peer dependency resolution for managed installs (npm's --legacy-peer-deps, and
 		// equivalent bun/pnpm settings) so package managers do not install or solve host-provided
 		// @earendil-works/pi-* peers. Stale auto-installed pi peers can otherwise block updates.

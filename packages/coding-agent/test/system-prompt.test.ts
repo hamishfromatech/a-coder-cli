@@ -71,7 +71,7 @@ describe("buildSystemPrompt", () => {
 			expect(prompt).toContain("A-Coder Desktop");
 			expect(prompt).toContain("mcp__<server>__<tool>");
 			expect(prompt).toContain(
-				"- When reading a-coder-cli docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory",
+				"- When reading a-coder docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory",
 			);
 			expect(prompt).toContain("environment variables");
 		});

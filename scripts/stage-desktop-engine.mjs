@@ -5,7 +5,7 @@
  * The desktop installer ships one `engine.tar.gz` inside `$RESOURCE/`. Keeping
  * the engine in an archive (instead of a tree of nested executables) keeps the
  * macOS bundle notarizable; on first launch the app extracts it into
- * `~/.a-coder/cli/lib/a-coder-cli` and runs the local copy. That copy is
+ * `~/.a-coder/cli/lib/a-coder` and runs the local copy. That copy is
  * writable, so npx/npm caches and MCP servers behave normally.
  *
  * Usage:
@@ -229,7 +229,7 @@ async function fromArtifactDir(dir) {
 
 function fromLocalInstall() {
 	const candidates = [
-		join(homedir(), ".a-coder", "cli", "lib", "a-coder-cli"),
+		join(homedir(), ".a-coder", "cli", "lib", "a-coder"),
 		join(root, "packages", "coding-agent", "binaries", `${platform}-${arch}`),
 	];
 	for (const candidate of candidates) {

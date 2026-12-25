@@ -42,7 +42,7 @@ plans/
 .pi/hf-sessions-backup/
 collect.sh
 
-# Local a-coder-cli runtime config (secrets/sessions) — never commit
+# Local a-coder runtime config (secrets/sessions) — never commit
 .a-coder-cli/
 
 # A-Coder Bench run artifacts

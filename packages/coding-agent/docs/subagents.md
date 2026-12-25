@@ -1,8 +1,8 @@
 # Sub-Agents
 
-Sub-agents are named agent profiles that the main agent can spawn to work on a focused subtask in its own context window, with its own tool set, and return a concise report. a-coder-cli ships two built-ins, and you define your own as plain Markdown files — no packaging needed.
+Sub-agents are named agent profiles that the main agent can spawn to work on a focused subtask in its own context window, with its own tool set, and return a concise report. a-coder ships two built-ins, and you define your own as plain Markdown files — no packaging needed.
 
-> The agent can create sub-agents for you: ask for "a subagent that reviews PRs" and it scaffolds the file in the right place. (a-coder-cli can help build agents. Ask it for what you want.)
+> The agent can create sub-agents for you: ask for "a subagent that reviews PRs" and it scaffolds the file in the right place. (a-coder can help build agents. Ask it for what you want.)
 
 ## Built-ins
 
@@ -22,7 +22,7 @@ A sub-agent definition is a Markdown file: YAML frontmatter plus a system-prompt
 
 On a name collision, project definitions win over user definitions, and both win over a built-in with the same `agentType` — so you can override `Explore` project-wide by shipping your own `Explore.md`.
 
-Only `.md` files are loaded. Files with malformed frontmatter or missing fields are skipped with a startup warning. Changes are picked up on the next a-coder-cli start (or when the resource loader reloads).
+Only `.md` files are loaded. Files with malformed frontmatter or missing fields are skipped with a startup warning. Changes are picked up on the next a-coder start (or when the resource loader reloads).
 
 ```markdown
 ---

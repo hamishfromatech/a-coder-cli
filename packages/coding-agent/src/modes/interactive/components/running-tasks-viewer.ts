@@ -11,7 +11,7 @@
  *              tail.
  *
  * Esc or Left returns from viewing to picking, or closes from picking. 'k'
- * kills the selected/running task. Sub-agents are flat in a-coder-cli (they
+ * kills the selected/running task. Sub-agents are flat in a-coder (they
  * cannot spawn children), so the list is flat — no tree.
  */
 

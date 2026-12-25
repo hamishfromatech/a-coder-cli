@@ -11,7 +11,7 @@ import { main } from "./main.ts";
 
 process.title = APP_NAME;
 process.env.A_CODER_CLI_CODING_AGENT = "true";
-process.env.AI_AGENT = "a-coder-cli";
+process.env.AI_AGENT = "a-coder";
 
 process.emitWarning = (() => {}) as typeof process.emitWarning;
 

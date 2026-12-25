@@ -197,7 +197,7 @@ export function createPlanModeToolDefinition(
 							};
 							const hint =
 								fit.recommendation === "long_running_project"
-									? ` This looks like a long-running project: run it as a durable project with \`a-coder-cli project start --plan "${callbacks.getPlanFilePath()}" --goal "<goal>"\`.`
+									? ` This looks like a long-running project: run it as a durable project with \`a-coder project start --plan "${callbacks.getPlanFilePath()}" --goal "<goal>"\`.`
 									: "";
 							blocks.push(
 								`Project fit: ${fit.recommendation} (confidence ${fit.confidence.toFixed(2)}, budget ${fit.budgetTier}).${hint}`,

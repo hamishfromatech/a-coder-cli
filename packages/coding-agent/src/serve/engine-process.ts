@@ -1,7 +1,7 @@
 /**
  * Engine process manager for the serve bridge.
  *
- * Spawns `a-coder-cli --mode rpc` exactly like the desktop app does
+ * Spawns `a-coder --mode rpc` exactly like the desktop app does
  * (`desktop-app/src-tauri/src/rpc/client.rs::spawn` semantics), pumps its
  * NDJSON stdout to the WebSocket bridge and client stdin lines into the
  * engine, and owns the crash-restart policy (max 2 restarts, 30s apart).
@@ -27,7 +27,7 @@ const MAX_PENDING_STDIN_WRITES = 256;
 /** Outcome of a client-to-engine write. */
 export type EngineWriteResult = "sent" | "unavailable" | "backlog";
 
-/** Resolve the a-coder-cli child command (same walk as bench; see bench/core.ts). */
+/** Resolve the a-coder child command (same walk as bench; see bench/core.ts). */
 function resolveBenchChildEntry(): string {
 	if (process.argv[1]?.endsWith(".ts")) {
 		// Dev: re-run the TS CLI entry with the loader flags we inherited.
@@ -49,7 +49,7 @@ export interface EngineOptions {
 	provider?: string;
 	model?: string;
 	continueSession: boolean;
-	/** Test hook: override the engine command (defaults to the a-coder-cli child). */
+	/** Test hook: override the engine command (defaults to the a-coder child). */
 	commandOverride?: { command: string; baseArgs: string[] };
 	/** Test hook: restart delay (default 30s, doc 04 §3). */
 	restartDelayMs?: number;

@@ -2234,7 +2234,7 @@ export async function readAuthFile(): Promise<Record<string, unknown>> {
 	return (raw as Record<string, unknown>) ?? {};
 }
 
-// Subagents: read the persisted subagent state file managed by a-coder-cli.
+// Subagents: read the persisted subagent state file managed by a-coder.
 export interface SubagentRecord {
 	id: string;
 	config: {
@@ -2264,7 +2264,7 @@ export async function readSubagentsFile(): Promise<SubagentRecord[]> {
 }
 
 // Agent Teams: read the on-disk team state (team.json + per-member unread
-// inbox counts), managed by the same a-coder-cli team-file module.
+// inbox counts), managed by the same a-coder team-file module.
 export interface TeamMember {
 	agentId: string;
 	name: string;
@@ -2400,7 +2400,7 @@ export async function setMemory(args: SetMemoryArgs): Promise<void> {
 }
 
 // ============================================================================
-// Resource / skill management (drives a-coder-cli resources subcommand)
+// Resource / skill management (drives a-coder resources subcommand)
 // ============================================================================
 
 export interface PathMetadata {

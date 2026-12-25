@@ -922,7 +922,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 
 	// ---- Mobile access ----------------------------------------------------
 	// No static fields — the Mobile section is a custom widget that owns the
-	// bridge lifecycle (start/stop `a-coder-cli serve`) and the pairing QR.
+	// bridge lifecycle (start/stop `a-coder serve`) and the pairing QR.
 	{
 		id: "mobile",
 		navId: "mobile",

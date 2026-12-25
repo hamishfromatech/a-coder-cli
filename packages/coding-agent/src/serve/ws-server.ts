@@ -291,7 +291,7 @@ export class BridgeWsServer {
 				name: this.options.friendlyName,
 				version: this.options.version,
 				contract: BRIDGE_CONTRACT,
-				engine: "a-coder-cli",
+				engine: "a-coder",
 				machineId: this.options.machineId,
 				requiresAuth: this.options.requireAuth,
 				activeClients: this.clientCount,

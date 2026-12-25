@@ -33,7 +33,7 @@ export class BridgeAnnounce {
 					v: "1",
 					path: "/rpc",
 					tokenReq: "1",
-					engine: "a-coder-cli",
+					engine: "a-coder",
 					id: options.machineId,
 					tls: options.tls ? "1" : "0",
 				},

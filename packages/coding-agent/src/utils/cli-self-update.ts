@@ -6,8 +6,8 @@
  * app updates itself via its own Tauri updater), then re-execs the CLI so the
  * user lands on the new version without a manual restart.
  *
- * The installer extracts a fresh `~/.a-coder/cli/lib/a-coder-cli` tree over
- * the running binary (legacy installs live at `~/.a-coder/lib/a-coder-cli`;
+ * The installer extracts a fresh `~/.a-coder/cli/lib/a-coder` tree over
+ * the running binary (legacy installs live at `~/.a-coder/lib/a-coder`;
  * the installer refreshes the legacy `~/.a-coder/bin` shim to point here). On macOS/Linux the kernel keeps the old inode mapped for the
  * running process, so `rm -rf` + re-extract is safe. On Windows the running
  * `pi.exe` is locked, so `Install-A-Coder.ps1` renames it before copying (see
@@ -159,7 +159,7 @@ export async function runInstallerSelfUpdate(version: string): Promise<Installer
 
 /** Binary path the one-shot installers write for the official install layout. */
 function installedExecutablePath(): string {
-	return join(homedir(), ".a-coder", "cli", "lib", "a-coder-cli", process.platform === "win32" ? "pi.exe" : "pi");
+	return join(homedir(), ".a-coder", "cli", "lib", "a-coder", process.platform === "win32" ? "pi.exe" : "pi");
 }
 
 /** Version marker the one-shot installers write after a complete install. */
@@ -255,7 +255,7 @@ export function relaunchSelf(): void {
 	const execPath = existsSync(process.execPath) ? process.execPath : installedExecutablePath();
 	if (!existsSync(execPath)) {
 		console.error(`Cannot relaunch: ${execPath} is missing.`);
-		console.error("Reinstall A-Coder CLI with the one-shot installer, then start it again.");
+		console.error("Reinstall A-Coder with the one-shot installer, then start it again.");
 		process.exit(1);
 	}
 	// argv layouts differ per runtime:
@@ -285,7 +285,7 @@ export function relaunchSelf(): void {
 	});
 	child.once("error", (error) => {
 		console.error(`Failed to relaunch ${execPath}: ${error.message}`);
-		console.error("Reinstall A-Coder CLI with the one-shot installer, then start it again.");
+		console.error("Reinstall A-Coder with the one-shot installer, then start it again.");
 		process.exit(1);
 	});
 }
@@ -335,7 +335,7 @@ export async function runConfiguredSelfUpdate(argv: string[]): Promise<Installer
 
 /** Version the installed CLI reports from PATH, or undefined when it cannot be run. */
 export async function readInstalledCliVersion(
-	command = process.env.A_CODER_CLI_BIN || "a-coder-cli",
+	command = process.env.A_CODER_CLI_BIN || "a-coder",
 ): Promise<string | undefined> {
 	return await new Promise((resolve) => {
 		const child = spawn(command, ["--version"], { stdio: ["ignore", "pipe", "ignore"] });

@@ -7,7 +7,7 @@ RPC mode enables headless operation of the coding agent via a JSON protocol over
 ## Starting RPC Mode
 
 ```bash
-a-coder-cli --mode rpc [options]
+a-coder --mode rpc [options]
 ```
 
 Common options:
@@ -1115,7 +1115,7 @@ Response:
 }
 ```
 
-The current session name is available via `get_state` in the `sessionName` field. To set the initial name when starting RPC mode, pass `--name <name>` or `-n <name>` to the `a-coder-cli --mode rpc` process.
+The current session name is available via `get_state` in the `sessionName` field. To set the initial name when starting RPC mode, pass `--name <name>` or `-n <name>` to the `a-coder --mode rpc` process.
 
 #### rename_session
 
@@ -1143,7 +1143,7 @@ Pass `--rpc-log <path>` when starting RPC mode to append a JSONL trace of every
 inbound command and outbound frame:
 
 ```bash
-a-coder-cli --mode rpc --rpc-log /tmp/engine-trace.jsonl
+a-coder --mode rpc --rpc-log /tmp/engine-trace.jsonl
 ```
 
 Each line is `{"ts": "...", "dir": "in" | "out", "payload": {...}}`. The trace
@@ -2112,7 +2112,7 @@ import subprocess
 import json
 
 proc = subprocess.Popen(
-    ["a-coder-cli", "--mode", "rpc", "--no-session"],
+    ["a-coder", "--mode", "rpc", "--no-session"],
     stdin=subprocess.PIPE,
     stdout=subprocess.PIPE,
     text=True
@@ -2151,7 +2151,7 @@ For a complete example of handling the extension UI protocol, see [`examples/rpc
 const { spawn } = require("child_process");
 const { StringDecoder } = require("string_decoder");
 
-const agent = spawn("a-coder-cli", ["--mode", "rpc", "--no-session"]);
+const agent = spawn("a-coder", ["--mode", "rpc", "--no-session"]);
 
 function attachJsonlReader(stream, onLine) {
     const decoder = new StringDecoder("utf8");

@@ -1467,7 +1467,7 @@ export class InteractiveMode {
 		// The renderer is not mounted yet, so a slow resource/MCP load otherwise
 		// leaves a blank terminal with no sign that anything is happening.
 		if (process.stdout.isTTY && (this.options.verbose || !this.settingsManager.getQuietStartup())) {
-			process.stdout.write(`${chalk.dim("Starting A-Coder CLI — loading session, skills and MCP servers…")}\n`);
+			process.stdout.write(`${chalk.dim("Starting A-Coder — loading session, skills and MCP servers…")}\n`);
 		}
 
 		this.registerSignalHandlers();
@@ -4650,7 +4650,7 @@ export class InteractiveMode {
 			new Text(
 				theme.fg(
 					"warning",
-					`This project is not trusted. Project ${CONFIG_DIR_NAME} resources and packages are ignored. Use /trust to save a trust decision, then restart a-coder-cli.`,
+					`This project is not trusted. Project ${CONFIG_DIR_NAME} resources and packages are ignored. Use /trust to save a trust decision, then restart a-coder.`,
 				),
 				1,
 				0,
@@ -6079,7 +6079,7 @@ export class InteractiveMode {
 					trustStore.setMany(selection.updates);
 					done();
 					this.showStatus(
-						`Saved trust decision: ${selection.trusted ? "trusted" : "untrusted"}. Restart a-coder-cli for this to take effect.`,
+						`Saved trust decision: ${selection.trusted ? "trusted" : "untrusted"}. Restart a-coder for this to take effect.`,
 					);
 				},
 				onCancel: () => {

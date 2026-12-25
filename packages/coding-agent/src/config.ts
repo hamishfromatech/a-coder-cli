@@ -492,6 +492,9 @@ interface PackageJson {
 		/** User-scope config directory: `~/${userConfigDir}/`. Products nest under
 		 *  the shared `~/.a-coder` root, mirroring the IDE (`~/.a-coder/ide`). */
 		userConfigDir?: string;
+		/** Environment variable prefix; kept stable across product renames so existing
+		 *  shell exports and documented overrides continue to apply. */
+		envPrefix?: string;
 	};
 }
 
@@ -505,8 +508,8 @@ try {
 
 const piConfigName: string | undefined = pkg.piConfig?.name;
 export const PACKAGE_NAME: string = pkg.name || "@earendil-works/pi-coding-agent";
-export const APP_NAME: string = piConfigName || "a-coder-cli";
-export const APP_TITLE: string = piConfigName ? APP_NAME : "A-Coder CLI";
+export const APP_NAME: string = piConfigName || "a-coder";
+export const APP_TITLE: string = piConfigName ? APP_NAME : "A-Coder";
 export const CONFIG_DIR_NAME: string = pkg.piConfig?.configDir || ".a-coder-cli";
 /** User-scope config directory (`~/.a-coder/cli` for the official build). Holds
  *  agent/, teams/, tasks/, file-history/ and MEMORY.md. Project-scope dirs keep
@@ -523,9 +526,10 @@ export function getInstallerScriptUrl(name: string): string {
 	return `https://raw.githubusercontent.com/${INSTALLER_REPO}/${INSTALLER_SCRIPT_REF}/${name}`;
 }
 
-// e.g., A_CODER_CLI_CODING_AGENT_DIR or TAU_CODING_AGENT_DIR
-// (hyphens in APP_NAME become underscores so shell exports work)
-const envName = (suffix: string): string => `${APP_NAME.toUpperCase().replace(/-/g, "_")}_${suffix}`;
+// e.g., A_CODER_CLI_CODING_AGENT_DIR (explicit envPrefix keeps existing exports
+// working across the CLI rename; otherwise APP_NAME is used)
+const envPrefix = pkg.piConfig?.envPrefix ?? APP_NAME.toUpperCase().replace(/-/g, "_");
+const envName = (suffix: string): string => `${envPrefix}_${suffix}`;
 export const ENV_AGENT_DIR = envName("CODING_AGENT_DIR");
 export const ENV_SESSION_DIR = envName("CODING_AGENT_SESSION_DIR");
 export const ENV_TEAMS_DIR = envName("TEAMS_DIR");

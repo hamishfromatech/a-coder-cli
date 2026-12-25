@@ -513,7 +513,7 @@ describe("plan-mode exit project fit", () => {
 		});
 		const text = (result.content[0] as { text: string }).text;
 		expect(text).toContain("Project fit: long_running_project (confidence 0.82, budget medium)");
-		expect(text).toContain("a-coder-cli project start");
+		expect(text).toContain("a-coder project start");
 	});
 });
 

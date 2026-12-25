@@ -1,6 +1,6 @@
 /**
  * ACP server — an HTTP server implementing the i-am-bee/acp REST endpoints,
- * so the A-Coder IDE can discover and call a-coder-cli as a tool.
+ * so the A-Coder IDE can discover and call a-coder as a tool.
  *
  * Endpoints:
  *   GET  /agents        → list exposed agents

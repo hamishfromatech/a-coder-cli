@@ -2,7 +2,7 @@
  * A-Coder Bench core: task discovery, run execution, grading, recording.
  *
  * Shared by the standalone `bench/runner.ts` script, the headless
- * `a-coder-cli bench run` mode, and the interactive TUI. Execution model:
+ * `a-coder bench run` mode, and the interactive TUI. Execution model:
  * each run spawns this same CLI headless (`--mode json`) in a fresh copy of
  * the task repo, enforces the task timeout, then runs the hidden grader from
  * the task directory against the sandbox (the grader is never visible to the
@@ -240,7 +240,7 @@ export function writeEndpointAgentDir(
 export function resolveBenchChildCommand(): BenchChildCommand {
 	if (isBunBinary) {
 		// Compiled bun binary: process.execPath IS the CLI. Do not look for a
-		// sibling binary - installed layouts name it "pi" or "a-coder-cli"
+		// sibling binary - installed layouts name it "pi" or "a-coder"
 		// depending on the install path, and re-exec'ing ourselves is layout-
 		// independent. User args flow through as-is.
 		return { command: process.execPath, baseArgs: [] };

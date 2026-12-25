@@ -89,7 +89,7 @@ export async function serveRemoveDevice(deviceId: string): Promise<ServeRegistry
 	return await invoke<ServeRegistry>("serve_remove_device", { deviceId });
 }
 
-/** Subscribe to `a-coder-cli serve` stderr lines (banner + `[serve]` logs). */
+/** Subscribe to `a-coder serve` stderr lines (banner + `[serve]` logs). */
 export async function onServeLine(handler: (line: string) => void): Promise<UnlistenFn> {
 	return await listen<string>("desktop://serve-line", (payload) => {
 		handler(payload.payload);
@@ -124,7 +124,7 @@ export interface ServeBanner {
 export function parseServeBannerLine(banner: ServeBanner, line: string): ServeBanner {
 	const clean = line.startsWith("[serve] ") ? line.slice("[serve] ".length) : line;
 	const next = { ...banner };
-	const endpointMatch = /^a-coder-cli serve listening on (wss?:\/\/\S+)$/.exec(clean);
+	const endpointMatch = /^a-coder serve listening on (wss?:\/\/\S+)$/.exec(clean);
 	if (endpointMatch) {
 		next.endpoint = endpointMatch[1] ?? null;
 		next.tls = (next.endpoint ?? "").startsWith("wss://");

@@ -1,5 +1,5 @@
 /**
- * Pairing token management for `a-coder-cli serve`.
+ * Pairing token management for `a-coder serve`.
  *
  * The token is the bearer credential for every mobile client. It is generated
  * once (256-bit, base64url), persisted with owner-only permissions, and is

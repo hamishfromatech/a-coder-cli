@@ -1,6 +1,6 @@
 # Compaction & Branch Summarization
 
-LLMs have limited context windows. When conversations grow too long, a-coder-cli uses compaction to summarize older content while preserving recent work. This page covers both auto-compaction and branch summarization.
+LLMs have limited context windows. When conversations grow too long, a-coder uses compaction to summarize older content while preserving recent work. This page covers both auto-compaction and branch summarization.
 
 **Source files** ([pi-mono](https://github.com/earendil-works/pi-mono)):
 - [`packages/coding-agent/src/core/compaction/compaction.ts`](https://github.com/earendil-works/pi-mono/blob/main/packages/coding-agent/src/core/compaction/compaction.ts) - Auto-compaction logic
@@ -14,7 +14,7 @@ For TypeScript definitions in your project, inspect `node_modules/@earendil-work
 
 ## Overview
 
-a-coder-cli has two summarization mechanisms:
+a-coder has two summarization mechanisms:
 
 | Mechanism | Trigger | Purpose |
 |-----------|---------|---------|
@@ -118,7 +118,7 @@ Split turn (one huge turn exceeds budget):
   turnPrefixMessages = [usr, ass, tool, ass, tool, tool]
 ```
 
-For split turns, a-coder-cli generates two summaries and merges them:
+For split turns, a-coder generates two summaries and merges them:
 1. **History summary**: Previous context (if any)
 2. **Turn prefix summary**: The early part of the split turn
 
@@ -164,7 +164,7 @@ See [`prepareCompaction()`](https://github.com/earendil-works/pi-mono/blob/main/
 
 ### When It Triggers
 
-When you use `/tree` to navigate to a different branch, a-coder-cli offers to summarize the work you're leaving. This injects context from the left branch into the new branch.
+When you use `/tree` to navigate to a different branch, a-coder offers to summarize the work you're leaving. This injects context from the left branch into the new branch.
 
 ### How It Works
 
@@ -193,7 +193,7 @@ After navigation with summary:
 
 ### Cumulative File Tracking
 
-Both compaction and branch summarization track files cumulatively. When generating a summary, a-coder-cli extracts file operations from:
+Both compaction and branch summarization track files cumulatively. When generating a summary, a-coder extracts file operations from:
 - Tool calls in the messages being summarized
 - Previous compaction or branch summary `details` (if any)
 
@@ -413,4 +413,4 @@ Configure compaction in `~/.a-coder/cli/agent/settings.json` or `<project-dir>/.
 
 Disable auto-compaction with `"enabled": false`. You can still compact manually with `/compact`.
 
-When `autoContinue` is `true`, a-coder-cli queues a follow-up "continue" message after threshold compaction finishes, so the agent resumes without waiting for further user input. Overflow recovery always retries regardless of this setting.
+When `autoContinue` is `true`, a-coder queues a follow-up "continue" message after threshold compaction finishes, so the agent resumes without waiting for further user input. Overflow recovery always retries regardless of this setting.

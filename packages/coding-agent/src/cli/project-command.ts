@@ -1,5 +1,5 @@
 /**
- * `a-coder-cli project` — durable project runs from plans.
+ * `a-coder project` — durable project runs from plans.
  *
  * Subcommands:
  *   project fit --plan <file> [--goal "..."]
@@ -60,19 +60,19 @@ function flagString(parsed: ParsedArgs, name: string): string | undefined {
 }
 
 function printUsage(): void {
-	console.log(`Use \`a-coder-cli project\` with one of:
+	console.log(`Use \`a-coder project\` with one of:
 
-  a-coder-cli project fit --plan <file> [--goal "..."]      Assess whether a plan needs a durable project
-  a-coder-cli project start --plan <file> --goal "..."      Create a durable project from a plan (and --run it)
-  a-coder-cli project run <id> [--rounds N] [--prompt ...]  Run/continue a project (--yes approves tool calls)
-  a-coder-cli project list                                  List projects
-  a-coder-cli project status <id>                           Show a project, budget, usage and pending requests
-  a-coder-cli project approve <id> <key> [--deny]           Answer a parked tool approval
-  a-coder-cli project answer <id> <key> <text...>           Answer a parked ask_user question
-  a-coder-cli project resume [<id>...]                      Resume parked/running projects (approvals & questions)
-  a-coder-cli project daemon [--once] [--interval 30]       Watch for interrupted/expired projects and resume them
-  a-coder-cli project stop <id>                             Stop a running project (kill switch)
-  a-coder-cli project remove <id>                           Delete a project and its durable storage
+  a-coder project fit --plan <file> [--goal "..."]      Assess whether a plan needs a durable project
+  a-coder project start --plan <file> --goal "..."      Create a durable project from a plan (and --run it)
+  a-coder project run <id> [--rounds N] [--prompt ...]  Run/continue a project (--yes approves tool calls)
+  a-coder project list                                  List projects
+  a-coder project status <id>                           Show a project, budget, usage and pending requests
+  a-coder project approve <id> <key> [--deny]           Answer a parked tool approval
+  a-coder project answer <id> <key> <text...>           Answer a parked ask_user question
+  a-coder project resume [<id>...]                      Resume parked/running projects (approvals & questions)
+  a-coder project daemon [--once] [--interval 30]       Watch for interrupted/expired projects and resume them
+  a-coder project stop <id>                             Stop a running project (kill switch)
+  a-coder project remove <id>                           Delete a project and its durable storage
 
 Options for start/run: --provider <prov> --model <id> [--thinking <level>] [--rounds N] [--yes]
   --worktree               Run tools in an isolated git worktree
@@ -170,7 +170,7 @@ function resolveModelTarget(
 	}
 	if (!registry.find(provider, modelId)) {
 		throw new Error(
-			`Model not found: ${provider}/${modelId}. Check auth/available models (a-coder-cli --list-models "${modelId}").`,
+			`Model not found: ${provider}/${modelId}. Check auth/available models (a-coder --list-models "${modelId}").`,
 		);
 	}
 	const thinking = flagString(parsed, "thinking");
@@ -237,7 +237,7 @@ async function handlePendingInTerminal(
 			return;
 		}
 		if (!options.rl) {
-			console.log(`  answer with: a-coder-cli project approve ${projectId} ${request.key} [--deny]`);
+			console.log(`  answer with: a-coder project approve ${projectId} ${request.key} [--deny]`);
 			return;
 		}
 		const answer = (await options.rl.question(`  Allow? [y/N] `)).trim().toLowerCase();
@@ -246,7 +246,7 @@ async function handlePendingInTerminal(
 	}
 	console.log(`\n[project] question: ${request.question ?? ""}`);
 	if (!options.rl) {
-		console.log(`  answer with: a-coder-cli project answer ${projectId} ${request.key} <text>`);
+		console.log(`  answer with: a-coder project answer ${projectId} ${request.key} <text>`);
 		return;
 	}
 	const answer = await options.rl.question("  Answer: ");
@@ -283,7 +283,7 @@ async function runProjectInTerminal(
 			for (const pending of result.pending) {
 				const command = pending.kind === "approval" ? "approve" : "answer";
 				console.log(
-					`Pending ${pending.kind} ${pending.key}: a-coder-cli project ${command} ${projectId} ${pending.key}`,
+					`Pending ${pending.kind} ${pending.key}: a-coder project ${command} ${projectId} ${pending.key}`,
 				);
 			}
 			return 2;
@@ -327,7 +327,7 @@ export async function handleProjectCommand(args: string[]): Promise<boolean> {
 			case "status": {
 				const id = rest[0];
 				if (!id) {
-					console.error("Usage: a-coder-cli project status <id>");
+					console.error("Usage: a-coder project status <id>");
 					return true;
 				}
 				const { service } = await createRuntime(cwd);
@@ -360,7 +360,7 @@ export async function handleProjectCommand(args: string[]): Promise<boolean> {
 				const planFile = flagString(parsed, "plan");
 				const goal = flagString(parsed, "goal");
 				if (!goal) {
-					console.error('Usage: a-coder-cli project start --plan <file> --goal "..."');
+					console.error('Usage: a-coder project start --plan <file> --goal "..."');
 					return true;
 				}
 				const plan = planFile ? readPlanFile(planFile) : flagString(parsed, "plan-text");
@@ -400,7 +400,7 @@ export async function handleProjectCommand(args: string[]): Promise<boolean> {
 			case "run": {
 				const id = rest[0];
 				if (!id) {
-					console.error('Usage: a-coder-cli project run <id> [--rounds N] [--prompt "..."] [--yes]');
+					console.error('Usage: a-coder project run <id> [--rounds N] [--prompt "..."] [--yes]');
 					return true;
 				}
 				const { service } = await createRuntime(cwd);
@@ -420,7 +420,7 @@ export async function handleProjectCommand(args: string[]): Promise<boolean> {
 			case "approve": {
 				const [id, key] = rest;
 				if (!id || !key) {
-					console.error("Usage: a-coder-cli project approve <id> <key> [--deny]");
+					console.error("Usage: a-coder project approve <id> <key> [--deny]");
 					return true;
 				}
 				const { service } = await createRuntime(cwd);
@@ -432,7 +432,7 @@ export async function handleProjectCommand(args: string[]): Promise<boolean> {
 			case "answer": {
 				const [id, key, ...textParts] = rest;
 				if (!id || !key || textParts.length === 0) {
-					console.error("Usage: a-coder-cli project answer <id> <key> <text...>");
+					console.error("Usage: a-coder project answer <id> <key> <text...>");
 					return true;
 				}
 				const { service } = await createRuntime(cwd);
@@ -499,7 +499,7 @@ export async function handleProjectCommand(args: string[]): Promise<boolean> {
 			case "stop": {
 				const id = rest[0];
 				if (!id) {
-					console.error("Usage: a-coder-cli project stop <id>");
+					console.error("Usage: a-coder project stop <id>");
 					return true;
 				}
 				const { service } = await createRuntime(cwd);
@@ -509,7 +509,7 @@ export async function handleProjectCommand(args: string[]): Promise<boolean> {
 			case "remove": {
 				const id = rest[0];
 				if (!id) {
-					console.error("Usage: a-coder-cli project remove <id>");
+					console.error("Usage: a-coder project remove <id>");
 					return true;
 				}
 				const { service } = await createRuntime(cwd);

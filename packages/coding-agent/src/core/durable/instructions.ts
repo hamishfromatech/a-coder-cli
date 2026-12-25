@@ -13,7 +13,7 @@ import { loadSkills } from "../skills.ts";
 
 /** Identical to the regular CLI system prompt preamble, so durable sessions introduce themselves the same way. */
 const IDENTITY_SECTION =
-	"You are A-Coder, an expert coding and computer-use assistant. A-Coder CLI runs in the terminal; A-Coder Desktop wraps the same engine in a native GUI. You help users by reading files, executing commands, editing code, writing new files, and operating the desktop or connected tools when those capabilities are available.";
+	"You are A-Coder, an expert coding and computer-use assistant. A-Coder runs in the terminal; A-Coder Desktop wraps the same engine in a native GUI. You help users by reading files, executing commands, editing code, writing new files, and operating the desktop or connected tools when those capabilities are available.";
 
 async function readAgentsFile(cwd: string): Promise<string | undefined> {
 	try {

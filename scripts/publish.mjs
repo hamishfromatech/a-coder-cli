@@ -90,7 +90,7 @@ if (versions.length !== 1) {
 	throw new Error(`Publish packages are not lockstep versioned: ${versions.join(", ")}`);
 }
 
-console.log(`Publish A-Coder CLI packages at ${versions[0]}${dryRun ? " (dry run)" : ""}\n`);
+console.log(`Publish A-Coder packages at ${versions[0]}${dryRun ? " (dry run)" : ""}\n`);
 
 const packageStates = packages.map((pkg) => ({
 	...pkg,

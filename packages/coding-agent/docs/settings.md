@@ -1,6 +1,6 @@
 # Settings
 
-a-coder-cli uses JSON settings files with project settings overriding global settings.
+a-coder uses JSON settings files with project settings overriding global settings.
 
 | Location | Scope |
 |----------|-------|
@@ -11,15 +11,15 @@ Edit directly or use `/settings` for common options.
 
 ## Project Trust
 
-On interactive startup, a-coder-cli asks before trusting a project folder that contains project-local settings, resources, or project `.agents/skills` and has no saved decision for the folder or a parent folder in `~/.a-coder/cli/agent/trust.json`. Trusting a project allows a-coder-cli to load `.a-coder-cli/settings.json` and project resources, install missing project packages, and execute project extensions.
+On interactive startup, a-coder asks before trusting a project folder that contains project-local settings, resources, or project `.agents/skills` and has no saved decision for the folder or a parent folder in `~/.a-coder/cli/agent/trust.json`. Trusting a project allows a-coder to load `.a-coder-cli/settings.json` and project resources, install missing project packages, and execute project extensions.
 
 Non-interactive modes (`-p`, `--mode json`, and `--mode rpc`) do not show a trust prompt. Without an applicable saved trust decision, they use `defaultProjectTrust` from global settings: `ask` (default) and `never` ignore those project resources, while `always` trusts them. Pass `--approve`/`-a` or `--no-approve`/`-na` to override project trust for one run.
 
 If no extension or saved decision applies, `defaultProjectTrust` controls the fallback behavior. Set it to `"ask"`, `"always"`, or `"never"` in `~/.a-coder/cli/agent/settings.json`, or change it with `/settings`.
 
-`a-coder-cli config` and package commands use the same project trust flow, except `a-coder-cli update` never prompts. Pass `--approve` to trust project-local settings for one command or `--no-approve` to ignore them.
+`a-coder config` and package commands use the same project trust flow, except `a-coder update` never prompts. Pass `--approve` to trust project-local settings for one command or `--no-approve` to ignore them.
 
-Use `/trust` in interactive mode to save a project trust decision for future sessions, including trust for the immediate parent folder. It writes `~/.a-coder/cli/agent/trust.json` only; the current session is not reloaded, so restart a-coder-cli for changes to take effect.
+Use `/trust` in interactive mode to save a project trust decision for future sessions, including trust for the immediate parent folder. It writes `~/.a-coder/cli/agent/trust.json` only; the current session is not reloaded, so restart a-coder for changes to take effect.
 
 ## All Settings
 
@@ -217,7 +217,7 @@ No completion is ever produced at a position where it would corrupt the file —
 | `autocompleteMaxVisible` | number | `5` | Max visible items in autocomplete dropdown (3-20) |
 | `showHardwareCursor` | boolean | `false` | Show the terminal cursor while TUI positions it for IME support |
 
-For VS Code, include `--wait` so a-coder-cli resumes after the editor exits:
+For VS Code, include `--wait` so a-coder resumes after the editor exits:
 
 ```json
 {
@@ -227,7 +227,7 @@ For VS Code, include `--wait` so a-coder-cli resumes after the editor exits:
 
 ### Telemetry and update checks
 
-`enableInstallTelemetry` only controls the anonymous install/update ping to `https://a-coder-cli.dev/api/report-install`. Opting out of telemetry does not disable update checks; the CLI still queries the a-coder-cli GitHub releases API for the latest version unless that too is disabled.
+`enableInstallTelemetry` only controls the anonymous install/update ping to `https://a-coder-cli.dev/api/report-install`. Opting out of telemetry does not disable update checks; the CLI still queries the a-coder GitHub releases API for the latest version unless that too is disabled.
 
 Set `A_CODER_CLI_SKIP_VERSION_CHECK=1` to disable the version update check. Use `--offline` or `A_CODER_CLI_OFFLINE=1` to disable all startup network operations described here, including update checks, package update checks, and install/update telemetry.
 
@@ -603,7 +603,7 @@ dynamic client registration. The engine binds a loopback callback at
 **Reset sign-in**). Tokens and client registration are stored in
 `~/.a-coder/cli/agent/mcp-oauth/<server>.json` with owner-only permissions, never in settings.json.
 Access tokens refresh automatically. Use **Connect** / **Reset sign-in** in the desktop MCP editor;
-in the terminal, `a-coder-cli mcp login <server>` / `mcp logout <server>` / `mcp status`, or
+in the terminal, `a-coder mcp login <server>` / `mcp logout <server>` / `mcp status`, or
 `/mcp connect <server>` / `/mcp disconnect <server>` inside the TUI. Machine clients use the
 `mcp_oauth_start` and `mcp_oauth_disconnect` RPC commands.
 

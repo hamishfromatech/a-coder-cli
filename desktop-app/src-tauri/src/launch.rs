@@ -4,7 +4,7 @@
 //! `RunEvent::Opened` (macOS Finder "Open With"), a path argument on the
 //! command line (Windows Explorer verb, Linux `.desktop` handler, terminal),
 //! and the `A_CODER_DESKTOP_WORKSPACE` environment variable used by
-//! `a-coder-cli --desktop`.
+//! `a-coder --desktop`.
 //!
 //! A fresh launch resolves the path through [`initial`] before the frontend
 //! boots. An already-running app receives it as [`OPEN_EVENT`] and the

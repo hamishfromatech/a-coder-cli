@@ -30,13 +30,13 @@ function machineId(token: string): string {
 
 describe("parseServeBannerLine", () => {
 	it("parses the plain-ws banner", () => {
-		const banner = parseServeBannerLine(EMPTY, "a-coder-cli serve listening on ws://192.168.1.20:8787");
+		const banner = parseServeBannerLine(EMPTY, "a-coder serve listening on ws://192.168.1.20:8787");
 		expect(banner.endpoint).toBe("ws://192.168.1.20:8787");
 		expect(banner.tls).toBe(false);
 	});
 
 	it("parses TLS, pin, token, manual chunks and mDNS name", () => {
-		let banner = parseServeBannerLine(EMPTY, "a-coder-cli serve listening on wss://10.0.0.4:9443");
+		let banner = parseServeBannerLine(EMPTY, "a-coder serve listening on wss://10.0.0.4:9443");
 		banner = parseServeBannerLine(banner, `TLS certificate pin (SHA-256): ${"ab".repeat(32)}`);
 		banner = parseServeBannerLine(banner, `Pairing token: ${TOKEN}`);
 		banner = parseServeBannerLine(banner, "  manual: abcd-1234-efgh-5678");

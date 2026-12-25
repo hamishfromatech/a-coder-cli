@@ -1,6 +1,6 @@
 # Quickstart
 
-This page gets you from install to a useful first a-coder-cli session.
+This page gets you from install to a useful first a-coder session.
 
 ## Install
 
@@ -20,11 +20,11 @@ Or install the npm package:
 npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 ```
 
-`--ignore-scripts` disables dependency lifecycle scripts during install. a-coder-cli does not require install scripts for normal npm installs.
+`--ignore-scripts` disables dependency lifecycle scripts during install. a-coder does not require install scripts for normal npm installs.
 
 ### Uninstall
 
-Use the package manager that installed a-coder-cli. The install script and npm both use npm globally, so both are removed with npm:
+Use the package manager that installed a-coder. The install script and npm both use npm globally, so both are removed with npm:
 
 ```bash
 # curl installer or npm install -g
@@ -40,22 +40,22 @@ yarn global remove @earendil-works/pi-coding-agent
 bun uninstall -g @earendil-works/pi-coding-agent
 ```
 
-Uninstalling a-coder-cli leaves settings, credentials, sessions, and installed packages in `~/.a-coder/cli/agent/`.
+Uninstalling a-coder leaves settings, credentials, sessions, and installed packages in `~/.a-coder/cli/agent/`.
 
-Then start a-coder-cli in the project directory you want it to work on:
+Then start a-coder in the project directory you want it to work on:
 
 ```bash
 cd /path/to/project
-a-coder-cli
+a-coder
 ```
 
 ## Authenticate
 
-a-coder-cli can use subscription providers through `/login`, or API-key providers through environment variables or the auth file.
+a-coder can use subscription providers through `/login`, or API-key providers through environment variables or the auth file.
 
 ### Option 1: subscription login
 
-Start a-coder-cli and run:
+Start a-coder and run:
 
 ```text
 /login
@@ -65,11 +65,11 @@ Then select a provider. Built-in subscription logins include Claude Pro/Max, Cha
 
 ### Option 2: API key
 
-Set an API key before launching a-coder-cli:
+Set an API key before launching a-coder:
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
-a-coder-cli
+a-coder
 ```
 
 You can also run `/login` and select an API-key provider to store the key in `~/.a-coder/cli/agent/auth.json`.
@@ -78,13 +78,13 @@ See [Providers](providers.md) for all supported providers, environment variables
 
 ## First session
 
-Once a-coder-cli starts, type a request and press Enter:
+Once a-coder starts, type a request and press Enter:
 
 ```text
 Summarize this repository and tell me how to run its checks.
 ```
 
-By default, a-coder-cli enables these tools:
+By default, a-coder enables these tools:
 
 - `read` - read files
 - `write` - create or overwrite files
@@ -96,11 +96,11 @@ By default, a-coder-cli enables these tools:
 - `schedule_task` - scheduled and recurring work
 - `team_create` / `team_delete` / `send_message` - agent teams
 
-Registered but not enabled by default: `grep`, `find`, `ls`, `todo`, `skill`, and the opt-in `computer` (desktop control). Enable them with `defaultTools` in settings or `--tools`. a-coder-cli runs in your current working directory and can modify files there. Use git or another checkpointing workflow if you want easy rollback.
+Registered but not enabled by default: `grep`, `find`, `ls`, `todo`, `skill`, and the opt-in `computer` (desktop control). Enable them with `defaultTools` in settings or `--tools`. a-coder runs in your current working directory and can modify files there. Use git or another checkpointing workflow if you want easy rollback.
 
-## Give a-coder-cli project instructions
+## Give a-coder project instructions
 
-a-coder-cli loads context files at startup. Add an `AGENTS.md` file to tell it how to work in a project:
+a-coder loads context files at startup. Add an `AGENTS.md` file to tell it how to work in a project:
 
 ```markdown
 # Project Instructions
@@ -110,12 +110,12 @@ a-coder-cli loads context files at startup. Add an `AGENTS.md` file to tell it h
 - Keep responses concise.
 ```
 
-a-coder-cli loads:
+a-coder loads:
 
 - `~/.a-coder/cli/agent/AGENTS.md` for global instructions
 - `AGENTS.md` or `CLAUDE.md` from parent directories and the current directory
 
-Restart a-coder-cli, or run `/reload`, after changing context files.
+Restart a-coder, or run `/reload`, after changing context files.
 
 ## Browser control, out of the box
 
@@ -128,8 +128,8 @@ Fresh installs come with a pre-configured chrome-devtools MCP server, so the age
 Type `@` in the editor to fuzzy-search files, or pass files on the command line:
 
 ```bash
-a-coder-cli @README.md "Summarize this"
-a-coder-cli @src/app.ts @src/app.test.ts "Review these together"
+a-coder @README.md "Summarize this"
+a-coder @src/app.ts @src/app.test.ts "Review these together"
 ```
 
 Images can be pasted with Ctrl+V (Alt+V on Windows) or dragged into supported terminals.
@@ -153,10 +153,10 @@ Use `/model` or Ctrl+L to choose a model. Use Shift+Ctrl+M to cycle thinking lev
 Sessions are saved automatically:
 
 ```bash
-a-coder-cli -c                    # Continue most recent session
-a-coder-cli -r                    # Browse previous sessions
-a-coder-cli --name "my task"      # Set session display name at startup
-a-coder-cli --session <path|id>   # Open a specific session
+a-coder -c                    # Continue most recent session
+a-coder -r                    # Browse previous sessions
+a-coder --name "my task"      # Set session display name at startup
+a-coder --session <path|id>   # Open a specific session
 ```
 
 Inside pi, use `/resume`, `/new`, `/tree`, `/fork`, and `/clone` to manage sessions.
@@ -166,9 +166,9 @@ Inside pi, use `/resume`, `/new`, `/tree`, `/fork`, and `/clone` to manage sessi
 For one-shot prompts:
 
 ```bash
-a-coder-cli -p "Summarize this codebase"
-cat README.md | a-coder-cli -p "Summarize this text"
-a-coder-cli -p @screenshot.png "What's in this image?"
+a-coder -p "Summarize this codebase"
+cat README.md | a-coder -p "Summarize this text"
+a-coder -p @screenshot.png "What's in this image?"
 ```
 
 Use `--mode json` for JSON event output or `--mode rpc` for process integration.

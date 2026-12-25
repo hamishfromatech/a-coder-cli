@@ -1,6 +1,6 @@
 #Requires -Version 5.1
 # ============================================================================
-# Install-A-Coder.ps1  -  One-shot installer for A-Coder CLI on Windows
+# Install-A-Coder.ps1  -  One-shot installer for A-Coder on Windows
 #
 # CAREFUL: this file must stay pure ASCII. Windows PowerShell 5.1 reads BOM-less
 # scripts as ANSI, and a multi-byte UTF-8 character (e.g. an em-dash) decodes
@@ -30,20 +30,20 @@ if ([string]::IsNullOrEmpty($InstallDir)) {
 }
 
 $BinDir = Join-Path $InstallDir "bin"
-$LibDir = Join-Path $InstallDir "lib\a-coder-cli"
-$BinShim = Join-Path $BinDir "a-coder-cli.cmd"
-$BinExe = Join-Path $BinDir "a-coder-cli.exe"
+$LibDir = Join-Path $InstallDir "lib\a-coder"
+$BinShim = Join-Path $BinDir "a-coder.cmd"
+$BinExe = Join-Path $BinDir "a-coder.exe"
 $Repo = "hamishfromatech/a-coder-cli"
 
 # Legacy single-product layout (pre product nesting): ~\.a-coder\{lib,bin}.
 # When present we keep a shim there pointing at the new binary so existing
 # PATH entries keep working, and clean the stale tree once the new one lands.
 $LegacyACoderDir = Join-Path $env:USERPROFILE ".a-coder"
-$LegacyLibDir = Join-Path $LegacyACoderDir "lib\a-coder-cli"
+$LegacyLibDir = Join-Path $LegacyACoderDir "lib\a-coder"
 $LegacyBinDir = Join-Path $LegacyACoderDir "bin"
 
 function Write-Header {
-    Write-Host "Installing A-Coder CLI v$Version for Windows ..." -ForegroundColor Cyan
+    Write-Host "Installing A-Coder v$Version for Windows ..." -ForegroundColor Cyan
 }
 
 function Test-CommandAvailable {
@@ -163,18 +163,18 @@ function Install-FromReleases {
         # Find pi.exe inside the archive (matches build-binaries.sh output)
         $Src = Get-ChildItem -Path $TempExtract -Filter "pi.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
         if (-not $Src) {
-            # Fall back to a-coder-cli.exe if a future release renames it
-            $Src = Get-ChildItem -Path $TempExtract -Filter "a-coder-cli.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+            # Fall back to a-coder.exe if a future release renames it
+            $Src = Get-ChildItem -Path $TempExtract -Filter "a-coder.exe" -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
         }
         if (-not $Src) {
-            throw "No pi.exe or a-coder-cli.exe found inside the release archive."
+            throw "No pi.exe or a-coder.exe found inside the release archive."
         }
         if ($Src.Length -lt (50 * 1024 * 1024)) {
             throw "Extracted pi.exe is incomplete ($($Src.Length) bytes)."
         }
 
         # Install the whole archive (pi.exe + theme/ + docs/ + examples/) into
-        # lib/a-coder-cli/. pi.exe is bun-compiled (JS embedded) but it loads
+        # lib/a-coder/. pi.exe is bun-compiled (JS embedded) but it loads
         # theme/*.json and docs at runtime via fs.readFileSync, so those must
         # be on disk next to the binary.
         New-Item -ItemType Directory -Force -Path $LibDir | Out-Null
@@ -227,7 +227,7 @@ function Install-FromReleases {
             Remove-Item -Force -ErrorAction SilentlyContinue
 
         # Native addons (*.node) are also locked while loaded by a running
-        # a-coder-cli (or the desktop); rename them out of the way too so the
+        # a-coder (or the desktop); rename them out of the way too so the
         # copy can write fresh ones at the original names. Windows allows
         # renaming a loaded .node. Clean stale .node.old.* backups first.
         Get-ChildItem -Path $LibDir -Recurse -Filter '*.node.old.*' -ErrorAction SilentlyContinue |
@@ -284,20 +284,20 @@ function Install-FromReleases {
 
         New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
         # A .cmd shim avoids duplicating the large binary and preserves argv.
-        $ShimContent = '@"%~dp0..\lib\a-coder-cli\pi.exe" %*'
+        $ShimContent = '@"%~dp0..\lib\a-coder\pi.exe" %*'
         Set-Content -Path $BinShim -Value $ShimContent -Encoding ASCII -NoNewline
         Add-Content -Path $BinShim -Value "`r`n" -Encoding ASCII
 
         if ($deferred.Count -gt 0) {
             Write-Host "Downloaded $AssetName; $($deferred.Count) file(s) are still in use." -ForegroundColor Yellow
-            Write-Host "Close all A-Coder Desktop windows and a-coder-cli terminals, then re-run with -Force to finish." -ForegroundColor Yellow
+            Write-Host "Close all A-Coder Desktop windows and a-coder terminals, then re-run with -Force to finish." -ForegroundColor Yellow
             $deferred | Select-Object -First 5 | ForEach-Object { Write-Host "  - $_" -ForegroundColor DarkGray }
             # Do NOT bump VERSION and do NOT report success: the caller must
             # not relaunch into a tree that is still missing files.
             throw "Update incomplete: $($deferred.Count) file(s) could not be replaced."
         }
 
-        Write-Host "Downloaded $AssetName and installed a-coder-cli." -ForegroundColor Green
+        Write-Host "Downloaded $AssetName and installed a-coder." -ForegroundColor Green
         Set-Content -Path (Join-Path $InstallDir "VERSION") -Value $Tag -NoNewline
         return $true
     } catch {
@@ -380,9 +380,9 @@ if ((Test-Path $BinShim) -and (Test-Path (Join-Path $LibDir "pi.exe")) -and (-no
     if (Test-Path $VersionFile) { $InstalledTag = ((Get-Content $VersionFile -ErrorAction SilentlyContinue | Select-Object -First 1) -replace '\s','') }
     $LatestTag = Resolve-Version -Version $Version
     if ($LatestTag -and ($InstalledTag -ne $LatestTag)) {
-        Write-Host "A-Coder CLI $InstalledTag installed; updating to $LatestTag ..." -ForegroundColor Cyan
+        Write-Host "A-Coder $InstalledTag installed; updating to $LatestTag ..." -ForegroundColor Cyan
     } else {
-        Write-Host "A-Coder CLI already installed at $BinShim ($InstalledTag)." -ForegroundColor Cyan
+        Write-Host "A-Coder already installed at $BinShim ($InstalledTag)." -ForegroundColor Cyan
         Write-Host "Use -Force to reinstall or downgrade anyway." -ForegroundColor DarkGray
         $CliAlreadyUpToDate = $true
     }
@@ -396,13 +396,13 @@ if (-not $CliAlreadyUpToDate) {
         Write-Host "This usually means no release exists for '$Version' yet." -ForegroundColor Yellow
         Write-Host "Push a v* tag to create a release, or build from source:" -ForegroundColor Yellow
         Write-Host "  git clone -b feat/desktop-unified-release https://github.com/$Repo.git" -ForegroundColor White
-        Write-Host "  cd a-coder-cli && npm install --ignore-scripts && npm run build" -ForegroundColor White
+        Write-Host "  cd a-coder && npm install --ignore-scripts && npm run build" -ForegroundColor White
         Write-Host "  cd packages/coding-agent && npm link" -ForegroundColor White
         throw "No release asset found for $Version."
     }
 
     if (-not (Test-Path $BinShim)) {
-        throw "Could not find the a-coder-cli shim after install."
+        throw "Could not find the a-coder shim after install."
     }
 
     Add-ToPath -Dir $BinDir
@@ -411,11 +411,11 @@ if (-not $CliAlreadyUpToDate) {
     # (best-effort  -  a running process may still hold files open; the shim
     # already points at the new binary, and a re-run finishes the cleanup).
     if ((Test-Path $LegacyBinDir) -and ($LegacyBinDir -ne $BinDir)) {
-        Remove-Item -Path (Join-Path $LegacyBinDir "a-coder-cli.cmd") -Force -ErrorAction SilentlyContinue
-        Remove-Item -Path (Join-Path $LegacyBinDir "a-coder-cli.exe") -Force -ErrorAction SilentlyContinue
-        $LegacyShimContent = '@"%~dp0..\cli\lib\a-coder-cli\pi.exe" %*'
-        Set-Content -Path (Join-Path $LegacyBinDir "a-coder-cli.cmd") -Value $LegacyShimContent -Encoding ASCII -NoNewline
-        Add-Content -Path (Join-Path $LegacyBinDir "a-coder-cli.cmd") -Value "`r`n" -Encoding ASCII
+        Remove-Item -Path (Join-Path $LegacyBinDir "a-coder.cmd") -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path (Join-Path $LegacyBinDir "a-coder.exe") -Force -ErrorAction SilentlyContinue
+        $LegacyShimContent = '@"%~dp0..\cli\lib\a-coder\pi.exe" %*'
+        Set-Content -Path (Join-Path $LegacyBinDir "a-coder.cmd") -Value $LegacyShimContent -Encoding ASCII -NoNewline
+        Add-Content -Path (Join-Path $LegacyBinDir "a-coder.cmd") -Value "`r`n" -Encoding ASCII
     }
     if ((Test-Path $LegacyLibDir) -and ($LegacyLibDir -ne $LibDir)) {
         Remove-Item -Path $LegacyLibDir -Recurse -Force -ErrorAction SilentlyContinue
@@ -423,7 +423,7 @@ if (-not $CliAlreadyUpToDate) {
 
     Write-Host ""
     Write-Host "==================================================" -ForegroundColor Cyan
-    Write-Host "A-Coder CLI installed successfully!" -ForegroundColor Green
+    Write-Host "A-Coder installed successfully!" -ForegroundColor Green
     Write-Host ""
     Write-Host "  Binary:     $BinShim"
     Write-Host "  Config dir: $(Join-Path $env:USERPROFILE '.a-coder\cli')"
@@ -435,7 +435,7 @@ if (-not $CliAlreadyUpToDate) {
     }
     Write-Host ""
     Write-Host "To start:" -ForegroundColor Cyan
-    Write-Host "  a-coder-cli" -ForegroundColor White
+    Write-Host "  a-coder" -ForegroundColor White
     Write-Host ""
     Write-Host "If the command is not found, restart your terminal or run:" -ForegroundColor DarkGray
     Write-Host "  `$env:Path = `"$BinDir;`$env:Path`"" -ForegroundColor White

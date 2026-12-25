@@ -343,7 +343,7 @@ function BootFailureCard({ message }: { message: string }) {
 					title={needsEngine && bootstrapping ? "Installing the CLI engine" : "Engine failed to start"}
 					description={
 						needsEngine && bootstrapping
-							? "Downloading and installing the A-Coder CLI — this only happens once. The app reloads when done."
+							? "Downloading and installing the A-Coder — this only happens once. The app reloads when done."
 							: "The coding agent backend could not be reached."
 					}
 				>

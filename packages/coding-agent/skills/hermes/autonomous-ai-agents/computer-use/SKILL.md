@@ -13,7 +13,7 @@ metadata:
 ---
 
 > Ported from [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous Research).
-> In a-coder-cli: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;
+> In a-coder: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;
 > `search_files` is `bash` (`rg`); `delegate_task` is `spawn_subagent` (one call per subagent);
 > `computer_use` is `computer`; `browser_exec` is `browser_run_script`; `browser_vision` is
 > `browser_screenshot`; `cronjob` is `schedule_task`. `web_search`, `web_extract`,
@@ -32,7 +32,7 @@ Everything here works with any tool-capable model — Claude, GPT, Gemini,
 or an open model on a local OpenAI-compatible endpoint. There is no
 Anthropic-native schema to learn.
 
-a-coder-cli's `computer` tool drives [cua-driver](https://github.com/trycua/cua)
+a-coder's `computer` tool drives [cua-driver](https://github.com/trycua/cua)
 under the hood. This skill teaches the `computer` **action vocabulary**, which
 is NOT the driver's raw MCP vocabulary. Call the actions documented below and
 never the driver's tools by name: `capture` is a `computer` action that maps to the driver's `get_window_state`;
@@ -305,15 +305,15 @@ in your conversation context.
 | Symptom | Likely cause + remedy |
 |---|---|
 | `cua-driver not installed` | Install cua-driver for your platform, then re-run `computer(action="doctor")` |
-| Captures consistently return empty / "no on-screen window" | On Linux: DISPLAY may not be set (X11) or you're on pure Wayland — ask the user to run `a-coder-cli` doctor output. On Windows: you may be in Session 0 (SSH session) instead of the interactive desktop — see the cua-driver `WINDOWS.md` deep-dive |
+| Captures consistently return empty / "no on-screen window" | On Linux: DISPLAY may not be set (X11) or you're on pure Wayland — ask the user to run `a-coder` doctor output. On Windows: you may be in Session 0 (SSH session) instead of the interactive desktop — see the cua-driver `WINDOWS.md` deep-dive |
 | `code:"stale"` / "element_token is stale" | Indices belong to one snapshot. Re-`capture`, read the new indices, then act. Never reuse an index across a capture |
-| "bare element_index is not accepted" / `snapshot_id_required` | The driver saw a raw index without its token. This is a wrapper defect, not something you fix by passing `snapshot_id` (a-coder-cli has no such argument). Re-capture once; if it repeats, tell the user to run update a-coder-cli and fall back to `coordinate=[x, y]` from the capture's bounds meanwhile |
-| "tool 'capture' has no reviewed risk classification" / `Unknown tool` | Something called the driver's MCP vocabulary directly (`capture`, `screenshot`, `get_window_state`, `click` with raw args). Only the `computer(action=…)` vocabulary in this file exists on the a-coder-cli side |
+| "bare element_index is not accepted" / `snapshot_id_required` | The driver saw a raw index without its token. This is a wrapper defect, not something you fix by passing `snapshot_id` (a-coder has no such argument). Re-capture once; if it repeats, tell the user to run update a-coder and fall back to `coordinate=[x, y]` from the capture's bounds meanwhile |
+| "tool 'capture' has no reviewed risk classification" / `Unknown tool` | Something called the driver's MCP vocabulary directly (`capture`, `screenshot`, `get_window_state`, `click` with raw args). Only the `computer(action=…)` vocabulary in this file exists on the a-coder side |
 | Click had no effect | Read the structured verdict. `effect:"unverifiable"` → fresh capture/state before retry, even with an escalation hint. `effect:"suspected_noop"` or a structured refusal → climb the recommended ladder: coordinate (px), then foreground. Browser chrome/native prompts remain native; page content is a separate toolset. Don't conclude the app is undrivable |
-| Type text disappears into a terminal emulator | cua-driver detects terminals (Ghostty, iTerm2, Terminal.app, Windows Terminal, mintty, etc.) and routes through key-event synthesis — should "just work" on a recent cua-driver. If it doesn't, ask the user to run `a-coder-cli` doctor output |
+| Type text disappears into a terminal emulator | cua-driver detects terminals (Ghostty, iTerm2, Terminal.app, Windows Terminal, mintty, etc.) and routes through key-event synthesis — should "just work" on a recent cua-driver. If it doesn't, ask the user to run `a-coder` doctor output |
 | `blocked pattern in type text` | You tried to `type` a shell command matching the dangerous-pattern block list (`curl ... \| bash`, `sudo rm -rf`, etc.). Break the command up or reconsider |
-| `a-coder-cli` doctor output says "could not be started … Access is denied" (Windows) | The runtime can't execute a binary under `C:\Program Files\WindowsApps`; the tool itself may still work because the shell resolves another copy on PATH. Fix once: reinstall cua-driver with the upstream installer (lands under the user profile) or set `A_CODER_CUA_DRIVER_CMD` to a copy outside `WindowsApps`. The same denial spams `errors.log` for any other `WindowsApps` binary the tool spawns (e.g. `bws.exe`) |
-| Anything else weird | **First action: ask the user to run `a-coder-cli` doctor output.** It runs the cua-driver `health_report` MCP tool and prints a structured per-check matrix. Their output tells you (and them) exactly what's wrong |
+| `a-coder` doctor output says "could not be started … Access is denied" (Windows) | The runtime can't execute a binary under `C:\Program Files\WindowsApps`; the tool itself may still work because the shell resolves another copy on PATH. Fix once: reinstall cua-driver with the upstream installer (lands under the user profile) or set `A_CODER_CUA_DRIVER_CMD` to a copy outside `WindowsApps`. The same denial spams `errors.log` for any other `WindowsApps` binary the tool spawns (e.g. `bws.exe`) |
+| Anything else weird | **First action: ask the user to run `a-coder` doctor output.** It runs the cua-driver `health_report` MCP tool and prints a structured per-check matrix. Their output tells you (and them) exactly what's wrong |
 
 ## When NOT to use `computer`
 
@@ -330,7 +330,7 @@ in your conversation context.
 
 ## Going deeper — read the cua-driver skill pack
 
-This skill is focused on the a-coder-cli side
+This skill is focused on the a-coder side
 `computer` action vocabulary. The platform-specific deep dives
 (macOS no-foreground contract, Windows UIA + Session 0, Linux AT-SPI +
 X11/Wayland nuances, recording trajectory + video, browser-page
@@ -341,7 +341,7 @@ cua-driver team ships and maintains for every other agent harness.
 cua-driver skills install
 ```
 
-links the pack into `~/.a-coder/cli/agent/skills/cua-driver` (a-coder-cli is a detected
+links the pack into `~/.a-coder/cli/agent/skills/cua-driver` (a-coder is a detected
 agent; `cua-driver skills status` shows the link state). You'll then have:
 
 - `SKILL.md` — the cross-platform core (snapshot invariant, no-

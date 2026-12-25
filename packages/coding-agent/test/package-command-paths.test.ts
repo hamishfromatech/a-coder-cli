@@ -49,14 +49,14 @@ describe("package commands", () => {
 		assetName: string;
 	} {
 		const managedRoot = join(agentDir, "install");
-		const activeRelease = join(managedRoot, "lib", "a-coder-cli");
+		const activeRelease = join(managedRoot, "lib", "a-coder");
 		mkdirSync(activeRelease, { recursive: true });
 		writeFileSync(join(activeRelease, "active.txt"), "active");
 		writeFileSync(join(activeRelease, "pi"), `#!/bin/sh\nprintf '%s\n' ${VERSION}\n`);
 		chmodSync(join(activeRelease, "pi"), 0o755);
 		writeFileSync(join(managedRoot, "VERSION"), `v${VERSION}\n`);
 		mkdirSync(join(managedRoot, "bin"), { recursive: true });
-		writeFileSync(join(managedRoot, "bin", "a-coder-cli"), "shim");
+		writeFileSync(join(managedRoot, "bin", "a-coder"), "shim");
 
 		const assetName = `pi-${process.platform}-${process.arch}.tar.gz`;
 		const archiveSource = join(tempDir, "managed-archive-src");
@@ -432,7 +432,7 @@ describe("package commands", () => {
 
 			const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
 			expect(stdout).toContain("Usage:");
-			expect(stdout).toContain("a-coder-cli install <source> [-l]");
+			expect(stdout).toContain("a-coder install <source> [-l]");
 			expect(errorSpy).not.toHaveBeenCalled();
 			expect(process.exitCode).toBeUndefined();
 		} finally {
@@ -449,9 +449,7 @@ describe("package commands", () => {
 
 			const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
 			expect(stderr).toContain('Unknown option --unknown for "install".');
-			expect(stderr).toContain(
-				'Use "a-coder-cli --help" or "a-coder-cli install <source> [-l] [--approve|--no-approve]".',
-			);
+			expect(stderr).toContain('Use "a-coder --help" or "a-coder install <source> [-l] [--approve|--no-approve]".');
 			expect(process.exitCode).toBe(1);
 		} finally {
 			errorSpy.mockRestore();
@@ -466,7 +464,7 @@ describe("package commands", () => {
 
 			const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
 			expect(stderr).toContain("Missing install source.");
-			expect(stderr).toContain("Usage: a-coder-cli install <source> [-l]");
+			expect(stderr).toContain("Usage: a-coder install <source> [-l]");
 			expect(stderr).not.toContain("at ");
 			expect(process.exitCode).toBe(1);
 		} finally {
@@ -491,13 +489,13 @@ describe("package commands", () => {
 			await expect(runPackageCommandDirectly(["update", "--self"])).resolves.toBeUndefined();
 
 			expect(readFileSync(join(managedRoot, "VERSION"), "utf8")).toBe(`v${targetVersion}\n`);
-			expect(readFileSync(join(managedRoot, "lib", "a-coder-cli", "updated.txt"), "utf8")).toBe(
+			expect(readFileSync(join(managedRoot, "lib", "a-coder", "updated.txt"), "utf8")).toBe(
 				`updated ${targetVersion}`,
 			);
-			expect(existsSync(join(managedRoot, "lib", "a-coder-cli", "active.txt"))).toBe(false);
+			expect(existsSync(join(managedRoot, "lib", "a-coder", "active.txt"))).toBe(false);
 			expect(readdirSync(join(managedRoot, "staging"))).toEqual([]);
 			expect(logSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
-				`Updated a-coder-cli from ${VERSION} to ${targetVersion}`,
+				`Updated a-coder from ${VERSION} to ${targetVersion}`,
 			);
 			expect(errorSpy).not.toHaveBeenCalled();
 			expect(process.exitCode).toBeUndefined();
@@ -529,9 +527,9 @@ describe("package commands", () => {
 		}
 
 		expect(readFileSync(join(managedRoot, "VERSION"), "utf8")).toBe(`v${VERSION}\n`);
-		expect(existsSync(join(managedRoot, "lib", "a-coder-cli", "updated.txt"))).toBe(false);
-		expect(loggedOutput).not.toContain("Updated a-coder-cli from");
-		expect(errorOutput).toContain(`Another managed a-coder-cli update is already running.`);
+		expect(existsSync(join(managedRoot, "lib", "a-coder", "updated.txt"))).toBe(false);
+		expect(loggedOutput).not.toContain("Updated a-coder from");
+		expect(errorOutput).toContain(`Another managed a-coder update is already running.`);
 		expect(process.exitCode).toBe(1);
 	});
 
@@ -548,7 +546,7 @@ describe("package commands", () => {
 			expect(fetchMock).not.toHaveBeenCalled();
 			expect(readFileSync(join(managedRoot, "VERSION"), "utf8")).toBe(`v${VERSION}\n`);
 			expect(errorSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
-				"Managed a-coder-cli installations do not support --force",
+				"Managed a-coder installations do not support --force",
 			);
 			expect(process.exitCode).toBe(1);
 		} finally {
@@ -567,14 +565,12 @@ describe("package commands", () => {
 			await expect(runPackageCommandDirectly(["update", "--self"])).resolves.toBeUndefined();
 
 			expect(readFileSync(join(managedRoot, "VERSION"), "utf8")).toBe(`v${VERSION}\n`);
-			expect(existsSync(join(managedRoot, "lib", "a-coder-cli", "active.txt"))).toBe(true);
-			expect(existsSync(join(managedRoot, "lib", "a-coder-cli", "updated.txt"))).toBe(false);
+			expect(existsSync(join(managedRoot, "lib", "a-coder", "active.txt"))).toBe(true);
+			expect(existsSync(join(managedRoot, "lib", "a-coder", "updated.txt"))).toBe(false);
 			expect(readdirSync(join(managedRoot, "staging"))).toEqual([]);
-			expect(logSpy.mock.calls.map(([message]) => String(message)).join("\n")).not.toContain(
-				"Updated a-coder-cli from",
-			);
+			expect(logSpy.mock.calls.map(([message]) => String(message)).join("\n")).not.toContain("Updated a-coder from");
 			expect(errorSpy.mock.calls.map(([message]) => String(message)).join("\n")).toContain(
-				`Managed a-coder-cli smoke test returned version ${VERSION}; expected ${targetVersion}.`,
+				`Managed a-coder smoke test returned version ${VERSION}; expected ${targetVersion}.`,
 			);
 			expect(process.exitCode).toBe(1);
 		} finally {
@@ -588,7 +584,7 @@ describe("package commands", () => {
 		const projectPrefix = join(tempDir, "project-prefix");
 		const selfPackageDir = join(globalPrefix, "lib", "node_modules", "@earendil-works", "pi-coding-agent");
 		const inheritedManagedRoot = join(tempDir, "inherited-managed-install");
-		mkdirSync(join(inheritedManagedRoot, "lib", "a-coder-cli"), { recursive: true });
+		mkdirSync(join(inheritedManagedRoot, "lib", "a-coder"), { recursive: true });
 		writeFileSync(join(inheritedManagedRoot, "VERSION"), `v${VERSION}\n`);
 		vi.stubEnv("A_CODER_MANAGED_INSTALL_ROOT", inheritedManagedRoot);
 		const fakeNpmPath = join(tempDir, "fake-npm.cjs");
@@ -633,7 +629,7 @@ else fs.writeFileSync(${JSON.stringify(recordPath)},JSON.stringify(args));
 			expect(recordedArgs).toContain(`${PACKAGE_NAME}@${VERSION}`);
 			expect(recordedArgs).not.toContain(PACKAGE_NAME);
 			expect(recordedArgs).not.toContain(projectPrefix);
-			expect(stdout).toContain(`Updated a-coder-cli from ${VERSION} to ${VERSION}`);
+			expect(stdout).toContain(`Updated a-coder from ${VERSION} to ${VERSION}`);
 		} finally {
 			logSpy.mockRestore();
 			errorSpy.mockRestore();
@@ -679,7 +675,7 @@ else fs.writeFileSync(${JSON.stringify(recordPath)},JSON.stringify(args));
 			const recordedArgs = JSON.parse(readFileSync(recordPath, "utf-8")) as string[];
 			expect(recordedArgs).toContain(`${PACKAGE_NAME}@${targetVersion}`);
 			expect(recordedArgs).not.toContain(PACKAGE_NAME);
-			expect(stdout).toContain(`Updated a-coder-cli from ${VERSION} to ${targetVersion}`);
+			expect(stdout).toContain(`Updated a-coder from ${VERSION} to ${targetVersion}`);
 		} finally {
 			logSpy.mockRestore();
 			errorSpy.mockRestore();
@@ -780,7 +776,7 @@ if(args.includes("install")) process.exit(23);
 			expect(process.exitCode).toBe(1);
 			const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
 			const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
-			expect(stdout).not.toContain(`Updated a-coder-cli`);
+			expect(stdout).not.toContain(`Updated a-coder`);
 			expect(stderr).toContain("exited with code 23");
 			const recordedCalls = JSON.parse(readFileSync(recordPath, "utf-8")) as string[][];
 			expect(recordedCalls).toEqual([
@@ -806,7 +802,7 @@ if(args.includes("install")) process.exit(23);
 			const stderr = errorSpy.mock.calls.map(([message]) => String(message)).join("\n");
 			const stdout = logSpy.mock.calls.map(([message]) => String(message)).join("\n");
 			expect(stderr).toContain("Did you mean npm:pi-formatter?");
-			expect(stdout).not.toContain("Updated a-coder-cli-formatter");
+			expect(stdout).not.toContain("Updated a-coder-formatter");
 			expect(process.exitCode).toBe(1);
 
 			const settings = JSON.parse(readFileSync(settingsPath, "utf-8")) as { packages?: string[] };

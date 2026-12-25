@@ -2,7 +2,7 @@
  * Credential storage for API keys and OAuth tokens.
  * Handles loading, saving, and refreshing credentials from auth.json.
  *
- * Uses file locking to prevent race conditions when multiple a-coder-cli instances
+ * Uses file locking to prevent race conditions when multiple a-coder instances
  * try to refresh tokens simultaneously.
  */
 
@@ -541,7 +541,7 @@ export class AuthStorage {
 
 	/**
 	 * Refresh OAuth token with backend locking to prevent race conditions.
-	 * Multiple a-coder-cli instances may try to refresh simultaneously when tokens expire.
+	 * Multiple a-coder instances may try to refresh simultaneously when tokens expire.
 	 */
 	private async refreshOAuthTokenWithLock(
 		providerId: OAuthProviderId,

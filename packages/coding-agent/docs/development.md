@@ -5,8 +5,8 @@ See [AGENTS.md](../../AGENTS.md) for additional guidelines.
 ## Setup
 
 ```bash
-git clone https://github.com/hamishfromatech/a-coder-cli.git a-coder-cli
-cd a-coder-cli
+git clone https://github.com/hamishfromatech/a-coder-cli.git a-coder
+cd a-coder
 npm install --ignore-scripts
 npm run build
 ./test.sh
@@ -16,7 +16,7 @@ npm run check
 Run the CLI from source in any directory:
 
 ```bash
-/path/to/a-coder-cli/pi-test.sh
+/path/to/a-coder/pi-test.sh
 ```
 
 The script keeps the caller's current working directory.

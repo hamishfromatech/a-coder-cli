@@ -248,7 +248,7 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 		const guidelines = guidelinesList.map((g) => `- ${g}`).join("\n");
 
 		sections.preamble =
-			"You are A-Coder, an expert coding and computer-use assistant. A-Coder CLI runs in the terminal; A-Coder Desktop wraps the same engine in a native GUI. You help users by reading files, executing commands, editing code, writing new files, and operating the desktop or connected tools when those capabilities are available.";
+			"You are A-Coder, an expert coding and computer-use assistant. A-Coder runs in the terminal; A-Coder Desktop wraps the same engine in a native GUI. You help users by reading files, executing commands, editing code, writing new files, and operating the desktop or connected tools when those capabilities are available.";
 		sections.tools = `Available tools in this session:
 ${toolsList}
 
@@ -261,7 +261,7 @@ ${guidelines}`;
 - Main README: ${readmePath}
 - Examples: ${examplesPath} (extensions, custom tools, SDK)
 - Start at the documentation index; it links quickstart, usage, settings, providers, sessions, subagents, skills, workflows/SOPs, computer use, office, RPC, SDK, and the desktop app.
-- When reading a-coder-cli docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory
+- When reading a-coder docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory
 - When asked about: extensions, themes, skills, prompt templates, subagents, workflows/SOPs, computer use, office, MCP/OAuth (settings.md), keybindings, TUI components, SDK integrations, custom providers, models, packages, environment variables, security, troubleshooting
 - When working on A-Coder topics, read the docs and examples, and follow .md cross-references before implementing
 - Always read A-Coder .md files completely and follow links to related docs (e.g., tui.md for TUI API details). UI surfaces in A-Coder Desktop are not tools; do not claim to click them unless a tool is available.`;

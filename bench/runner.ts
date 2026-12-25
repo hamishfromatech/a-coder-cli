@@ -1,7 +1,7 @@
 /**
  * A-Coder Bench runner (standalone script).
  *
- * Runs (model x task x run) combinations against the a-coder-cli agent loop.
+ * Runs (model x task x run) combinations against the a-coder agent loop.
  * Thin CLI wrapper over the shared bench core in
  * packages/coding-agent/src/bench/ - see that module for the execution model,
  * and bench/README.md for usage.
@@ -44,7 +44,7 @@ async function main(): Promise<void> {
 	}
 	const benchDir = findBenchDir();
 	if (!benchDir) {
-		console.error("no bench/tasks found - run from an a-coder-cli repository checkout");
+		console.error("no bench/tasks found - run from an a-coder repository checkout");
 		process.exit(2);
 	}
 	const spec = parseBenchModelSpec(values.model);

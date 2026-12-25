@@ -31,7 +31,7 @@ approve a release, and only the release owner pushes the tag.
 
 - Candidate tag, for example `v0.80.191`.
 - Approved scope comment on the release task.
-- Local checkout: `/Users/hamishfromatech/Downloads/Code/A-Coder/a-coder-cli`,
+- Local checkout: `/Users/hamishfromatech/Downloads/Code/A-Coder/a-coder`,
   branch `feat/desktop-unified-release`, clean working tree.
 - Repo: `hamishfromatech/a-coder-cli`.
 
@@ -233,7 +233,7 @@ Test a pinned release into a throwaway directory:
 ```bash
 bash <(curl -sSfL https://raw.githubusercontent.com/hamishfromatech/a-coder-cli/feat/desktop-unified-release/install-a-coder.sh) \
   v0.80.191 --dir /tmp/a-coder-install-check --force --no-desktop
-/tmp/a-coder-install-check/bin/a-coder-cli --version
+/tmp/a-coder-install-check/bin/a-coder --version
 ```
 
 Expected output is exactly `0.80.191`. `--install-smoke` runs this step.

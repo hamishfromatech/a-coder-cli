@@ -1,5 +1,5 @@
 /**
- * `a-coder-cli serve` — the mobile bridge (mobile-app/plan/04).
+ * `a-coder serve` — the mobile bridge (mobile-app/plan/04).
  *
  * Spawns an engine (`--mode rpc`) on first authenticated client, exposes the
  * same NDJSON protocol over an authenticated WebSocket, announces itself via
@@ -102,7 +102,7 @@ function parseServeFlags(args: string[]): ServeFlags {
 
 const HELP_TEXT = `A-Coder serve — expose the coding agent to mobile clients over WebSocket.
 
-Usage: a-coder-cli serve [options]
+Usage: a-coder serve [options]
 
 Options:
   --cwd <dir>            Project directory for the engine (default: current directory)
@@ -389,7 +389,7 @@ export async function handleServeCommand(args: string[]): Promise<boolean> {
 	// Pairing banner (stderr — stdout stays clean).
 	const lanIp = primaryLanAddress() ?? address.address;
 	const scheme = tlsMaterial ? "wss" : "ws";
-	process.stderr.write(`a-coder-cli serve listening on ${scheme}://${lanIp}:${address.port}\n`);
+	process.stderr.write(`a-coder serve listening on ${scheme}://${lanIp}:${address.port}\n`);
 	if (tlsMaterial && certPin) {
 		process.stderr.write(`TLS certificate pin (SHA-256): ${certPin}\n`);
 	}

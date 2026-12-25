@@ -1,8 +1,8 @@
 /**
- * MCP config converter — bidirectional serialization between a-coder-cli's
+ * MCP config converter — bidirectional serialization between a-coder's
  * MCP server config and the A-Coder IDE's MCP config file format.
  *
- * a-coder-cli stores MCP servers as an array in settings.json:
+ * a-coder stores MCP servers as an array in settings.json:
  *   { mcpServers: McpServerConfig[] }
  * each entry: { name, transport: "stdio"|"http"|"sse", commandOrUrl, args?, env?, headers?, disabled? }
  *
@@ -13,7 +13,7 @@
  * These are semantically equivalent but structurally different. This module
  * converts between the two so MCP server definitions written for one product
  * can be imported into the other, enabling shared MCP configuration across
- * A-Coder IDE, a-coder-cli, and A-Coder Desktop.
+ * A-Coder IDE, a-coder, and A-Coder Desktop.
  */
 
 import type { McpOAuthSettings, McpServerConfig } from "./types.ts";
@@ -33,7 +33,7 @@ export interface IdeMcpConfigFile {
 }
 
 /**
- * Convert a-coder-cli's MCP server configs to the IDE's named-map format.
+ * Convert a-coder's MCP server configs to the IDE's named-map format.
  * Each CLI server becomes a key in `mcpServers` keyed by its `name`.
  * - stdio transport → `command` + `args` + `env`
  * - http/sse transport → `url` + `headers`
@@ -61,7 +61,7 @@ export function cliMcpToIde(servers: McpServerConfig[]): IdeMcpConfigFile {
 }
 
 /**
- * Convert the IDE's named-map MCP config to a-coder-cli's array format.
+ * Convert the IDE's named-map MCP config to a-coder's array format.
  * A map entry with `command` is a stdio server; an entry with `url` is an
  * http server (sse is not distinguishable from the IDE shape, so http is the
  * default). Servers present in the CLI config keep their `disabled` flag.

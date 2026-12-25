@@ -7,16 +7,16 @@
   <a href="https://discord.com/invite/3cU7Bz4UPx"><img alt="Discord" src="https://img.shields.io/badge/discord-community-5865F2?style=flat-square&logo=discord&logoColor=white" /></a>
 </p>
 <p align="center">
-  <img alt="A-Coder CLI — the self-extensible coding agent: workflows, your office, scheduled tasks, activity inbox, and cloud runs" src="website/assets/readme-hero.gif" width="100%">
+  <img alt="A-Coder — the self-extensible coding agent: workflows, your office, scheduled tasks, activity inbox, and cloud runs" src="website/assets/readme-hero.gif" width="100%">
 </p>
 
 > New issues and PRs from new contributors are auto-closed by default. Maintainers review auto-closed issues daily. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
-# A-Coder CLI & Desktop
+# A-Coder & Desktop
 
 A self-extensible AI coding agent by [The A-Tech Corporation PTY LTD](https://github.com/hamishfromatech), available two ways:
 
-- **A-Coder CLI** (`a-coder-cli`) — the terminal coding agent. Release installers ship a self-contained Bun engine; npm/source installs need Node 22+ or Bun.
+- **A-Coder** (`a-coder`) — the terminal coding agent. Release installers ship a self-contained Bun engine; npm/source installs need Node 22+ or Bun.
 - **A-Coder Desktop** — a native Tauri desktop app (macOS, Windows, Linux) with project workspaces, a session tree, a model picker, a virtual-office team view, scheduled tasks with run history, an activity inbox, and voice mode (speech-to-text / text-to-speech).
 
 Both share the same engine — the agent runtime, tools, and unified multi-provider LLM API — so providers, models, and sessions work identically across the CLI and the desktop app.
@@ -33,7 +33,7 @@ Both share the same engine — the agent runtime, tools, and unified multi-provi
 - **Your Office** — a virtual office where you hire AI coworkers that take errands, join huddles, and are visible working in 2D or 3D.
 - **Scheduled tasks (cron)** — run prompts on a schedule (`every:30m`, `daily:09:00`, one-shot) or on events (`on:turn-end`, `on:commit`); every run is recorded, inspectable, and one click to continue. Unattended runs land in continuity sessions with automatic tool permissions.
 - **Activity inbox** (desktop) — pending approvals, run outcomes, and failures in one place with an unread badge.
-- **Headless + RPC** — `a-coder-cli -p "prompt"` for scripting, `--mode rpc` (JSON over stdio) drives the same engine programmatically — it's what the desktop app speaks.
+- **Headless + RPC** — `a-coder -p "prompt"` for scripting, `--mode rpc` (JSON over stdio) drives the same engine programmatically — it's what the desktop app speaks.
 - **A-Coder Cloud** (optional) — a self-hosted daemon that clones a repo, runs the agent headlessly against a task, checkpoints to a branch, and returns a report and resumable session.
 
 <p align="center">
@@ -49,7 +49,7 @@ To learn more:
 
 | Package | Description |
 |---------|-------------|
-| **[coding-agent](packages/coding-agent)** | Interactive coding agent CLI (`a-coder-cli`) |
+| **[coding-agent](packages/coding-agent)** | Interactive coding agent CLI (`a-coder`) |
 | **[desktop-app](desktop-app)** | Native Tauri desktop app (A-Coder Desktop) |
 | **[agent](packages/agent)** | Agent runtime with tool calling and state management |
 | **[ai](packages/ai)** | Unified multi-provider LLM API (OpenAI, Anthropic, Google, etc.) |
@@ -59,7 +59,7 @@ To learn more:
 
 ## Install
 
-### A-Coder CLI
+### A-Coder
 
 One-line install (downloads the self-contained binary for your platform):
 
@@ -71,11 +71,11 @@ curl -sSf https://raw.githubusercontent.com/hamishfromatech/a-coder-cli/feat/des
 powershell -ExecutionPolicy Bypass -c "irm https://raw.githubusercontent.com/hamishfromatech/a-coder-cli/feat/desktop-unified-release/Install-A-Coder.ps1 | iex"
 ```
 
-This installs the `a-coder-cli` command (symlinked onto your `PATH`). Run `a-coder-cli` in any project folder to start chatting; `a-coder-cli --help` lists all flags.
+This installs the `a-coder` command (symlinked onto your `PATH`). Run `a-coder` in any project folder to start chatting; `a-coder --help` lists all flags.
 
 The release archive is self-contained: it carries the Bun-compiled engine plus a private Node runtime used by `npx`/`node`/`npm`-based MCP servers. You do not need a system Node install.
 
-> **Launch the desktop app from the terminal:** `a-coder-cli --desktop` (or `-d`) opens A-Coder Desktop in the current folder, so you can start the GUI right where you're working. Set `A_CODER_DESKTOP_BINARY` to point at a custom build, or `A_CODER_DESKTOP_DEV=1` to run it via `npm run tauri:dev` from a monorepo checkout.
+> **Launch the desktop app from the terminal:** `a-coder --desktop` (or `-d`) opens A-Coder Desktop in the current folder, so you can start the GUI right where you're working. Set `A_CODER_DESKTOP_BINARY` to point at a custom build, or `A_CODER_DESKTOP_DEV=1` to run it via `npm run tauri:dev` from a monorepo checkout.
 
 ### A-Coder Desktop
 
@@ -95,7 +95,7 @@ On macOS, builds are ad-hoc signed unless the Developer ID signing secrets are c
 
 ```bash
 git clone https://github.com/hamishfromatech/a-coder-cli.git
-cd a-coder-cli
+cd a-coder
 npm install --ignore-scripts        # monorepo deps
 cd desktop-app
 npm install --ignore-scripts        # desktop-app deps
@@ -157,9 +157,9 @@ The agent ships a tool-permission layer: permission modes (`ask`, `allow`, `read
 
 These approvals govern *the agent's tools*, not OS-level boundaries — for stronger isolation of filesystem, process, network, or credential access, containerize or sandbox the CLI. See [packages/coding-agent/docs/containerization.md](packages/coding-agent/docs/containerization.md) for three patterns:
 
-- **Gondolin extension**: keep `a-coder-cli` and provider auth on the host while routing built-in tools and `!` commands into a local Linux micro-VM.
-- **Plain Docker**: run the whole `a-coder-cli` process in a local container for simple isolation.
-- **OpenShell**: run the whole `a-coder-cli` process in a policy-controlled sandbox.
+- **Gondolin extension**: keep `a-coder` and provider auth on the host while routing built-in tools and `!` commands into a local Linux micro-VM.
+- **Plain Docker**: run the whole `a-coder` process in a local container for simple isolation.
+- **OpenShell**: run the whole `a-coder` process in a policy-controlled sandbox.
 
 ## Contributing
 
@@ -172,7 +172,7 @@ npm install --ignore-scripts  # Install all dependencies without lifecycle scrip
 npm run build                 # Build all packages
 npm run check                 # Lint, format, and type check
 ./test.sh                     # Run tests (skips LLM-dependent tests without API keys)
-./pi-test.sh                  # Run a-coder-cli from sources (can be run from any directory)
+./pi-test.sh                  # Run a-coder from sources (can be run from any directory)
 ```
 
 Desktop development lives in [`desktop-app/`](desktop-app) — see its [README](desktop-app/README.md) for Tauri build/run details.
@@ -187,7 +187,7 @@ We treat npm dependency changes as reviewed code changes.
 - `npm run check` verifies pinned direct deps, native TypeScript import compatibility, and the generated coding-agent shrinkwrap.
 - The published CLI package includes `packages/coding-agent/npm-shrinkwrap.json`, generated from the root lockfile, to pin transitive deps for npm users.
 - Release smoke tests use `npm run release:local` to build, pack, and create isolated npm and Bun installs outside the repo before tagging a release.
-- Local release installs, documented npm installs, and `a-coder-cli update --self` use `--ignore-scripts` where supported.
+- Local release installs, documented npm installs, and `a-coder update --self` use `--ignore-scripts` where supported.
 - CI installs with `npm ci --ignore-scripts` from the committed lockfiles (npm's publish-date window is disabled in CI because the lockfile — not fresh resolution — is the vetted artifact), and a scheduled GitHub workflow runs `npm audit --omit=dev` plus `npm audit signatures --omit=dev`.
 - Shrinkwrap generation has an explicit allowlist for dependency lifecycle scripts; new lifecycle-script deps fail checks until reviewed.
 

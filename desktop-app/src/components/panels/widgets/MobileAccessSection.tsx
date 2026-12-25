@@ -142,7 +142,7 @@ function DeviceRow({
 }
 
 /**
- * Mobile access settings section. Starts/stops `a-coder-cli serve` for the
+ * Mobile access settings section. Starts/stops `a-coder serve` for the
  * current workspace, shows the pairing QR + masked manual token, lists the
  * devices recorded in the bridge registry, and can rotate the pairing token.
  *

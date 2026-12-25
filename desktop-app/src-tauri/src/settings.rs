@@ -198,7 +198,7 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
 	let serialized = serde_json::to_string_pretty(value).map_err(|e| format!("serialize: {e}"))?;
 	std::fs::write(path, serialized).map_err(|e| format!("write {}: {e}", path.display()))?;
 
-	// a-coder-cli writes auth.json with 0600 (user read/write only). Mirror
+	// a-coder writes auth.json with 0600 (user read/write only). Mirror
 	// that when the file already had restricted perms so secrets don't leak.
 	#[cfg(unix)]
 	if _existed && path.ends_with("auth.json") {
@@ -451,7 +451,7 @@ fn map_model_entry(entry: &Value) -> Option<ProviderModelEntry> {
 		.get("input_modalities")
 		.and_then(|m| m.as_array())
 		.map(|mods| {
-			// Only text/image are valid a-coder-cli inputs; keep order stable.
+			// Only text/image are valid a-coder inputs; keep order stable.
 			let mut kinds: Vec<String> = ["text", "image"]
 				.iter()
 				.filter(|k| {

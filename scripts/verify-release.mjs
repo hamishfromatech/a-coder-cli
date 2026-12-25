@@ -643,7 +643,7 @@ async function checkInstallSmoke(tag, version, installRef, repo) {
 			record("FAIL", "install-smoke", `installer exited ${install.status}: ${(install.stderr || install.stdout || "").trim().slice(-300)}`);
 			return;
 		}
-		const bin = path.join(installDir, "bin", "a-coder-cli");
+		const bin = path.join(installDir, "bin", "a-coder");
 		if (!existsSync(bin)) {
 			record("FAIL", "install-smoke", `installer finished but ${bin} does not exist`);
 			return;
@@ -651,7 +651,7 @@ async function checkInstallSmoke(tag, version, installRef, repo) {
 		const reported = spawnSync(bin, ["--version"], { encoding: "utf8", timeout: 30_000 });
 		const actual = (reported.stdout || "").trim();
 		if (reported.status !== 0) {
-			record("FAIL", "install-smoke", `a-coder-cli --version exited ${reported.status}`);
+			record("FAIL", "install-smoke", `a-coder --version exited ${reported.status}`);
 		} else if (normalizeVersion(actual) !== version) {
 			record("FAIL", "install-smoke", `installed binary reports ${actual}; expected ${version}`);
 		} else {

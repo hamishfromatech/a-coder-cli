@@ -1,9 +1,9 @@
 /**
  * ACP server mode — runs the ACP (Agent Communication Protocol) HTTP server
  * backed by a live AgentSession, so the A-Coder IDE can discover and call
- * a-coder-cli as a tool.
+ * a-coder as a tool.
  *
- * Launched via `a-coder-cli --acp-server [PORT]`. The server listens on
+ * Launched via `a-coder --acp-server [PORT]`. The server listens on
  * localhost (127.0.0.1) and on startup prints the URL the IDE should be
  * pointed at (write it to ~/.a-coder/acp.json under `acpServers`).
  */
@@ -48,7 +48,7 @@ export async function runAcpServerMode(
 	}
 
 	// eslint-disable-next-line no-console
-	console.error(chalk.cyan("A-Coder CLI ACP server listening at:"), chalk.bold(handle.url));
+	console.error(chalk.cyan("A-Coder ACP server listening at:"), chalk.bold(handle.url));
 	// eslint-disable-next-line no-console
 	console.error(chalk.gray(`Exposed agents: ${agentNames}`));
 	if (registered) {

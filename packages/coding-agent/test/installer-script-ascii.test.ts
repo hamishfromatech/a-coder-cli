@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 /**
  * Windows PowerShell 5.1 reads BOM-less .ps1 files as ANSI: a UTF-8 multi-byte
  * character (e.g. an em-dash) decodes into curly quotes that close string
- * literals early and break the whole script's parse. `a-coder-cli update`
+ * literals early and break the whole script's parse. `a-coder update`
  * downloads and executes this script on every Windows update, so it must stay
  * pure ASCII.
  */

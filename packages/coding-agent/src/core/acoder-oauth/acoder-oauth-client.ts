@@ -1,6 +1,6 @@
 /**
  * A-Coder OAuth client — performs the PKCE OAuth flow against the A-Coder
- * backend so a-coder-cli / A-Coder Desktop can reuse an A-Coder IDE account
+ * backend so a-coder / A-Coder Desktop can reuse an A-Coder IDE account
  * (shared auth + backend-proxied models).
  *
  * Mirrors the IDE's aCoderOAuthMainService.ts flow:
@@ -231,7 +231,7 @@ export class ACoderOAuthClient {
 	/** Fetch the list of models the account can use. */
 	async fetchModels(): Promise<ACoderModelResponse> {
 		const token = await this.getSessionToken();
-		if (!token) throw new Error("Not authenticated. Run `a-coder-cli --login-acoder` first.");
+		if (!token) throw new Error("Not authenticated. Run `a-coder --login-acoder` first.");
 		const response = await this.fetchImpl(`${this.backendUrl}/models`, {
 			headers: { Authorization: `Bearer ${token}` },
 		});

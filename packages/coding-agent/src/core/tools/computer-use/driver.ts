@@ -362,7 +362,7 @@ export class CuaDriverClient {
 		});
 		this.transport = transport;
 		this.drainStderr(transport);
-		const client = new Client({ name: "a-coder-cli", version: "1.0" });
+		const client = new Client({ name: "a-coder", version: "1.0" });
 		this.client = client;
 		try {
 			await client.connect(transport);

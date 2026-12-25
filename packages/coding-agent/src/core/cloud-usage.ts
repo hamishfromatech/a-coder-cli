@@ -2,7 +2,7 @@
  * Formatting and argument parsing for Ollama Cloud account usage.
  *
  * Kept free of TUI imports so the `/usage` command and the standalone
- * `a-coder-cli usage` command share one rendering.
+ * `a-coder usage` command share one rendering.
  */
 
 import type {

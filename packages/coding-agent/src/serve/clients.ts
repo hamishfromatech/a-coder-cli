@@ -1,5 +1,5 @@
 /**
- * Paired-device registry for `a-coder-cli serve`.
+ * Paired-device registry for `a-coder serve`.
  *
  * The bridge writes one record per paired mobile client to
  * `~/.a-coder/cli/agent/serve/clients.json` so the desktop Settings → Mobile

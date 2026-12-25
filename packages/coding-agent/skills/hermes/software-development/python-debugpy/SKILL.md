@@ -12,7 +12,7 @@ metadata:
 ---
 
 > Ported from [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous Research).
-> In a-coder-cli: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;
+> In a-coder: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;
 > `search_files` is `bash` (`rg`); `delegate_task` is `spawn_subagent` (one call per subagent);
 > `computer_use` is `computer`; `browser_exec` is `browser_run_script`; `browser_vision` is
 > `browser_screenshot`; `cronjob` is `schedule_task`. `web_search`, `web_extract`,
@@ -37,7 +37,7 @@ Three tools, picked by situation:
 
 - A test fails and the traceback doesn't reveal why a value is wrong
 - You need to step through a function and watch a collection mutate
-- A long-running process (`a-coder-cli serve`) misbehaves and you can't restart it
+- A long-running process (`a-coder serve`) misbehaves and you can't restart it
 - Post-mortem: an exception fired in prod-ish code and you want to inspect locals at the crash site
 - A subprocess / child (Python `_SlashWorker`, PTY bridge worker) is the actual bug site
 
@@ -148,7 +148,7 @@ sys.excepthook = excepthook
 
 ## Recipe 5: Remote debug with debugpy (attach to running process)
 
-For long-lived processes: `a-coder-cli serve`, a gateway, a daemon, or a process that is already misbehaving and cannot be restarted cleanly.
+For long-lived processes: `a-coder serve`, a gateway, a daemon, or a process that is already misbehaving and cannot be restarted cleanly.
 
 ### Setup
 
@@ -206,7 +206,7 @@ echo 0 | sudo tee /proc/sys/kernel/yama/ptrace_scope
 
 ### Connecting a client from the terminal
 
-The easiest terminal-side DAP client is VS Code CLI or a small script. From inside a-coder-cli you have two practical options:
+The easiest terminal-side DAP client is VS Code CLI or a small script. From inside a-coder you have two practical options:
 
 **Option 1: `debugpy`'s own CLI REPL** — not an official feature, but a tiny DAP client script:
 
@@ -251,7 +251,7 @@ This is fine for one-off automation but painful as an interactive UX.
 
 ```json
 {
-  "name": "Attach to a-coder-cli",
+  "name": "Attach to a-coder",
   "type": "debugpy",
   "request": "attach",
   "connect": { "host": "127.0.0.1", "port": 5678 },
@@ -266,7 +266,7 @@ This is fine for one-off automation but painful as an interactive UX.
 
 For an independently owned Python project, declare `remote-pdb` in that
 project's development dependencies and prepare its debug environment through
-the project's package manager. This is not an a-coder-cli SDK install recipe. Use the isolated debug
+the project's package manager. This is not an a-coder SDK install recipe. Use the isolated debug
 environment above; the remote-pdb examples below require a separately
 declared debug environment, never an in-place pip install into the running app.
 
@@ -284,14 +284,14 @@ nc 127.0.0.1 4444
 
 `remote-pdb` is the cleanest agent-friendly choice when `debugpy`'s DAP protocol is overkill. Use `debugpy` only when you actually need IDE integration.
 
-## Debugging a-coder-cli-specific Processes
+## Debugging a-coder-specific Processes
 
 ### Tests
 See Recipe 3. The wrapper captures subprocess output, so run pytest directly for interactive pdb.
 
 ### `run_agent.py` / CLI — one-shot
 In the prepared debug checkout, add `breakpoint()` near the suspect line, then
-run `a-coder-cli`. Control returns to your terminal at the pause point.
+run `a-coder`. Control returns to your terminal at the pause point.
 
 ### TUI subprocess
 The gateway runs as a child of the Node TUI. Options:

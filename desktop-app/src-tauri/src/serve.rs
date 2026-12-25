@@ -1,6 +1,6 @@
 //! A-Coder serve (mobile bridge) management from the desktop settings panel.
 //!
-//! Spawns `a-coder-cli serve --cwd <dir>` as a child process — the same CLI
+//! Spawns `a-coder serve --cwd <dir>` as a child process — the same CLI
 //! the user would run manually — and streams its stderr (pairing banner: the
 //! listening address, token, QR and mDNS notice, plus `[serve]` logs) to the
 //! frontend as `desktop://serve-line` events. Exit arrives as
@@ -83,7 +83,7 @@ fn apply_banner_line(snapshot: &mut ServeSnapshot, line: &str) -> bool {
 	// the pairing banner itself does not.
 	let line = line.strip_prefix("[serve] ").unwrap_or(line);
 	let mut changed = false;
-	if let Some(rest) = line.strip_prefix("a-coder-cli serve listening on ") {
+	if let Some(rest) = line.strip_prefix("a-coder serve listening on ") {
 		let endpoint = rest.trim();
 		if !endpoint.is_empty() {
 			snapshot.endpoint = Some(endpoint.to_string());
@@ -393,7 +393,7 @@ async fn clear_snapshot(app: &AppHandle, state: &ServeState) {
 	emit_snapshot(app, &snapshot);
 }
 
-/// Spawn `a-coder-cli serve` for a workspace directory. Pass `rotate` to
+/// Spawn `a-coder serve` for a workspace directory. Pass `rotate` to
 /// regenerate the persisted pairing token (old clients fail to reconnect with
 /// 401). Banner/log lines are emitted as `desktop://serve-line`; the parsed
 /// banner as `desktop://serve-info`; exit as `desktop://serve-exit`.
@@ -602,7 +602,7 @@ mod tests {
 		let mut snapshot = ServeSnapshot::default();
 		assert!(apply_banner_line(
 			&mut snapshot,
-			"a-coder-cli serve listening on ws://192.168.1.20:8787"
+			"a-coder serve listening on ws://192.168.1.20:8787"
 		));
 		assert_eq!(snapshot.endpoint.as_deref(), Some("ws://192.168.1.20:8787"));
 		assert_eq!(snapshot.port, Some(8787));
@@ -625,7 +625,7 @@ mod tests {
 		let mut snapshot = ServeSnapshot::default();
 		apply_banner_line(
 			&mut snapshot,
-			"a-coder-cli serve listening on wss://10.0.0.4:9443",
+			"a-coder serve listening on wss://10.0.0.4:9443",
 		);
 		apply_banner_line(&mut snapshot, "TLS certificate pin (SHA-256): abcd1234");
 		apply_banner_line(&mut snapshot, "Pairing token: tok");

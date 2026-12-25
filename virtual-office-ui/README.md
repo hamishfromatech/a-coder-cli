@@ -1,7 +1,7 @@
 # virtual-office-ui
 
 A "digital twin" floor view for Your Office — inspired by openclaw-office
-(MIT, WW-AI-Lab), freshly implemented for a-coder-cli's engine contract.
+(MIT, WW-AI-Lab), freshly implemented for a-coder's engine contract.
 
 One floor plan in two renderers: glass-walled meeting rooms, reception,
 a galley kitchen, staff lockers, a print station, a central collaboration
