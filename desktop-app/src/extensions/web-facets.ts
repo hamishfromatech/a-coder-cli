@@ -21,6 +21,8 @@ import * as monaco from "monaco-editor";
 import * as zustand from "zustand";
 import * as zustandMiddleware from "zustand/middleware";
 import * as tauriCore from "@tauri-apps/api/core";
+import * as tauriEvent from "@tauri-apps/api/event";
+import * as tauriShell from "@tauri-apps/plugin-shell";
 
 export type WebFacetClient = {
 	manifest(): Promise<PlatformWebFacetManifest>;
@@ -57,6 +59,8 @@ function hostModules(pluginName: string): Readonly<Record<string, unknown>> {
 		"zustand": zustand,
 		"zustand/middleware": zustandMiddleware,
 		"@tauri-apps/api/core": tauriCore,
+		"@tauri-apps/api/event": tauriEvent,
+		"@tauri-apps/plugin-shell": tauriShell,
 		"@earendil-works/chord/plugins": {
 			pluginFile: (path: string) => {
 				throw new Error(`plugin "${pluginName}": pluginFile("${path}") is not available in the desktop renderer`);

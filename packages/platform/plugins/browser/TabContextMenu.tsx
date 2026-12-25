@@ -5,7 +5,8 @@
 // the page underneath.
 
 import { useEffect, useRef } from "react";
-import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer, useBrowserStore } from "@a-coder/desktop-host";
+import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "@a-coder/desktop-host";
+import { useBrowserStore } from "./store.ts";
 
 const MENU_WIDTH = 176;
 const MENU_HEIGHT = 212;

@@ -55,3 +55,13 @@ export const toast = {
 	warning: (title: string, message?: string) => useToastStore.getState().push({ kind: "warning", title, message }),
 	error: (title: string, message?: string) => useToastStore.getState().push({ kind: "error", title, message }),
 };
+// Plugin web facets dispatch toasts through the shared window event.
+if (typeof window !== "undefined") {
+	window.addEventListener("a-coder:toast", (event) => {
+		const detail = (event as CustomEvent<{ readonly kind?: unknown; readonly title?: unknown; readonly message?: unknown }>).detail;
+		if (detail === null || typeof detail !== "object" || typeof detail.title !== "string") return;
+		const kind = detail.kind === "success" || detail.kind === "warning" || detail.kind === "error" ? detail.kind : "info";
+		const message = typeof detail.message === "string" ? detail.message : undefined;
+		toast[kind](detail.title, message);
+	});
+}

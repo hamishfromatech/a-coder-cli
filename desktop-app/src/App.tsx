@@ -47,7 +47,7 @@ import { useSessionTreeStore } from "./stores/session-tree-store";
 import "./stores/browser-store";
 import { useTabsStore } from "./stores/tabs-store";
 import { useStatsStore, type SessionStats } from "./stores/stats-store";
-import { useUiStore } from "./stores/ui-store";
+import { type RightSidebarTab, useUiStore } from "./stores/ui-store";
 import { useWidgetStore } from "./stores/widget-store";
 import { useUpdateStore } from "./stores/update-store";
 import { toast } from "./stores/toast-store";
@@ -979,6 +979,28 @@ export default function App() {
 			const open = (event as CustomEvent<{ readonly open?: unknown }>).detail?.open;
 			if (typeof open === "boolean") useUiStore.getState().setRightSidebarOpen(open);
 		};
+		const onSetRightSidebarTab = (event: Event) => {
+			const tab = (event as CustomEvent<{ readonly tab?: unknown }>).detail?.tab;
+			const tabs: readonly RightSidebarTab[] = [
+				"review",
+				"files",
+				"tasks",
+				"projects",
+				"office",
+				"cron",
+				"activity",
+				"browser",
+				"voice",
+				"learn",
+				"widgets",
+				"documents",
+				"canvases",
+				"share",
+			];
+			if (typeof tab === "string" && (tabs as readonly string[]).includes(tab)) {
+				useUiStore.getState().setRightSidebarTab(tab as RightSidebarTab);
+			}
+		};
 
 		const onCloseOverlay = () => {
 			setShowSettings(false);
@@ -997,6 +1019,7 @@ export default function App() {
 		window.addEventListener("a-coder:open-session", onOpenSessionEvent);
 		window.addEventListener("a-coder:set-interface-mode", onSetInterfaceMode);
 		window.addEventListener("a-coder:set-right-sidebar-open", onSetRightSidebarOpen);
+		window.addEventListener("a-coder:set-right-sidebar-tab", onSetRightSidebarTab);
 		window.addEventListener("a-coder:switch-project", onSwitchProject as EventListener);
 		window.addEventListener("a-coder:open-resume", onOpenResume);
 		window.addEventListener("a-coder:open-subagents", onOpenSubagents);
@@ -1019,6 +1042,7 @@ export default function App() {
 			window.removeEventListener("a-coder:open-session", onOpenSessionEvent);
 			window.removeEventListener("a-coder:set-interface-mode", onSetInterfaceMode);
 			window.removeEventListener("a-coder:set-right-sidebar-open", onSetRightSidebarOpen);
+			window.removeEventListener("a-coder:set-right-sidebar-tab", onSetRightSidebarTab);
 		window.removeEventListener("a-coder:switch-project", onSwitchProject as EventListener);
 		window.removeEventListener("a-coder:open-resume", onOpenResume);
 			window.removeEventListener("a-coder:open-subagents", onOpenSubagents);

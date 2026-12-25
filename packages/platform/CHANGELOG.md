@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Browser plugin local store/native bindings.** Moved the embedded-browser store, recent-pages store, native Tauri bindings, native-hole helpers and browser permission commands into the Browser plugin; desktop shell modules re-export them and the shell/plugin copies sync through events. Browser web facets now share `@tauri-apps/api/event` and `@tauri-apps/plugin-shell`, and the plugin server exposes `/api/browser/settings` for PWA link-target hydration.
 - **Voice screen share plugin-local.** Moved screen-share state/capture into the Voice plugin: native desktop capture uses the Tauri core host module when present, with a `getDisplayMedia` + canvas fallback for web/PWA hosts; shared plugin web facets can now import `@tauri-apps/api/core`.
 - **IDE plugin-local store.** The IDE web facet now owns its persisted workspace/editor state and syncs it with the desktop shell IDE store through the shared window event contract, removing another large store import from the host bridge.
 - **IDE/Learn UI store cleanup.** Added plugin-local UI stores for artifact selection and lesson selection, moved interface-mode/right-sidebar actions to shared window events handled by the desktop shell, and served prediction debounce settings through a platform route instead of the desktop settings store.

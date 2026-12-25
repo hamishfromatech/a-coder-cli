@@ -36,6 +36,8 @@ export const KINDS: Readonly<Record<string, AppKind>> = {
 			"zustand/middleware": {},
 			"@a-coder/desktop-host": {},
 			"@tauri-apps/api/core": {},
+			"@tauri-apps/api/event": {},
+			"@tauri-apps/plugin-shell": {},
 		},
 	},
 };

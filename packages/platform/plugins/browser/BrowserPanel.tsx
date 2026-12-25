@@ -32,25 +32,13 @@ import {
 	VolumeX,
 	X,
 } from "lucide-react";
-import {
-	browser,
-	boundsOf,
-	closeHole,
-	cn,
-	ESCAPE_PRIORITY,
-	IconButton,
-	isTopEscapeLayer,
-	normalizeUrl,
-	openExternalLink,
-	pushEscapeLayer,
-	rpc,
-	Tip,
-	toast,
-	updateHole,
-	useBrowserStore,
-	useUiStore,
-	type ViewBounds,
-} from "@a-coder/desktop-host";
+import { cn, ESCAPE_PRIORITY, IconButton, isTopEscapeLayer, pushEscapeLayer, Tip, toast } from "@a-coder/desktop-host";
+import browser, { boundsOf, getBrowserPermissionMode, setBrowserPermissionMode, type ViewBounds } from "./native-browser.ts";
+import { setBrowserRightSidebarTab } from "./shell.ts";
+import { closeHole, updateHole } from "./browser-hole.ts";
+import { normalizeUrl } from "./normalize-url.ts";
+import { openExternalLink } from "./external-link.ts";
+import { useBrowserStore } from "./store.ts";
 import { TabFavicon } from "./TabFavicon.tsx";
 import { TabContextMenu } from "./TabContextMenu.tsx";
 import { ExternalHandoffDialog } from "./ExternalHandoffDialog.tsx";
@@ -71,7 +59,7 @@ function clampZoom(value: number): number {
 }
 
 export function BrowserPanel({ onClose: closePanel }: { projectPath?: string | null; onClose?: () => void } = {}) {
-	const onClose = closePanel ?? (() => useUiStore.getState().setRightSidebarTab("files"));
+	const onClose = closePanel ?? (() => setBrowserRightSidebarTab("files"));
 	const supported = useBrowserStore((state) => state.supported);
 	const gateway = useBrowserStore((state) => state.gateway);
 	const layered = useBrowserStore((state) => state.layered);
@@ -104,7 +92,7 @@ export function BrowserPanel({ onClose: closePanel }: { projectPath?: string | n
 	const [permissionMode, setPermissionMode] = useState<AgentPermissionMode>("ask");
 
 	useEffect(() => {
-		void rpc.getBrowserPermissionMode()
+		void getBrowserPermissionMode()
 			.then((mode) => setPermissionMode(mode === "auto" ? "auto" : "ask"))
 			.catch(() => {});
 	}, []);
@@ -553,7 +541,7 @@ export function BrowserPanel({ onClose: closePanel }: { projectPath?: string | n
 								mode={permissionMode}
 								onChange={(next) => {
 									setPermissionMode(next);
-									void rpc.setBrowserPermissionMode(next).catch(() => setPermissionMode("ask"));
+									void setBrowserPermissionMode(next).catch(() => setPermissionMode("ask"));
 								}}
 							/>
 						)}
