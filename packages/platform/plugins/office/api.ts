@@ -155,3 +155,13 @@ export async function officeSynthesize(text: string, settings: OfficeVoiceSettin
 		await officeJson<{ readonly audio: string }>("POST", "/api/office/voice/synthesize", { text, settings })
 	).audio;
 }
+
+export interface OfficeModelOption {
+	readonly provider: string;
+	readonly id: string;
+	readonly name?: string;
+}
+
+export async function officeModels(): Promise<OfficeModelOption[]> {
+	return (await officeJson<{ readonly models: OfficeModelOption[] }>("GET", "/api/office/models")).models;
+}

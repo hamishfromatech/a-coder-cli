@@ -4,8 +4,8 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Button, Input, rpc, useSettingsStore } from "@a-coder/desktop-host";
-import { officeDeleteCoworker, officeSaveCoworker } from "./api.ts";
+import { Button, Input, useSettingsStore } from "@a-coder/desktop-host";
+import { officeDeleteCoworker, officeModels, officeSaveCoworker } from "./api.ts";
 import { COWORKER_TEMPLATES, type CoworkerTemplate } from "./coworker-templates.ts";
 import { FACE_PALETTE, Face, type FaceShapeName } from "./Face.tsx";
 import { useOfficeStore } from "./store.ts";
@@ -77,12 +77,12 @@ export function CoworkerEditor({ editing, onClose }: Props) {
 	}, [editing, keepSoul]);
 
 	useEffect(() => {
-		void rpc.getAvailableModels()
-			.then((res) => {
+		void officeModels()
+			.then((available) => {
 				setModels(
-					(res.models ?? []).map((m) => ({
-						value: `${m.provider}/${m.id}`,
-						label: m.name ? `${m.name} (${m.provider})` : `${m.provider}/${m.id}`,
+					available.map((model) => ({
+						value: `${model.provider}/${model.id}`,
+						label: model.name ? `${model.name} (${model.provider})` : `${model.provider}/${model.id}`,
 					})),
 				);
 			})

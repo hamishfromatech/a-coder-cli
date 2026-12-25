@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Office goes through the platform API.** Added the office plugin server facet (roster/coworker/huddle/errand/snapshot/search routes, huddle messages and stop, speech proxy, available models) and moved the Office panel, floor view, editors, huddle call and read state to plugin-local stores over `platformRequest`.
 - **IDE server services.** Added platform routes for filesystem operations (read/write/info/list/index/search/mkdir/create/rename/delete/reveal), git source control (status/stage/unstage/discard/staged-diff/commit/file-content/diff/branch-diff) and a buffered PTY terminal service (`/api/ide/pty/spawn|write|resize|kill|output`) for headless IDE clients.
 - **Review goes through the platform API.** Added the review plugin server facet (`/api/review/git/status|diff|branch-diff`, `/api/review/read-text`, `/api/review/turn` and persisted comment CRUD) backed by git and platform session files; the Review panel, diff helpers and comment store now use `platformRequest` instead of legacy git RPC, the session store and the desktop review store.
 - **Scheduled jobs on the platform API.** The cron plugin now has a server facet over `acoder.cron.job` things (`/api/cron/jobs`, runs, revisions, restore and run-now), with structured run history/revisions in `<dataDir>/cron/state.json`; the Scheduled panel uses a plugin-local store over `platformRequest` instead of the legacy cron RPC and desktop cron store. The scheduler records structured runs for due jobs.

@@ -3,5 +3,10 @@
 	"version": "0.0.1",
 	"private": true,
 	"type": "module",
-	"description": "A-Coder Office plugin: coworker roster, huddles, errands, search and the virtual office floor."
+	"description": "A-Coder Office plugin: coworker roster, huddles, errands, search and the virtual office floor.",
+	"chord": {
+		"external": [
+			"@earendil-works/pi-coding-agent"
+		]
+	}
 }

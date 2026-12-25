@@ -16,6 +16,7 @@ import {
 	type WorkspaceRow,
 } from "@earendil-works/a-coder-platform/v1";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
+import { createAgentSessionServices, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { composeSoul, handleFromName } from "./soul.ts";
 import type {
 	OfficeAttachment,
@@ -691,6 +692,15 @@ async function synthesizeSpeech(text: string, settings: SpeechSettings): Promise
 export default defineFacet((_host, self) => {
 	self.contribute(Http, {
 		routes: {
+			"GET /api/office/models": route(async () => {
+				const services = await createAgentSessionServices({ cwd: process.cwd(), agentDir: getAgentDir() });
+				const models = services.modelRegistry.getAvailable().map((model) => ({
+					provider: model.provider,
+					id: model.id,
+					...(model.name === undefined ? {} : { name: model.name }),
+				}));
+				return { kind: "json", value: { models } as unknown as JsonValue };
+			}),
 			"GET /api/office/snapshot": route(async (_request, ctx) => {
 				const things = await ctx.get(Things, {});
 				try {
