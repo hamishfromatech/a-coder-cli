@@ -4,7 +4,7 @@
 import { execFile, spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import type { Dirent } from "node:fs";
-import { readdir, readFile, rename, rm, stat, writeFile, mkdir } from "node:fs/promises";
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
 import { promisify } from "node:util";
 import { defineFacet, type JsonValue } from "@earendil-works/a-coder-platform/v1";
@@ -478,6 +478,25 @@ export default defineFacet((_host, self) => {
 			"POST /api/ide/files/read": route(async (request) => {
 				const path = requiredString(bodyObject(await request.json()), "path");
 				return { kind: "json", value: { content: await readFile(path, "utf8") } };
+			}),
+			"GET /api/ide/files/raw": route(async (request) => {
+				const path = (request.query.get("path") ?? "").trim();
+				if (path === "") throw new Error("path is required");
+				const info = await stat(path);
+				if (!info.isFile()) throw new Error("path is not a file");
+				const handle = await open(path, "r");
+				return {
+					kind: "bytes",
+					mime: mimeOf(path),
+					size: info.size,
+					inline: true,
+					download: basename(path),
+					read: async (offset, length) => {
+						const buffer = Buffer.alloc(length);
+						const result = await handle.read(buffer, 0, length, offset);
+						return new Uint8Array(buffer.buffer, buffer.byteOffset, result.bytesRead);
+					},
+				};
 			}),
 			"POST /api/ide/files/read-base64": route(async (request) => {
 				const path = requiredString(bodyObject(await request.json()), "path");

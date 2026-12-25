@@ -47,6 +47,9 @@ describe("ide plugin API", () => {
 		expect(await readFile(file, "utf8")).toContain("needle here");
 		const read = await jsonFetch<{ content: string }>(platform, "/api/ide/files/read", { path: file });
 		expect(read.content).toContain("const answer");
+		const rawResponse = await platformFetch(platform, `/api/ide/files/raw?path=${encodeURIComponent(file)}`);
+		expect(rawResponse.status).toBe(200);
+		expect(await rawResponse.text()).toContain("needle here");
 		const info = await jsonFetch<{ size: number; mimeType: string }>(platform, "/api/ide/files/info", { path: file });
 		expect(info.size).toBeGreaterThan(0);
 		const list = await jsonFetch<{ entries: { name: string; is_dir: boolean }[] }>(
