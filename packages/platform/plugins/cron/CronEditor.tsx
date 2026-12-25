@@ -16,9 +16,8 @@ import {
 	type CronJob,
 	type CronVariable,
 	Input,
-	rpc,
-	useCronStore,
 } from "@a-coder/desktop-host";
+import { cronCreate, cronUpdate, useCronStore } from "./store.ts";
 
 const WEEKDAYS = [
 	{ day: 1, label: "Mo" },
@@ -30,7 +29,15 @@ const WEEKDAYS = [
 	{ day: 0, label: "Su" },
 ];
 
-export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => void }) {
+export function CronEditor({
+	job,
+	projectPath,
+	onClose,
+}: {
+	job?: CronJob;
+	projectPath?: string | null;
+	onClose: () => void;
+}) {
 	const refresh = useCronStore((s) => s.refresh);
 	const [name, setName] = useState(job?.name ?? "");
 	const [prompt, setPrompt] = useState(job?.prompt ?? "");
@@ -107,7 +114,7 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 						? { kind: "daemon" }
 						: { kind: "local" };
 			if (job) {
-				await rpc.cronUpdate(job.id, {
+				await cronUpdate(job.id, {
 					name: name.trim(),
 					prompt: prompt.trim(),
 					schedule,
@@ -118,7 +125,7 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 					env,
 				});
 			} else {
-				await rpc.cronCreate({
+				await cronCreate({
 					name: name.trim(),
 					prompt: prompt.trim(),
 					schedule,
@@ -127,6 +134,7 @@ export function CronEditor({ job, onClose }: { job?: CronJob; onClose: () => voi
 					variables: cleanVariables,
 					isolated,
 					env,
+					...(projectPath ? { cwd: projectPath } : {}),
 				});
 			}
 			await refresh();

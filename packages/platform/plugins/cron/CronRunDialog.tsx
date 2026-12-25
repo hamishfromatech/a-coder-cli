@@ -4,7 +4,8 @@
  */
 
 import { useState } from "react";
-import { Button, type CronJob, Input, rpc } from "@a-coder/desktop-host";
+import { Button, type CronJob, Input } from "@a-coder/desktop-host";
+import { cronRunNow } from "./store.ts";
 
 export function CronRunDialog({ job, onClose, onRan }: { job: CronJob; onClose: () => void; onRan?: () => void }) {
 	const [values, setValues] = useState<Record<string, string>>(() =>
@@ -18,7 +19,7 @@ export function CronRunDialog({ job, onClose, onRan }: { job: CronJob; onClose: 
 		setBusy(true);
 		setError(null);
 		try {
-			await rpc.cronRunNow(job.id, values);
+			await cronRunNow(job.id, values);
 			onRan?.();
 			onClose();
 		} catch (cause) {

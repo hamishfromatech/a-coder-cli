@@ -533,6 +533,9 @@ export async function startPlatform(
 			: new CronScheduler({
 					app,
 					context,
+					dataDir,
+					sessionFile: (sessionId) =>
+						join(sessionsDir, `${encodeURIComponent(sessionId).replace(/%/g, "_")}.jsonl`),
 					...(options.cron?.tickMs === undefined ? {} : { tickMs: options.cron.tickMs }),
 					onError: (message) => console.error(`a-coder platform: ${message}`),
 				});

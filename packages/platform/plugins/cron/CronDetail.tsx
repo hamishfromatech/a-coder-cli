@@ -21,9 +21,15 @@ import {
 	type CronJob,
 	type CronJobRevision,
 	type CronRun,
-	rpc,
-	useCronStore,
 } from "@a-coder/desktop-host";
+import {
+	cronRestoreRevision,
+	cronRevisions,
+	cronRunNow,
+	cronRuns,
+	cronUpdate,
+	useCronStore,
+} from "./store.ts";
 import { CronRunDialog } from "./CronRunDialog.tsx";
 import { CronRunDetails, CronRunRow, groupRunsByDay } from "./CronRunRow.tsx";
 
@@ -96,7 +102,7 @@ export function CronDetail({
 		if (!silent) setLoading(true);
 		setError(null);
 		try {
-			const [runResult, revisionResult] = await Promise.all([rpc.cronRuns(job.id), rpc.cronRevisions(job.id)]);
+			const [runResult, revisionResult] = await Promise.all([cronRuns(job.id), cronRevisions(job.id)]);
 			setRuns(runResult.runs);
 			setRevisions(revisionResult.revisions);
 		} catch (cause) {
@@ -133,7 +139,7 @@ export function CronDetail({
 		setBusy(true);
 		setError(null);
 		try {
-			await rpc.cronRunNow(job.id);
+			await cronRunNow(job.id);
 			await refreshStore();
 			await load();
 		} catch (cause) {
@@ -147,7 +153,7 @@ export function CronDetail({
 		setBusy(true);
 		setError(null);
 		try {
-			const result = await rpc.cronUpdate(job.id, { enabled: !job.enabled });
+			const result = await cronUpdate(job.id, { enabled: !job.enabled });
 			setJob(result.job);
 			await refreshStore();
 			await load();
@@ -163,7 +169,7 @@ export function CronDetail({
 		setBusy(true);
 		setError(null);
 		try {
-			const result = await rpc.cronRestoreRevision(job.id, revision.id);
+			const result = await cronRestoreRevision(job.id, revision.id);
 			setJob(result.job);
 			await refreshStore();
 			await load();

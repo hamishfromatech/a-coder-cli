@@ -6,6 +6,7 @@ import type { Reference } from "@earendil-works/chord";
 import type { App } from "@earendil-works/chord/app";
 import type { Context } from "@earendil-works/chord/context";
 import { getSessionAdmin, SessionConversation, type ThingRow, Things, type WorkspaceRow } from "./api/v1.ts";
+import { type CronRun, CronStateStore } from "./cron-state.ts";
 import type { PlatformPrincipal } from "./principals.ts";
 
 export const CRON_JOB_KIND = "acoder.cron.job";
@@ -202,7 +203,7 @@ export function parseCronJob(data: string): ParsedCronJob | undefined {
 	};
 }
 
-function buildScheduledPrompt(name: string, schedule: CronSchedule, prompt: string): string {
+export function buildScheduledPrompt(name: string, schedule: CronSchedule, prompt: string): string {
 	return (
 		`[Scheduled task: ${name}] This work was scheduled by the user (${describeSchedule(schedule)}). ` +
 		"Execute the task below now in the current project context. Do not ask the user to confirm or to restate the " +
@@ -210,7 +211,7 @@ function buildScheduledPrompt(name: string, schedule: CronSchedule, prompt: stri
 	);
 }
 
-function oneLine(text: string): string {
+export function oneLine(text: string): string {
 	return text.replace(/\s+/g, " ").trim();
 }
 
@@ -218,6 +219,8 @@ export type CronSchedulerOptions = {
 	readonly app: App<PlatformPrincipal>;
 	readonly context: Context;
 	readonly tickMs?: number;
+	readonly dataDir?: string;
+	readonly sessionFile?: (sessionId: string) => string;
 	readonly onError?: (message: string) => void;
 };
 
@@ -227,6 +230,8 @@ export class CronScheduler {
 	readonly #context: Context;
 	readonly #tickMs: number;
 	readonly #onError: (message: string) => void;
+	readonly #state: CronStateStore | undefined;
+	readonly #sessionFile: ((sessionId: string) => string) | undefined;
 	readonly #running = new Set<string>();
 	readonly #inflight = new Set<Promise<void>>();
 	#timer: NodeJS.Timeout | undefined;
@@ -237,6 +242,8 @@ export class CronScheduler {
 		this.#app = options.app;
 		this.#context = options.context;
 		this.#tickMs = Math.max(1, options.tickMs ?? 1000);
+		this.#state = options.dataDir === undefined ? undefined : new CronStateStore(options.dataDir);
+		this.#sessionFile = options.sessionFile;
 		this.#onError = options.onError ?? ((message) => console.error(`a-coder platform: ${message}`));
 	}
 
@@ -330,12 +337,15 @@ export class CronScheduler {
 		if (!due) return;
 
 		const sessionId = `cron-${row.id}-${randomUUID().slice(0, 8)}`;
+		const sessionFile = this.#sessionFile?.(sessionId);
+		const runId = `run_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`;
 		const advanced: Record<string, unknown> = {
 			...job.raw,
 			enabled: job.schedule.kind === "once" ? false : job.enabled,
 			lastRunAt: now,
 			lastStatus: "running",
 			lastSessionId: sessionId,
+			...(sessionFile === undefined ? {} : { lastSessionFile: sessionFile }),
 		};
 		if (job.schedule.kind === "once") {
 			delete advanced.nextRunAt;
@@ -353,8 +363,26 @@ export class CronScheduler {
 			this.#context,
 		);
 
+		const run: CronRun = {
+			id: runId,
+			jobId: row.id,
+			jobName: row.name,
+			trigger: "schedule",
+			delivery: "background",
+			startedAt: now,
+			status: "running",
+			...(sessionFile === undefined ? {} : { sessionFile }),
+			execution: "durable",
+		};
+		await this.#state
+			?.upsertRun(run)
+			.catch((error) =>
+				this.report(
+					`cron: recording run ${runId} failed: ${error instanceof Error ? error.message : String(error)}`,
+				),
+			);
 		const cwd = job.cwd ?? (workspace.cwd.trim() === "" ? process.cwd() : workspace.cwd);
-		const task = this.#run(workspace, row, job, sessionId, cwd, now)
+		const task = this.#run(workspace, row, job, sessionId, cwd, now, run)
 			.catch((error) =>
 				this.report(`cron: job ${row.id} run failed: ${error instanceof Error ? error.message : String(error)}`),
 			)
@@ -373,6 +401,7 @@ export class CronScheduler {
 		sessionId: string,
 		cwd: string,
 		startedAt: number,
+		run: CronRun,
 	): Promise<void> {
 		let status: "ok" | "error" = "error";
 		let errorMessage: string | undefined;
@@ -407,6 +436,20 @@ export class CronScheduler {
 		const finishedAt = Date.now();
 		const elapsed = Math.max(0, finishedAt - startedAt);
 		const summary = oneLine(reply);
+		await this.#state
+			?.upsertRun({
+				...run,
+				finishedAt,
+				status,
+				...(errorMessage === undefined ? {} : { error: errorMessage }),
+				...(summary === "" ? {} : { summary }),
+				...(modelLabel === undefined ? {} : { model: modelLabel, modelSource: "cron" as const }),
+			})
+			.catch((error) =>
+				this.report(
+					`cron: recording run ${run.id} finish failed: ${error instanceof Error ? error.message : String(error)}`,
+				),
+			);
 		try {
 			const things = await this.#app.host.get(Things, {}, this.#context);
 			try {

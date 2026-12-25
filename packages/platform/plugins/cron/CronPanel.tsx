@@ -11,12 +11,10 @@ import {
 	type CronJob,
 	type CronRun,
 	Input,
-	rpc,
 	SegmentedControl,
 	Switch,
-	useCronStore,
-	useSessionStore,
 } from "@a-coder/desktop-host";
+import { cronDelete, cronRunNow, cronRuns, cronUpdate, useCronStore } from "./store.ts";
 import { CronCalendar } from "./CronCalendar.tsx";
 import { CronDetail } from "./CronDetail.tsx";
 import { CronEditor } from "./CronEditor.tsx";
@@ -48,11 +46,11 @@ function scheduleLabel(schedule: CronJob["schedule"]): string {
 	return "once";
 }
 
-export function CronPanel() {
+export function CronPanel({ projectPath }: { readonly projectPath?: string | null }) {
 	const jobs = useCronStore((s) => s.jobs);
 	const error = useCronStore((s) => s.error);
 	const refresh = useCronStore((s) => s.refresh);
-	const cwd = useSessionStore((s) => s.cwd);
+	const cwd = projectPath ?? "";
 	const [editor, setEditor] = useState<{ open: boolean; job?: CronJob }>({ open: false });
 	const [detail, setDetail] = useState<CronJob | null>(null);
 	const [view, setView] = useState<"list" | "calendar" | "runs">("list");
@@ -64,7 +62,7 @@ export function CronPanel() {
 	const visible = jobs.filter((job) => job.cwd === cwd);
 
 	if (editor.open) {
-		return <CronEditor job={editor.job} onClose={() => setEditor({ open: false })} />;
+		return <CronEditor job={editor.job} projectPath={projectPath} onClose={() => setEditor({ open: false })} />;
 	}
 
 	if (detail) {
@@ -157,7 +155,7 @@ function CronRow({ job, onOpen, onEdit }: { job: CronJob; onOpen: () => void; on
 		setExpanded(next);
 		if (next && runs === null) {
 			setRunsLoading(true);
-			void rpc.cronRuns(job.id)
+			void cronRuns(job.id)
 				.then((result) => setRuns(result.runs))
 				.catch(() => setRuns([]))
 				.finally(() => setRunsLoading(false));
@@ -172,7 +170,7 @@ function CronRow({ job, onOpen, onEdit }: { job: CronJob; onOpen: () => void; on
 		}
 		setBusy(true);
 		try {
-			await rpc.cronRunNow(job.id);
+			await cronRunNow(job.id);
 		} finally {
 			setBusy(false);
 		}
@@ -182,7 +180,7 @@ function CronRow({ job, onOpen, onEdit }: { job: CronJob; onOpen: () => void; on
 		if (busy) return;
 		setBusy(true);
 		try {
-			await rpc.cronUpdate(job.id, { enabled: next });
+			await cronUpdate(job.id, { enabled: next });
 		} finally {
 			setBusy(false);
 		}
@@ -192,7 +190,7 @@ function CronRow({ job, onOpen, onEdit }: { job: CronJob; onOpen: () => void; on
 		if (busy) return;
 		setBusy(true);
 		try {
-			await rpc.cronDelete(job.id);
+			await cronDelete(job.id);
 		} finally {
 			setBusy(false);
 		}
