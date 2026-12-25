@@ -9,7 +9,8 @@
  * every keystroke. Models are disposed when their tab closes.
  */
 
-import { getMonacoWorker } from "@a-coder/desktop-host";
+import {getMonacoWorker} from "@a-coder/desktop-host";
+import { useIdeStore } from "./store.ts";
 import * as monaco from "monaco-editor";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
@@ -28,7 +29,6 @@ import {
 	languageForPath,
 	Tip,
 	toast,
-	useIdeStore,
 } from "@a-coder/desktop-host";
 import {
 	cancelPrediction,

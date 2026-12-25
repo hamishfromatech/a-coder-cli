@@ -178,3 +178,46 @@ export const useIdeStore = create<IdeState>()(
 		},
 	),
 );
+// Keep the IDE plugin's local store in sync while plugin panels run inside the desktop page.
+interface IdeSyncDetail {
+	readonly source: "shell" | "plugin";
+	readonly state: Partial<IdeState>;
+}
+
+let applyingRemoteIdeState = false;
+
+function persistedIdeSnapshot(state: IdeState): Partial<IdeState> {
+	return {
+		openTabs: state.openTabs,
+		sidebarTab: state.sidebarTab,
+		sidebarWidth: state.sidebarWidth,
+		terminalOpen: state.terminalOpen,
+		terminalHeight: state.terminalHeight,
+		explorerExpanded: state.explorerExpanded,
+		editorFontSize: state.editorFontSize,
+		editorMinimap: state.editorMinimap,
+		editorWordWrap: state.editorWordWrap,
+		editorRenderWhitespace: state.editorRenderWhitespace,
+		editorAutoSave: state.editorAutoSave,
+		editorTabSize: state.editorTabSize,
+		editorInlineCompletions: state.editorInlineCompletions,
+	};
+}
+
+if (typeof window !== "undefined") {
+	useIdeStore.subscribe((state) => {
+		if (applyingRemoteIdeState) return;
+		window.dispatchEvent(
+			new CustomEvent<IdeSyncDetail>("a-coder:ide-store-changed", {
+				detail: { source: "shell", state: persistedIdeSnapshot(state) },
+			}),
+		);
+	});
+	window.addEventListener("a-coder:ide-store-changed", (event) => {
+		const detail = (event as CustomEvent<IdeSyncDetail>).detail;
+		if (detail?.source !== "plugin" || detail.state === undefined) return;
+		applyingRemoteIdeState = true;
+		useIdeStore.setState(detail.state);
+		applyingRemoteIdeState = false;
+	});
+}

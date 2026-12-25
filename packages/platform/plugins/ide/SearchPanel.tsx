@@ -7,12 +7,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CaseSensitive, WholeWord } from "lucide-react";
 
-import {
-	cn,
+import {cn,
 	Tip,
-	useIdeStore,
-	type WorkspaceSearchMatch,
-} from "@a-coder/desktop-host";
+	type WorkspaceSearchMatch} from "@a-coder/desktop-host";
+import { useIdeStore } from "./store.ts";
 import { openWorkspaceFile } from "./actions.ts";
 import { searchWorkspace } from "./api.ts";
 import { highlightSegments } from "./search-highlight.ts";

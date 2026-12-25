@@ -6,7 +6,8 @@
 import { type ReactNode } from "react";
 import { Folder, GitBranch, LogOut, Search, TerminalSquare } from "lucide-react";
 
-import { cn, useIdeStore } from "@a-coder/desktop-host";
+import {cn} from "@a-coder/desktop-host";
+import { useIdeStore } from "./store.ts";
 import { setIdeInterfaceMode } from "./shell.ts";
 
 export function IdeRail(): ReactNode {

@@ -8,13 +8,11 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { CheckCheck, FileText, GitBranch, Loader2, Minus, Plus, RotateCcw, Sparkles } from "lucide-react";
 
-import {
-	cn,
+import {cn,
 	type GitFileChange,
 	type GitStatus,
-	Tip,
-	useIdeStore,
-} from "@a-coder/desktop-host";
+	Tip} from "@a-coder/desktop-host";
+import { useIdeStore } from "./store.ts";
 import { openWorkspaceFile } from "./actions.ts";
 import {
 	generateCommitMessage,

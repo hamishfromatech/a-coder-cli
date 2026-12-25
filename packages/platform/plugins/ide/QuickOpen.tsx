@@ -6,7 +6,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { cn, useIdeStore } from "@a-coder/desktop-host";
+import {cn} from "@a-coder/desktop-host";
+import { useIdeStore } from "./store.ts";
 import { openWorkspaceFile } from "./actions.ts";
 import { indexWorkspaceFiles } from "./api.ts";
 import { parseFileLocation, relativeDir } from "./quick-open.ts";

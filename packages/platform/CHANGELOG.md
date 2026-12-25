@@ -4,6 +4,7 @@
 
 ### Added
 
+- **IDE plugin-local store.** The IDE web facet now owns its persisted workspace/editor state and syncs it with the desktop shell IDE store through the shared window event contract, removing another large store import from the host bridge.
 - **IDE/Learn UI store cleanup.** Added plugin-local UI stores for artifact selection and lesson selection, moved interface-mode/right-sidebar actions to shared window events handled by the desktop shell, and served prediction debounce settings through a platform route instead of the desktop settings store.
 - **Office/Voice host-bridge cleanup.** Office huddle calls read voice tuning/endpoint availability from the Voice plugin server settings, the office speech proxy falls back to the shared `voice-settings.json` with optional per-coworker voice overrides, desktop preferences are read from persisted settings via a local hook, and Office/Voice call cues use plugin-local Web Audio synthesis instead of the host sound bank.
 - **Plugin shell cleanup.** Cron and workflows open log/worktree paths through plugin server routes; cron/workflows/office open session files through the shared `a-coder:open-session` desktop shell event; Office huddles stop the standalone voice call through an event instead of importing the desktop voice-call store.

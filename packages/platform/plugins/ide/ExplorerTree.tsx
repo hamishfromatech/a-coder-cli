@@ -36,16 +36,14 @@ import {
 	type LucideIcon,
 } from "lucide-react";
 
-import {
-	cn,
+import {cn,
 	confirm,
 	FILE_ATTACHMENT_MIME,
 	type IdeDirEntry,
 	Tip,
 	toast,
-	triggerHaptic,
-	useIdeStore,
-} from "@a-coder/desktop-host";
+	triggerHaptic} from "@a-coder/desktop-host";
+import { useIdeStore } from "./store.ts";
 import { openWorkspaceFile } from "./actions.ts";
 import {
 	createDirectory,

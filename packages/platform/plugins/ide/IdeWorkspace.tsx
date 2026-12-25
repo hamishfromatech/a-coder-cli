@@ -8,7 +8,8 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { GitBranch } from "lucide-react";
 
-import { clampSize, type GitStatus, ResizeHandle, useIdeStore } from "@a-coder/desktop-host";
+import {clampSize, type GitStatus, ResizeHandle} from "@a-coder/desktop-host";
+import { useIdeStore } from "./store.ts";
 import { fileInfo, gitStatus } from "./api.ts";
 import { EditorGroup } from "./EditorGroup.tsx";
 import { GitDiffView } from "./GitDiffDialog.tsx";

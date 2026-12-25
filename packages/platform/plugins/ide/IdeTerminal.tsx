@@ -8,10 +8,11 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { FitAddon, Terminal, WebLinksAddon } from "@a-coder/desktop-host";
+import {FitAddon, Terminal, WebLinksAddon} from "@a-coder/desktop-host";
+import { useIdeStore } from "./store.ts";
 import { Eraser, RotateCcw, X } from "lucide-react";
 
-import { Tip, tokenColor, useIdeStore } from "@a-coder/desktop-host";
+import { Tip, tokenColor } from "@a-coder/desktop-host";
 import { onPtyExit, onPtyOutput, ptyKill, ptyResize, ptySpawn, ptyWrite } from "./api.ts";
 
 function resolvedXtermTheme(): { background: string; foreground: string; cursor: string; selectionBackground: string } {
