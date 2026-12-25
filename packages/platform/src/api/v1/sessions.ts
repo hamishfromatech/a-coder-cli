@@ -175,7 +175,7 @@ export type SessionInfo = {
 };
 
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 11,
+	version: 12,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
 	state: {
@@ -183,8 +183,20 @@ export const SessionConversation = remote("acoder.sessions.conversation", {
 		live: SessionLive,
 	},
 	methods: {
-		/** Runs one prompt turn on the session's AgentSession and returns the last assistant text. */
-		turn: method(obj({ prompt: str(), attachments: opt(arr(SessionAttachment)) }), SessionTurnResult),
+		/**
+		 * Runs one prompt turn on the session's AgentSession and returns the last assistant text. `voiceTurn` binds the
+		 * configured auxiliary voice model for this turn only (spoken turns are latency-sensitive).
+		 */
+		turn: method(
+			obj({ prompt: str(), attachments: opt(arr(SessionAttachment)), voiceTurn: opt(bool()) }),
+			SessionTurnResult,
+		),
+		/**
+		 * Sets (or clears, with an empty string) the session-scoped system-prompt addendum applied to every later turn.
+		 * Runtime only: the addendum is not persisted with the session file. `applied` is false for runtimes that cannot
+		 * carry one (the durable harness).
+		 */
+		setAddendum: method(obj({ addendum: str() }), obj({ applied: bool() })),
 		/** Resumes an interrupted durable run and returns its last assistant text, when it has one. */
 		resume: method(obj({}), obj({ resumed: bool(), reply: str(), messages: int() })),
 		/** Delivers a prompt to the active conversation without starting a full turn: steer, follow-up, or reject. */

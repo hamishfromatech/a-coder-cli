@@ -838,22 +838,7 @@ export const SegmentedControl: <T extends string>(props: {
 }) => ReactNode;
 export const MarkdownTextContent: ComponentType<{ text: string; isRunning: boolean }>;
 
-export type VoiceCallPhase = "connecting" | "listening" | "transcribing" | "speaking";
-export interface VoiceCallState {
-	active: boolean;
-	phase: VoiceCallPhase;
-	level: number;
-	transcript: string;
-	transcriptLog: string[];
-	agentBusy: boolean;
-	toolLabel: string;
-	spokenIndex: number;
-	spokenTotal: number;
-	error: string;
-	muted: boolean;
-	micDeviceId: string | null;
-}
-export const useVoiceCallStore: SelectorHook<VoiceCallState> & { (): VoiceCallState };
+/** The shell's own call controller: the office huddle close path ends an active shell call through it. */
 export const voiceCall: {
 	readonly active: boolean;
 	start(): Promise<void>;
@@ -861,7 +846,14 @@ export const voiceCall: {
 	toggleMute(): void;
 	skipSentence(): void;
 };
-export function setMicDeviceId(id: string | null): void;
+/** Plays one variant from the shell's cue bank (`completion-sound.ts`); callers own the enable gate. */
+export function playCueVariant(variantId: number, volumeScale?: number): void;
+/** A captured frame as the session API expects it (`SessionAttachment` without a name). */
+export interface ScreenFrameContent {
+	readonly type: "image";
+	readonly data: string;
+	readonly mimeType: string;
+}
 export interface ScreenSource {
 	id: string;
 	kind: "display" | "window";
@@ -889,6 +881,8 @@ export const screenShare: {
 	requestPermission(): Promise<boolean>;
 	start(sourceId: string): Promise<boolean>;
 	stop(): Promise<void>;
+	/** The latest frame when it changed since the last call (first frame always), for attachment to a voice turn. */
+	captureForTurn(): Promise<ScreenFrameContent | null>;
 };
 export type AgentState = null | "thinking" | "listening" | "talking";
 export const Orb: ComponentType<{

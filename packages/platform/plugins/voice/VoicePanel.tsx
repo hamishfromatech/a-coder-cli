@@ -1,4 +1,13 @@
-import { Suspense, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+	type AgentState,
+	IconButton,
+	Orb,
+	type ScreenSource,
+	ShimmeringText,
+	screenShare,
+	useScreenShareStore,
+	useSessionStore,
+} from "@a-coder/desktop-host";
 import {
 	AppWindow,
 	AudioLines,
@@ -13,25 +22,16 @@ import {
 	SkipForward,
 	Volume2,
 } from "lucide-react";
-import {
-	type AgentState,
-	IconButton,
-	Orb,
-	type ScreenSource,
-	screenShare,
-	setMicDeviceId,
-	ShimmeringText,
-	useScreenShareStore,
-	useSessionStore,
-	useVoiceCallStore,
-	type VoiceCallPhase,
-	voiceCall,
-} from "@a-coder/desktop-host";
+import { type ReactNode, Suspense, useEffect, useRef, useState } from "react";
+import { voiceCall } from "./call.ts";
+import { setMicDeviceId, useVoiceCallStore, type VoiceCallPhase } from "./store.ts";
 
 /** Voice-call panel for the right sidebar's drawer rail, styled after the
  *  ElevenLabs UI voice blocks (github.com/elevenlabs/ui): the orb sits in a
  *  muted circular well, connect states shimmer, controls are rounded pills.
- *  The orb animation is state-driven (thinking / listening / talking). */
+ *  The orb animation is state-driven (thinking / listening / talking).
+ *  The call runs through the plugin's own controller (platform routes for
+ *  speech and session turns), so the panel needs no desktop voice store. */
 
 const PHASE_LABEL: Record<VoiceCallPhase, string> = {
 	connecting: "Connecting…",
@@ -69,17 +69,18 @@ function OrbWell({ size, children }: { size: string; children: ReactNode }) {
 	);
 }
 
-
 /** Screen share for the active call: pick a display/window, show a live
  *  preview, and stop cleanly with the call. Only changed frames are attached
- *  to voice turns, so this is not a video stream. */
+ *  to voice turns, so this is not a video stream. The capture itself is native
+ *  and stays in the shell; the plugin attaches the frames it gets to its own
+ *  session turns. */
 function ScreenShareControl() {
 	const s = useScreenShareStore();
 	const [pickerOpen, setPickerOpen] = useState(false);
 	const [picking, setPicking] = useState(false);
 	const [localError, setLocalError] = useState("");
 	const [requesting, setRequesting] = useState(false);
-	const canSeeImages = useSessionStore((s) => s.model?.input?.includes("image") ?? true);
+	const canSeeImages = useSessionStore((state) => state.model?.input?.includes("image") ?? true);
 
 	const openPicker = async () => {
 		setPickerOpen(true);
@@ -156,7 +157,8 @@ function ScreenShareControl() {
 					</div>
 				)}
 				<p className="mt-1.5 text-3xs leading-3 text-pi-text-faint">
-					Only changed frames are attached to voice turns — the model gets a still, not a video. Frames go to your current model provider.
+					Only changed frames are attached to voice turns — the model gets a still, not a video. Frames go to your
+					current model provider.
 				</p>
 				{!canSeeImages && (
 					<p className="mt-1 text-3xs leading-3 text-amber-500">
@@ -239,17 +241,31 @@ function ScreenShareControl() {
 						<div className="max-h-48 space-y-2 overflow-y-auto overflow-x-hidden overscroll-contain">
 							{displays.length > 0 && (
 								<div className="space-y-0.5">
-									<p className="px-1 text-3xs font-semibold uppercase tracking-wider text-pi-text-faint">Displays</p>
+									<p className="px-1 text-3xs font-semibold uppercase tracking-wider text-pi-text-faint">
+										Displays
+									</p>
 									{displays.map((source) => (
-										<SourceButton key={source.id} source={source} onPick={start} disabled={s.busy || s.permission === false} />
+										<SourceButton
+											key={source.id}
+											source={source}
+											onPick={start}
+											disabled={s.busy || s.permission === false}
+										/>
 									))}
 								</div>
 							)}
 							{windows.length > 0 && (
 								<div className="space-y-0.5">
-									<p className="px-1 text-3xs font-semibold uppercase tracking-wider text-pi-text-faint">Windows</p>
+									<p className="px-1 text-3xs font-semibold uppercase tracking-wider text-pi-text-faint">
+										Windows
+									</p>
 									{windows.map((source) => (
-										<SourceButton key={source.id} source={source} onPick={start} disabled={s.busy || s.permission === false} />
+										<SourceButton
+											key={source.id}
+											source={source}
+											onPick={start}
+											disabled={s.busy || s.permission === false}
+										/>
 									))}
 								</div>
 							)}
@@ -479,7 +495,7 @@ function MicPicker() {
 }
 
 /** Rail panel body: the active call, or the ElevenLabs-style empty state. */
-export function VoicePanel() {
+export function VoicePanel({ projectPath }: { readonly projectPath: string | null }) {
 	const active = useVoiceCallStore((s) => s.active);
 
 	return active ? (
@@ -497,7 +513,7 @@ export function VoicePanel() {
 			</div>
 			<button
 				type="button"
-				onClick={() => void voiceCall.start()}
+				onClick={() => void voiceCall.start(projectPath)}
 				aria-label="Start voice call"
 				title="Start the call (takes over the session while active; Esc hangs up)"
 				className="flex h-9 cursor-pointer items-center gap-2 rounded-full border border-pi-accent/40 bg-pi-accent/10 px-4 text-xs font-medium text-pi-text transition-hover hover:bg-pi-accent/20 active-press"
@@ -507,8 +523,8 @@ export function VoicePanel() {
 			</button>
 			<MicPicker />
 			<p className="max-w-56 text-2xs leading-4 text-pi-text-faint">
-				Half-duplex by default — the mic parks while a reply speaks; Space/Esc takes the floor back.
-				Tuning: Settings → Voice → Call mode.
+				Half-duplex by default — the mic parks while a reply speaks; Space/Esc takes the floor back. Tuning:
+				Settings → Voice → Call mode.
 			</p>
 		</div>
 	);

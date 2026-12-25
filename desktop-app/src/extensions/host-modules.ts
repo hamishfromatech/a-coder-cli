@@ -120,12 +120,10 @@ export { Input, Select, Textarea } from "../components/ui/Input.tsx";
 export { Switch } from "../components/ui/Switch.tsx";
 export { SegmentedControl } from "../components/ui/SegmentedControl.tsx";
 export { open as openPath } from "@tauri-apps/plugin-shell";
-export {
-	setMicDeviceId,
-	type VoiceCallPhase,
-	useVoiceCallStore,
-	voiceCall,
-} from "../lib/voice-call.ts";
+// The Voice plugin runs its own call controller over platform routes; the shell's own call controller (used by the
+// composer button, the Esc/Space call keys and the office huddle close path) stays on the bridge, and the plugin's
+// panel borrows native screen-share capture and the call cues from the shell.
+export { voiceCall } from "../lib/voice-call.ts";
 export { screenShare, type ScreenSource, useScreenShareStore } from "../lib/screen-share.ts";
 export { type AgentState, Orb } from "../components/ui/orb.tsx";
 export { ShimmeringText } from "../components/ui/shimmering-text.tsx";

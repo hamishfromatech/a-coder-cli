@@ -1,10 +1,10 @@
-// The Voice plugin's web facet: the right-sidebar voice-call panel. Voice engine, audio capture and screen sharing
-// stay host services (they are also used by the composer, Esc-to-hang-up and the session event pipeline); this facet
-// owns the panel UI and the call-active tab indicator.
+// The Voice plugin's web facet: the right-sidebar voice-call panel. The call loop, its store, the speech provider
+// calls and the session interaction all live in this plugin (server routes over platform APIs); the panel only borrows
+// the shell's pure UI primitives.
 
 import { defineFacet, rightSidebarPanel } from "@earendil-works/a-coder-platform/v1/web";
-import { useVoiceCallStore } from "@a-coder/desktop-host";
 import { PhoneCall } from "lucide-react";
+import { useVoiceCallStore } from "./store.ts";
 import { VoicePanel } from "./VoicePanel.tsx";
 
 function VoiceIndicator() {

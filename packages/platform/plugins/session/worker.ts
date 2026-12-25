@@ -925,7 +925,7 @@ export default defineFacet((host) => {
 
 		return {
 			live: self.follow<SessionLive>(hub.attach),
-			turn: ({ prompt, attachments: rawAttachments }, ctx) =>
+			turn: ({ prompt, attachments: rawAttachments, voiceTurn }, ctx) =>
 				serial(async () => {
 					void ctx;
 					const attachments = normalizeAttachments(rawAttachments);
@@ -993,10 +993,27 @@ export default defineFacet((host) => {
 							(context) => fauxAssistantMessage(`Echo: ${lastUserText(context.messages)}`),
 						]);
 					}
-					await active.session.prompt(prompt, {
-						expandPromptTemplates: false,
-						...(attachments.length === 0 ? {} : { images: imageParts(attachments) }),
-					});
+					// Voice turns bind the auxiliary voice model for this turn only; typed turns and background work
+					// keep the user's model. Unknown or unconfigured ids fall back to the current model.
+					let unbindTurnModel: (() => void) | undefined;
+					if (voiceTurn === true) {
+						const configured = active.session.settingsManager.getVoiceTurnModel();
+						const slash = configured?.indexOf("/") ?? -1;
+						if (configured !== undefined && slash > 0) {
+							unbindTurnModel = active.session.bindTurnModel(
+								configured.slice(0, slash),
+								configured.slice(slash + 1),
+							);
+						}
+					}
+					try {
+						await active.session.prompt(prompt, {
+							expandPromptTemplates: false,
+							...(attachments.length === 0 ? {} : { images: imageParts(attachments) }),
+						});
+					} finally {
+						unbindTurnModel?.();
+					}
 					const visible = visibleMessages(active.session);
 					const assistant = [...visible].reverse().find((message) => message.role === "assistant");
 					return {
@@ -1005,6 +1022,15 @@ export default defineFacet((host) => {
 						sessionFile: active.session.sessionFile ?? active.start.sessionFile,
 					};
 				}),
+
+			setAddendum: async ({ addendum }, ctx) => {
+				void ctx;
+				const active = await ensure();
+				// Only the AgentSession runtime carries a transient prompt addendum; the durable harness owns its prompt.
+				if (active.kind !== "agent") return { applied: false };
+				active.session.setSystemPromptAddendum(addendum.trim() === "" ? null : addendum);
+				return { applied: true };
+			},
 
 			resume: (_args, ctx) =>
 				serial(async () => {
@@ -1040,7 +1066,16 @@ export default defineFacet((host) => {
 				void ctx;
 				const attachments = normalizeAttachments(rawAttachments);
 				const active = await ensure();
-				if (active.kind !== "durable") return { delivered: false };
+				if (active.kind !== "durable") {
+					// Wrapped AgentSession: only a turn that is already streaming can take a steered or queued message.
+					// A parked session has nothing to steer into, so the caller starts a normal turn instead.
+					if (mode === "reject" || !active.session.isStreaming) return { delivered: false };
+					await storeAttachments(active.start, attachments);
+					const images = attachments.length === 0 ? undefined : imageParts(attachments);
+					if (mode === "followUp") await active.session.followUp(prompt, images, { source: "rpc" });
+					else await active.session.steer(prompt, images, { source: "rpc" });
+					return { delivered: true };
+				}
 				await storeAttachments(active.start, attachments);
 				const expanded = expandPromptTemplate(prompt, active.templates);
 				if (active.faux !== undefined) {
