@@ -31,6 +31,8 @@ export default defineConfig(async () => ({
 	resolve: {
 		alias: {
 			"@monaco-editor-root": locateMonacoRoot(),
+			"@react-three/fiber": path.resolve(import.meta.dirname, "node_modules/@react-three/fiber"),
+			three: path.resolve(import.meta.dirname, "node_modules/three"),
 		},
 	},
 	// The alias is a bare-looking specifier; the dependency scanner would try

@@ -4,7 +4,8 @@
  */
 
 import { useMemo, useState } from "react";
-import { Button, Input } from "@a-coder/desktop-host";
+import { Button } from "@a-coder/plugin-ui";
+import { Input } from "@a-coder/plugin-ui";
 import { useDesktopSetting } from "./prefs.ts";
 import { officeDeleteHuddle, officeSaveHuddle } from "./api.ts";
 import { Face } from "./Face.tsx";

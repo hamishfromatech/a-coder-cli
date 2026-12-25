@@ -10,7 +10,7 @@
 
 import { platformRequest } from "@earendil-works/a-coder-platform/v1/web";
 import { create } from "zustand";
-import { toast } from "@a-coder/desktop-host";
+import { toast } from "@a-coder/plugin-ui";
 
 export interface LearnLessonSummary {
 	id: string;

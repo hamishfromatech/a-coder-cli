@@ -16,12 +16,8 @@ import {
 	RotateCcw,
 	X,
 } from "lucide-react";
-import {
-	Button,
-	type CronJob,
-	type CronJobRevision,
-	type CronRun,
-} from "@a-coder/desktop-host";
+import { type CronJob, type CronJobRevision, type CronRun } from "@a-coder/plugin-ui";
+import { Button } from "@a-coder/plugin-ui";
 import {
 	cronRestoreRevision,
 	cronRevisions,

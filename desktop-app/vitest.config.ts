@@ -24,7 +24,9 @@ export default defineConfig({
 	resolve: {
 		alias: {
 			"@monaco-editor-root": locateMonacoRoot(),
-			"@a-coder/desktop-host": fileURLToPath(new URL("./src/extensions/host-modules.ts", import.meta.url)),
+			"@a-coder/plugin-ui": fileURLToPath(new URL("../packages/platform/plugins-shared/index.ts", import.meta.url)),
+			"@react-three/fiber": fileURLToPath(new URL("./node_modules/@react-three/fiber", import.meta.url)),
+			three: fileURLToPath(new URL("./node_modules/three", import.meta.url)),
 		},
 	},
 	test: {

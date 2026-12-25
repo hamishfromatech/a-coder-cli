@@ -1,6 +1,6 @@
 // IDE actions that combine platform file routes with the plugin's open-tab state.
 
-import {toast} from "@a-coder/desktop-host";
+import { toast } from "@a-coder/plugin-ui";
 import { useIdeStore } from "./store.ts";
 import { readTextFile } from "./api.ts";
 

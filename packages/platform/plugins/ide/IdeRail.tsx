@@ -6,7 +6,7 @@
 import { type ReactNode } from "react";
 import { Folder, GitBranch, LogOut, Search, TerminalSquare } from "lucide-react";
 
-import {cn} from "@a-coder/desktop-host";
+import { cn } from "@a-coder/plugin-ui";
 import { useIdeStore } from "./store.ts";
 import { setIdeInterfaceMode } from "./shell.ts";
 

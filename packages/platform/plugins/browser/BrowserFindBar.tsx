@@ -5,7 +5,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Search, X } from "lucide-react";
-import { ESCAPE_PRIORITY, IconButton, isTopEscapeLayer, pushEscapeLayer } from "@a-coder/desktop-host";
+import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "@a-coder/plugin-ui";
+import { IconButton } from "@a-coder/plugin-ui";
 import { useBrowserStore } from "./store.ts";
 
 export function BrowserFindBar({

@@ -32,7 +32,11 @@ import {
 	VolumeX,
 	X,
 } from "lucide-react";
-import { cn, ESCAPE_PRIORITY, IconButton, isTopEscapeLayer, pushEscapeLayer, Tip, toast } from "@a-coder/desktop-host";
+import { cn } from "@a-coder/plugin-ui";
+import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "@a-coder/plugin-ui";
+import { IconButton } from "@a-coder/plugin-ui";
+import { Tip } from "@a-coder/plugin-ui";
+import { toast } from "@a-coder/plugin-ui";
 import browser, { boundsOf, getBrowserPermissionMode, setBrowserPermissionMode, type ViewBounds } from "./native-browser.ts";
 import { setBrowserRightSidebarTab } from "./shell.ts";
 import { closeHole, updateHole } from "./browser-hole.ts";

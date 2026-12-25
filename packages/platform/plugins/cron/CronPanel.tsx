@@ -6,14 +6,11 @@
 
 import { useEffect, useState } from "react";
 import { Bot, CalendarDays, ChevronDown, ChevronRight, History, List, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
-import {
-	Button,
-	type CronJob,
-	type CronRun,
-	Input,
-	SegmentedControl,
-	Switch,
-} from "@a-coder/desktop-host";
+import { type CronJob, type CronRun } from "@a-coder/plugin-ui";
+import { Button } from "@a-coder/plugin-ui";
+import { Input } from "@a-coder/plugin-ui";
+import { SegmentedControl } from "@a-coder/plugin-ui";
+import { Switch } from "@a-coder/plugin-ui";
 import { cronDelete, cronRunNow, cronRuns, cronUpdate, useCronStore } from "./store.ts";
 import { CronCalendar } from "./CronCalendar.tsx";
 import { CronDetail } from "./CronDetail.tsx";

@@ -7,7 +7,7 @@ import {
 	loadOfficeDraft,
 	saveOfficeDraft,
 } from "../../../packages/platform/plugins/office/office-chat.ts";
-import type { OfficeCoworker } from "@a-coder/desktop-host";
+import type { OfficeCoworker } from "../../../packages/platform/plugins/office/types.ts";
 
 function coworker(id: string, name: string, handle: string, title?: string): OfficeCoworker {
 	return {

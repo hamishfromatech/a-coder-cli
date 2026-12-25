@@ -4,7 +4,8 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Button, Input } from "@a-coder/desktop-host";
+import { Button } from "@a-coder/plugin-ui";
+import { Input } from "@a-coder/plugin-ui";
 import { useDesktopSetting } from "./prefs.ts";
 import { officeDeleteCoworker, officeModels, officeSaveCoworker } from "./api.ts";
 import { COWORKER_TEMPLATES, type CoworkerTemplate } from "./coworker-templates.ts";

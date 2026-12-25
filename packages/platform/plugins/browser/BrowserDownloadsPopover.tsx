@@ -3,7 +3,8 @@
 // The settings surface keeps the full list; this one stays close to the page.
 
 import { Download, FileDown, FolderOpen, Trash2 } from "lucide-react";
-import { IconButton, Tip } from "@a-coder/desktop-host";
+import { IconButton } from "@a-coder/plugin-ui";
+import { Tip } from "@a-coder/plugin-ui";
 import browser from "./native-browser.ts";
 import { useBrowserStore } from "./store.ts";
 import { BrowserPopover, MenuSeparator } from "./BrowserPopover.tsx";

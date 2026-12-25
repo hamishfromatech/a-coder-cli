@@ -1,16 +1,12 @@
 import { Check, Container, Copy, ExternalLink, Loader2, RefreshCw, Server, Shield, SquareTerminal } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-	Button,
-	confirm,
-	Input,
-	type OpenTerminalDockerStatus,
-	type OpenTerminalStatus,
-	openExternalLink,
-	Select,
-	Switch,
-	toast,
-} from "@a-coder/desktop-host";
+import { type OpenTerminalDockerStatus, type OpenTerminalStatus } from "@a-coder/plugin-ui";
+import { Button } from "@a-coder/plugin-ui";
+import { confirm } from "@a-coder/plugin-ui";
+import { Input, Select } from "@a-coder/plugin-ui";
+import { openExternalLink } from "@a-coder/plugin-ui";
+import { Switch } from "@a-coder/plugin-ui";
+import { toast } from "@a-coder/plugin-ui";
 import {
 	getOpenTerminal,
 	openTerminalDockerAction,

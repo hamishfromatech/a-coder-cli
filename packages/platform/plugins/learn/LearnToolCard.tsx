@@ -14,7 +14,9 @@
 import { memo, useMemo, useState, type ReactNode } from "react";
 import { BookOpen, Check, ChevronDown, GraduationCap, Lightbulb, RotateCcw, X } from "lucide-react";
 
-import { Button, cn, MarkdownTextContent } from "@a-coder/desktop-host";
+import { MarkdownTextContent } from "@a-coder/plugin-ui";
+import { Button } from "@a-coder/plugin-ui";
+import { cn } from "@a-coder/plugin-ui";
 import { learnThreadSessionId } from "./api.ts";
 import { useLearnUiStore } from "./ui-store.ts";
 import { gradeAnswer, gradeQuestion, type LearnToolDetails } from "./learn-card-helpers.ts";

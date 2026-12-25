@@ -7,7 +7,8 @@
  * session/log/worktree paths).
  */
 
-import { type CronRun, Button } from "@a-coder/desktop-host";
+import { type CronRun } from "@a-coder/plugin-ui";
+import { Button } from "@a-coder/plugin-ui";
 import { openCronPath as openPath, openCronSessionFile as openSessionFile } from "./shell.ts";
 import { Copy, FileText, History, X } from "lucide-react";
 

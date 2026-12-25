@@ -10,7 +10,7 @@ import {
 	Send,
 	Trash2,
 } from "lucide-react";
-import { toast } from "@a-coder/desktop-host";
+import { toast } from "@a-coder/plugin-ui";
 import { reviewGitBranchDiff, reviewGitDiff, reviewGitStatus, reviewReadTextFile, reviewTurnFiles } from "./api.ts";
 import { type ReviewComment, useReviewStore } from "./comments.ts";
 import {

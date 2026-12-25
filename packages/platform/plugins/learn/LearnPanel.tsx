@@ -22,7 +22,8 @@ import {
 	RefreshCw,
 } from "lucide-react";
 
-import { cn, MarkdownTextContent } from "@a-coder/desktop-host";
+import { MarkdownTextContent } from "@a-coder/plugin-ui";
+import { cn } from "@a-coder/plugin-ui";
 import { learnReadTextFile, learnThreadSessionId, openLessonInEditor } from "./api.ts";
 import { useLearnUiStore } from "./ui-store.ts";
 import { isLessonCompleted, lessonIdFromPath } from "./learn-helpers.ts";

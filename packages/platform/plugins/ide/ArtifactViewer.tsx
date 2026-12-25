@@ -14,20 +14,9 @@ import {
 	Volume2,
 } from "lucide-react";
 import { platformRequestBytes } from "@earendil-works/a-coder-platform/v1/web";
-import {
-	canPreview,
-	canShowRaw,
-	getFileKind,
-	getLanguage,
-	isTextFile,
-	MarkdownTextContent,
-	MermaidPreview,
-	oneLight,
-	PdfJsPreview,
-	SyntaxHighlighter,
-	useDarkMode,
-	vscDarkPlus,
-} from "@a-coder/desktop-host";
+import { MarkdownTextContent, MermaidPreview, oneLight, PdfJsPreview, SyntaxHighlighter, vscDarkPlus } from "@a-coder/plugin-ui";
+import { canPreview, canShowRaw, getFileKind, getLanguage, isTextFile } from "@a-coder/plugin-ui";
+import { useDarkMode } from "@a-coder/plugin-ui";
 import { openInEditor, readTextFile } from "./api.ts";
 import { useIdeUiStore } from "./ui-store.ts";
 

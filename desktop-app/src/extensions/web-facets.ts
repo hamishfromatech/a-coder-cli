@@ -15,7 +15,6 @@ import { ExtensionHost } from "./host.ts";
 import type { RegistryContribution } from "./host.ts";
 export type { PlatformWebFacetManifest, PlatformWebFacetScript } from "../lib/platform-server.ts";
 import * as webApiShim from "./web-api-shim.ts";
-import * as desktopHost from "./host-modules.ts";
 import * as lucide from "lucide-react";
 import * as monaco from "monaco-editor";
 import * as zustand from "zustand";
@@ -23,6 +22,46 @@ import * as zustandMiddleware from "zustand/middleware";
 import * as tauriCore from "@tauri-apps/api/core";
 import * as tauriEvent from "@tauri-apps/api/event";
 import * as tauriShell from "@tauri-apps/plugin-shell";
+import * as xterm from "@xterm/xterm";
+import * as xtermFit from "@xterm/addon-fit";
+import * as xtermLinks from "@xterm/addon-web-links";
+import * as three from "three";
+import * as r3f from "@react-three/fiber";
+import * as sharedUi from "../../../packages/platform/plugins-shared/index.ts";
+import { MarkdownTextContent } from "../components/markdown/MarkdownText.tsx";
+import { MermaidPreview } from "../components/panels/MermaidPreview.tsx";
+const LazyPdfJsPreview = React.lazy(() =>
+	import("../components/panels/PdfJsPreview.tsx").then((module) => ({ default: module.PdfJsPreview })),
+);
+
+function PdfJsPreview(props: { readonly fullPath: string; readonly onOpenExternal?: () => void }) {
+	return React.createElement(
+		React.Suspense,
+		{
+			fallback: React.createElement(
+				"div",
+				{ className: "flex h-full items-center justify-center text-2xs text-pi-text-muted" },
+				"Loading PDF…",
+			),
+		},
+		React.createElement(LazyPdfJsPreview, props),
+	);
+}
+import { PrismLight as SyntaxHighlighter } from "react-syntax-highlighter";
+import oneLight from "react-syntax-highlighter/dist/esm/styles/prism/one-light";
+import vscDarkPlus from "react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus";
+import { OfficeView } from "../../../virtual-office-ui/src/index.ts";
+
+const pluginUi = {
+	...sharedUi,
+	MarkdownTextContent,
+	MermaidPreview,
+	PdfJsPreview,
+	SyntaxHighlighter,
+	oneLight,
+	vscDarkPlus,
+	OfficeView,
+};
 
 export type WebFacetClient = {
 	manifest(): Promise<PlatformWebFacetManifest>;
@@ -53,7 +92,7 @@ function hostModules(pluginName: string): Readonly<Record<string, unknown>> {
 		"react-dom": ReactDOM,
 		"@earendil-works/a-coder-platform/v1": api,
 		"@earendil-works/a-coder-platform/v1/web": api,
-		"@a-coder/desktop-host": desktopHost,
+		"@a-coder/plugin-ui": pluginUi,
 		"lucide-react": lucide,
 		"monaco-editor": monaco,
 		"zustand": zustand,
@@ -61,6 +100,11 @@ function hostModules(pluginName: string): Readonly<Record<string, unknown>> {
 		"@tauri-apps/api/core": tauriCore,
 		"@tauri-apps/api/event": tauriEvent,
 		"@tauri-apps/plugin-shell": tauriShell,
+		"@xterm/xterm": xterm,
+		"@xterm/addon-fit": xtermFit,
+		"@xterm/addon-web-links": xtermLinks,
+		"three": three,
+		"@react-three/fiber": r3f,
 		"@earendil-works/chord/plugins": {
 			pluginFile: (path: string) => {
 				throw new Error(`plugin "${pluginName}": pluginFile("${path}") is not available in the desktop renderer`);
@@ -79,11 +123,8 @@ export function evaluateWebFacet(
 	extraModules: Readonly<Record<string, unknown>> = {},
 ): readonly RegistryContribution[] {
 	const base = hostModules(pluginName);
-	const desktop = base["@a-coder/desktop-host"] as Readonly<Record<string, unknown>>;
-	const modules: Readonly<Record<string, unknown>> = {
-		...base,
-		"@a-coder/desktop-host": { ...desktop, ...extraModules },
-	};
+	void extraModules;
+	const modules: Readonly<Record<string, unknown>> = base;
 	const requireModule = (specifier: string): unknown => {
 		if (Object.hasOwn(modules, specifier)) return modules[specifier];
 		throw new Error(`plugin "${pluginName}" requires unavailable host package "${specifier}"`);
@@ -197,11 +238,7 @@ export class WebFacetLoader {
 				if (script.digest !== plugin.digest) {
 					throw new Error(`script digest mismatch (${script.digest} != ${plugin.digest})`);
 				}
-				const needsHeavy = /PdfJsPreview|FitAddon|WebLinksAddon|\bTerminal\b/.test(script.source);
-				const heavy = needsHeavy
-					? ((await import("./host-modules-heavy.ts")) as unknown as Record<string, unknown>)
-					: {};
-				const contributions = evaluateWebFacet(script.source, plugin.name, heavy);
+				const contributions = evaluateWebFacet(script.source, plugin.name);
 				this.#host.applyPlugin(plugin.name, contributions);
 				this.#digests.set(plugin.name, plugin.digest);
 				this.#applyStyle(plugin.name, plugin.digest, plugin.css);

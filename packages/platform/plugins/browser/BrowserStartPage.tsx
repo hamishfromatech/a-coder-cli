@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Search, Settings2 } from "lucide-react";
-import { cn } from "@a-coder/desktop-host";
+import { cn } from "@a-coder/plugin-ui";
 import { normalizeUrl } from "./normalize-url.ts";
 import { useBrowserRecentStore } from "./recent-store.ts";
 import { TabFavicon } from "./TabFavicon.tsx";

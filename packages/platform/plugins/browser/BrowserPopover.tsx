@@ -5,7 +5,8 @@
 
 import { useEffect, useRef, type ComponentType, type ReactNode } from "react";
 import { Check } from "lucide-react";
-import { cn, ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "@a-coder/desktop-host";
+import { cn } from "@a-coder/plugin-ui";
+import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "@a-coder/plugin-ui";
 
 export function BrowserPopover({
 	open,

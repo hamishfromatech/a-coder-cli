@@ -2,7 +2,7 @@
 // history/revisions live in the platform cron state. No legacy desktop RPC or store is used.
 
 import { platformRequest } from "@earendil-works/a-coder-platform/v1/web";
-import type { CronJob, CronJobInput, CronJobRevision, CronRun } from "@a-coder/desktop-host";
+import type { CronJob, CronJobInput, CronJobRevision, CronRun } from "@a-coder/plugin-ui";
 import { create } from "zustand";
 
 async function cronJson<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: string, body?: unknown): Promise<T> {

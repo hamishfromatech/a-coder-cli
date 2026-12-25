@@ -9,7 +9,7 @@
  * every keystroke. Models are disposed when their tab closes.
  */
 
-import {getMonacoWorker} from "@a-coder/desktop-host";
+import { getMonacoWorker } from "@a-coder/plugin-ui";
 import { useIdeStore } from "./store.ts";
 import * as monaco from "monaco-editor";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
@@ -22,14 +22,11 @@ import {
 	X,
 } from "lucide-react";
 
-import {
-	Button,
-	cn,
-	ensureMonacoTheme,
-	languageForPath,
-	Tip,
-	toast,
-} from "@a-coder/desktop-host";
+import { ensureMonacoTheme, languageForPath } from "@a-coder/plugin-ui";
+import { Button } from "@a-coder/plugin-ui";
+import { cn } from "@a-coder/plugin-ui";
+import { Tip } from "@a-coder/plugin-ui";
+import { toast } from "@a-coder/plugin-ui";
 import {
 	cancelPrediction,
 	predictionSettings,

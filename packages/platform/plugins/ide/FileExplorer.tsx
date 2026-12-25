@@ -1,5 +1,6 @@
 import { useCallback } from "react";
-import { getDefaultViewMode, triggerHaptic } from "@a-coder/desktop-host";
+import { getDefaultViewMode } from "@a-coder/plugin-ui";
+import { triggerHaptic } from "@a-coder/plugin-ui";
 import { setIdeRightSidebarOpen } from "./shell.ts";
 import { useIdeUiStore } from "./ui-store.ts";
 import { ExplorerTree } from "./ExplorerTree.tsx";

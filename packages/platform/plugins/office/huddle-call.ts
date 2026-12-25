@@ -14,7 +14,7 @@
  */
 
 import { create } from "zustand";
-import { toast } from "@a-coder/desktop-host";
+import { toast } from "@a-coder/plugin-ui";
 import { officeCallSettings, officeSend, officeSynthesize, officeTranscribe, type OfficeCallSettings } from "./api.ts";
 import { playCallCue } from "./cues.ts";
 import { officeHuddleListeners, useOfficeStore } from "./store.ts";

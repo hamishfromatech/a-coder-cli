@@ -85,7 +85,7 @@ describe("plugin web facets", () => {
 			);
 			expect(response.status).toBe(200);
 			const migratedScript = (await response.json()) as { readonly source: string };
-			expect(migratedScript.source).toContain("@a-coder/desktop-host");
+			expect(migratedScript.source).toContain("@a-coder/plugin-ui");
 			expect(migratedScript.source).toContain(migrated === "terminal" ? "preferenceSection" : "rightSidebarPanel");
 		}
 	}, 120_000);

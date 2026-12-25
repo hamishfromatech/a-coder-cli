@@ -32,7 +32,11 @@ import {
 	Users,
 	X,
 } from "lucide-react";
-import { Button, cn, MarkdownTextContent, SearchField, toast } from "@a-coder/desktop-host";
+import { MarkdownTextContent } from "@a-coder/plugin-ui";
+import { Button } from "@a-coder/plugin-ui";
+import { cn } from "@a-coder/plugin-ui";
+import { SearchField } from "@a-coder/plugin-ui";
+import { toast } from "@a-coder/plugin-ui";
 import { officeDeleteErrand, officeRunErrand, officeSearch } from "./api.ts";
 import { huddleCall, useHuddleCallStore } from "./huddle-call.ts";
 import { stopStandaloneVoiceCall } from "./shell.ts";

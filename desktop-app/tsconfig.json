@@ -8,7 +8,9 @@
 		"moduleResolution": "bundler",
 		"baseUrl": ".",
 		"paths": {
-			"@a-coder/desktop-host": ["./src/extensions/host-modules.ts"]
+			"@a-coder/plugin-ui": ["../packages/platform/plugins-shared/index.ts"],
+			"three": ["./node_modules/@types/three/index.d.ts"],
+			"@react-three/fiber": ["./node_modules/@react-three/fiber"]
 		},
 		"allowImportingTsExtensions": true,
 		"resolveJsonModule": true,

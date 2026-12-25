@@ -7,12 +7,8 @@
 
 import { useMemo, useState } from "react";
 import { Users } from "lucide-react";
-import {
-	Button,
-	OfficeView,
-	type OfficeRoomMessage,
-	type VirtualOfficeFeed,
-} from "@a-coder/desktop-host";
+import { OfficeView, type OfficeRoomMessage, type VirtualOfficeFeed } from "@a-coder/plugin-ui";
+import { Button } from "@a-coder/plugin-ui";
 import { useDesktopSetting } from "./prefs.ts";
 import { useOfficeStore } from "./store.ts";
 import type { OfficeActivityItem, OfficeCoworker, OfficeHuddlePayload, OfficeHuddleSummary, OfficeMessage } from "./types.ts";

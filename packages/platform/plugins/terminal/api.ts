@@ -1,7 +1,7 @@
 // Platform client for the Terminal plugin's Open Terminal and Docker routes.
 
 import { platformRequest } from "@earendil-works/a-coder-platform/v1/web";
-import type { OpenTerminalDockerStatus, OpenTerminalStatus } from "@a-coder/desktop-host";
+import type { OpenTerminalDockerStatus, OpenTerminalStatus } from "@a-coder/plugin-ui";
 
 async function terminalJson<T>(
 	method: "GET" | "POST",

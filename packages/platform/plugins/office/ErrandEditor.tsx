@@ -5,7 +5,8 @@
  */
 
 import { useState } from "react";
-import { Button, Input } from "@a-coder/desktop-host";
+import { Button } from "@a-coder/plugin-ui";
+import { Input } from "@a-coder/plugin-ui";
 import { officeSaveErrand } from "./api.ts";
 import { Face } from "./Face.tsx";
 import { useOfficeStore } from "./store.ts";

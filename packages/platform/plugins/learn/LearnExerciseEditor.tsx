@@ -10,7 +10,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as monaco from "monaco-editor";
 
-import { ensureMonacoTheme, getMonacoWorker } from "@a-coder/desktop-host";
+import { ensureMonacoTheme, getMonacoWorker } from "@a-coder/plugin-ui";
 import { monacoLanguageOf } from "./learn-card-helpers.ts";
 
 interface Props {

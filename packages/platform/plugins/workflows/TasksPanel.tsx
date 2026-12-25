@@ -12,7 +12,7 @@ import {
 	Terminal,
 	X,
 } from "lucide-react";
-import { Button, IconButton } from "@a-coder/desktop-host";
+import { Button, IconButton } from "@a-coder/plugin-ui";
 import { openPlatformPath as openPath } from "./shell.ts";
 import type {
 	SessionBackgroundProcessRecord,

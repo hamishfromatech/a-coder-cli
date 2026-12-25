@@ -4,7 +4,9 @@
  */
 
 import { useState } from "react";
-import { Button, type CronJob, Input } from "@a-coder/desktop-host";
+import { type CronJob } from "@a-coder/plugin-ui";
+import { Button } from "@a-coder/plugin-ui";
+import { Input } from "@a-coder/plugin-ui";
 import { cronRunNow } from "./store.ts";
 
 export function CronRunDialog({ job, onClose, onRan }: { job: CronJob; onClose: () => void; onRan?: () => void }) {

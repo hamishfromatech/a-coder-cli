@@ -9,13 +9,10 @@ import * as monaco from "monaco-editor";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ExternalLink, Minus, Plus, X } from "lucide-react";
 
-import {
-	cn,
-	ensureMonacoTheme,
-	type GitFileChange,
-	languageForPath,
-	toast,
-} from "@a-coder/desktop-host";
+import { type GitFileChange } from "@a-coder/plugin-ui";
+import { ensureMonacoTheme, languageForPath } from "@a-coder/plugin-ui";
+import { cn } from "@a-coder/plugin-ui";
+import { toast } from "@a-coder/plugin-ui";
 import { openWorkspaceFile } from "./actions.ts";
 import { gitFileContent, gitStage, gitUnstage, readTextFile } from "./api.ts";
 

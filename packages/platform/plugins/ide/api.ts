@@ -2,8 +2,8 @@
 // components use platformRequest instead of Tauri IPC.
 
 import { platformRequest } from "@earendil-works/a-coder-platform/v1/web";
-import type { IdeDirEntry, WorkspaceSearchMatch } from "@a-coder/desktop-host";
-import type { GitBranchDiff, GitStatus, StagedDiff } from "@a-coder/desktop-host";
+import type { IdeDirEntry, WorkspaceSearchMatch } from "@a-coder/plugin-ui";
+import type { GitBranchDiff, GitStatus, StagedDiff } from "@a-coder/plugin-ui";
 
 export interface IdePtyOutput {
 	readonly id: number;

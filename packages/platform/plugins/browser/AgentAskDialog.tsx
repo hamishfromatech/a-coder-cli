@@ -2,7 +2,7 @@
 // approved. Rendered as a docked strip above the browser page — never a modal.
 
 import { ShieldAlert } from "lucide-react";
-import { Button } from "@a-coder/desktop-host";
+import { Button } from "@a-coder/plugin-ui";
 import { triggerHaptic } from "./haptics.ts";
 import { useBrowserStore } from "./store.ts";
 

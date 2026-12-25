@@ -1,9 +1,5 @@
-import {
-	type AgentState,
-	IconButton,
-	Orb,
-	ShimmeringText,
-} from "@a-coder/desktop-host";
+import { type AgentState, Orb, ShimmeringText } from "@a-coder/plugin-ui";
+import { IconButton } from "@a-coder/plugin-ui";
 import {
 	AppWindow,
 	AudioLines,

@@ -7,16 +7,9 @@
 
 import { useState } from "react";
 import { X } from "lucide-react";
-import {
-	Button,
-	type CronCatchUpPolicy,
-	type CronConcurrencyPolicy,
-	type CronEnvSpec,
-	type CronEventTrigger,
-	type CronJob,
-	type CronVariable,
-	Input,
-} from "@a-coder/desktop-host";
+import { type CronCatchUpPolicy, type CronConcurrencyPolicy, type CronEnvSpec, type CronEventTrigger, type CronJob, type CronVariable } from "@a-coder/plugin-ui";
+import { Button } from "@a-coder/plugin-ui";
+import { Input } from "@a-coder/plugin-ui";
 import { cronCreate, cronUpdate, useCronStore } from "./store.ts";
 
 const WEEKDAYS = [

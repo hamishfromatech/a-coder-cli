@@ -3,7 +3,7 @@
 // the page — never a modal.
 
 import { ExternalLink } from "lucide-react";
-import { Button } from "@a-coder/desktop-host";
+import { Button } from "@a-coder/plugin-ui";
 import { useBrowserStore } from "./store.ts";
 
 export function ExternalHandoffDialog() {

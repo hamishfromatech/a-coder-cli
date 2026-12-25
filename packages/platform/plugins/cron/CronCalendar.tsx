@@ -9,7 +9,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, History, Hourglass, Zap } from "lucide-react";
-import { Button, type CronJob, type CronRun } from "@a-coder/desktop-host";
+import { type CronJob, type CronRun } from "@a-coder/plugin-ui";
+import { Button } from "@a-coder/plugin-ui";
 import { openCronSessionFile as openSessionFile } from "./shell.ts";
 import { useCronStore } from "./store.ts";
 
