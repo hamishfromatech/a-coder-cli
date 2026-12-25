@@ -1093,6 +1093,229 @@ async function reachCommand(parsed: Parsed): Promise<void> {
 	throw new Error(`unknown reach command: ${sub} (expected status, on or off)`);
 }
 
+async function documentsCommand(parsed: Parsed): Promise<void> {
+	const sub = parsed.positional[1] ?? "list";
+	const print = (value: unknown): void => printJson(value);
+	if (sub === "list") {
+		const workspace = stringFlag(parsed, "workspace");
+		const suffix = workspace === undefined ? "" : `?workspace=${encodeURIComponent(workspace)}`;
+		print(await serverFetch(parsed, "GET", `/api/documents${suffix}`));
+		return;
+	}
+	if (sub === "create") {
+		const workspace = stringFlag(parsed, "workspace");
+		const name = stringFlag(parsed, "name");
+		if (workspace === undefined || name === undefined) {
+			throw new Error("usage: documents create --workspace <id> --name <name> [--text <markdown> | --file <path>]");
+		}
+		const file = stringFlag(parsed, "file");
+		const text = file !== undefined ? await readFile(resolve(file), "utf8") : (stringFlag(parsed, "text") ?? "");
+		print(await serverFetch(parsed, "POST", "/api/documents", { workspace, name, text }));
+		return;
+	}
+	if (sub === "get" || sub === "delete" || sub === "comments") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error(`usage: documents ${sub} <document-id>`);
+		if (sub === "delete") print(await serverFetch(parsed, "DELETE", `/api/documents/${encodeURIComponent(id)}`));
+		else if (sub === "comments")
+			print(await serverFetch(parsed, "GET", `/api/documents/${encodeURIComponent(id)}/comments`));
+		else print(await serverFetch(parsed, "GET", `/api/documents/${encodeURIComponent(id)}`));
+		return;
+	}
+	if (sub === "update") {
+		const id = parsed.positional[2];
+		if (id === undefined)
+			throw new Error(
+				"usage: documents update <id> [--name <name>] [--text <markdown> | --file <path> | --edits <json>] [--base-revision <n>]",
+			);
+		const body: Record<string, unknown> = {};
+		const name = stringFlag(parsed, "name");
+		if (name !== undefined) body.name = name;
+		const file = stringFlag(parsed, "file");
+		const inline = stringFlag(parsed, "text");
+		if (file !== undefined) body.text = await readFile(resolve(file), "utf8");
+		else if (inline !== undefined) body.text = inline;
+		const rawEdits = stringFlag(parsed, "edits");
+		if (rawEdits !== undefined) {
+			try {
+				body.edits = JSON.parse(rawEdits);
+			} catch (error) {
+				throw new Error(`--edits needs JSON: ${(error as Error).message}`);
+			}
+		}
+		const baseRevision = stringFlag(parsed, "base-revision");
+		if (baseRevision !== undefined) {
+			if (!/^\d+$/.test(baseRevision)) throw new Error("--base-revision must be a non-negative integer");
+			body.baseRevision = Number(baseRevision);
+		}
+		print(await serverFetch(parsed, "PUT", `/api/documents/${encodeURIComponent(id)}`, body));
+		return;
+	}
+	if (sub === "comment") {
+		const id = parsed.positional[2];
+		const bodyText = stringFlag(parsed, "body");
+		if (id === undefined || bodyText === undefined)
+			throw new Error("usage: documents comment <id> --body <text> [--anchor <text>] [--author <name>]");
+		print(
+			await serverFetch(parsed, "POST", `/api/documents/${encodeURIComponent(id)}/comments`, {
+				body: bodyText,
+				...(stringFlag(parsed, "anchor") === undefined ? {} : { anchor: stringFlag(parsed, "anchor") }),
+				...(stringFlag(parsed, "author") === undefined ? {} : { author: stringFlag(parsed, "author") }),
+			}),
+		);
+		return;
+	}
+	if (sub === "resolve") {
+		const id = parsed.positional[2];
+		const commentId = parsed.positional[3];
+		const resolvedFlag = stringFlag(parsed, "resolved");
+		if (id === undefined || commentId === undefined)
+			throw new Error("usage: documents resolve <id> <comment-id> [--resolved true|false]");
+		print(
+			await serverFetch(
+				parsed,
+				"PATCH",
+				`/api/documents/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`,
+				{
+					resolved: resolvedFlag === undefined ? true : resolvedFlag === "true",
+				},
+			),
+		);
+		return;
+	}
+	if (sub === "presence") {
+		const id = parsed.positional[2];
+		if (id === undefined)
+			throw new Error("usage: documents presence <id> [--client <id> --name <name> --cursor <json>]");
+		const client = stringFlag(parsed, "client");
+		if (client === undefined) {
+			print(await serverFetch(parsed, "GET", `/api/documents/${encodeURIComponent(id)}/presence`));
+			return;
+		}
+		const rawCursor = stringFlag(parsed, "cursor");
+		let cursor: unknown = null;
+		if (rawCursor !== undefined) {
+			try {
+				cursor = JSON.parse(rawCursor);
+			} catch (error) {
+				throw new Error(`--cursor needs JSON: ${(error as Error).message}`);
+			}
+		}
+		print(
+			await serverFetch(parsed, "POST", `/api/documents/${encodeURIComponent(id)}/presence`, {
+				client,
+				...(stringFlag(parsed, "name") === undefined ? {} : { name: stringFlag(parsed, "name") }),
+				cursor,
+			}),
+		);
+		return;
+	}
+	throw new Error(`unknown documents command: ${sub}`);
+}
+
+async function canvasesCommand(parsed: Parsed): Promise<void> {
+	const sub = parsed.positional[1] ?? "list";
+	if (sub === "list") {
+		const workspace = stringFlag(parsed, "workspace");
+		const suffix = workspace === undefined ? "" : `?workspace=${encodeURIComponent(workspace)}`;
+		printJson(await serverFetch(parsed, "GET", `/api/canvases${suffix}`));
+		return;
+	}
+	if (sub === "create") {
+		const workspace = stringFlag(parsed, "workspace");
+		const name = stringFlag(parsed, "name");
+		if (workspace === undefined || name === undefined)
+			throw new Error("usage: canvases create --workspace <id> --name <name> [--state <json> | --file <path>]");
+		const file = stringFlag(parsed, "file");
+		const raw = file !== undefined ? await readFile(resolve(file), "utf8") : stringFlag(parsed, "state");
+		let state: unknown;
+		if (raw !== undefined) {
+			try {
+				state = JSON.parse(raw);
+			} catch (error) {
+				throw new Error(`state needs JSON: ${(error as Error).message}`);
+			}
+		}
+		printJson(
+			await serverFetch(parsed, "POST", "/api/canvases", {
+				workspace,
+				name,
+				...(state === undefined ? {} : { state }),
+			}),
+		);
+		return;
+	}
+	if (sub === "get" || sub === "delete") {
+		const id = parsed.positional[2];
+		if (id === undefined) throw new Error(`usage: canvases ${sub} <canvas-id>`);
+		if (sub === "delete") printJson(await serverFetch(parsed, "DELETE", `/api/canvases/${encodeURIComponent(id)}`));
+		else printJson(await serverFetch(parsed, "GET", `/api/canvases/${encodeURIComponent(id)}`));
+		return;
+	}
+	if (sub === "update") {
+		const id = parsed.positional[2];
+		if (id === undefined)
+			throw new Error(
+				"usage: canvases update <id> [--name <name>] [--state <json> | --file <path> | --ops <json>] [--base-revision <n>]",
+			);
+		const body: Record<string, unknown> = {};
+		const name = stringFlag(parsed, "name");
+		if (name !== undefined) body.name = name;
+		const file = stringFlag(parsed, "file");
+		const rawState = file !== undefined ? await readFile(resolve(file), "utf8") : stringFlag(parsed, "state");
+		if (rawState !== undefined) {
+			try {
+				body.state = JSON.parse(rawState);
+			} catch (error) {
+				throw new Error(`state needs JSON: ${(error as Error).message}`);
+			}
+		}
+		const rawOps = stringFlag(parsed, "ops");
+		if (rawOps !== undefined) {
+			try {
+				body.ops = JSON.parse(rawOps);
+			} catch (error) {
+				throw new Error(`--ops needs JSON: ${(error as Error).message}`);
+			}
+		}
+		const baseRevision = stringFlag(parsed, "base-revision");
+		if (baseRevision !== undefined) {
+			if (!/^\d+$/.test(baseRevision)) throw new Error("--base-revision must be a non-negative integer");
+			body.baseRevision = Number(baseRevision);
+		}
+		printJson(await serverFetch(parsed, "PUT", `/api/canvases/${encodeURIComponent(id)}`, body));
+		return;
+	}
+	if (sub === "presence") {
+		const id = parsed.positional[2];
+		if (id === undefined)
+			throw new Error("usage: canvases presence <id> [--client <id> --name <name> --cursor <json>]");
+		const client = stringFlag(parsed, "client");
+		if (client === undefined) {
+			printJson(await serverFetch(parsed, "GET", `/api/canvases/${encodeURIComponent(id)}/presence`));
+			return;
+		}
+		const rawCursor = stringFlag(parsed, "cursor");
+		let cursor: unknown = null;
+		if (rawCursor !== undefined) {
+			try {
+				cursor = JSON.parse(rawCursor);
+			} catch (error) {
+				throw new Error(`--cursor needs JSON: ${(error as Error).message}`);
+			}
+		}
+		printJson(
+			await serverFetch(parsed, "POST", `/api/canvases/${encodeURIComponent(id)}/presence`, {
+				client,
+				...(stringFlag(parsed, "name") === undefined ? {} : { name: stringFlag(parsed, "name") }),
+				cursor,
+			}),
+		);
+		return;
+	}
+	throw new Error(`unknown canvases command: ${sub}`);
+}
+
 async function widgetsCommand(parsed: Parsed): Promise<void> {
 	const sub = parsed.positional[1] ?? "list";
 	const asJson = parsed.flags.has("json");
@@ -1286,6 +1509,8 @@ Usage:
   a-coder-platform things records <id>   the target's activity log, oldest first; add-record <id> --action <action> [--detail <text>] appends a line
   a-coder-platform things set-policy <kind> [--denied true|false] [--locked <json object>]   replaces the kind's policy row (omitted fields reset)
   a-coder-platform things tool-switches <workspace-id> --switches <json object>               replaces the workspace's per-family tool switches (e.g. {"tasks":false})
+  a-coder-platform documents list|create|get|update|delete|comments|comment|resolve|presence [--json]
+  a-coder-platform canvases list|create|get|update|delete|presence [--json]
   a-coder-platform widgets list [--workspace <id>] [--json]
   a-coder-platform widgets create --workspace <id> --name <name> (--html <html> | --file <path>) [--json]
   a-coder-platform widgets get|versions|frame|state|errors <id> [--version <n>] [--json]
@@ -1347,6 +1572,12 @@ async function main(argv: readonly string[]): Promise<void> {
 			return;
 		case "widgets":
 			await widgetsCommand(parsed);
+			return;
+		case "documents":
+			await documentsCommand(parsed);
+			return;
+		case "canvases":
+			await canvasesCommand(parsed);
 			return;
 		case "session":
 		case "sessions":

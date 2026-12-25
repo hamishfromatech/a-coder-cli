@@ -30,6 +30,8 @@ import { ProjectsPanel } from "./projects/ProjectsPanel";
 import { useProjectsStore } from "../stores/projects-store";
 import { LayoutGrid, ListChecks } from "lucide-react";
 import { WidgetsPanel } from "./widgets/WidgetsPanel";
+import { DocumentsPanel } from "./documents/DocumentsPanel";
+import { CanvasesPanel } from "./documents/CanvasesPanel";
 
 interface Props {
 	projectPath: string | null;
@@ -64,6 +66,8 @@ const TABS: {
 	{ id: "activity", label: "Decisions", short: "Log", icon: Inbox },
 	{ id: "learn", label: "Learning", short: "Learn", icon: GraduationCap },
 	{ id: "widgets", label: "Widgets", short: "Widgets", icon: LayoutGrid },
+	{ id: "documents", label: "Documents", short: "Docs", icon: FileText },
+	{ id: "canvases", label: "Canvas boards", short: "Canvas", icon: LayoutGrid },
 ];
 
 export function RightSidebar({ projectPath }: Props) {
@@ -181,6 +185,8 @@ export function RightSidebar({ projectPath }: Props) {
 					{rightSidebarTab === "activity" && <ActivityPanel />}
 					{rightSidebarTab === "learn" && <LearnPanel />}
 					{rightSidebarTab === "widgets" && <WidgetsPanel />}
+					{rightSidebarTab === "documents" && <DocumentsPanel />}
+					{rightSidebarTab === "canvases" && <CanvasesPanel />}
 					{rightSidebarTab === "browser" && (
 						<BrowserPanel onClose={() => setRightSidebarTab("files")} />
 					)}

@@ -12,7 +12,9 @@ export type RightSidebarTab =
 	| "browser"
 	| "voice"
 	| "learn"
-	| "widgets";
+	| "widgets"
+	| "documents"
+	| "canvases";
 export type ArtifactViewMode = "raw" | "preview";
 export type InterfaceMode = "simple" | "advanced" | "ide";
 

@@ -783,3 +783,180 @@ export async function platformWidgetReportError(
 ): Promise<PlatformWidgetErrors> {
 	return await expectOk(await platformRequest<PlatformWidgetErrors>("POST", `/api/widgets/${encodeURIComponent(id)}/errors`, input));
 }
+
+export interface PlatformDocumentSummary {
+	readonly id: string;
+	readonly workspace: string;
+	readonly name: string;
+	readonly revision: number;
+	readonly createdAt: number;
+	readonly updatedAt: number;
+}
+
+export interface PlatformDocumentComment {
+	readonly id: string;
+	readonly doc: string;
+	readonly author: string;
+	readonly body: string;
+	readonly anchor: string;
+	readonly resolved: boolean;
+	readonly createdAt: number;
+}
+
+export interface PlatformDocumentDetail {
+	readonly document: PlatformDocumentSummary;
+	readonly text: string;
+	readonly revision: number;
+	readonly comments: readonly PlatformDocumentComment[];
+}
+
+export interface PlatformPresencePerson {
+	readonly client: string;
+	readonly name: string;
+	readonly cursor: unknown;
+	readonly selection: unknown;
+	readonly updatedAt: number;
+}
+
+export interface PlatformPresence {
+	readonly people: readonly PlatformPresencePerson[];
+}
+
+export interface PlatformCanvasSummary {
+	readonly id: string;
+	readonly workspace: string;
+	readonly name: string;
+	readonly revision: number;
+	readonly createdAt: number;
+	readonly updatedAt: number;
+}
+
+export interface PlatformCanvasDetail {
+	readonly canvas: PlatformCanvasSummary;
+	readonly revision: number;
+	readonly state: unknown;
+}
+
+export async function platformDocuments(workspace?: string): Promise<PlatformDocumentSummary[]> {
+	const suffix = workspace === undefined || workspace === "" ? "" : `?workspace=${encodeURIComponent(workspace)}`;
+	return await expectOk(await platformRequest<PlatformDocumentSummary[]>("GET", `/api/documents${suffix}`));
+}
+
+export async function platformCreateDocument(input: {
+	readonly workspace: string;
+	readonly name: string;
+	readonly text?: string;
+}): Promise<{ readonly document: PlatformDocumentSummary; readonly revision: number; readonly text: string }> {
+	return await expectOk(await platformRequest("POST", "/api/documents", input));
+}
+
+export async function platformGetDocument(id: string): Promise<PlatformDocumentDetail> {
+	return await expectOk(await platformRequest<PlatformDocumentDetail>("GET", `/api/documents/${encodeURIComponent(id)}`));
+}
+
+export async function platformUpdateDocument(
+	id: string,
+	input: {
+		readonly name?: string;
+		readonly text?: string;
+		readonly edits?: readonly { readonly old: string; readonly new: string }[];
+		readonly baseRevision?: number;
+	},
+): Promise<{ readonly document: PlatformDocumentSummary; readonly revision: number; readonly text: string }> {
+	return await expectOk(await platformRequest("PUT", `/api/documents/${encodeURIComponent(id)}`, input));
+}
+
+export async function platformDeleteDocument(id: string): Promise<{ readonly deleted: boolean }> {
+	return await expectOk(await platformRequest("DELETE", `/api/documents/${encodeURIComponent(id)}`));
+}
+
+export async function platformAddDocumentComment(
+	id: string,
+	input: { readonly body: string; readonly author?: string; readonly anchor?: string },
+): Promise<{ readonly comment: PlatformDocumentComment }> {
+	return await expectOk(await platformRequest("POST", `/api/documents/${encodeURIComponent(id)}/comments`, input));
+}
+
+export async function platformUpdateDocumentComment(
+	id: string,
+	commentId: string,
+	input: { readonly body?: string; readonly resolved?: boolean },
+): Promise<{ readonly updated: boolean }> {
+	return await expectOk(
+		await platformRequest("PATCH", `/api/documents/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`, input),
+	);
+}
+
+export async function platformDeleteDocumentComment(id: string, commentId: string): Promise<{ readonly deleted: boolean }> {
+	return await expectOk(
+		await platformRequest("DELETE", `/api/documents/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`),
+	);
+}
+
+export async function platformDocumentPresence(id: string): Promise<PlatformPresence> {
+	return await expectOk(await platformRequest<PlatformPresence>("GET", `/api/documents/${encodeURIComponent(id)}/presence`));
+}
+
+export async function platformTouchDocumentPresence(
+	id: string,
+	input: { readonly client: string; readonly name?: string; readonly cursor?: unknown; readonly selection?: unknown },
+): Promise<PlatformPresence> {
+	return await expectOk(await platformRequest<PlatformPresence>("POST", `/api/documents/${encodeURIComponent(id)}/presence`, input));
+}
+
+export async function platformLeaveDocumentPresence(id: string, client: string): Promise<PlatformPresence> {
+	return await expectOk(
+		await platformRequest<PlatformPresence>(
+			"DELETE",
+			`/api/documents/${encodeURIComponent(id)}/presence/${encodeURIComponent(client)}`,
+		),
+	);
+}
+
+export async function platformCanvases(workspace?: string): Promise<PlatformCanvasSummary[]> {
+	const suffix = workspace === undefined || workspace === "" ? "" : `?workspace=${encodeURIComponent(workspace)}`;
+	return await expectOk(await platformRequest<PlatformCanvasSummary[]>("GET", `/api/canvases${suffix}`));
+}
+
+export async function platformCreateCanvas(input: {
+	readonly workspace: string;
+	readonly name: string;
+	readonly state?: unknown;
+}): Promise<{ readonly canvas: PlatformCanvasSummary; readonly revision: number; readonly state: unknown }> {
+	return await expectOk(await platformRequest("POST", "/api/canvases", input));
+}
+
+export async function platformGetCanvas(id: string): Promise<PlatformCanvasDetail> {
+	return await expectOk(await platformRequest<PlatformCanvasDetail>("GET", `/api/canvases/${encodeURIComponent(id)}`));
+}
+
+export async function platformUpdateCanvas(
+	id: string,
+	input: { readonly name?: string; readonly state?: unknown; readonly ops?: readonly unknown[]; readonly baseRevision?: number },
+): Promise<{ readonly canvas: PlatformCanvasSummary; readonly revision: number; readonly state: unknown }> {
+	return await expectOk(await platformRequest("PUT", `/api/canvases/${encodeURIComponent(id)}`, input));
+}
+
+export async function platformDeleteCanvas(id: string): Promise<{ readonly deleted: boolean }> {
+	return await expectOk(await platformRequest("DELETE", `/api/canvases/${encodeURIComponent(id)}`));
+}
+
+export async function platformCanvasPresence(id: string): Promise<PlatformPresence> {
+	return await expectOk(await platformRequest<PlatformPresence>("GET", `/api/canvases/${encodeURIComponent(id)}/presence`));
+}
+
+export async function platformTouchCanvasPresence(
+	id: string,
+	input: { readonly client: string; readonly name?: string; readonly cursor?: unknown; readonly selection?: unknown },
+): Promise<PlatformPresence> {
+	return await expectOk(await platformRequest<PlatformPresence>("POST", `/api/canvases/${encodeURIComponent(id)}/presence`, input));
+}
+
+export async function platformLeaveCanvasPresence(id: string, client: string): Promise<PlatformPresence> {
+	return await expectOk(
+		await platformRequest<PlatformPresence>(
+			"DELETE",
+			`/api/canvases/${encodeURIComponent(id)}/presence/${encodeURIComponent(client)}`,
+		),
+	);
+}
