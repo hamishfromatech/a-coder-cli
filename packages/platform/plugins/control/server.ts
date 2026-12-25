@@ -401,6 +401,10 @@ export default defineFacet((_host, self) => {
 				const markdown = await readFile(pluginFile("README.md"), "utf8");
 				return { kind: "json", value: { markdown } };
 			}),
+			"GET /api/control/docs/recipes": route(async () => {
+				const markdown = await readFile(pluginFile("recipes.md"), "utf8");
+				return { kind: "json", value: { markdown } };
+			}),
 			"POST /api/control/tools/widget.create": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
 				const info = await ctx.get(AppInfo, {});

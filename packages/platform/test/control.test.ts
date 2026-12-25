@@ -73,6 +73,8 @@ describe("control plugin", () => {
 		const docs = await jsonFetch<{ markdown: string }>(platform, "/api/control/docs", "GET");
 		expect(docs.markdown).toContain("widget.create");
 		expect(docs.markdown).toContain("Approvals");
+		const recipes = await jsonFetch<{ markdown: string }>(platform, "/api/control/docs/recipes", "GET");
+		expect(recipes.markdown).toContain("plugin rollback");
 		const catalogue = await jsonFetch<{ tools: { tool: string }[] }>(platform, "/api/control/tools/list", "GET");
 		expect(catalogue.tools.map((entry) => entry.tool)).toEqual(
 			expect.arrayContaining(["widget.create", "canvas.create", "document.create"]),
