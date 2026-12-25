@@ -11,6 +11,8 @@ import {
 	platformCancelCompaction,
 	platformEvents,
 	platformLive,
+	platformMarkRead,
+	platformSearch,
 	platformSessions,
 	platformHealth,
 	platformInfo,
@@ -83,6 +85,28 @@ describe("platform client", () => {
 		});
 		expect(invokeMock).toHaveBeenLastCalledWith("platform_request", {
 			args: { method: "GET", path: "/api/sessions/s%201/live?after=3&wait=25000" },
+		});
+
+		invokeMock.mockResolvedValueOnce({
+			status: 200,
+			body: { query: "hello world", hits: [], more: false },
+		});
+		expect(await platformSearch("hello world", { limit: 5, session: "s 1", workspace: "w1" })).toEqual({
+			query: "hello world",
+			hits: [],
+			more: false,
+		});
+		expect(invokeMock).toHaveBeenLastCalledWith("platform_request", {
+			args: { method: "GET", path: "/api/search?q=hello+world&limit=5&session=s+1&workspace=w1" },
+		});
+
+		invokeMock.mockResolvedValueOnce({
+			status: 200,
+			body: { id: "s1", answeredAt: 20, readAt: 20, unread: false },
+		});
+		expect(await platformMarkRead("s1")).toEqual({ id: "s1", answeredAt: 20, readAt: 20, unread: false });
+		expect(invokeMock).toHaveBeenLastCalledWith("platform_request", {
+			args: { method: "POST", path: "/api/sessions/s1/read", body: {} },
 		});
 
 		invokeMock.mockResolvedValueOnce({

@@ -113,6 +113,7 @@ function platformSessionToInfo(session: PlatformSessionSummary): rpc.RpcSessionI
 		firstMessage: session.name,
 		...(session.workspaceId === undefined ? {} : { workspaceId: session.workspaceId }),
 		...(session.workspaceName === undefined ? {} : { workspaceName: session.workspaceName }),
+		...(session.readAt !== undefined && (session.answeredAt ?? 0) > session.readAt ? { unread: true } : {}),
 	};
 }
 
@@ -642,6 +643,7 @@ export function SessionList() {
 										workspaceLeaf={workspaceCurrent ? cwdLeaf(workspaceCurrent) : ""}
 										pending={pendingPath === s.path}
 										streaming={s.path === activePath && isStreaming}
+										unread={s.unread === true}
 										pinned={pins.includes(s.path)}
 										editing={editingPath === s.path}
 										density={prefs.density}
@@ -734,6 +736,7 @@ interface SessionRowProps {
 	workspaceLeaf: string;
 	pending: boolean;
 	streaming: boolean;
+	unread: boolean;
 	pinned: boolean;
 	editing: boolean;
 	density: SessionListPrefs["density"];
@@ -757,6 +760,7 @@ function SessionRow({
 	workspaceLeaf,
 	pending,
 	streaming,
+	unread,
 	pinned,
 	editing,
 	density,
@@ -900,6 +904,9 @@ function SessionRow({
 						>
 							{title}
 						</span>
+					)}
+					{unread && (
+						<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-accent" aria-label="unread" data-session-unread />
 					)}
 					{pinned && <Pin className="h-2.5 w-2.5 shrink-0 text-pi-accent/80" aria-label="pinned" />}
 					{streaming && (

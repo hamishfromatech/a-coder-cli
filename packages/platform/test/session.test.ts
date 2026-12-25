@@ -429,4 +429,159 @@ describe("session worker", () => {
 		await platform.close();
 		await rm(dirs.base, { recursive: true, force: true });
 	}, 120_000);
+
+	it("stores rising read marks and reports answeredAt on session listings", async () => {
+		const dirs = await tempBase();
+		const platform = await startPlatform({
+			dataDir: dirs.dataDir,
+			configDir: dirs.configDir,
+			port: 0,
+			reach: false as const,
+			session: { cwd: dirs.cwd, agentDir: dirs.agentDir, faux: true },
+		});
+		platforms.push(platform);
+		interface Summary {
+			readonly id: string;
+			readonly answeredAt: number;
+			readonly readAt?: number;
+		}
+		interface ReadResult {
+			readonly id: string;
+			readonly answeredAt: number;
+			readonly readAt: number | null;
+			readonly unread: boolean;
+		}
+		const list = async (): Promise<Summary> => {
+			const rows = (await (await platformFetch(platform, "/api/sessions")).json()) as Summary[];
+			const row = rows.find((entry) => entry.id === "rm1");
+			if (row === undefined) throw new Error("session rm1 not listed");
+			return row;
+		};
+		const turn = async (prompt: string): Promise<void> => {
+			const response = await platformFetch(platform, "/api/sessions/rm1/turn", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ prompt }),
+			});
+			expect(response.status).toBe(200);
+		};
+		const read = async (body: unknown): Promise<Response> =>
+			await platformFetch(platform, "/api/sessions/rm1/read", {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify(body),
+			});
+
+		await turn("first answer");
+		const answered = await list();
+		expect(answered.answeredAt).toBeGreaterThan(0);
+		// No stored read mark yet: never unread.
+		expect(answered.readAt).toBeUndefined();
+
+		const marked = (await (await read({})).json()) as ReadResult;
+		expect(marked.readAt).toBe(marked.answeredAt);
+		expect(marked.unread).toBe(false);
+		expect((await list()).readAt).toBe(marked.readAt);
+
+		// A later answer outruns the stored mark; listing reports both so clients can flag unread.
+		await new Promise((resolve) => setTimeout(resolve, 5));
+		await turn("second answer");
+		const afterSecond = await list();
+		expect(afterSecond.answeredAt).toBeGreaterThan(afterSecond.readAt ?? 0);
+		expect(afterSecond.readAt).toBe(marked.readAt);
+
+		// Marking at an older time never moves the mark back; an explicit newer `at` rises it.
+		const older = (await (await read({ at: 1 })).json()) as ReadResult;
+		expect(older.readAt).toBe(marked.readAt);
+		expect(older.unread).toBe(true);
+		const newer = (await (await read({ at: afterSecond.answeredAt })).json()) as ReadResult;
+		expect(newer.readAt).toBe(afterSecond.answeredAt);
+		expect(newer.unread).toBe(false);
+
+		expect((await read({ at: -5 })).status).toBe(400);
+		expect((await read({ at: "soon" })).status).toBe(400);
+		const missing = await platformFetch(platform, "/api/sessions/nope/read", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({}),
+		});
+		expect(missing.status).toBe(404);
+
+		await platform.close();
+		await rm(dirs.base, { recursive: true, force: true });
+	}, 120_000);
+	it("indexes transcripts in SQLite for incremental search across sessions", async () => {
+		const dirs = await tempBase();
+		const platform = await startPlatform({
+			dataDir: dirs.dataDir,
+			configDir: dirs.configDir,
+			port: 0,
+			reach: false as const,
+			session: { cwd: dirs.cwd, agentDir: dirs.agentDir, faux: true },
+		});
+		platforms.push(platform);
+		const turn = (id: string, prompt: string) =>
+			platformFetch(platform, `/api/sessions/${id}/turn`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ prompt }),
+			});
+		const search = (query: string) => platformFetch(platform, `/api/search?${query}`);
+		interface SearchHit {
+			readonly sessionId: string;
+			readonly sessionName?: string;
+			readonly line: number;
+			readonly role: string;
+			readonly text: string;
+			readonly snippet: string;
+		}
+		interface SearchPage {
+			readonly query: string;
+			readonly hits: SearchHit[];
+			readonly more: boolean;
+		}
+
+		expect((await turn("s1", "find nebula alpha")).status).toBe(200);
+		const first = (await (await search("q=nebula")).json()) as SearchPage;
+		expect(first.query).toBe("nebula");
+		expect(first.hits.length).toBe(2);
+		expect(first.hits.map((hit) => hit.role).sort()).toEqual(["assistant", "user"]);
+		expect(first.hits.every((hit) => hit.sessionId === "s1" && hit.line > 0)).toBe(true);
+		expect(first.hits.every((hit) => hit.sessionName === "find nebula alpha")).toBe(true);
+		expect(first.hits.some((hit) => hit.snippet.includes("nebula"))).toBe(true);
+		expect(first.more).toBe(false);
+
+		// A later turn appends to the JSONL; the incremental sync reindexes that file only.
+		expect((await turn("s1", "check quasar please")).status).toBe(200);
+		const second = (await (await search("q=quasar")).json()) as SearchPage;
+		expect(second.hits.length).toBe(2);
+		expect(second.hits.every((hit) => hit.text.toLowerCase().includes("quasar"))).toBe(true);
+
+		// Earlier messages stay searchable; prefixes match; results can be limited and filtered.
+		expect(((await (await search("q=nebul")).json()) as SearchPage).hits.length).toBe(2);
+		const limited = (await (await search("q=quasar&limit=1")).json()) as SearchPage;
+		expect(limited.hits.length).toBe(1);
+		expect(limited.more).toBe(true);
+		const otherSession = (await (await search("q=quasar&session=other")).json()) as SearchPage;
+		expect(otherSession.hits).toEqual([]);
+		const noWorkspace = (await (await search("q=quasar&workspace=missing")).json()) as SearchPage;
+		expect(noWorkspace.hits).toEqual([]);
+		const sameSession = (await (await search("q=quasar&session=s1")).json()) as SearchPage;
+		expect(sameSession.hits.length).toBe(2);
+
+		// Empty queries return nothing; FTS operators and quotes never produce a 500.
+		expect(((await (await search("q=")).json()) as SearchPage).hits).toEqual([]);
+		const quoted = await search("q=%22unterminated");
+		expect(quoted.status).toBe(200);
+		expect(((await quoted.json()) as SearchPage).hits).toEqual([]);
+		const operators = await search("q=OR%20AND%20NOT");
+		expect(operators.status).toBe(200);
+		expect(((await operators.json()) as SearchPage).hits).toEqual([]);
+		expect((await search("q=nebula&limit=0")).status).toBe(400);
+		expect((await search("q=nebula&limit=101")).status).toBe(400);
+		expect((await search("q=nebula&limit=abc")).status).toBe(400);
+
+		await platform.close();
+		await rm(dirs.base, { recursive: true, force: true });
+	}, 120_000);
 });

@@ -15,6 +15,7 @@ import { startNewSession } from "./new-session";
 import {
 	platformDeliver,
 	platformLive,
+	platformMarkRead,
 	platformPrepareSession,
 	platformRequest,
 	platformRespondApproval,
@@ -471,6 +472,8 @@ export async function platformChatPrompt(text: string, images?: readonly unknown
 			const current = useSessionStore.getState();
 			current.setStreamingMessage(null);
 			if (!state.sawAssistantEnd) current.commitAssistantMessage(platformAssistantMessage(result.reply));
+			// The answer is on screen in the active session, so it counts as read.
+			void platformMarkRead(sessionId).catch(() => undefined);
 		} catch (error) {
 			polling = false;
 			void pollTask.catch(() => undefined);
@@ -520,6 +523,8 @@ export async function hydratePlatformTranscript(sessionId: string = platformSess
 	store.setSessionLoading(false);
 	// Skip events from turns already reflected in the transcript.
 	await syncEventCursor(sessionId);
+	// Seeing the transcript is the read mark: the newest answer on screen is now read.
+	void platformMarkRead(sessionId).catch(() => undefined);
 	return true;
 }
 

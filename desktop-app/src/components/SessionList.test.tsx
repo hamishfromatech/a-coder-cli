@@ -28,6 +28,7 @@ vi.mock("../lib/rpc", () => ({
 vi.mock("../lib/platform-server", () => ({
 	platformSessions: (...args: unknown[]) => platformSessionsMock(...args),
 	platformTranscript: (...args: unknown[]) => platformTranscriptMock(...args),
+	platformMarkRead: async (id: string) => ({ id, answeredAt: 0, readAt: null, unread: false }),
 	platformEvents: (...args: unknown[]) => platformEventsMock(...args),
 	platformLive: (...args: unknown[]) => platformLiveMock(...args),
 	platformTurn: (...args: unknown[]) => platformTurnMock(...args),

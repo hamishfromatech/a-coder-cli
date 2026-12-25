@@ -14,6 +14,7 @@ vi.mock("./platform-server", () => ({
 	platformDeliver: (...args: unknown[]) => platformDeliverMock(...args),
 	platformRequest: (...args: unknown[]) => platformRequestMock(...args),
 	platformTranscript: (...args: unknown[]) => platformTranscriptMock(...args),
+	platformMarkRead: async (id: string) => ({ id, answeredAt: 0, readAt: null, unread: false }),
 	platformLive: (...args: unknown[]) => platformLiveMock(...args),
 	platformPrepareSession: (...args: unknown[]) => platformPrepareSessionMock(...args),
 	platformRespondApproval: (...args: unknown[]) => platformRespondApprovalMock(...args),

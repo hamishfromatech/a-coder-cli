@@ -923,6 +923,34 @@ async function sessionCommand(parsed: Parsed): Promise<void> {
 		}
 		return;
 	}
+	if (sub === "search") {
+		const query = stringFlag(parsed, "q") ?? parsed.positional.slice(2).join(" ");
+		if (query.trim() === "") throw new Error("usage: session search <query...>");
+		const params = new URLSearchParams({ q: query });
+		const limit = stringFlag(parsed, "max");
+		if (limit !== undefined) params.set("limit", limit);
+		const page = (await serverFetch(parsed, "GET", `/api/search?${params.toString()}`)) as {
+			readonly hits?: readonly {
+				readonly sessionId?: string;
+				readonly line?: number;
+				readonly role?: string;
+				readonly snippet?: string;
+			}[];
+			readonly more?: boolean;
+		};
+		if (asJson) {
+			printJson(page);
+		} else if ((page.hits ?? []).length === 0) {
+			console.log("(no matches)");
+		} else {
+			for (const hit of page.hits ?? []) {
+				console.log(
+					`${hit.sessionId ?? "?"}:${hit.line ?? 0}  ${hit.role ?? "?"}  ${(hit.snippet ?? "").replace(/\n/g, " ")}`,
+				);
+			}
+		}
+		return;
+	}
 	if (id === undefined) {
 		throw new Error(`usage: session ${sub} <session-id>${sub === "turn" ? " <prompt...>" : ""}`);
 	}
@@ -982,6 +1010,12 @@ async function sessionCommand(parsed: Parsed): Promise<void> {
 		printJson(await serverFetch(parsed, "GET", `${base}/info`));
 		return;
 	}
+	if (sub === "read") {
+		const rawAt = stringFlag(parsed, "at");
+		const body = rawAt === undefined ? {} : { at: Number.parseInt(rawAt, 10) };
+		printJson(await serverFetch(parsed, "POST", `${base}/read`, body));
+		return;
+	}
 	if (sub === "compact") {
 		const instructions = parsed.positional.slice(3).join(" ");
 		printJson(
@@ -1019,7 +1053,7 @@ async function sessionCommand(parsed: Parsed): Promise<void> {
 		return;
 	}
 	throw new Error(
-		`unknown session command: ${sub} (expected list, status, transcript, entries, info, compact, cancel-compaction, turn, deliver, resume, rename, delete, abort or cancel)`,
+		`unknown session command: ${sub} (expected list, search, status, transcript, entries, info, read, compact, cancel-compaction, turn, deliver, resume, rename, delete, abort or cancel)`,
 	);
 }
 
@@ -1081,7 +1115,7 @@ Usage:
   a-coder-platform import sessions [--from <sessions-dir>] [--json]
   a-coder-platform import legacy [--agent-dir <dir>] [--office-dir <dir>] [--json]
   a-coder-platform session list [--workspace <id>] [--q <text>] [--json]
-  a-coder-platform session status|transcript|entries|info|compact|cancel-compaction|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--mode steer|followUp|reject]
+  a-coder-platform session list|search|status|transcript|entries|info|read|compact|cancel-compaction|turn|deliver|resume|rename|delete|abort|cancel <id> [--json] [--max N] [--at MS] [--mode steer|followUp|reject]
   a-coder-platform things kinds|list|tree|roles|get|ticks|marked|records|policy|create-workspace|rename-workspace|tool-switches|create-thing|update-thing|delete-thing|move-thing|delete-workspace|unarchive|request-status|respond|set-switch|switch|elevate|take-back|elevations|mark|unmark|add-record|set-policy [--json]
   a-coder-platform things list|tree [--archived]   include archived workspaces
   a-coder-platform things set-switch <thing-id> [--shown true|false]   omit --shown to reset a thing to the shown default

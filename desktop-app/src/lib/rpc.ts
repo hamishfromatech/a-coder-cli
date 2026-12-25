@@ -1719,6 +1719,8 @@ export interface RpcSessionInfo {
 	/** Platform sessions carry their linked workspace (absent for engine sessions). */
 	workspaceId?: string;
 	workspaceName?: string;
+	/** Platform sessions: an answer arrived after the owner's last read mark. */
+	unread?: boolean;
 	parentSessionPath?: string;
 	created: string;
 	modified: string;

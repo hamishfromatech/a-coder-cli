@@ -15,6 +15,8 @@ import {
 } from "@earendil-works/a-coder-platform/v1";
 import type { Reference } from "@earendil-works/chord";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
+import { searchTranscripts } from "./search.ts";
+import { messageTextOf } from "./transcript-text.ts";
 
 function bodyObject(value: unknown): Record<string, unknown> {
 	if (value === null || typeof value !== "object" || Array.isArray(value)) throw new Error("expected a JSON object");
@@ -65,6 +67,10 @@ type SessionSummary = {
 	readonly createdAt: string;
 	readonly updatedAt: number;
 	readonly messageCount: number;
+	/** Epoch ms of the newest assistant answer in the transcript (0 when the session has no answer yet). */
+	readonly answeredAt: number;
+	/** Epoch ms of the newest answer the owner has marked as read; absent means no read mark stored. */
+	readonly readAt?: number;
 	readonly workspaceId?: string;
 	readonly workspaceName?: string;
 };
@@ -75,6 +81,8 @@ type SessionMeta = {
 	readonly cwd?: string;
 	/** Legacy source file this session was imported from; platform writes mirror into it during migration. */
 	readonly legacyFile?: string;
+	/** Owner's read mark: epoch ms of the newest answer they have seen. Rises only. */
+	readonly readAt?: number;
 };
 
 function sessionMetaPath(dataDir: string, id: string): string {
@@ -93,6 +101,9 @@ async function readSessionMeta(dataDir: string, id: string): Promise<SessionMeta
 			...(typeof record.workspaceName === "string" ? { workspaceName: record.workspaceName } : {}),
 			...(typeof record.cwd === "string" ? { cwd: record.cwd } : {}),
 			...(typeof record.legacyFile === "string" ? { legacyFile: record.legacyFile } : {}),
+			...(typeof record.readAt === "number" && Number.isFinite(record.readAt) && record.readAt > 0
+				? { readAt: record.readAt }
+				: {}),
 		};
 	} catch {
 		return {};
@@ -104,21 +115,31 @@ async function writeSessionMeta(dataDir: string, id: string, meta: SessionMeta):
 	await writeFile(sessionMetaPath(dataDir, id), `${JSON.stringify(meta, null, 2)}\n`, "utf8");
 }
 
-function messageTextOf(value: unknown): string {
-	if (value === null || typeof value !== "object") return "";
-	const content = (value as { readonly content?: unknown }).content;
-	if (typeof content === "string") return content;
-	if (!Array.isArray(content)) return "";
-	return content
-		.map((part) => {
-			if (part !== null && typeof part === "object" && (part as { readonly type?: unknown }).type === "text") {
-				const text = (part as { readonly text?: unknown }).text;
-				return typeof text === "string" ? text : "";
-			}
-			return "";
-		})
-		.filter((text) => text.length > 0)
-		.join("\n");
+/** Epoch ms of the newest assistant answer row in a JSONL transcript, or 0 when there is none. */
+function lastAnsweredAt(text: string): number {
+	let answeredAt = 0;
+	for (const line of text.split("\n")) {
+		if (line.trim() === "") continue;
+		let entry: Record<string, unknown>;
+		try {
+			const parsed: unknown = JSON.parse(line);
+			if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+			entry = parsed as Record<string, unknown>;
+		} catch {
+			continue;
+		}
+		if (entry.type !== "message") continue;
+		const message = entry.message as { readonly role?: unknown; readonly timestamp?: unknown } | undefined;
+		if (message?.role !== "assistant") continue;
+		const stamp =
+			typeof entry.timestamp === "string"
+				? Date.parse(entry.timestamp)
+				: typeof message.timestamp === "number"
+					? message.timestamp
+					: Number.NaN;
+		if (Number.isFinite(stamp) && stamp > answeredAt) answeredAt = stamp;
+	}
+	return answeredAt;
 }
 
 function sessionFilePath(dataDir: string, id: string): string {
@@ -153,6 +174,7 @@ async function listSessionFiles(dataDir: string, filter: SessionListFilter = {})
 			let cwd = "";
 			let createdAt = info.birthtime.toISOString();
 			let messageCount = 0;
+			let answeredAt = 0;
 			for (const line of text.split("\n")) {
 				if (line.trim() === "") continue;
 				let entry: Record<string, unknown>;
@@ -170,12 +192,18 @@ async function listSessionFiles(dataDir: string, filter: SessionListFilter = {})
 					name = entry.name;
 				} else if (entry.type === "message") {
 					messageCount += 1;
-					if (name === undefined) {
-						const message = entry.message as { readonly role?: unknown } | undefined;
-						if (message?.role === "user") {
-							const textValue = messageTextOf(message).trim();
-							if (textValue.length > 0) name = textValue.slice(0, 80);
-						}
+					const message = entry.message as { readonly role?: unknown; readonly timestamp?: unknown } | undefined;
+					if (message?.role === "user" && name === undefined) {
+						const textValue = messageTextOf(message).trim();
+						if (textValue.length > 0) name = textValue.slice(0, 80);
+					} else if (message?.role === "assistant") {
+						const stamp =
+							typeof entry.timestamp === "string"
+								? Date.parse(entry.timestamp)
+								: typeof message.timestamp === "number"
+									? message.timestamp
+									: Number.NaN;
+						if (Number.isFinite(stamp) && stamp > answeredAt) answeredAt = stamp;
 					}
 				}
 			}
@@ -192,6 +220,8 @@ async function listSessionFiles(dataDir: string, filter: SessionListFilter = {})
 				createdAt,
 				updatedAt: info.mtimeMs,
 				messageCount,
+				answeredAt,
+				...(meta.readAt === undefined ? {} : { readAt: meta.readAt }),
 				...(meta.workspaceId === undefined ? {} : { workspaceId: meta.workspaceId }),
 				...(meta.workspaceName === undefined ? {} : { workspaceName: meta.workspaceName }),
 			});
@@ -519,6 +549,51 @@ async function holdLiveWatch(held: WatchHandle<SessionLive>, after: number, wait
 export default defineFacet((_host, self) => {
 	self.contribute(Http, {
 		routes: {
+			"GET /api/search": route(async (request, ctx) => {
+				const info = await ctx.get(AppInfo, {});
+				const q = (request.query.get("q") ?? "").trim();
+				if (q === "") return { kind: "json", value: { query: "", hits: [], more: false } };
+				const rawLimit = request.query.get("limit");
+				let limit = 30;
+				if (rawLimit !== null) {
+					if (!/^\d+$/.test(rawLimit)) throw new Error("limit must be an integer between 1 and 100");
+					const parsed = Number.parseInt(rawLimit, 10);
+					if (!Number.isInteger(parsed) || parsed < 1 || parsed > 100) {
+						throw new Error("limit must be an integer between 1 and 100");
+					}
+					limit = parsed;
+				}
+				const rawWorkspace = request.query.get("workspace");
+				const workspace = rawWorkspace === null ? "" : rawWorkspace.trim();
+				const rawSession = request.query.get("session");
+				const session = rawSession === null ? "" : rawSession.trim();
+				const summaries = await listSessionFiles(info.dataDir.value, workspace === "" ? {} : { workspace });
+				const byId = new Map(summaries.map((summary) => [summary.id, summary]));
+				const allowed = new Set(byId.keys());
+				if (session !== "") {
+					allowed.clear();
+					if (byId.has(session)) allowed.add(session);
+				}
+				const page = await searchTranscripts(info.dataDir.value, q, {
+					limit,
+					sessions: allowed,
+					...(session === "" ? {} : { session }),
+				});
+				const hits = page.hits.map((hit) => {
+					const summary = byId.get(hit.sessionId);
+					return {
+						...hit,
+						...(summary === undefined
+							? {}
+							: {
+									sessionName: summary.name,
+									...(summary.workspaceId === undefined ? {} : { workspaceId: summary.workspaceId }),
+									...(summary.workspaceName === undefined ? {} : { workspaceName: summary.workspaceName }),
+								}),
+					};
+				});
+				return { kind: "json", value: { query: q, hits, more: page.more } };
+			}),
 			"GET /api/sessions": route(async (request, ctx) => {
 				const info = await ctx.get(AppInfo, {});
 				const rawWorkspace = request.query.get("workspace");
@@ -573,7 +648,9 @@ export default defineFacet((_host, self) => {
 					...(toolSwitches === undefined ? {} : { toolSwitches }),
 				});
 				const appInfo = await ctx.get(AppInfo, {});
+				const existingMeta = await readSessionMeta(appInfo.dataDir.value, id);
 				await writeSessionMeta(appInfo.dataDir.value, id, {
+					...existingMeta,
 					...(workspaceId === undefined ? {} : { workspaceId }),
 					...(workspaceName === undefined ? {} : { workspaceName }),
 					...(cwd === undefined ? {} : { cwd }),
@@ -841,6 +918,41 @@ export default defineFacet((_host, self) => {
 				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
 				const cancelled = await conversation.cancelCompaction({}, ctx);
 				return { kind: "json", value: { cancelled } };
+			}),
+			"POST /api/sessions/:id/read": route(async (request, ctx) => {
+				const id = request.params.id ?? "";
+				const info = await ctx.get(AppInfo, {});
+				const file = sessionFilePath(info.dataDir.value, id);
+				let text: string;
+				try {
+					text = await readFile(file, "utf8");
+				} catch (error) {
+					if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error("not found");
+					throw error;
+				}
+				const rawBody: unknown = await request.json().catch(() => null);
+				const body = rawBody === null || rawBody === undefined ? {} : bodyObject(rawBody);
+				const answeredAt = lastAnsweredAt(text);
+				let at: number;
+				if (body.at !== undefined) {
+					if (typeof body.at !== "number" || !Number.isInteger(body.at) || body.at < 0) {
+						throw new Error("at must be a non-negative integer epoch in milliseconds");
+					}
+					at = body.at;
+				} else {
+					at = answeredAt;
+				}
+				const meta = await readSessionMeta(info.dataDir.value, id);
+				const previous = meta.readAt ?? 0;
+				// Read marks only rise: marking at an older time never moves the mark back.
+				const readAt = Math.max(previous, at);
+				if (readAt > 0 && readAt !== meta.readAt) {
+					await writeSessionMeta(info.dataDir.value, id, { ...meta, readAt });
+				}
+				return {
+					kind: "json",
+					value: { id, answeredAt, readAt: readAt > 0 ? readAt : null, unread: readAt > 0 && answeredAt > readAt },
+				};
 			}),
 			"POST /api/sessions/:id/rename": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());

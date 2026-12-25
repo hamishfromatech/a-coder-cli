@@ -72,8 +72,30 @@ export interface PlatformSessionSummary {
 	readonly createdAt: string;
 	readonly updatedAt: number;
 	readonly messageCount: number;
+	/** Epoch ms of the newest assistant answer in the transcript (0 when there is none). */
+	readonly answeredAt?: number;
+	/** Epoch ms of the newest answer the owner has marked as read; absent means no read mark stored. */
+	readonly readAt?: number;
 	readonly workspaceId?: string;
 	readonly workspaceName?: string;
+}
+
+export interface PlatformReadResult {
+	readonly id: string;
+	readonly answeredAt: number;
+	/** Stored read mark after the call, or null when none is stored. */
+	readonly readAt: number | null;
+	readonly unread: boolean;
+}
+
+/**
+ * Mark a platform session as read at `at` (epoch ms), or at its newest answer when omitted. Read marks only
+ * rise: the server keeps the larger of the stored mark and the requested time.
+ */
+export async function platformMarkRead(sessionId: string, at?: number): Promise<PlatformReadResult> {
+	return await expectOk(
+		await platformRequest<PlatformReadResult>("POST", `/api/sessions/${encodeURIComponent(sessionId)}/read`, at === undefined ? {} : { at }),
+	);
 }
 
 export interface PlatformApproval {
@@ -370,6 +392,39 @@ export async function platformEntries(sessionId: string, query: PlatformEntriesQ
 			`/api/sessions/${encodeURIComponent(sessionId)}/entries${suffix}`,
 		),
 	);
+}
+
+export interface PlatformSearchHit {
+	readonly sessionId: string;
+	readonly sessionName?: string;
+	readonly workspaceId?: string;
+	readonly workspaceName?: string;
+	readonly line: number;
+	readonly role: string;
+	readonly timestamp?: string;
+	readonly text: string;
+	readonly snippet: string;
+}
+
+export interface PlatformSearchPage {
+	readonly query: string;
+	readonly hits: PlatformSearchHit[];
+	readonly more: boolean;
+}
+
+export interface PlatformSearchOptions {
+	readonly limit?: number;
+	readonly session?: string;
+	readonly workspace?: string;
+}
+
+/** Search the server-side SQLite transcript index across sessions. */
+export async function platformSearch(query: string, options: PlatformSearchOptions = {}): Promise<PlatformSearchPage> {
+	const params = new URLSearchParams({ q: query });
+	if (options.limit !== undefined) params.set("limit", String(options.limit));
+	if (options.session !== undefined) params.set("session", options.session);
+	if (options.workspace !== undefined) params.set("workspace", options.workspace);
+	return await expectOk(await platformRequest<PlatformSearchPage>("GET", `/api/search?${params.toString()}`));
 }
 
 export type PlatformDeliveryMode = "steer" | "followUp" | "reject";

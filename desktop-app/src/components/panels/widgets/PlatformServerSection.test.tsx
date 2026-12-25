@@ -26,6 +26,7 @@ vi.mock("../../../lib/platform-server", () => ({
 	platformWorkspaces: (...args: unknown[]) => platformWorkspacesMock(...args),
 	platformTurn: (...args: unknown[]) => platformTurnMock(...args),
 	platformTranscript: (...args: unknown[]) => platformTranscriptMock(...args),
+	platformMarkRead: async (id: string) => ({ id, answeredAt: 0, readAt: null, unread: false }),
 	platformSessions: (...args: unknown[]) => platformSessionsMock(...args),
 	platformSessionInfo: (...args: unknown[]) => platformSessionInfoMock(...args),
 	platformCompact: (...args: unknown[]) => platformCompactMock(...args),

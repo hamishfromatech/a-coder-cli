@@ -29,6 +29,7 @@ vi.mock("../lib/platform-server", () => ({
 	platformRequest: vi.fn(),
 	platformRespondApproval: vi.fn(),
 	platformTranscript: vi.fn().mockResolvedValue([]),
+	platformMarkRead: async (id: string) => ({ id, answeredAt: 0, readAt: null, unread: false }),
 	platformTurn: vi.fn(),
 }));
 
