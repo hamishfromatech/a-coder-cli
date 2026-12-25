@@ -33,6 +33,7 @@ export const KINDS: Readonly<Record<string, AppKind>> = {
 			"lucide-react": {},
 			"monaco-editor": {},
 			zustand: {},
+			"zustand/middleware": {},
 			"@a-coder/desktop-host": {},
 		},
 	},

@@ -19,6 +19,7 @@ import * as desktopHost from "./host-modules.ts";
 import * as lucide from "lucide-react";
 import * as monaco from "monaco-editor";
 import * as zustand from "zustand";
+import * as zustandMiddleware from "zustand/middleware";
 
 export type WebFacetClient = {
 	manifest(): Promise<PlatformWebFacetManifest>;
@@ -53,6 +54,7 @@ function hostModules(pluginName: string): Readonly<Record<string, unknown>> {
 		"lucide-react": lucide,
 		"monaco-editor": monaco,
 		"zustand": zustand,
+		"zustand/middleware": zustandMiddleware,
 		"@earendil-works/chord/plugins": {
 			pluginFile: (path: string) => {
 				throw new Error(`plugin "${pluginName}": pluginFile("${path}") is not available in the desktop renderer`);
