@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Task snapshot subpath.** `@earendil-works/pi-coding-agent/tasks` exports task-state snapshot types/helpers used by the platform session worker and workflows plugin without loading the desktop RPC layer.
 - **Model catalogue subpath.** `@earendil-works/pi-coding-agent/models` exports `listAvailableModels()` without loading the full coding-agent entrypoint, keeping plugin facets free of MCP/extension modules.
 - **Learn subpath export.** `@earendil-works/pi-coding-agent/learn` exports `LearnProgressStore`, progress types and `getAgentDir` for the platform learn plugin and other hosts.
 - **CLI renamed to `a-coder`.** The package bin, help/title text, installers, completion files, release scripts and desktop launcher now use the `a-coder` command and install layout (`~/.a-coder/cli/lib/a-coder`, `bin/a-coder`). Existing config paths (`.a-coder-cli`, `~/.a-coder/cli`), repository URLs and the `A_CODER_CLI_*` environment prefix stay compatible.
