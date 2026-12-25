@@ -16,7 +16,7 @@ import {
 	type WorkspaceRow,
 } from "@earendil-works/a-coder-platform/v1";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
-import { createAgentSessionServices, getAgentDir } from "@earendil-works/pi-coding-agent";
+import { listAvailableModels } from "@earendil-works/pi-coding-agent/models";
 import { composeSoul, handleFromName } from "./soul.ts";
 import type {
 	OfficeAttachment,
@@ -693,12 +693,7 @@ export default defineFacet((_host, self) => {
 	self.contribute(Http, {
 		routes: {
 			"GET /api/office/models": route(async () => {
-				const services = await createAgentSessionServices({ cwd: process.cwd(), agentDir: getAgentDir() });
-				const models = services.modelRegistry.getAvailable().map((model) => ({
-					provider: model.provider,
-					id: model.id,
-					...(model.name === undefined ? {} : { name: model.name }),
-				}));
+				const models = await listAvailableModels();
 				return { kind: "json", value: { models } as unknown as JsonValue };
 			}),
 			"GET /api/office/snapshot": route(async (_request, ctx) => {

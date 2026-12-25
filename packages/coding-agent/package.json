@@ -38,6 +38,11 @@
 			"types": "./dist/core/learn/index.d.ts",
 			"import": "./dist/core/learn/index.js",
 			"default": "./dist/core/learn/index.js"
+		},
+		"./models": {
+			"types": "./dist/core/model-catalog.d.ts",
+			"import": "./dist/core/model-catalog.js",
+			"default": "./dist/core/model-catalog.js"
 		}
 	},
 	"files": [
