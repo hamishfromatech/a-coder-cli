@@ -6,10 +6,14 @@
 
 import { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
-import { Button } from "../ui/Button";
-import { Face } from "./Face";
-import { officeCoworkerDetails, type OfficeCoworker, type OfficeCoworkerDetails } from "../../lib/rpc";
-import { openSessionFile } from "../../lib/open-session";
+import {
+	Button,
+	type OfficeCoworker,
+	type OfficeCoworkerDetails,
+	openSessionFile,
+	rpc,
+} from "@a-coder/desktop-host";
+import { Face } from "./Face.tsx";
 
 function relativeTime(ms: number | undefined): string {
 	if (!ms) return "never";
@@ -37,7 +41,7 @@ export function CoworkerDetails({
 
 	useEffect(() => {
 		let cancelled = false;
-		void officeCoworkerDetails(coworker.id)
+		void rpc.officeCoworkerDetails(coworker.id)
 			.then((result) => {
 				if (!cancelled) setDetails(result);
 			})

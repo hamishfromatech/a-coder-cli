@@ -5,11 +5,8 @@
  */
 
 import { useState } from "react";
-import { Button } from "../ui/Button";
-import { Input } from "../ui/Input";
-import { useOfficeStore } from "../../stores/office-store";
-import { officeSaveErrand } from "../../lib/rpc";
-import { Face } from "./Face";
+import { Button, Input, rpc, useOfficeStore } from "@a-coder/desktop-host";
+import { Face } from "./Face.tsx";
 
 export function ErrandEditor({ onClose }: { onClose: () => void }) {
 	const snapshot = useOfficeStore((s) => s.snapshot);
@@ -39,7 +36,7 @@ export function ErrandEditor({ onClose }: { onClose: () => void }) {
 					: kind === "daily"
 						? { kind: "daily" as const, time: dailyTime }
 						: { kind: "once" as const, at: Date.now() + 60_000 };
-			await officeSaveErrand({
+			await rpc.officeSaveErrand({
 				coworkerId,
 				name: name.trim(),
 				prompt: prompt.trim(),

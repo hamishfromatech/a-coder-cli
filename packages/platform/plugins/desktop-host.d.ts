@@ -6,6 +6,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type {
 	ButtonHTMLAttributes,
 	ComponentType,
+	CSSProperties,
 	InputHTMLAttributes,
 	ReactNode,
 	SelectHTMLAttributes,
@@ -136,6 +137,194 @@ export interface LearnProgressPayload {
 	badges: Array<{ id: string; label: string; unlocked: boolean }>;
 }
 
+export interface OfficeFace {
+	color?: string;
+	shape: "circle" | "hexagon" | "squircle" | "triangle" | "drop" | "cloud";
+	image?: string;
+}
+export interface OfficeCoworker {
+	id: string;
+	name: string;
+	handle: string;
+	title?: string;
+	description?: string;
+	soul: string;
+	face: OfficeFace;
+	model?: string;
+	voice?: string;
+	autonomy: "supervised" | "auto";
+	createdAt: number;
+	sessions: Record<string, string>;
+	hidden?: boolean;
+}
+export interface OfficeCoworkerStatus {
+	working: boolean;
+	needsInput: boolean;
+}
+export interface OfficeMessageAuthor {
+	kind: "user" | "coworker" | "system";
+	id?: string;
+	name: string;
+}
+export interface OfficeAttachment {
+	name: string;
+	kind: "image" | "file";
+	data: string;
+}
+export interface OfficeMessage {
+	id: string;
+	at: number;
+	from: OfficeMessageAuthor;
+	text: string;
+	images?: OfficeAttachment[];
+}
+export interface OfficeHuddleData {
+	epoch: number;
+	log: OfficeMessage[];
+	watermarks: Record<string, number>;
+	holds: Record<string, number>;
+	running?: { startedAt: number; current?: string; thread: number };
+	stranded?: Record<string, { before: number; thread: number }>;
+	speakerCursor?: number;
+}
+export interface OfficeHuddleSummary {
+	id: string;
+	name: string;
+	members: string[];
+	preview?: string;
+	lastActive?: number;
+	unread?: number;
+	pinned?: boolean;
+}
+export interface OfficePrompt {
+	requestId: string;
+	coworkerId: string;
+	coworkerName: string;
+	kind: "approval" | "question";
+	title: string;
+	message: string;
+	choices: string[];
+	at: number;
+}
+export interface OfficeErrand {
+	id: string;
+	coworkerId: string;
+	name: string;
+	prompt: string;
+	schedule:
+		| { kind: "every"; minutes: number }
+		| { kind: "daily"; time: string }
+		| { kind: "once"; at: number };
+	continuity: boolean;
+	delivery: "dm" | "huddle";
+	huddleId?: string;
+	enabled: boolean;
+	createdAt: number;
+	lastRunAt?: number;
+	lastStatus?: "ok" | "error" | "timeout";
+	lastError?: string;
+	nextRunAt?: number;
+}
+export interface OfficeSnapshot {
+	coworkers: OfficeCoworker[];
+	statuses: Record<string, OfficeCoworkerStatus>;
+	huddles: OfficeHuddleSummary[];
+	errands: OfficeErrand[];
+	pendingPrompts: OfficePrompt[];
+}
+export interface OfficeHuddlePayload {
+	huddleId: string;
+	data: OfficeHuddleData;
+	working: Record<string, boolean>;
+}
+export interface OfficeSearchHit {
+	huddleId: string;
+	title: string;
+	snippet: string;
+	author?: string;
+	messageId?: string;
+	at: number;
+}
+export interface OfficeActivityItem {
+	coworkerId: string;
+	kind: "turn_start" | "tool_start" | "tool_end" | "speaking" | "turn_end" | "error";
+	toolName?: string;
+	text?: string;
+	stopReason?: string;
+	willRetry?: boolean;
+	at: number;
+}
+export interface OfficeCoworkerSession {
+	path: string;
+	cwd: string;
+	name?: string;
+	messageCount: number;
+	turns: number;
+	tokens: number;
+	lastActivity: number;
+}
+export interface OfficeCoworkerDetails {
+	coworkerId: string;
+	name: string;
+	handle: string;
+	sessions: OfficeCoworkerSession[];
+	totals: { sessions: number; turns: number; tokens: number; lastActivity: number };
+}
+export interface OfficeCoworkerInput {
+	id?: string;
+	name: string;
+	title?: string;
+	description?: string;
+	soul?: string;
+	keepSoul?: boolean;
+	face?: Partial<OfficeFace>;
+	model?: string;
+	voice?: string;
+	autonomy?: "supervised" | "auto";
+}
+export interface OfficeHuddleInput {
+	id?: string;
+	name: string;
+	members: string[];
+}
+export interface OfficeErrandInput {
+	id?: string;
+	coworkerId: string;
+	name: string;
+	prompt: string;
+	schedule: OfficeErrand["schedule"];
+	continuity: boolean;
+	delivery: "dm" | "huddle";
+	huddleId?: string;
+	enabled?: boolean;
+}
+export interface CoworkerTemplate {
+	id: string;
+	label: string;
+	name: string;
+	title: string;
+	description: string;
+	soul: string;
+	autonomy: "supervised" | "auto";
+	face: Partial<OfficeFace>;
+}
+export interface OfficeRoomMessage {
+	id: string;
+	at: number;
+	kind: "user" | "coworker" | "system";
+	coworkerId?: string;
+	text: string;
+}
+export interface VirtualOfficeFeed {
+	coworkers: Array<{ id: string; name: string; handle: string; title?: string; face: OfficeFace }>;
+	activity: OfficeActivityItem[];
+	roomLog: OfficeRoomMessage[];
+	roomRunning: boolean;
+	roomMembers: string[];
+	roomName?: string;
+	roomId?: string;
+}
+
 export type GitFileStatus = "modified" | "added" | "deleted" | "renamed" | "untracked" | "conflicted" | "copied" | "typechange";
 export interface GitFileChange {
 	path: string;
@@ -221,6 +410,16 @@ export const rpc: {
 	cronRuns(jobId?: string, limit?: number): Promise<{ runs: CronRun[] }>;
 	cronRevisions(jobId: string): Promise<{ revisions: CronJobRevision[] }>;
 	cronRestoreRevision(jobId: string, revisionId: string): Promise<{ job: CronJob }>;
+	getAvailableModels(): Promise<{ models: Array<{ provider: string; id: string; name?: string }> }>;
+	officeCoworkerDetails(coworkerId: string): Promise<OfficeCoworkerDetails>;
+	officeSaveCoworker(coworker: OfficeCoworkerInput): Promise<{ coworker: OfficeCoworker }>;
+	officeDeleteCoworker(id: string): Promise<unknown>;
+	officeSaveHuddle(huddle: OfficeHuddleInput): Promise<{ huddleId: string }>;
+	officeDeleteHuddle(id: string): Promise<unknown>;
+	officeSearch(query: string, limit?: number): Promise<OfficeSearchHit[]>;
+	officeSaveErrand(errand: OfficeErrandInput): Promise<{ errand: OfficeErrand }>;
+	officeDeleteErrand(id: string): Promise<unknown>;
+	officeRunErrand(id: string): Promise<unknown>;
 };
 
 export function cn(...parts: Array<string | false | null | undefined>): string;
@@ -333,6 +532,7 @@ export interface VoiceCallState {
 }
 export const useVoiceCallStore: SelectorHook<VoiceCallState> & { (): VoiceCallState };
 export const voiceCall: {
+	readonly active: boolean;
 	start(): Promise<void>;
 	stop(): Promise<void>;
 	toggleMute(): void;
@@ -379,3 +579,95 @@ export const Orb: ComponentType<{
 	className?: string;
 }>;
 export const ShimmeringText: ComponentType<{ text: string; className?: string }>;
+
+export const COWORKER_TEMPLATES: CoworkerTemplate[];
+export const useOfficeStore: SelectorHook<{
+	snapshot: OfficeSnapshot | null;
+	huddles: Record<string, OfficeHuddlePayload>;
+	openHuddleId: string | null;
+	focusMessageId: string | null;
+	error: string | null;
+	activity: OfficeActivityItem[];
+	pinned: string[];
+	togglePinned: (id: string) => void;
+	refresh: () => Promise<void>;
+	applySnapshot: (snapshot: OfficeSnapshot) => void;
+	applyHuddle: (payload: OfficeHuddlePayload) => void;
+	applyHuddleDelta: (delta: unknown) => void;
+	applyActivity: (item: OfficeActivityItem) => void;
+	openHuddle: (huddleId: string | null, messageId?: string) => Promise<void>;
+	clearFocusMessage: () => void;
+	send: (text: string, attachments?: OfficeAttachment[]) => Promise<void>;
+	stop: () => Promise<void>;
+	deleteMessage: (messageId: string) => Promise<void>;
+	respond: (requestId: string, choice: string | null) => Promise<void>;
+}>;
+export const useOfficeReadStore: SelectorHook<{
+	readAt: Record<string, number>;
+	initializedAt: number;
+	unread: Record<string, number>;
+	mentions: Record<string, boolean>;
+	recordActivity: (huddleId: string, count: number, mentioned: boolean) => void;
+	markRead: (huddleId: string, at?: number) => void;
+}>;
+export function isHuddleUnread(
+	lastActive: number | undefined,
+	readAt: Record<string, number>,
+	initializedAt: number,
+	huddleId: string,
+): boolean;
+export const useSettingsStore: SelectorHook<{
+	theme: "system" | "dark" | "light";
+	officeMaxHuddleMembers: number;
+	officeDefaultAutonomy: "supervised" | "auto";
+}>;
+export type HuddleCallPhase = "connecting" | "listening" | "transcribing" | "thinking" | "speaking";
+export const useHuddleCallStore: SelectorHook<{
+	active: boolean;
+	huddleId: string | null;
+	huddleName: string;
+	phase: HuddleCallPhase;
+	level: number;
+	transcript: string;
+	speakingName: string;
+	spokenIndex: number;
+	spokenTotal: number;
+	error: string;
+	muted: boolean;
+}> & { (): {
+	active: boolean;
+	huddleId: string | null;
+	huddleName: string;
+	phase: HuddleCallPhase;
+	level: number;
+	transcript: string;
+	speakingName: string;
+	spokenIndex: number;
+	spokenTotal: number;
+	error: string;
+	muted: boolean;
+} };
+export const huddleCall: {
+	start(huddleId: string, title: string): Promise<void>;
+	stop(): Promise<void>;
+	toggleMute(): void;
+	skipSentence(): void;
+};
+export const SearchField: ComponentType<{
+	value: string;
+	onChange: (value: string) => void;
+	placeholder?: string;
+	ariaLabel: string;
+	visible?: boolean;
+	className?: string;
+	autoFocus?: boolean;
+	onSubmit?: () => void;
+}>;
+export const OfficeView: ComponentType<{
+	feed: VirtualOfficeFeed;
+	theme?: "dark" | "light";
+	className?: string;
+	style?: CSSProperties;
+	onCoworkerClick?: (coworkerId: string) => void;
+	onHuddleClick?: (huddleId: string) => void;
+}>;

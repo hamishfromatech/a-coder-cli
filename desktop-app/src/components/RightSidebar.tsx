@@ -1,6 +1,5 @@
 import { type ComponentType, useEffect } from "react";
 import {
-	CalendarClock,
 	FileText,
 	GitBranch,
 	Globe,
@@ -9,11 +8,9 @@ import {
 } from "lucide-react";
 import { useUiStore, type RightSidebarTab } from "../stores/ui-store";
 import { useActivityAttentionCount } from "../stores/activity-store";
-import { useHuddleCallStore } from "../lib/huddle-call";
 import { triggerHaptic } from "../lib/haptics";
 import { ArtifactViewer } from "./panels/ArtifactViewer";
 import { FileExplorer } from "./panels/FileExplorer";
-import { OfficePanel } from "./office/OfficePanel";
 import { ActivityPanel } from "./activity/ActivityPanel";
 import { BrowserPanel } from "./browser/BrowserPanel";
 import { TasksPanel } from "./TasksPanel";
@@ -34,7 +31,6 @@ interface Props {
 /** Panels that render their own header; avoid stacking two titles. */
 const PANELS_WITH_OWN_HEADER = new Set<RightSidebarTab>([
 	"files",
-	"office",
 	"activity",
 	"tasks",
 	"projects",
@@ -51,7 +47,6 @@ const TABS: {
 	{ id: "tasks", label: "Running tasks", short: "Tasks", icon: ListTodo, order: 30 },
 	{ id: "projects", label: "Durable projects", short: "Projects", icon: ListChecks, order: 40 },
 	{ id: "browser", label: "Browser", short: "Web", icon: Globe, order: 50 },
-	{ id: "office", label: "Office", short: "Office", icon: CalendarClock, order: 60 },
 	{ id: "activity", label: "Decisions", short: "Log", icon: Inbox, order: 90 },
 	{ id: "widgets", label: "Widgets", short: "Widgets", icon: LayoutGrid, order: 110 },
 	{ id: "documents", label: "Documents", short: "Docs", icon: FileText, order: 120 },
@@ -75,7 +70,6 @@ export function RightSidebar({ projectPath }: Props) {
 	const attention = useActivityAttentionCount();
 	const pendingProjects = useProjectsStore((s) => s.projects.reduce((count, project) => count + project.pending.length, 0));
 	const runningProjects = useProjectsStore((s) => s.projects.filter((project) => project.status === "running").length);
-	const officeCallActive = useHuddleCallStore((s) => s.active);
 	const pluginPanels = useRightSidebarPanels();
 	const byId = new Map<string, SidebarTab>();
 	for (const tab of TABS) {
@@ -156,9 +150,6 @@ export function RightSidebar({ projectPath }: Props) {
 						>
 							{Icon && <Icon className="h-3 w-3" aria-hidden />}
 							{short}
-							{id === "office" && officeCallActive && !active && (
-								<span className="absolute right-0.5 top-0 h-1 w-1 animate-pulse rounded-full bg-emerald-400" />
-							)}
 							{id === "projects" && runningProjects > 0 && pendingProjects === 0 && (
 								<span
 									className="h-1.5 w-1.5 animate-pulse rounded-full bg-pi-accent"
@@ -211,7 +202,6 @@ export function RightSidebar({ projectPath }: Props) {
 								) : (
 									<FileExplorer projectPath={projectPath} />
 								))}
-							{activeId === "office" && <OfficePanel />}
 							{activeId === "tasks" && <TasksPanel />}
 							{activeId === "projects" && <ProjectsPanel />}
 							{activeId === "activity" && <ActivityPanel />}

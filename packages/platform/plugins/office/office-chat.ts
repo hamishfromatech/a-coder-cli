@@ -1,4 +1,4 @@
-import type { OfficeCoworker } from "./rpc";
+import type { OfficeCoworker } from "@a-coder/desktop-host";
 
 export interface MentionMatch {
 	start: number;

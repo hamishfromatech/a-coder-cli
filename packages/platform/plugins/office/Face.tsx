@@ -4,8 +4,7 @@
  * worth a cross-package import) so a handle renders the same face everywhere.
  */
 
-import { cn } from "../../lib/cn";
-import type { OfficeFace } from "../../lib/rpc";
+import { cn, type OfficeFace } from "@a-coder/desktop-host";
 
 const SHAPES = ["circle", "hexagon", "squircle", "triangle", "drop", "cloud"] as const;
 export type FaceShapeName = (typeof SHAPES)[number];

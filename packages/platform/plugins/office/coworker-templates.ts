@@ -1,4 +1,4 @@
-import type { OfficeFace } from "./rpc";
+import type { OfficeFace } from "@a-coder/desktop-host";
 
 /** A prefilled hire. Fields stay editable; the soul is only a starting point. */
 export interface CoworkerTemplate {

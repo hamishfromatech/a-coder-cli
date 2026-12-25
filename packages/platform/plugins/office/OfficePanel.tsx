@@ -32,22 +32,33 @@ import {
 	Users,
 	X,
 } from "lucide-react";
-import { Button } from "../ui/Button";
-import { officeDeleteErrand, officeRunErrand, officeSearch } from "../../lib/rpc";
-import { toast } from "../../stores/toast-store";
-import { useOfficeStore } from "../../stores/office-store";
-import { isHuddleUnread, useOfficeReadStore } from "../../stores/office-read-store";
-import { cn } from "../../lib/cn";
-import type { OfficeAttachment, OfficeCoworker, OfficeHuddleSummary, OfficeMessage, OfficePrompt, OfficeSearchHit } from "../../lib/rpc";
-import { MarkdownTextContent } from "../markdown/MarkdownText";
-import { Face } from "./Face";
-import { FloorView } from "./FloorView";
-import { CoworkerEditor } from "./CoworkerEditor";
-import { CoworkerDetails } from "./CoworkerDetails";
-import { HuddleEditor } from "./HuddleEditor";
-import { ErrandEditor } from "./ErrandEditor";
-import { huddleCall, useHuddleCallStore } from "../../lib/huddle-call";
-import { searchOffice, sortCoworkers, sortOfficeRooms } from "../../lib/office-search";
+import {
+	Button,
+	cn,
+	huddleCall,
+	isHuddleUnread,
+	MarkdownTextContent,
+	type OfficeAttachment,
+	type OfficeCoworker,
+	type OfficeHuddleSummary,
+	type OfficeMessage,
+	type OfficePrompt,
+	type OfficeSearchHit,
+	rpc,
+	SearchField,
+	toast,
+	useHuddleCallStore,
+	useOfficeReadStore,
+	useOfficeStore,
+	voiceCall,
+} from "@a-coder/desktop-host";
+import { Face } from "./Face.tsx";
+import { FloorView } from "./FloorView.tsx";
+import { CoworkerEditor } from "./CoworkerEditor.tsx";
+import { CoworkerDetails } from "./CoworkerDetails.tsx";
+import { HuddleEditor } from "./HuddleEditor.tsx";
+import { ErrandEditor } from "./ErrandEditor.tsx";
+import { searchOffice, sortCoworkers, sortOfficeRooms } from "./office-search.ts";
 import {
 	applyMention,
 	copyOfficeText,
@@ -56,9 +67,7 @@ import {
 	findMentionMatch,
 	loadOfficeDraft,
 	saveOfficeDraft,
-} from "../../lib/office-chat";
-import { SearchField } from "../ui/SearchField";
-import { voiceCall } from "../../lib/voice-call";
+} from "./office-chat.ts";
 
 function relativeTime(ms: number | undefined): string {
 	if (!ms) return "";
@@ -1096,7 +1105,7 @@ export function OfficePanel() {
 		let cancelled = false;
 		setSearching(true);
 		const timer = setTimeout(() => {
-			void officeSearch(value, 30)
+			void rpc.officeSearch(value, 30)
 				.then((hits) => {
 					if (!cancelled) setSearchHits(hits);
 				})
@@ -1455,13 +1464,13 @@ export function OfficePanel() {
 								size="xs"
 								icon={Bot}
 								aria-label="Run now"
-								onClick={() => void officeRunErrand(errand.id).catch(() => {})}
+								onClick={() => void rpc.officeRunErrand(errand.id).catch(() => {})}
 							/>
 								<Button
 									variant="ghost"
 									size="xs"
 									aria-label="Delete errand"
-									onClick={() => void officeDeleteErrand(errand.id)}
+									onClick={() => void rpc.officeDeleteErrand(errand.id)}
 								>
 									×
 								</Button>

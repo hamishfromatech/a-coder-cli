@@ -7,17 +7,19 @@
 
 import { useMemo, useState } from "react";
 import { Users } from "lucide-react";
-import { Button } from "../ui/Button";
 import {
+	Button,
 	type OfficeActivityItem,
 	type OfficeCoworker,
 	type OfficeHuddlePayload,
-	type OfficeMessage,
 	type OfficeHuddleSummary,
-} from "../../lib/rpc";
-import { useOfficeStore } from "../../stores/office-store";
-import { OfficeView, type OfficeRoomMessage, type VirtualOfficeFeed } from "../../../../virtual-office-ui/src";
-import { useSettingsStore } from "../../stores/settings-store";
+	type OfficeMessage,
+	OfficeView,
+	type OfficeRoomMessage,
+	useOfficeStore,
+	useSettingsStore,
+	type VirtualOfficeFeed,
+} from "@a-coder/desktop-host";
 
 function toRoomMessages(log: OfficeMessage[]): OfficeRoomMessage[] {
 	// Links only live for a minute; the tail is all the floor needs, and long

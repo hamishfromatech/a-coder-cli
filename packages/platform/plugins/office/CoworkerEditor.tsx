@@ -4,13 +4,17 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { Button } from "../ui/Button";
-import { Input } from "../ui/Input";
-import { useOfficeStore } from "../../stores/office-store";
-import { useSettingsStore } from "../../stores/settings-store";
-import { getAvailableModels, officeDeleteCoworker, officeSaveCoworker, type OfficeCoworker } from "../../lib/rpc";
-import { FACE_PALETTE, Face, type FaceShapeName } from "./Face";
-import { COWORKER_TEMPLATES, type CoworkerTemplate } from "../../lib/coworker-templates";
+import {
+	Button,
+	COWORKER_TEMPLATES,
+	type CoworkerTemplate,
+	Input,
+	type OfficeCoworker,
+	rpc,
+	useOfficeStore,
+	useSettingsStore,
+} from "@a-coder/desktop-host";
+import { FACE_PALETTE, Face, type FaceShapeName } from "./Face.tsx";
 
 const SHAPES: FaceShapeName[] = ["circle", "hexagon", "squircle", "triangle", "drop", "cloud"];
 
@@ -78,7 +82,7 @@ export function CoworkerEditor({ editing, onClose }: Props) {
 	}, [editing, keepSoul]);
 
 	useEffect(() => {
-		void getAvailableModels()
+		void rpc.getAvailableModels()
 			.then((res) => {
 				setModels(
 					(res.models ?? []).map((m) => ({
@@ -113,7 +117,7 @@ export function CoworkerEditor({ editing, onClose }: Props) {
 		setBusy(true);
 		setError(null);
 		try {
-			await officeSaveCoworker({
+			await rpc.officeSaveCoworker({
 				id: editing?.id,
 				name: name.trim(),
 				title: title.trim() || undefined,
@@ -340,7 +344,7 @@ export function CoworkerEditor({ editing, onClose }: Props) {
 								loading={busy}
 								onClick={() => {
 									setBusy(true);
-									void officeDeleteCoworker(editing.id)
+									void rpc.officeDeleteCoworker(editing.id)
 										.then(async () => {
 											await refresh();
 											onClose();

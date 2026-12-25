@@ -16,8 +16,36 @@ export type {
 	CronVariable,
 	GitFileChange,
 	LearnLessonSummary,
+	OfficeActivityItem,
+	OfficeAttachment,
+	OfficeCoworker,
+	OfficeCoworkerDetails,
+	OfficeCoworkerInput,
+	OfficeCoworkerStatus,
+	OfficeErrand,
+	OfficeErrandInput,
+	OfficeFace,
+	OfficeHuddleData,
+	OfficeHuddleInput,
+	OfficeHuddlePayload,
+	OfficeHuddleSummary,
+	OfficeMessage,
+	OfficeMessageAuthor,
+	OfficePrompt,
+	OfficeSearchHit,
+	OfficeSnapshot,
 } from "../lib/rpc.ts";
 export type { ReviewComment } from "../stores/review-store.ts";
+export { huddleCall, useHuddleCallStore } from "../lib/huddle-call.ts";
+export { useOfficeStore } from "../stores/office-store.ts";
+export { isHuddleUnread, useOfficeReadStore } from "../stores/office-read-store.ts";
+export { useSettingsStore } from "../stores/settings-store.ts";
+export { SearchField } from "../components/ui/SearchField.tsx";
+export {
+	type OfficeRoomMessage,
+	OfficeView,
+	type VirtualOfficeFeed,
+} from "../../../virtual-office-ui/src/index.ts";
 export { cn } from "../lib/cn.ts";
 export { ensureMonacoTheme } from "../lib/monaco-theme.ts";
 export { getMonacoWorker } from "../lib/monaco-workers.ts";
