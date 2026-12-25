@@ -114,6 +114,23 @@ describe("ide plugin API", () => {
 			cwd: gitDir,
 		});
 		expect(typeof branch.diff).toBe("string");
+		// Integrated terminal PTY service: spawn a shell, write a command and poll output.
+		const spawned = await jsonFetch<{ id: number }>(platform, "/api/ide/pty/spawn", { cwd: root });
+		await jsonFetch(platform, "/api/ide/pty/write", { id: spawned.id, data: "echo HELLO_PTY\nexit\n" });
+		let output = "";
+		let exitCode: number | null = null;
+		for (let attempt = 0; attempt < 50; attempt += 1) {
+			const response = await platformFetch(platform, `/api/ide/pty/output?id=${spawned.id}&after=0&wait=500`);
+			const body = (await response.json()) as {
+				readonly chunks: { readonly data: string }[];
+				readonly exitCode: number | null;
+			};
+			output = body.chunks.map((chunk) => chunk.data).join("");
+			exitCode = body.exitCode;
+			if (output.includes("HELLO_PTY") && exitCode !== null) break;
+		}
+		expect(output).toContain("HELLO_PTY");
+		await jsonFetch(platform, "/api/ide/pty/kill", { id: spawned.id });
 		await rm(base, { recursive: true, force: true });
 	}, 120_000);
 });

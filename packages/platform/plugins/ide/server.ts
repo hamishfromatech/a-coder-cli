@@ -1,7 +1,8 @@
 // The IDE plugin's server facet: platform-backed filesystem and git operations for the editor workspace (files,
 // explorer, search, Quick Open, source control) so the IDE can run against a headless server or the PWA host.
 
-import { execFile, spawn } from "node:child_process";
+import { execFile, spawn, spawnSync, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import type { Dirent } from "node:fs";
 import { readdir, readFile, rename, rm, stat, writeFile, mkdir } from "node:fs/promises";
 import { basename, extname, join } from "node:path";
@@ -348,9 +349,132 @@ function reveal(path: string): void {
 	}
 }
 
+
+type PtySession = {
+	readonly id: number;
+	readonly child: ChildProcessWithoutNullStreams;
+	readonly chunks: { readonly seq: number; readonly data: string }[];
+	exitCode: number | null;
+	waiters: Array<() => void>;
+};
+
+let nextPtyId = 1;
+const ptySessions = new Map<number, PtySession>();
+
+function ptyNotify(session: PtySession): void {
+	for (const wake of session.waiters.splice(0)) wake();
+}
+
+function spawnPty(cwd: string): number {
+	await0(cwd);
+	const shell = process.env.SHELL || "/bin/sh";
+	const options = {
+		cwd,
+		env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor" },
+	};
+	const hasPython = spawnSync("python3", ["--version"], { stdio: "ignore" }).status === 0;
+	const child =
+		process.platform === "win32"
+			? spawn(process.env.ComSpec || "cmd.exe", [], options)
+			: hasPython
+				? spawn("python3", ["-c", "import pty, sys; pty.spawn([sys.argv[1]])", shell], options)
+				: process.platform === "darwin"
+					? spawn("script", ["-q", "/dev/null", shell], options)
+					: spawn("script", ["-qefc", shell, "/dev/null"], options);
+	const id = nextPtyId++;
+	const session: PtySession = { id, child, chunks: [], exitCode: null, waiters: [] };
+	ptySessions.set(id, session);
+	let buffer = "";
+	child.stdout.setEncoding("utf8");
+	child.stdout.on("data", (chunk: string) => {
+		buffer += chunk;
+		if (buffer !== "") {
+			session.chunks.push({ seq: session.chunks.length, data: buffer });
+			buffer = "";
+			if (session.chunks.length > 500) session.chunks.splice(0, session.chunks.length - 500);
+			ptyNotify(session);
+		}
+	});
+	child.stderr.setEncoding("utf8");
+	child.stderr.on("data", (chunk: string) => {
+		session.chunks.push({ seq: session.chunks.length, data: chunk });
+		ptyNotify(session);
+	});
+	child.on("exit", (code) => {
+		session.exitCode = code ?? 0;
+		ptyNotify(session);
+	});
+	child.on("error", () => {
+		session.exitCode = 1;
+		ptyNotify(session);
+	});
+	return id;
+}
+
+function await0(cwd: string): void {
+	// Synchronous guard; actual existence is checked by spawn's cwd error.
+	if (cwd.trim() === "") throw new Error("cwd is required");
+}
+
 export default defineFacet((_host, self) => {
 	self.contribute(Http, {
 		routes: {
+			"POST /api/ide/pty/spawn": route(async (request) => {
+				const cwd = requiredString(bodyObject(await request.json()), "cwd");
+				await ensureDir(cwd);
+				return { kind: "json", value: { id: spawnPty(cwd) } };
+			}),
+			"POST /api/ide/pty/write": route(async (request) => {
+				const body = bodyObject(await request.json());
+				const id = typeof body.id === "number" ? body.id : Number(body.id);
+				const data = body.data;
+				if (typeof data !== "string") throw new Error("data must be a string");
+				const session = ptySessions.get(id);
+				if (session === undefined) throw new Error("pty session not found");
+				session.child.stdin.write(data);
+				return { kind: "json", value: { ok: true } };
+			}),
+			"POST /api/ide/pty/resize": route(async (request) => {
+				const body = bodyObject(await request.json());
+				const id = typeof body.id === "number" ? body.id : Number(body.id);
+				if (!ptySessions.has(id)) throw new Error("pty session not found");
+				return { kind: "json", value: { ok: true } };
+			}),
+			"POST /api/ide/pty/kill": route(async (request) => {
+				const body = bodyObject(await request.json());
+				const id = typeof body.id === "number" ? body.id : Number(body.id);
+				const session = ptySessions.get(id);
+				if (session === undefined) return { kind: "json", value: { ok: true } };
+				session.child.kill();
+				ptySessions.delete(id);
+				return { kind: "json", value: { ok: true } };
+			}),
+			"GET /api/ide/pty/output": route(async (request) => {
+				const id = Number.parseInt(request.query.get("id") ?? "", 10);
+				const after = Number.parseInt(request.query.get("after") ?? "0", 10);
+				const waitMs = Math.min(25_000, Math.max(0, Number.parseInt(request.query.get("wait") ?? "0", 10)));
+				const session = ptySessions.get(id);
+				if (session === undefined) throw new Error("pty session not found");
+				const hasNew = (): boolean => session.chunks.some((chunk) => chunk.seq >= after) || session.exitCode !== null;
+				if (!hasNew() && waitMs > 0) {
+					await new Promise<void>((resolve) => {
+						const timer = setTimeout(resolve, waitMs);
+						session.waiters.push(() => {
+							clearTimeout(timer);
+							resolve();
+						});
+					});
+				}
+				const chunks = session.chunks.filter((chunk) => chunk.seq >= after);
+				return {
+					kind: "json",
+					value: {
+						chunks,
+						next: session.chunks.length,
+						exitCode: session.exitCode,
+					},
+				};
+			}),
 			"POST /api/ide/files/read": route(async (request) => {
 				const path = requiredString(bodyObject(await request.json()), "path");
 				return { kind: "json", value: { content: await readFile(path, "utf8") } };
