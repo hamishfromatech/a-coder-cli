@@ -84,6 +84,13 @@ describe("ide plugin API", () => {
 		const gitDir = join(base, "gitrepo");
 		await mkdir(gitDir, { recursive: true });
 		await exec("git", ["init", "-q", "-b", "main"], { cwd: gitDir });
+		// The commit route runs `git commit` as the repository is configured, so the fixture brings its own identity:
+		// a developer machine derives one from the account, but a CI runner has an empty ident name and git refuses
+		// the commit ("Author identity unknown"). Setting it here keeps the route under test untouched — a real IDE
+		// commit must keep failing without an identity rather than be attributed to a fixture author.
+		await exec("git", ["config", "user.name", "Fixture"], { cwd: gitDir });
+		await exec("git", ["config", "user.email", "fixture@example.com"], { cwd: gitDir });
+		await exec("git", ["config", "commit.gpgsign", "false"], { cwd: gitDir });
 		await jsonFetch(platform, "/api/ide/files/write", { path: join(gitDir, "a.txt"), content: "one\n" });
 		await jsonFetch(platform, "/api/ide/git/stage", { cwd: gitDir, paths: ["a.txt"] });
 		const commit = await jsonFetch<{ hash: string }>(platform, "/api/ide/git/commit", {
