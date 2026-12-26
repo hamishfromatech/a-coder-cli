@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Claude Code plugin package support.** Package and resource discovery now recognizes `.claude-plugin/plugin.json`: Claude `skills/` load as skills, `commands/` as prompt templates, `agents/` as custom sub-agents, `hooks/hooks.json` as merged Claude-compatible hooks, and `.mcp.json` as MCP server configurations. `DefaultResourceLoader` exposes hook files, loads package agents on reload, and accepts `resourceLoaderOptions` for Claude plugin paths in session construction.
+
 ## [0.81.0] - 2026-12-26
 
 ### Added

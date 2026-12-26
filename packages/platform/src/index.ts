@@ -34,6 +34,7 @@ import {
 	startControlServer,
 } from "./control.ts";
 import { CronScheduler } from "./cron-scheduler.ts";
+import { buildExtensionCatalog, builtinMarketplaceEntries, ExtensionStore } from "./extensions.ts";
 import { checkPluginUpdates } from "./plugin-updates.ts";
 import { PluginSwitches } from "./plugins.ts";
 import type { PlatformPrincipal } from "./principals.ts";
@@ -46,6 +47,7 @@ export * from "./api/v1.ts";
 export { API, KINDS } from "./config.ts";
 export type { ControlRequest, ControlResponse } from "./control.ts";
 export { controlRequest, controlSocketPath, serverInfoPath } from "./control.ts";
+export * from "./extensions.ts";
 export * from "./plugin-trust.ts";
 export {
 	checkPluginUpdates,
@@ -415,6 +417,7 @@ export async function startPlatform(
 	const root = resolve(options.root ?? builtInRoot());
 	const switches = await PluginSwitches.load(configDir);
 	const lock = await PluginLock.load(configDir);
+	const extensionStore = await ExtensionStore.load(configDir, dataDir);
 	const userRoot = join(dataDir, "plugins");
 	const host = options.host ?? "127.0.0.1";
 	const port = options.port ?? 0;
@@ -479,6 +482,10 @@ export async function startPlatform(
 							...(sessionOptions.mcpServers === undefined ? {} : { mcpServers: [...sessionOptions.mcpServers] }),
 							...(sessionOptions.codemode === true ? { codemode: true } : {}),
 							...(prepared?.toolSwitches === undefined ? {} : { toolSwitches: prepared.toolSwitches }),
+							claudePluginPaths: extensionStore
+								.claudePlugins()
+								.filter((plugin) => plugin.enabled)
+								.map((plugin) => extensionStore.claudeFolder(plugin.name)),
 						};
 					},
 					authorize: (principal) => principal.kind === "owner" || principal.kind === "server",
@@ -660,6 +667,28 @@ export async function startPlatform(
 		);
 		if (reach !== undefined) await bindReach();
 		return record;
+	};
+
+	const extensionList = async () => {
+		const summary = (await pluginSummary(app, switches, lock, userRoot)) as unknown as {
+			readonly loaded: readonly string[];
+			readonly excluded: readonly { readonly name: string; readonly reason: string }[];
+			readonly switches: ReturnType<PluginSwitches["status"]>;
+			readonly sources: ReturnType<PluginLock["status"]>;
+		};
+		return buildExtensionCatalog({
+			loaded: summary.loaded,
+			excluded: summary.excluded,
+			switches: summary.switches,
+			sources: summary.sources,
+			claudePlugins: extensionStore.claudePlugins(),
+		});
+	};
+
+	const claudeSourceOf = (value: unknown): "claude-local" | "claude-git" | undefined => {
+		if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+		const kind = (value as { readonly kind?: unknown }).kind;
+		return kind === "claude-local" || kind === "claude-git" ? kind : undefined;
 	};
 
 	const close = async (): Promise<void> => {
@@ -936,6 +965,147 @@ export async function startPlatform(
 					changes: { steps: record.steps, restartNeeded: record.restartNeeded },
 					lastApply: record,
 				};
+			}
+			case "extension list": {
+				return {
+					ok: true,
+					extensions: await extensionList(),
+					marketplaces: extensionStore.marketplaces(),
+				};
+			}
+			case "extension marketplace": {
+				const list = await extensionStore.marketplaceList();
+				const extensions = await extensionList();
+				return {
+					ok: true,
+					entries: [...builtinMarketplaceEntries(extensions), ...list.entries],
+					sources: list.sources,
+					errors: list.errors,
+				};
+			}
+			case "extension marketplace add": {
+				const url = typeof request.url === "string" ? request.url.trim() : "";
+				if (url === "") return { ok: false, error: "marketplace source needs a URL or folder" };
+				try {
+					const source = await extensionStore.addMarketplace(
+						url,
+						typeof request.name === "string" ? request.name : undefined,
+					);
+					return { ok: true, source, sources: extensionStore.marketplaces() };
+				} catch (error) {
+					return { ok: false, error: errorText(error) };
+				}
+			}
+			case "extension marketplace remove": {
+				const id = typeof request.id === "string" ? request.id.trim() : "";
+				if (id === "") return { ok: false, error: "marketplace id is required" };
+				try {
+					await extensionStore.removeMarketplace(id);
+					return { ok: true, sources: extensionStore.marketplaces() };
+				} catch (error) {
+					return { ok: false, error: errorText(error) };
+				}
+			}
+			case "extension install": {
+				try {
+					if (typeof request.marketplaceId === "string" && typeof request.name === "string") {
+						const resolved = await extensionStore.resolveMarketplaceEntry(request.marketplaceId, request.name);
+						if (resolved.source.kind === "claude-git" && !switches.policy().sources.includes("git")) {
+							return { ok: false, error: 'extension sources of kind "git" are not allowed by policy' };
+						}
+						const record = await extensionStore.installClaude(resolved.source, {
+							marketplace: { id: request.marketplaceId, name: resolved.marketplaceName },
+						});
+						return { ok: true, extension: record, extensions: await extensionList() };
+					}
+					const source = request.source;
+					const claudeKind = claudeSourceOf(source);
+					if (claudeKind !== undefined) {
+						const value = source as Record<string, unknown>;
+						if (claudeKind === "claude-local") {
+							if (typeof value.path !== "string" || value.path.trim() === "") {
+								return { ok: false, error: "Claude plugin local source needs a folder path" };
+							}
+							const record = await extensionStore.installClaude({ kind: "claude-local", path: value.path });
+							return { ok: true, extension: record, extensions: await extensionList() };
+						}
+						if (!switches.policy().sources.includes("git")) {
+							return { ok: false, error: 'extension sources of kind "git" are not allowed by policy' };
+						}
+						if (typeof value.git !== "string" || value.git.trim() === "") {
+							return { ok: false, error: "Claude plugin git source needs a repository" };
+						}
+						const record = await extensionStore.installClaude({
+							kind: "claude-git",
+							git: value.git,
+							ref: typeof value.ref === "string" && value.ref.trim() !== "" ? value.ref : "main",
+						});
+						return { ok: true, extension: record, extensions: await extensionList() };
+					}
+					if (source !== undefined && source !== null) {
+						const result = await dispatch({ command: "plugin install", source });
+						return { ...result, extensions: await extensionList() };
+					}
+					return { ok: false, error: "extension install needs a source or marketplace entry" };
+				} catch (error) {
+					return { ok: false, error: errorText(error) };
+				}
+			}
+			case "extension toggle": {
+				const name = typeof request.name === "string" ? request.name : "";
+				if (name === "") return { ok: false, error: "extension name is required" };
+				const enabled = request.enabled !== false;
+				try {
+					if (extensionStore.claudePlugin(name) !== undefined) {
+						await extensionStore.setClaudeEnabled(name, enabled);
+						return { ok: true, name, enabled, extensions: await extensionList() };
+					}
+					const result = await dispatch({ command: enabled ? "plugin on" : "plugin off", name });
+					return { ...result, extensions: await extensionList() };
+				} catch (error) {
+					return { ok: false, error: errorText(error) };
+				}
+			}
+			case "extension remove": {
+				const name = typeof request.name === "string" ? request.name : "";
+				if (name === "") return { ok: false, error: "extension name is required" };
+				try {
+					if (extensionStore.claudePlugin(name) !== undefined) {
+						await extensionStore.removeClaude(name);
+						return { ok: true, name, extensions: await extensionList() };
+					}
+					const result = await dispatch({ command: "plugin remove", name });
+					return { ...result, extensions: await extensionList() };
+				} catch (error) {
+					return { ok: false, error: errorText(error) };
+				}
+			}
+			case "extension update": {
+				const name = typeof request.name === "string" ? request.name : "";
+				if (name === "") return { ok: false, error: "extension name is required" };
+				try {
+					if (extensionStore.claudePlugin(name) !== undefined) {
+						const record = await extensionStore.updateClaude(name);
+						return { ok: true, extension: record, extensions: await extensionList() };
+					}
+					const result = await dispatch({
+						command: "plugin update",
+						name,
+						...(request.source === undefined ? {} : { source: request.source }),
+					});
+					return { ...result, extensions: await extensionList() };
+				} catch (error) {
+					return { ok: false, error: errorText(error) };
+				}
+			}
+			case "extension rollback": {
+				const name = typeof request.name === "string" ? request.name : "";
+				if (name === "") return { ok: false, error: "extension name is required" };
+				if (extensionStore.claudePlugin(name) !== undefined) {
+					return { ok: false, error: `rollback is not available for Claude plugin "${name}"` };
+				}
+				const result = await dispatch({ command: "plugin rollback", name });
+				return { ...result, extensions: await extensionList() };
 			}
 			case "reach status": {
 				if (reach === undefined) return { ok: false, error: "reach is disabled" };

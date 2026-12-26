@@ -55,6 +55,8 @@ export interface ReadHooksOptions {
 	cwd?: string;
 	/** Home directory for global hooks. Defaults to os.homedir(). */
 	home?: string;
+	/** Extra Claude-compatible hook config files (for example from installed Claude plugins), merged after settings. */
+	additionalFiles?: readonly string[];
 }
 
 /**
@@ -75,6 +77,12 @@ export function readHooksConfig(options?: ReadHooksOptions): HooksConfig {
 	let merged: HooksConfig = {};
 	for (const file of files) {
 		merged = mergeHooks(merged, readHooksFromFile(file));
+	}
+	for (const file of options?.additionalFiles ?? []) {
+		const extra = readHooksFromFile(file);
+		for (const [event, matchers] of Object.entries(extra) as [ClaudeHookEventName, never[]][]) {
+			merged = { ...merged, [event]: [...(merged[event] ?? []), ...matchers] };
+		}
 	}
 	return merged;
 }

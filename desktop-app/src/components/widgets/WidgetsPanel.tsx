@@ -163,7 +163,7 @@ export function WidgetsPanel() {
 			)}
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				{widgets.length === 0 ? (
-					<div className="p-4 text-2xs text-pi-text-faint">No widgets yet. Agents and plugins create widgets as things.</div>
+					<div className="p-4 text-2xs text-pi-text-faint">No widgets yet. Agents and extensions create widgets as things.</div>
 				) : (
 					<ul className="divide-y divide-pi-border">
 						{widgets.map((widget) => (

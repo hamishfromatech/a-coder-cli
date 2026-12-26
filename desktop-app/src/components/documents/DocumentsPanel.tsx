@@ -137,7 +137,7 @@ export function DocumentsPanel({ client = defaultDocumentClient }: { client?: Do
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				{documents.length === 0 ? (
 					<div className="p-4 text-2xs text-pi-text-faint">
-						No documents yet. Agents and plugins create markdown documents as things.
+						No documents yet. Agents and extensions create markdown documents as things.
 					</div>
 				) : (
 					<ul className="divide-y divide-pi-border">

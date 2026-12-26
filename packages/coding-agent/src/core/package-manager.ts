@@ -86,6 +86,9 @@ export interface ResolvedPaths {
 	prompts: ResolvedResource[];
 	themes: ResolvedResource[];
 	workflows: ResolvedResource[];
+	agents: ResolvedResource[];
+	hooks: ResolvedResource[];
+	mcpServers: ResolvedResource[];
 }
 
 export type MissingSourceAction = "install" | "skip" | "error";
@@ -178,6 +181,9 @@ interface ResourceAccumulator {
 	prompts: Map<string, { metadata: PathMetadata; enabled: boolean }>;
 	themes: Map<string, { metadata: PathMetadata; enabled: boolean }>;
 	workflows: Map<string, { metadata: PathMetadata; enabled: boolean }>;
+	agents: Map<string, { metadata: PathMetadata; enabled: boolean }>;
+	hooks: Map<string, { metadata: PathMetadata; enabled: boolean }>;
+	mcpServers: Map<string, { metadata: PathMetadata; enabled: boolean }>;
 }
 
 /**
@@ -207,11 +213,26 @@ interface PackageFilter {
 	prompts?: string[];
 	themes?: string[];
 	workflows?: string[];
+	agents?: string[];
+	hooks?: string[];
+	mcpServers?: string[];
 }
 
-type ResourceType = "extensions" | "skills" | "prompts" | "themes" | "workflows";
+type ResourceType = "extensions" | "skills" | "prompts" | "themes" | "workflows" | "agents" | "hooks" | "mcpServers";
 
-const RESOURCE_TYPES: ResourceType[] = ["extensions", "skills", "prompts", "themes", "workflows"];
+const RESOURCE_TYPES: ResourceType[] = [
+	"extensions",
+	"skills",
+	"prompts",
+	"themes",
+	"workflows",
+	"agents",
+	"hooks",
+	"mcpServers",
+];
+
+/** Settings.json only stores the original top-level resource arrays; package-only types stay out of this loop. */
+const SETTINGS_RESOURCE_TYPES = ["extensions", "skills", "prompts", "themes", "workflows"] as const;
 
 const FILE_PATTERNS: Record<ResourceType, RegExp> = {
 	extensions: /\.(ts|js)$/,
@@ -219,6 +240,9 @@ const FILE_PATTERNS: Record<ResourceType, RegExp> = {
 	prompts: /\.md$/,
 	themes: /\.json$/,
 	workflows: /\.js$/,
+	agents: /\.md$/,
+	hooks: /\.json$/,
+	mcpServers: /\.json$/,
 };
 
 const IGNORE_FILE_NAMES = [".gitignore", ".ignore", ".fdignore"];
@@ -943,10 +967,12 @@ export class DefaultPackageManager implements PackageManager {
 		const globalBaseDir = this.agentDir;
 		const projectBaseDir = join(this.cwd, CONFIG_DIR_NAME);
 
-		for (const resourceType of RESOURCE_TYPES) {
+		for (const resourceType of SETTINGS_RESOURCE_TYPES) {
 			const target = this.getTargetMap(accumulator, resourceType);
-			const globalEntries = (globalSettings[resourceType] ?? []) as string[];
-			const projectEntries = (projectSettings[resourceType] ?? []) as string[];
+			const typedSettings = globalSettings as Record<string, unknown>;
+			const typedProjectSettings = projectSettings as Record<string, unknown>;
+			const globalEntries = (typedSettings[resourceType] ?? []) as string[];
+			const projectEntries = (typedProjectSettings[resourceType] ?? []) as string[];
 			this.resolveLocalEntries(
 				projectEntries,
 				resourceType,
@@ -2654,6 +2680,12 @@ export class DefaultPackageManager implements PackageManager {
 				return accumulator.themes;
 			case "workflows":
 				return accumulator.workflows;
+			case "agents":
+				return accumulator.agents;
+			case "hooks":
+				return accumulator.hooks;
+			case "mcpServers":
+				return accumulator.mcpServers;
 			default:
 				throw new Error(`Unknown resource type: ${resourceType}`);
 		}
@@ -2678,6 +2710,9 @@ export class DefaultPackageManager implements PackageManager {
 			prompts: new Map(),
 			themes: new Map(),
 			workflows: new Map(),
+			agents: new Map(),
+			hooks: new Map(),
+			mcpServers: new Map(),
 		};
 	}
 
@@ -2707,6 +2742,9 @@ export class DefaultPackageManager implements PackageManager {
 			prompts: mapToResolved(accumulator.prompts),
 			themes: mapToResolved(accumulator.themes),
 			workflows: mapToResolved(accumulator.workflows),
+			agents: mapToResolved(accumulator.agents),
+			hooks: mapToResolved(accumulator.hooks),
+			mcpServers: mapToResolved(accumulator.mcpServers),
 		};
 	}
 

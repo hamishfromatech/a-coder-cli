@@ -76,24 +76,15 @@ function asIsolation(value: unknown): AgentIsolation | undefined {
 	return value === "worktree" || value === "none" ? value : undefined;
 }
 
-function loadFromOneDir(dir: string, source: AgentSource): { agents: AgentDefinition[]; warnings: string[] } {
-	if (!existsSync(dir)) {
-		return { agents: [], warnings: [] };
-	}
-
-	let entries: string[];
-	try {
-		const dirents = readdirSync(dir, { withFileTypes: true });
-		entries = dirents.filter((d) => d.isFile() && d.name.toLowerCase().endsWith(".md")).map((d) => d.name);
-	} catch (error) {
-		return { agents: [], warnings: [`[agents] Failed to read ${dir}: ${(error as Error).message}`] };
-	}
-
+function loadFromFiles(
+	files: readonly string[],
+	source: AgentSource,
+): { agents: AgentDefinition[]; warnings: string[] } {
 	const out: AgentDefinition[] = [];
 	const warnings: string[] = [];
 
-	for (const fileName of entries) {
-		const filePath = path.join(dir, fileName);
+	for (const filePath of files) {
+		const fileName = path.basename(filePath);
 		let raw: string;
 		try {
 			raw = readFileSync(filePath, "utf-8");
@@ -145,6 +136,23 @@ function loadFromOneDir(dir: string, source: AgentSource): { agents: AgentDefini
 	return { agents: out, warnings };
 }
 
+function loadFromOneDir(dir: string, source: AgentSource): { agents: AgentDefinition[]; warnings: string[] } {
+	if (!existsSync(dir)) {
+		return { agents: [], warnings: [] };
+	}
+
+	let entries: string[];
+	try {
+		const dirents = readdirSync(dir, { withFileTypes: true });
+		entries = dirents
+			.filter((d) => d.isFile() && d.name.toLowerCase().endsWith(".md"))
+			.map((d) => path.join(dir, d.name));
+	} catch (error) {
+		return { agents: [], warnings: [`[agents] Failed to read ${dir}: ${(error as Error).message}`] };
+	}
+	return loadFromFiles(entries, source);
+}
+
 /**
  * Load every custom agent from the user + project scopes. User agents are
  * returned first and the registry's setAgents overwrites on collision, so
@@ -156,6 +164,13 @@ function loadFromOneDir(dir: string, source: AgentSource): { agents: AgentDefini
  */
 export function loadAgentsFromDir(dir: string, source: AgentSource): { agents: AgentDefinition[]; warnings: string[] } {
 	return loadFromOneDir(dir, source);
+}
+
+export function loadAgentsFromFiles(
+	files: readonly string[],
+	source: AgentSource,
+): { agents: AgentDefinition[]; warnings: string[] } {
+	return loadFromFiles(files, source);
 }
 
 export function loadAllCustomAgents(cwd: string): { agents: AgentDefinition[]; warnings: string[] } {

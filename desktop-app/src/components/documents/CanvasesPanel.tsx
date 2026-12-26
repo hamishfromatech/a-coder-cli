@@ -123,7 +123,7 @@ export function CanvasesPanel({ client = defaultCanvasClient }: { client?: Canva
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				{canvases.length === 0 ? (
 					<div className="p-4 text-2xs text-pi-text-faint">
-						No canvases yet. Agents and plugins create canvas boards as things.
+						No canvases yet. Agents and extensions create canvas boards as things.
 					</div>
 				) : (
 					<ul className="divide-y divide-pi-border">

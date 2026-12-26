@@ -4,6 +4,7 @@ export {
 	getProjectAgentsDir,
 	getUserAgentsDir,
 	loadAgentsFromDir,
+	loadAgentsFromFiles,
 	loadAllCustomAgents,
 } from "./loadAgents.ts";
 export { formatAgentsSystemReminder } from "./promptInjection.ts";

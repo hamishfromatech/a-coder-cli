@@ -23,7 +23,7 @@
  *   3. project  — <cwd>/.a-coder-cli/agents/*.md   (highest)
  */
 
-export type AgentSource = "built-in" | "user" | "project";
+export type AgentSource = "built-in" | "user" | "project" | "package";
 
 export type AgentPermissionMode = "default" | "plan" | "auto";
 

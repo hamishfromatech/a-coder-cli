@@ -337,6 +337,95 @@ export default defineFacet((_host, self) => {
 				const name = requiredString(body, "name");
 				return await submit(body, "plugin.remove", { name }, `Remove plugin ${name}`, ctx);
 			}),
+			"GET /api/extensions": route(async (_request, ctx) => {
+				const info = await ctx.get(AppInfo, {});
+				return { kind: "json", value: (await controlRequest(info.dataDir.value, { command: "extension list" })) as JsonValue };
+			}),
+			"GET /api/extensions/marketplace": route(async (_request, ctx) => {
+				const info = await ctx.get(AppInfo, {});
+				return {
+					kind: "json",
+					value: (await controlRequest(info.dataDir.value, { command: "extension marketplace" })) as JsonValue,
+				};
+			}),
+			"POST /api/extensions/marketplace": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const url = requiredString(body, "url");
+				const info = await ctx.get(AppInfo, {});
+				return {
+					kind: "json",
+					value: (await controlRequest(info.dataDir.value, {
+						command: "extension marketplace add",
+						url,
+						...(optionalString(body, "name") === undefined ? {} : { name: optionalString(body, "name") }),
+					})) as JsonValue,
+				};
+			}),
+			"DELETE /api/extensions/marketplace/:id": route(async (request, ctx) => {
+				const info = await ctx.get(AppInfo, {});
+				return {
+					kind: "json",
+					value: (await controlRequest(info.dataDir.value, {
+						command: "extension marketplace remove",
+						id: request.params.id ?? "",
+					})) as JsonValue,
+				};
+			}),
+			"POST /api/extensions/install": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const info = await ctx.get(AppInfo, {});
+				const payload: Record<string, unknown> = { command: "extension install" };
+				if (body.source !== undefined) payload.source = body.source;
+				if (typeof body.marketplaceId === "string") payload.marketplaceId = body.marketplaceId;
+				if (typeof body.name === "string") payload.name = body.name;
+				return { kind: "json", value: (await controlRequest(info.dataDir.value, payload as ControlRequest)) as JsonValue };
+			}),
+			"POST /api/extensions/toggle": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const info = await ctx.get(AppInfo, {});
+				return {
+					kind: "json",
+					value: (await controlRequest(info.dataDir.value, {
+						command: "extension toggle",
+						name: requiredString(body, "name"),
+						enabled: body.enabled !== false,
+					})) as JsonValue,
+				};
+			}),
+			"POST /api/extensions/remove": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const info = await ctx.get(AppInfo, {});
+				return {
+					kind: "json",
+					value: (await controlRequest(info.dataDir.value, {
+						command: "extension remove",
+						name: requiredString(body, "name"),
+					})) as JsonValue,
+				};
+			}),
+			"POST /api/extensions/update": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const info = await ctx.get(AppInfo, {});
+				return {
+					kind: "json",
+					value: (await controlRequest(info.dataDir.value, {
+						command: "extension update",
+						name: requiredString(body, "name"),
+						...(body.source === undefined ? {} : { source: body.source }),
+					})) as JsonValue,
+				};
+			}),
+			"POST /api/extensions/rollback": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const info = await ctx.get(AppInfo, {});
+				return {
+					kind: "json",
+					value: (await controlRequest(info.dataDir.value, {
+						command: "extension rollback",
+						name: requiredString(body, "name"),
+					})) as JsonValue,
+				};
+			}),
 			"GET /api/control/actions": route(async () => ({
 				kind: "json",
 				value: {

@@ -93,6 +93,7 @@ export type SettingsSectionId =
 	| "privacy"
 	| "tools-and-permissions"
 	| "external-tools"
+	| "extensions"
 	| "resources"
 	| "keybindings"
 	| "voice"
@@ -919,6 +920,15 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 		description: "Speech-to-text and text-to-speech endpoints (OpenAI-compatible).",
 	},
 
+	// ---- Extensions -------------------------------------------------------
+	// No fields — the Extensions section is a custom marketplace widget.
+	{
+		id: "extensions",
+		navId: "extensions",
+		label: "Extensions",
+		description: "Browse, install and manage A-Coder extensions, built-in features and Claude Code plugins.",
+	},
+
 	// ---- Updates ----------------------------------------------------------
 	// No fields — the Updates section is a custom widget (current version +
 	// manual check; found updates hand off to the app's UpdateModal flow).
@@ -1040,7 +1050,7 @@ const NAV_GROUPS: { label: string; ids: string[] }[] = [
 	{ label: "App", ids: ["general", "account"] },
 	{
 		label: "Assistant",
-		ids: ["ai-model", "tools-and-permissions", "external-tools", "resources"],
+		ids: ["ai-model", "tools-and-permissions", "external-tools", "extensions", "resources"],
 	},
 	{
 		label: "Workspace",

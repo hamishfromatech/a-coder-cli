@@ -429,6 +429,9 @@ export type PackageSource =
 			prompts?: string[];
 			themes?: string[];
 			workflows?: string[];
+			agents?: string[];
+			hooks?: string[];
+			mcpServers?: string[];
 	  };
 
 export type AutoUpdateMode = "off" | "auto";

@@ -9,7 +9,13 @@ import type { ResourceDiagnostic } from "./diagnostics.ts";
 export type { ResourceCollision, ResourceDiagnostic } from "./diagnostics.ts";
 
 import { canonicalizePath, isLocalPath, resolvePath } from "../utils/paths.ts";
-import { type AgentDefinition, getBuiltInAgents, loadAllCustomAgents, setAgents } from "./agents/index.ts";
+import {
+	type AgentDefinition,
+	getBuiltInAgents,
+	loadAgentsFromFiles,
+	loadAllCustomAgents,
+	setAgents,
+} from "./agents/index.ts";
 import { createEventBus, type EventBus } from "./event-bus.ts";
 import {
 	clearExtensionCache,
@@ -18,8 +24,10 @@ import {
 	loadExtensionsCached,
 } from "./extensions/loader.ts";
 import type { Extension, ExtensionFactory, ExtensionRuntime, LoadExtensionsResult } from "./extensions/types.ts";
+import { normalizeMcpServers } from "./mcp/config-converter.ts";
 import { createMcpToolGate, type McpToolGate } from "./mcp/gate.ts";
 import { createMcpExtensionFactory } from "./mcp/inline-extension.ts";
+import type { McpServerConfig } from "./mcp/types.ts";
 import { DefaultPackageManager, type PathMetadata, type ResolvedResource } from "./package-manager.ts";
 import type { PromptTemplate } from "./prompt-templates.ts";
 import { loadPromptTemplates } from "./prompt-templates.ts";
@@ -47,6 +55,7 @@ export interface ResourceLoader {
 	getMcpToolGate?(): McpToolGate;
 	getSkills(): { skills: Skill[]; diagnostics: ResourceDiagnostic[] };
 	getSubAgents(): AgentDefinition[];
+	getHookFiles?(): string[];
 	getPrompts(): { prompts: PromptTemplate[]; diagnostics: ResourceDiagnostic[] };
 	getThemes(): { themes: Theme[]; diagnostics: ResourceDiagnostic[] };
 	getAgentsFiles(): { agentsFiles: Array<{ path: string; content: string }> };
@@ -221,6 +230,8 @@ export class DefaultResourceLoader implements ResourceLoader {
 	private skillDiagnostics: ResourceDiagnostic[];
 	private prompts: PromptTemplate[];
 	private promptDiagnostics: ResourceDiagnostic[];
+	private hookFiles: string[];
+	private pluginMcpServers: McpServerConfig[] = [];
 	private themes: Theme[];
 	private themeDiagnostics: ResourceDiagnostic[];
 	private agentsFiles: Array<{ path: string; content: string }>;
@@ -273,6 +284,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 		this.skillDiagnostics = [];
 		this.prompts = [];
 		this.promptDiagnostics = [];
+		this.hookFiles = [];
 		this.themes = [];
 		this.themeDiagnostics = [];
 		this.agentsFiles = [];
@@ -288,19 +300,27 @@ export class DefaultResourceLoader implements ResourceLoader {
 		// Sub-agents are independent of extensions and loaded synchronously, so
 		// load them up front (also populates the global agent registry for the
 		// spawn_subagent tool to resolve `subagent_type` against). Honors
-		// noSubAgents / subAgentsOverride.
+		// noSubAgents / subAgentsOverride; package agents refresh during reload().
+		this.reloadSubAgents([]);
+	}
+
+	private reloadSubAgents(agentFiles: readonly string[]): void {
 		if (this.noSubAgents) {
 			this.subAgents = [];
 			setAgents([]);
-		} else {
-			const { agents: custom, warnings } = loadAllCustomAgents(this.cwd);
-			for (const w of warnings) console.warn(chalk.yellow(w));
-			const list = this.subAgentsOverride
-				? this.subAgentsOverride([...getBuiltInAgents(), ...custom])
-				: [...getBuiltInAgents(), ...custom];
-			this.subAgents = list;
-			setAgents(list);
+			return;
 		}
+		const { agents: custom, warnings } = loadAllCustomAgents(this.cwd);
+		const packageAgents = loadAgentsFromFiles(agentFiles, "package");
+		for (const warning of [...warnings, ...packageAgents.warnings]) console.warn(chalk.yellow(warning));
+		const all = [...getBuiltInAgents(), ...custom, ...packageAgents.agents];
+		const list = this.subAgentsOverride ? this.subAgentsOverride(all) : all;
+		this.subAgents = list;
+		setAgents(list);
+	}
+
+	getHookFiles(): string[] {
+		return this.hookFiles;
 	}
 
 	getExtensions(): LoadExtensionsResult {
@@ -397,7 +417,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 	}
 
 	private rebuildInlineExtensionFactories(): void {
-		const mcpServers = this.settingsManager.getMcpServers();
+		const mcpServers = this.mergedMcpServers();
 		this.mcpGate.servers = mcpServers;
 		this.extensionFactories = [
 			...(mcpServers.length > 0
@@ -424,6 +444,34 @@ export class DefaultResourceLoader implements ResourceLoader {
 		this.builtinInlineFactoryCount = builtInExtensions.length;
 	}
 
+	private mergedMcpServers(): McpServerConfig[] {
+		const settings = this.settingsManager.getMcpServers();
+		const names = new Set(settings.map((server) => server.name));
+		return [...settings, ...this.pluginMcpServers.filter((server) => !names.has(server.name))];
+	}
+
+	private loadPluginMcpServers(resources: readonly ResolvedResource[]): McpServerConfig[] {
+		const servers: McpServerConfig[] = [];
+		const names = new Set<string>();
+		for (const resource of resources) {
+			try {
+				const parsed: unknown = JSON.parse(readFileSync(resource.path, "utf8"));
+				const value =
+					parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) && "mcpServers" in parsed
+						? (parsed as { readonly mcpServers: unknown }).mcpServers
+						: parsed;
+				for (const server of normalizeMcpServers(value) ?? []) {
+					if (names.has(server.name)) continue;
+					names.add(server.name);
+					servers.push(server);
+				}
+			} catch {
+				// Ignore malformed MCP config files; they do not abort the session.
+			}
+		}
+		return servers;
+	}
+
 	async reload(options?: ResourceLoaderReloadOptions): Promise<void> {
 		resetTimings("extensions");
 
@@ -440,15 +488,19 @@ export class DefaultResourceLoader implements ResourceLoader {
 
 		// reload() preserves SettingsManager.projectTrusted and reloads settings for that trust state.
 		await this.settingsManager.reload();
-		// Rebuild inline factories from the fresh settings so MCP server
-		// additions/changes/removals take effect (stale factories would keep
-		// connecting the server list captured at construction time).
-		this.rebuildInlineExtensionFactories();
 		const resolvedPaths = await this.packageManager.resolve();
 		this.packageWorkflowPaths = resolvedPaths.workflows.filter((r) => r.enabled).map((r) => r.path);
 		const cliExtensionPaths = await this.packageManager.resolveExtensionSources(this.additionalExtensionPaths, {
 			temporary: true,
 		});
+		this.reloadSubAgents(
+			[...resolvedPaths.agents, ...cliExtensionPaths.agents].filter((r) => r.enabled).map((r) => r.path),
+		);
+		this.hookFiles = [...resolvedPaths.hooks, ...cliExtensionPaths.hooks].filter((r) => r.enabled).map((r) => r.path);
+		this.pluginMcpServers = this.loadPluginMcpServers(
+			[...resolvedPaths.mcpServers, ...cliExtensionPaths.mcpServers].filter((r) => r.enabled),
+		);
+		this.rebuildInlineExtensionFactories();
 		const metadataByPath = new Map<string, PathMetadata>();
 
 		this.extensionSkillSourceInfos = new Map();

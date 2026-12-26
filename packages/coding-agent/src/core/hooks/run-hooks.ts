@@ -28,7 +28,7 @@ const cache = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 1000;
 
 function cacheKey(options: ReadHooksOptions): string {
-	return `${options.home ?? ""}\u0000${options.cwd ?? process.cwd()}`;
+	return `${options.home ?? ""}\u0000${options.cwd ?? process.cwd()}\u0000${(options.additionalFiles ?? []).join("\u0000")}`;
 }
 
 function readHooksCached(options: ReadHooksOptions): ReturnType<typeof readHooksConfig> {

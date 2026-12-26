@@ -19,6 +19,7 @@ const SERVER_SUBCOMMANDS = new Set([
 	"paths",
 	"help",
 	"plugin",
+	"extension",
 	"reach",
 	"things",
 	"session",
@@ -30,6 +31,7 @@ const SERVER_SUBCOMMANDS = new Set([
 export function platformCliArgs(args: readonly string[]): readonly string[] | undefined {
 	const first = args[0];
 	if (first === "reach") return ["reach", ...args.slice(1)];
+	if (first === "extension") return ["extension", ...args.slice(1)];
 	if (first === "things") return ["things", ...args.slice(1)];
 	if (first === "session" || first === "sessions") return ["session", ...args.slice(1)];
 	if (first === "import") return ["import", ...args.slice(1)];

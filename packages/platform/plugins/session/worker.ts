@@ -103,6 +103,7 @@ type StartData = {
 	readonly mcpServers?: readonly McpServerConfig[];
 	readonly codemode?: boolean;
 	readonly toolSwitches?: Readonly<Record<string, boolean>>;
+	readonly claudePluginPaths?: readonly string[];
 };
 
 type ApprovalEntry = {
@@ -264,8 +265,12 @@ function parseStart(value: unknown): StartData {
 		mcpServers?: readonly McpServerConfig[];
 		codemode?: boolean;
 		toolSwitches?: Readonly<Record<string, boolean>>;
+		claudePluginPaths?: readonly string[];
 	} = { session, sessionFile, cwd };
 	if (typeof record.agentDir === "string") start.agentDir = record.agentDir;
+	if (Array.isArray(record.claudePluginPaths)) {
+		start.claudePluginPaths = record.claudePluginPaths.filter((entry): entry is string => typeof entry === "string" && entry !== "");
+	}
 	if (record.faux === true) start.faux = true;
 	if (record.durable === true) start.durable = true;
 	if (record.fauxHang === true) start.fauxHang = true;
@@ -690,6 +695,9 @@ async function createDurableRuntime(start: StartData, changed: () => void): Prom
 		services = await createAgentSessionServices({
 			cwd: start.cwd,
 			...(start.agentDir === undefined ? {} : { agentDir: start.agentDir }),
+			...(start.claudePluginPaths === undefined
+				? {}
+				: { resourceLoaderOptions: { additionalExtensionPaths: [...start.claudePluginPaths] } }),
 		});
 		model = await resolveDurableModel(services, start.model);
 		models = createRegistryModels(services.modelRegistry);
@@ -765,6 +773,9 @@ async function createAgentRuntime(start: StartData, changed: () => void): Promis
 			settingsManager,
 			sessionManager,
 			tools: [],
+			...(start.claudePluginPaths === undefined
+				? {}
+				: { resourceLoaderOptions: { additionalExtensionPaths: [...start.claudePluginPaths] } }),
 		});
 		session = created.session;
 	} else {
@@ -772,6 +783,9 @@ async function createAgentRuntime(start: StartData, changed: () => void): Promis
 			cwd: start.cwd,
 			...(start.agentDir === undefined ? {} : { agentDir: start.agentDir }),
 			sessionManager,
+			...(start.claudePluginPaths === undefined
+				? {}
+				: { resourceLoaderOptions: { additionalExtensionPaths: [...start.claudePluginPaths] } }),
 		});
 		session = created.session;
 	}

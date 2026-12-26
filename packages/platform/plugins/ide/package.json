@@ -6,8 +6,5 @@
 	"description": "A-Coder IDE plugin: the IDE workspace mode and the right-sidebar Files panel (explorer, artifact viewer and editor).",
 	"chord": {
 		"external": ["@earendil-works/pi-coding-agent"]
-	},
-	"chord": {
-		"external": ["@earendil-works/pi-coding-agent"]
 	}
 }

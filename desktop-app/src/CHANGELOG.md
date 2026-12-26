@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Extensions marketplace.** Settings → Extensions lists built-in features (IDE, Voice, Browser, Terminal, Office, Workflows, Review, Learn, Scheduled jobs and more) alongside community extensions and Claude Code plugins, with search/filtering, enable/disable, update, rollback, remove, local/git Claude plugin installs and Claude-style marketplace sources.
+
 ## [0.81.0] - 2026-12-26
 
 ### Added

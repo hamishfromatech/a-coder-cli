@@ -1050,3 +1050,199 @@ export async function platformReachOff(provider: "tailscale" | "cloudflare"): Pr
 	if (body.ok === false || body.reach === undefined) throw new Error(body.error ?? "reach provider failed to stop");
 	return body.reach as PlatformReachStatus;
 }
+
+export interface PlatformExtensionComponents {
+	readonly facets?: readonly string[];
+	readonly skills?: number;
+	readonly commands?: number;
+	readonly agents?: number;
+	readonly hooks?: number;
+	readonly mcpServers?: number;
+}
+
+export interface PlatformExtensionSource {
+	readonly kind: string;
+	readonly git?: string;
+	readonly ref?: string;
+	readonly npm?: string;
+	readonly version?: string;
+	readonly path?: string;
+	readonly folder?: string;
+	readonly marketplace?: string;
+	readonly name?: string;
+}
+
+export interface PlatformExtension {
+	readonly name: string;
+	readonly title: string;
+	readonly description: string;
+	readonly version?: string;
+	readonly author?: string;
+	readonly category: string;
+	readonly tags: readonly string[];
+	readonly kind: "builtin" | "community" | "claude";
+	readonly source: PlatformExtensionSource;
+	readonly installed: boolean;
+	readonly enabled: boolean;
+	readonly loaded: boolean;
+	readonly required: boolean;
+	readonly builtIn: boolean;
+	readonly folder?: string;
+	readonly components: PlatformExtensionComponents;
+	readonly updateAvailable?: boolean;
+}
+
+export interface PlatformExtensionMarketplaceSource {
+	readonly id: string;
+	readonly name: string;
+	readonly url: string;
+	readonly addedAt: string;
+}
+
+export interface PlatformExtensionMarketplaceEntry {
+	readonly id: string;
+	readonly name: string;
+	readonly title: string;
+	readonly description: string;
+	readonly version?: string;
+	readonly author?: string;
+	readonly category?: string;
+	readonly tags: readonly string[];
+	readonly marketplaceId: string;
+	readonly marketplaceName: string;
+	readonly source: PlatformExtensionSource | string;
+	readonly installed: boolean;
+	readonly installedVersion?: string;
+	readonly enabled?: boolean;
+}
+
+export interface PlatformExtensionListResponse {
+	readonly ok: boolean;
+	readonly error?: string;
+	readonly extensions: readonly PlatformExtension[];
+	readonly marketplaces: readonly PlatformExtensionMarketplaceSource[];
+}
+
+export interface PlatformExtensionMarketplaceResponse {
+	readonly ok: boolean;
+	readonly error?: string;
+	readonly entries: readonly PlatformExtensionMarketplaceEntry[];
+	readonly sources: readonly PlatformExtensionMarketplaceSource[];
+	readonly errors: readonly { readonly marketplaceId: string; readonly error: string }[];
+}
+
+function ensureExtensionOk<T extends { readonly ok?: boolean; readonly error?: string }>(body: T): T {
+	if (body.ok === false) throw new Error(body.error ?? "extension request failed");
+	return body;
+}
+
+export async function platformExtensions(): Promise<PlatformExtensionListResponse> {
+	return ensureExtensionOk(
+		await expectOk(await platformRequest<PlatformExtensionListResponse>("GET", "/api/extensions")),
+	);
+}
+
+export async function platformExtensionMarketplace(): Promise<PlatformExtensionMarketplaceResponse> {
+	return ensureExtensionOk(
+		await expectOk(await platformRequest<PlatformExtensionMarketplaceResponse>("GET", "/api/extensions/marketplace")),
+	);
+}
+
+export async function platformAddExtensionMarketplace(input: {
+	readonly url: string;
+	readonly name?: string;
+}): Promise<{ readonly source: PlatformExtensionMarketplaceSource; readonly sources: readonly PlatformExtensionMarketplaceSource[] }> {
+	const body = ensureExtensionOk(
+		await expectOk(
+			await platformRequest<{
+				readonly ok: boolean;
+				readonly error?: string;
+				readonly source: PlatformExtensionMarketplaceSource;
+				readonly sources: readonly PlatformExtensionMarketplaceSource[];
+			}>("POST", "/api/extensions/marketplace", input),
+		),
+	);
+	return { source: body.source, sources: body.sources };
+}
+
+export async function platformRemoveExtensionMarketplace(id: string): Promise<readonly PlatformExtensionMarketplaceSource[]> {
+	const body = ensureExtensionOk(
+		await expectOk(
+			await platformRequest<{
+				readonly ok: boolean;
+				readonly error?: string;
+				readonly sources: readonly PlatformExtensionMarketplaceSource[];
+			}>("DELETE", `/api/extensions/marketplace/${encodeURIComponent(id)}`),
+		),
+	);
+	return body.sources;
+}
+
+export async function platformInstallExtension(input: {
+	readonly source?: Record<string, unknown>;
+	readonly marketplaceId?: string;
+	readonly name?: string;
+}): Promise<{ readonly extension?: PlatformExtension; readonly extensions?: readonly PlatformExtension[] }> {
+	return ensureExtensionOk(
+		await expectOk(
+			await platformRequest<{
+				readonly ok: boolean;
+				readonly error?: string;
+				readonly extension?: PlatformExtension;
+				readonly extensions?: readonly PlatformExtension[];
+			}>("POST", "/api/extensions/install", input),
+		),
+	);
+}
+
+export async function platformToggleExtension(name: string, enabled: boolean): Promise<readonly PlatformExtension[]> {
+	const body = ensureExtensionOk(
+		await expectOk(
+			await platformRequest<{
+				readonly ok: boolean;
+				readonly error?: string;
+				readonly extensions: readonly PlatformExtension[];
+			}>("POST", "/api/extensions/toggle", { name, enabled }),
+		),
+	);
+	return body.extensions;
+}
+
+export async function platformRemoveExtension(name: string): Promise<readonly PlatformExtension[]> {
+	const body = ensureExtensionOk(
+		await expectOk(
+			await platformRequest<{
+				readonly ok: boolean;
+				readonly error?: string;
+				readonly extensions: readonly PlatformExtension[];
+			}>("POST", "/api/extensions/remove", { name }),
+		),
+	);
+	return body.extensions;
+}
+
+export async function platformUpdateExtension(name: string): Promise<readonly PlatformExtension[]> {
+	const body = ensureExtensionOk(
+		await expectOk(
+			await platformRequest<{
+				readonly ok: boolean;
+				readonly error?: string;
+				readonly extensions: readonly PlatformExtension[];
+			}>("POST", "/api/extensions/update", { name }),
+		),
+	);
+	return body.extensions;
+}
+
+export async function platformRollbackExtension(name: string): Promise<readonly PlatformExtension[]> {
+	const body = ensureExtensionOk(
+		await expectOk(
+			await platformRequest<{
+				readonly ok: boolean;
+				readonly error?: string;
+				readonly extensions: readonly PlatformExtension[];
+			}>("POST", "/api/extensions/rollback", { name }),
+		),
+	);
+	return body.extensions;
+}

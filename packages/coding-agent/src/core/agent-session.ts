@@ -1685,6 +1685,9 @@ export class AgentSession {
 			{
 				cwd: this._cwd,
 				signal,
+				...(this._resourceLoader.getHookFiles === undefined
+					? {}
+					: { additionalFiles: this._resourceLoader.getHookFiles() }),
 			},
 		);
 		for (const error of outcome.errors) {

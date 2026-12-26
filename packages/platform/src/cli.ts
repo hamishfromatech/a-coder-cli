@@ -1521,6 +1521,7 @@ Usage:
   a-coder-platform status [--data-dir <dir>] [--json]
   a-coder-platform stop [--data-dir <dir>]
   a-coder-platform apply [--data-dir <dir>] [--json]
+  a-coder-platform extension list|on|off|link|unlink|remove|install|update|updates|rollback <name> (alias: plugin)
   a-coder-platform plugin list [--data-dir <dir>] [--json]
   a-coder-platform plugin on|off <name> [--data-dir <dir>] [--json]
   a-coder-platform plugin link <folder> [--name <name>]
@@ -1572,7 +1573,7 @@ async function main(argv: readonly string[]): Promise<void> {
 		return;
 	}
 	const command = parsed.positional[0] ?? "start";
-	switch (command) {
+	switch (command === "extension" ? "plugin" : command) {
 		case "start":
 		case "server":
 			await startCommand(parsed);

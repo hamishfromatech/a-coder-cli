@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Extensions marketplace and Claude plugin support.** Added the owner-facing extension catalogue and `/api/extensions` routes (list, install, toggle, update, rollback, remove), built-in extension metadata for IDE/Voice/Browser/Terminal/Office and the other platform features, Claude Code `.claude-plugin/plugin.json` installs from local folders or git, Claude-style `.claude-plugin/marketplace.json` catalog sources, persistent extension state, and the `a-coder extension` CLI alias for the underlying plugin commands.
+- **Claude plugin resources in sessions.** Platform session workers pass enabled Claude plugin folders to the coding agent resource loader so their skills, commands, agents, hooks and MCP servers are available to sessions.
+
 ## [0.81.0] - 2026-12-26
 
 ### Added

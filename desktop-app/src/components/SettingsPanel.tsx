@@ -86,6 +86,7 @@ import { VoiceSection } from "./panels/widgets/VoiceSection";
 import { FimModelPicker } from "./panels/widgets/FimModelPicker";
 import { IdeEditorSection } from "./panels/widgets/IdeEditorSection";
 import { PlatformServerSection } from "./panels/widgets/PlatformServerSection";
+import { ExtensionsSection } from "./panels/widgets/ExtensionsSection";
 import { UpdatesSection } from "./panels/widgets/UpdatesSection";
 import { CompletionSoundPicker } from "./panels/widgets/CompletionSoundPicker";
 import { ChatBackdropPicker } from "./panels/widgets/ChatBackdropPicker";
@@ -113,6 +114,7 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 	privacy: Shield,
 	"tools-and-permissions": Sliders,
 	"external-tools": Puzzle,
+	extensions: Puzzle,
 	resources: Brain,
 	keybindings: Keyboard,
 	bench: FlaskConical,
@@ -1816,7 +1818,9 @@ export function SettingsPanel({
 													</p>
 												</header>
 											)}
-											{s.id === "office" ? (
+											{s.id === "extensions" ? (
+												<ExtensionsSection />
+											) : s.id === "office" ? (
 												<OfficeSection />
 											) : s.id === "account" ? (
 												<AccountSection />
