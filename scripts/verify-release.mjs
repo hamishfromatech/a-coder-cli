@@ -61,6 +61,13 @@ const CLI_ASSETS = [
 
 const DESKTOP_UPDATER_PLATFORMS = ["darwin-aarch64", "darwin-x86_64", "linux-x86_64", "windows-x86_64"];
 
+// The Rust crate under desktop-app. scripts/bump-versions.mjs writes its version
+// into Cargo.toml and Cargo.lock; both must agree with the candidate version or
+// every `cargo --locked` gate fails on the release tip.
+const DESKTOP_CARGO_PACKAGE = "a-coder-desktop";
+const DESKTOP_CARGO_MANIFEST = "desktop-app/src-tauri/Cargo.toml";
+const DESKTOP_CARGO_LOCK = "desktop-app/src-tauri/Cargo.lock";
+
 const DESKTOP_ASSET_CHECKS = [
 	{ id: "desktop-macos-dmg", test: (name) => /\.dmg$/i.test(name), required: true },
 	{ id: "desktop-linux-deb", test: (name) => /\.deb$/i.test(name), required: true },
@@ -387,6 +394,32 @@ async function fetchText(url) {
 	return response.text();
 }
 
+/**
+ * The `version` in a Cargo `[package]` table, or null when there is none.
+ * Cargo writes Cargo.toml and Cargo.lock, but a release bump has to rewrite
+ * both: v0.81.0 tagged a Cargo.lock that still said 0.80.237 while Cargo.toml
+ * said 0.81.0, and `cargo metadata --locked` failed on the release tip.
+ */
+export function readCargoTomlPackageVersion(content) {
+	const section = content.match(/\[package\][^\[]*/)?.[0];
+	return section?.match(/^version\s*=\s*"([^"]*)"/m)?.[1] ?? null;
+}
+
+/**
+ * The root package's `version` inside a Cargo.lock: the `[[package]]` table
+ * whose `name` is `packageName`. Resolved dependencies are never consulted, so
+ * a dependency version can never be mistaken for the crate's own.
+ */
+export function readCargoLockPackageVersion(content, packageName) {
+	const lines = content.split("\n");
+	for (let index = 0; index < lines.length; index += 1) {
+		if (lines[index].trim() !== "[[package]]") continue;
+		if (lines[index + 1]?.trim() !== `name = "${packageName}"`) continue;
+		return lines[index + 2]?.match(/^version\s*=\s*"([^"]*)"/)?.[1] ?? null;
+	}
+	return null;
+}
+
 function readWorkspaceVersions(root) {
 	const versions = [];
 	const packagesDir = path.join(root, "packages");
@@ -405,6 +438,16 @@ function readWorkspaceVersions(root) {
 		path: "packages/coding-agent/install-lock/package.json",
 		version: readJson(path.join(root, "packages/coding-agent/install-lock/package.json")).version,
 	});
+	// The Rust manifest and its lockfile. A missing file or entry reads as null and
+	// fails the lockstep check below rather than passing silently: this is the drift
+	// that shipped in v0.81.0.
+	for (const [relativePath, read] of [
+		[DESKTOP_CARGO_MANIFEST, (content) => readCargoTomlPackageVersion(content)],
+		[DESKTOP_CARGO_LOCK, (content) => readCargoLockPackageVersion(content, DESKTOP_CARGO_PACKAGE)],
+	]) {
+		const file = path.join(root, relativePath);
+		versions.push({ path: relativePath, version: existsSync(file) ? read(readFileSync(file, "utf8")) : null });
+	}
 	return versions;
 }
 
@@ -492,7 +535,7 @@ async function preTag(options) {
 	if (mismatches.length === 0) {
 		record("PASS", "version-lockstep", `${versions.length} manifests at ${version}`);
 	} else {
-		const detail = mismatches.map((entry) => `${entry.path}=${entry.version}`).join(", ");
+		const detail = mismatches.map((entry) => (entry.version === null ? `${entry.path} has no ${DESKTOP_CARGO_PACKAGE} version` : `${entry.path}=${entry.version}`)).join(", ");
 		record("FAIL", "version-lockstep", `candidate ${version}; ${detail}`);
 	}
 

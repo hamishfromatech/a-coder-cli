@@ -21,6 +21,10 @@ import { fileURLToPath } from "node:url";
 const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const NPM = process.platform === "win32" ? "npm.cmd" : "npm";
 const BUMP_TYPES = new Set(["patch", "minor", "major"]);
+// The Rust crate under desktop-app. Its version is written into Cargo.toml and
+// Cargo.lock together; scripts/verify-release.mjs checks both against the
+// candidate version.
+const DESKTOP_CARGO_PACKAGE = "a-coder-desktop";
 
 function fail(message) {
 	console.error(`\nERROR: ${message}`);
@@ -146,6 +150,34 @@ function updateCargoToml(filePath, version) {
 	return true;
 }
 
+// Cargo.lock carries the root package's version too. Cargo would rewrite it on
+// the next build, but a release cannot wait for that: `Release v0.81.0` tagged
+// a lockfile that still said 0.80.237 while Cargo.toml said 0.81.0, so
+// `cargo metadata --locked` failed on the release tip. Same targeted rewrite as
+// updateCargoToml - one line inside one [[package]] table, no network and no
+// dependency re-resolution.
+export function updateCargoLockVersion(filePath, packageName, version) {
+	if (!existsSync(filePath)) return false;
+	const lines = readFileSync(filePath, "utf8").split("\n");
+	// The table header directly above the name identifies the root package; a
+	// resolved dependency never shares this crate's name.
+	const nameIndex = lines.findIndex(
+		(line, index) => line.trim() === `name = "${packageName}"` && lines[index - 1]?.trim() === "[[package]]",
+	);
+	if (nameIndex === -1) {
+		fail(`Could not find a \`[[package]]\` named "${packageName}" in ${path.relative(REPO_ROOT, filePath)}`);
+	}
+	const match = lines[nameIndex + 1]?.match(/^version\s*=\s*"([^"]*)"/);
+	if (!match) {
+		fail(`Expected a \`version\` directly below \`name = "${packageName}"\` in ${path.relative(REPO_ROOT, filePath)}`);
+	}
+	if (match[1] === version) return false;
+	lines[nameIndex + 1] = `version = "${version}"`;
+	writeFileSync(filePath, lines.join("\n"));
+	console.log(`  ${path.relative(REPO_ROOT, filePath)}: ${match[1]} → ${version}`);
+	return true;
+}
+
 function updatePiAiVersion(filePath, version) {
 	const content = readFileSync(filePath, "utf8");
 	const updated = content.replace(/(export const PI_AI_VERSION = ")[^"]*(")/, `$1${version}$2`);
@@ -186,6 +218,11 @@ function main(argv) {
 	// 3. Tauri/Cargo manifests and the pi-ai identity version.
 	updateJsonVersion(path.join(REPO_ROOT, "desktop-app", "src-tauri", "tauri.conf.json"), version);
 	updateCargoToml(path.join(REPO_ROOT, "desktop-app", "src-tauri", "Cargo.toml"), version);
+	updateCargoLockVersion(
+		path.join(REPO_ROOT, "desktop-app", "src-tauri", "Cargo.lock"),
+		DESKTOP_CARGO_PACKAGE,
+		version,
+	);
 	updatePiAiVersion(path.join(REPO_ROOT, "packages", "ai", "src", "utils", "version.ts"), version);
 
 	// 4. Rewrite sibling dependency ranges now that every version is written.
