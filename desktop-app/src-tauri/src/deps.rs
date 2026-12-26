@@ -784,9 +784,15 @@ mod tests {
 		assert!(error.blocks.to_lowercase().contains("history"));
 		let text = error.to_string();
 		assert!(!text.contains("PATH"), "raw PATH leaked into message: {text}");
-		match cfg!(target_os = "macos") {
-			true => assert_eq!(error.fix, DepsFix::XcodeCommandLineTools),
-			false => assert_ne!(error.fix, DepsFix::Manual),
+		// The fix matches the bundling matrix: macOS gets the Command Line Tools
+		// installer, Windows restages its bundled MinGit, and Linux has neither a
+		// bundle nor a one-click path (OS/distro git), so guidance-only Manual.
+		if cfg!(target_os = "macos") {
+			assert_eq!(error.fix, DepsFix::XcodeCommandLineTools);
+		} else if cfg!(windows) {
+			assert_eq!(error.fix, DepsFix::Restage);
+		} else {
+			assert_eq!(error.fix, DepsFix::Manual);
 		}
 	}
 
