@@ -280,7 +280,15 @@ function normalizeCanvasElement(
 	const id = typeof raw.id === "string" ? raw.id.trim() : typeof source.id === "string" ? source.id : "";
 	if (id === "") throw new Error("each canvas element needs a non-empty id");
 	const merged: Record<string, unknown> = { ...source, ...raw, id };
-	const type = merged.type === "card" || merged.type === "rect" ? merged.type : "note";
+	const type =
+		merged.type === "card" ||
+		merged.type === "rect" ||
+		merged.type === "ellipse" ||
+		merged.type === "line" ||
+		merged.type === "arrow" ||
+		merged.type === "stroke"
+			? merged.type
+			: "note";
 	merged.type = type;
 	merged.x = typeof merged.x === "number" && Number.isFinite(merged.x) ? merged.x : 0;
 	merged.y = typeof merged.y === "number" && Number.isFinite(merged.y) ? merged.y : 0;
@@ -289,15 +297,22 @@ function normalizeCanvasElement(
 			? merged.width
 			: type === "note"
 				? 170
-				: 150;
+				: type === "stroke" || type === "line" || type === "arrow"
+					? 120
+					: 150;
 	merged.height =
 		typeof merged.height === "number" && Number.isFinite(merged.height) && merged.height > 0
 			? merged.height
 			: type === "note"
 				? 96
-				: 84;
+				: type === "stroke" || type === "line" || type === "arrow"
+					? 4
+					: 84;
 	merged.text =
 		typeof merged.text === "string" ? merged.text : type === "note" ? "New note" : type === "card" ? "New card" : "";
+	if (merged.strokeWidth !== undefined && (typeof merged.strokeWidth !== "number" || !(merged.strokeWidth > 0))) {
+		delete merged.strokeWidth;
+	}
 	if (typeof merged.color !== "string") delete merged.color;
 	return merged as CanvasElementRecord;
 }

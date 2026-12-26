@@ -73,6 +73,15 @@ async function startFakePlatform(): Promise<{
 				sendJson(response, 200, { widget: { id: "widget-1", currentVersion: 2 }, version: 2 });
 				return;
 			}
+			if (request.method === "POST" && path === "/api/canvases") {
+				const input = body as { readonly name?: string };
+				sendJson(response, 200, {
+					canvas: { id: "canvas-created", name: input.name ?? "Blank" },
+					revision: 1,
+					state: { elements: [] },
+				});
+				return;
+			}
 			if (request.method === "GET" && path === "/api/canvases/canvas-1") {
 				sendJson(response, 200, {
 					canvas: { id: "canvas-1", name: "Board" },
@@ -163,7 +172,22 @@ describe("platform tools extension", () => {
 					fauxToolCall("canvas", {
 						action: "add",
 						canvas: "canvas-1",
-						elements: [{ type: "note", text: "Agent note", x: 120, y: 80 }],
+						elements: [
+							{ type: "note", text: "Agent note", x: 120, y: 80 },
+							{
+								type: "stroke",
+								x: 200,
+								y: 120,
+								width: 30,
+								height: 20,
+								points: [
+									{ x: 0, y: 0 },
+									{ x: 30, y: 20 },
+								],
+								color: "#60a5fa",
+								strokeWidth: 3,
+							},
+						],
 					}),
 				],
 				{ stopReason: "toolUse" },
@@ -173,6 +197,20 @@ describe("platform tools extension", () => {
 		await harness.session.prompt("draw on the canvas");
 		const canvasResult = getToolResult(harness, "canvas");
 		expect(canvasResult.isError, JSON.stringify(canvasResult.content)).toBe(false);
+		expect(canvasResult.details).toMatchObject({ kind: "canvas", canvasId: "canvas-1", canvasName: "Board" });
+
+		harness.setResponses([
+			fauxAssistantMessage([fauxToolCall("canvas", { action: "create", name: "Blank" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("canvas created"),
+		]);
+		await harness.session.prompt("make a blank canvas");
+		const createdCanvasResult = getToolResult(harness, "canvas");
+		expect(createdCanvasResult.isError, JSON.stringify(createdCanvasResult.content)).toBe(false);
+		expect(createdCanvasResult.details).toEqual({
+			kind: "canvas",
+			canvasId: "canvas-created",
+			canvasName: "Blank",
+		});
 
 		harness.setResponses([
 			fauxAssistantMessage([fauxToolCall("document", { action: "create", name: "Notes", text: "# Notes" })], {
@@ -199,6 +237,14 @@ describe("platform tools extension", () => {
 		)?.elementOps;
 		expect(elementOps?.upsert?.[0]).toMatchObject({ type: "note", text: "Agent note", x: 120, y: 80 });
 		expect(typeof elementOps?.upsert?.[0]?.id).toBe("string");
+		expect(elementOps?.upsert?.[1]).toMatchObject({
+			type: "stroke",
+			points: [
+				{ x: 0, y: 0 },
+				{ x: 30, y: 20 },
+			],
+			strokeWidth: 3,
+		});
 		const presence = requests.find(
 			(request) => request.method === "POST" && request.path === "/api/canvases/canvas-1/presence",
 		);

@@ -312,5 +312,109 @@ describe("CanvasBoard", () => {
 			});
 		});
 		expect(container.querySelector("[data-element-type='note']")).toBeNull();
+
+		const svg = container.querySelector<SVGSVGElement>("svg[aria-label='Canvas Roadmap']");
+		expect(svg).not.toBeNull();
+		act(() => {
+			svg?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 100, clientY: 100, button: 0 }));
+			svg?.dispatchEvent(new MouseEvent("pointermove", { bubbles: true, clientX: 160, clientY: 135, button: 0 }));
+		});
+		await vi.waitFor(() => {
+			expect(container.querySelector("[data-canvas-content]")?.getAttribute("transform")).toBe("translate(60,35)");
+			expect(container.querySelector("pattern")?.getAttribute("patternTransform")).toBe("translate(12,11)");
+		});
+		act(() => {
+			svg?.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 160, clientY: 135, button: 0 }));
+		});
+		const reset = [...container.querySelectorAll("button")].find((button) => button.textContent === "Reset view");
+		click(reset);
+		await vi.waitFor(() => {
+			expect(container.querySelector("[data-canvas-content]")?.getAttribute("transform")).toBe("translate(0,0)");
+		});
+	});
+
+	it("draws freehand pen strokes and shapes with the canvas tools", async () => {
+		const client = fakeCanvasClient();
+		const container = mount(<CanvasBoard canvasId="k1" client={client} />);
+		await vi.waitFor(() => {
+			expect(container.querySelector("svg[aria-label='Canvas Roadmap']")).not.toBeNull();
+		});
+		const svg = container.querySelector<SVGSVGElement>("svg[aria-label='Canvas Roadmap']");
+		expect(svg).not.toBeNull();
+		const dispatchPointer = (type: string, x: number, y: number) => {
+			act(() => {
+				svg?.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 }));
+			});
+		};
+		for (const name of ["select", "pen", "rect", "ellipse", "line", "arrow"]) {
+			expect(container.querySelector(`[data-canvas-tool='${name}']`)).not.toBeNull();
+		}
+
+		click(container.querySelector("[data-canvas-tool='pen']"));
+		dispatchPointer("pointerdown", 100, 100);
+		dispatchPointer("pointermove", 120, 110);
+		dispatchPointer("pointermove", 140, 130);
+		dispatchPointer("pointerup", 140, 130);
+		await vi.waitFor(() => {
+			expect(client.update).toHaveBeenLastCalledWith("k1", {
+				elementOps: {
+					upsert: [
+						expect.objectContaining({
+							type: "stroke",
+							x: 100,
+							y: 100,
+							width: 40,
+							height: 30,
+							points: [
+								{ x: 0, y: 0 },
+								{ x: 20, y: 10 },
+								{ x: 40, y: 30 },
+							],
+						}),
+					],
+				},
+			});
+		});
+		await vi.waitFor(() => {
+			expect(container.querySelector("[data-element-type='stroke'] polyline")).not.toBeNull();
+		});
+
+		click(container.querySelector("[data-canvas-tool='ellipse']"));
+		dispatchPointer("pointerdown", 200, 200);
+		dispatchPointer("pointermove", 260, 240);
+		dispatchPointer("pointerup", 260, 240);
+		await vi.waitFor(() => {
+			expect(client.update).toHaveBeenLastCalledWith("k1", {
+				elementOps: {
+					upsert: [
+						expect.objectContaining({ type: "ellipse", x: 200, y: 200, width: 60, height: 40 }),
+					],
+				},
+			});
+		});
+
+		click(container.querySelector("[data-canvas-tool='arrow']"));
+		dispatchPointer("pointerdown", 300, 300);
+		dispatchPointer("pointermove", 380, 340);
+		dispatchPointer("pointerup", 380, 340);
+		await vi.waitFor(() => {
+			expect(client.update).toHaveBeenLastCalledWith("k1", {
+				elementOps: {
+					upsert: [
+						expect.objectContaining({
+							type: "arrow",
+							x: 300,
+							y: 300,
+							width: 80,
+							height: 40,
+							points: [
+								{ x: 0, y: 0 },
+								{ x: 80, y: 40 },
+							],
+						}),
+					],
+				},
+			});
+		});
 	});
 });

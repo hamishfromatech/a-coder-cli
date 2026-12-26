@@ -15,9 +15,16 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 	return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
-function jsonResult(value: unknown): AgentToolResult<undefined> {
-	return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }], details: undefined };
+function jsonResult<TDetails = undefined>(value: unknown, details?: TDetails): AgentToolResult<TDetails> {
+	return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }], details: details as TDetails };
 }
+
+/** Result metadata the desktop reads to bring the relevant panel forward. */
+export type CanvasToolDetails = {
+	readonly kind: "canvas";
+	readonly canvasId: string;
+	readonly canvasName?: string;
+};
 
 const editsSchema = Type.Array(
 	Type.Object({
@@ -63,16 +70,37 @@ const canvasElementSchema = Type.Object({
 		}),
 	),
 	type: Type.Optional(
-		Type.Union([Type.Literal("note"), Type.Literal("card"), Type.Literal("rect")], {
-			description: "Visual kind (default note).",
-		}),
+		Type.Union(
+			[
+				Type.Literal("note"),
+				Type.Literal("card"),
+				Type.Literal("rect"),
+				Type.Literal("ellipse"),
+				Type.Literal("line"),
+				Type.Literal("arrow"),
+				Type.Literal("stroke"),
+			],
+			{
+				description:
+					"Visual kind: note, card, rect (rectangle), ellipse, line, arrow, or stroke (freehand pen). Default note.",
+			},
+		),
 	),
 	x: Type.Optional(Type.Number()),
 	y: Type.Optional(Type.Number()),
 	width: Type.Optional(Type.Number()),
 	height: Type.Optional(Type.Number()),
 	text: Type.Optional(Type.String({ description: "Text shown inside the element." })),
-	color: Type.Optional(Type.String({ description: "Optional CSS fill color." })),
+	color: Type.Optional(Type.String({ description: "Optional CSS fill/stroke color." })),
+	points: Type.Optional(
+		Type.Array(Type.Object({ x: Type.Number(), y: Type.Number() }), {
+			description:
+				"Relative points for pen strokes (a polyline) or two-point line/arrow elements; x,y is the element's top-left origin.",
+		}),
+	),
+	strokeWidth: Type.Optional(
+		Type.Number({ description: "Stroke width for pen strokes, lines and arrows (default 3)." }),
+	),
 });
 
 const canvasSchema = Type.Object({
@@ -133,13 +161,15 @@ const documentSchema = Type.Object({
 
 type CanvasElementInput = {
 	readonly id?: string;
-	readonly type?: "note" | "card" | "rect";
+	readonly type?: "note" | "card" | "rect" | "ellipse" | "line" | "arrow" | "stroke";
 	readonly x?: number;
 	readonly y?: number;
 	readonly width?: number;
 	readonly height?: number;
 	readonly text?: string;
 	readonly color?: string;
+	readonly points?: readonly { readonly x: number; readonly y: number }[];
+	readonly strokeWidth?: number;
 };
 
 type CanvasDetail = {
@@ -163,6 +193,8 @@ function elementRecord(element: CanvasElementInput): Record<string, unknown> {
 	if (element.height !== undefined) record.height = element.height;
 	if (element.text !== undefined) record.text = element.text;
 	if (element.color !== undefined) record.color = element.color;
+	if (element.points !== undefined) record.points = element.points.map((point) => ({ x: point.x, y: point.y }));
+	if (element.strokeWidth !== undefined) record.strokeWidth = element.strokeWidth;
 	return record;
 }
 
@@ -250,7 +282,7 @@ function widgetTool(client: PlatformClient): ToolDefinition<typeof widgetSchema,
 	};
 }
 
-function canvasTool(client: PlatformClient): ToolDefinition<typeof canvasSchema, undefined> {
+function canvasTool(client: PlatformClient): ToolDefinition<typeof canvasSchema, CanvasToolDetails | undefined> {
 	const agentClientId = `agent-${process.pid}-${randomUUID().slice(0, 8)}`;
 
 	const touchPresence = async (canvasId: string, state: unknown, elementIds: readonly string[]): Promise<void> => {
@@ -278,7 +310,7 @@ function canvasTool(client: PlatformClient): ToolDefinition<typeof canvasSchema,
 		name: "canvas",
 		label: "Canvas",
 		description:
-			"Create, read and collaboratively edit canvas boards in the right sidebar Canvas panel. Actions: list; read (state + revision); create (name + optional elements/state); add (append notes/cards/rects, ids generated); update (upsert existing elements by id — move, resize or edit text; unrelated elements and concurrent user edits are preserved); remove (delete element ids); presence (show an A-Coder cursor and see who is on the board, or leave); delete. Use add/update/remove while the user works on the canvas: saves are element-level, the board picks up remote revisions live, and no full-state overwrite is needed.",
+			"Create, read and collaboratively edit canvas boards in the right sidebar Canvas panel. Actions: list; read (state + revision); create (name + optional elements/state); add (append notes, cards, rectangles, ellipses, lines, arrows or pen strokes, ids generated); update (upsert existing elements by id — move, resize or edit text; unrelated elements and concurrent user edits are preserved); remove (delete element ids); presence (show an A-Coder cursor and see who is on the board, or leave); delete. Element types: note, card, rect, ellipse, line, arrow, stroke (freehand; supply points relative to x,y). Use add/update/remove while the user works on the canvas: saves are element-level, the board picks up remote revisions live, and no full-state overwrite is needed.",
 		promptSnippet: "canvas: read and collaboratively add/move/edit notes and cards on canvas boards",
 		promptGuidelines: [
 			"Use the `canvas` tool to draw on or edit a canvas board; the open board shows agent updates and the A-Coder cursor within about a second.",
@@ -316,7 +348,11 @@ function canvasTool(client: PlatformClient): ToolDefinition<typeof canvasSchema,
 						{ workspace: ws, name: params.name.trim(), state },
 						signal,
 					);
-					return jsonResult({ ...created, panel: "Canvas" });
+					const canvasId = typeof created.canvas?.id === "string" ? created.canvas.id : "";
+					const canvasName = typeof created.canvas?.name === "string" ? created.canvas.name : params.name.trim();
+					const details: CanvasToolDetails | undefined =
+						canvasId === "" ? undefined : { kind: "canvas", canvasId, canvasName };
+					return jsonResult({ ...created, panel: "Canvas" }, details);
 				}
 				case "add":
 				case "update": {
@@ -367,7 +403,12 @@ function canvasTool(client: PlatformClient): ToolDefinition<typeof canvasSchema,
 						signal,
 					);
 					if (addedIds.length > 0) await touchPresence(params.canvas, saved.state, addedIds);
-					return jsonResult(saved);
+					const canvasName = typeof saved.canvas?.name === "string" ? saved.canvas.name : undefined;
+					return jsonResult(saved, {
+						kind: "canvas",
+						canvasId: params.canvas,
+						...(canvasName === undefined ? {} : { canvasName }),
+					} satisfies CanvasToolDetails);
 				}
 				case "remove": {
 					if (!params.canvas) throw new Error("canvas remove requires `canvas` (the id).");
@@ -379,7 +420,12 @@ function canvasTool(client: PlatformClient): ToolDefinition<typeof canvasSchema,
 						{ elementOps: { remove: ids } },
 						signal,
 					);
-					return jsonResult(saved);
+					const canvasName = typeof saved.canvas?.name === "string" ? saved.canvas.name : undefined;
+					return jsonResult(saved, {
+						kind: "canvas",
+						canvasId: params.canvas,
+						...(canvasName === undefined ? {} : { canvasName }),
+					} satisfies CanvasToolDetails);
 				}
 				case "presence": {
 					if (!params.canvas) throw new Error("canvas presence requires `canvas` (the id).");
@@ -516,12 +562,6 @@ function documentTool(client: PlatformClient): ToolDefinition<typeof documentSch
 	};
 }
 
-export function createContentTools(
-	client: PlatformClient,
-): Array<
-	| ToolDefinition<typeof widgetSchema, undefined>
-	| ToolDefinition<typeof canvasSchema, undefined>
-	| ToolDefinition<typeof documentSchema, undefined>
-> {
-	return [widgetTool(client), canvasTool(client), documentTool(client)];
+export function createContentTools(client: PlatformClient): ToolDefinition[] {
+	return [widgetTool(client), canvasTool(client), documentTool(client)] as ToolDefinition[];
 }

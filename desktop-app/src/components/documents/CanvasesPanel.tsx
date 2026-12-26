@@ -3,11 +3,13 @@ import { Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { platformWorkspaces, type PlatformCanvasSummary } from "../../lib/platform-server.ts";
 import { defaultCanvasClient, type CanvasClient } from "../../documents/client.ts";
 import { CanvasBoard } from "../../documents/CanvasBoard.tsx";
+import { useUiStore } from "../../stores/ui-store";
 
 /** Right-sidebar panel for canvas boards. */
 export function CanvasesPanel({ client = defaultCanvasClient }: { client?: CanvasClient }) {
 	const [canvases, setCanvases] = useState<readonly PlatformCanvasSummary[]>([]);
-	const [selectedId, setSelectedId] = useState<string | null>(null);
+	const selectedId = useUiStore((state) => state.selectedCanvasId);
+	const setSelectedId = useUiStore((state) => state.setSelectedCanvasId);
 	const [loading, setLoading] = useState(false);
 	const [error, setError] = useState<string | null>(null);
 	const [creating, setCreating] = useState(false);

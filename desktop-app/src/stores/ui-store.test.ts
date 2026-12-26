@@ -10,6 +10,7 @@ describe("ui-store", () => {
 		store.setRightSidebarWidth(320);
 		store.setRightSidebarTab("files");
 		store.setSelectedArtifactPath(null);
+		store.setSelectedCanvasId(null);
 		store.setSelectedArtifactViewMode("preview");
 	});
 
@@ -80,6 +81,22 @@ describe("ui-store", () => {
 			expect(useUiStore.getState().rightSidebarPinnedTabs).toEqual(["review", "browser"]);
 			store.resetRightSidebarPinnedTabs();
 			expect(useUiStore.getState().rightSidebarPinnedTabs).toEqual(["review", "files", "tasks", "projects"]);
+		});
+	});
+
+	describe("canvas selection", () => {
+		it("openCanvas selects the board and opens the Canvas tab", () => {
+			const store = useUiStore.getState();
+			store.setRightSidebarOpen(false);
+			store.setRightSidebarTab("files");
+			store.openCanvas("canvas-1");
+			expect(useUiStore.getState()).toMatchObject({
+				selectedCanvasId: "canvas-1",
+				rightSidebarTab: "canvases",
+				rightSidebarOpen: true,
+			});
+			store.setSelectedCanvasId(null);
+			expect(useUiStore.getState().selectedCanvasId).toBeNull();
 		});
 	});
 

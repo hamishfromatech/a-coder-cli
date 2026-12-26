@@ -34,6 +34,7 @@ import {
 	workspaceRelativePath,
 } from "./artifacts.ts";
 import { toast } from "../stores/toast-store";
+import { maybeRevealCanvas } from "./canvas-reveal";
 import { notice } from "../stores/notice-store";
 import { voiceCall, useVoiceCallStore } from "./voice-call";
 import { huddleCall } from "./huddle-call";
@@ -1034,6 +1035,8 @@ export function processAgentEvent(event: rpc.RpcEvent, deps: AgentEventDeps): vo
 				}
 				maybeRevealBrowserPanel(event.message);
 			} else if (event.message.role === "toolResult") {
+				// Canvas tool results open the Canvas panel on the created/edited board.
+				maybeRevealCanvas(event.message as { role?: unknown; details?: unknown });
 				// `display_lesson` promised a preview pane; open it here, where the file path exists.
 				maybeRevealLesson(event.message as { role: string; details?: unknown });
 				// An artifact the agent just produced is worth the same treatment.

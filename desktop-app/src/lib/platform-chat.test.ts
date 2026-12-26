@@ -30,6 +30,7 @@ import { usePlatformSessionStore } from "../stores/platform-session-store";
 import { useSessionStore } from "../stores/session-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useToastStore } from "../stores/toast-store";
+import { useUiStore } from "../stores/ui-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import {
 	hydratePlatformTranscript,
@@ -323,6 +324,41 @@ describe("platform chat adapter", () => {
 		});
 		expect(state.streamingMessage).toBeNull();
 		expect(state.isStreaming).toBe(false);
+	});
+
+	it("opens the Canvas panel on the canvas created by a tool result", async () => {
+		useSessionStore.setState({ sessionId: "canvas-open" });
+		useUiStore.setState({ rightSidebarOpen: false, rightSidebarTab: "files", selectedCanvasId: null });
+		const event = {
+			seq: 1,
+			event: JSON.stringify({
+				type: "message_end",
+				message: {
+					role: "toolResult",
+					toolCallId: "call-canvas",
+					toolName: "canvas",
+					content: [{ type: "text", text: "{\"canvas\":{\"id\":\"canvas-1\",\"name\":\"Draw a Cat\"}}" }],
+					details: { kind: "canvas", canvasId: "canvas-1", canvasName: "Draw a Cat" },
+					isError: false,
+					timestamp: Date.now(),
+				},
+			}),
+		};
+		platformLiveMock.mockImplementation(async (_id: string, after: number, waitMs: number) => {
+			if (waitMs === 0 && after === 0) return { seq: 0, events: [], approvals: [] };
+			const batch = after < event.seq ? [event] : [];
+			return { seq: batch[batch.length - 1]?.seq ?? after, events: batch, approvals: [] };
+		});
+		platformTurnMock.mockImplementation(async () => {
+			await new Promise((resolve) => setTimeout(resolve, 120));
+			return { reply: "done", messages: 2, sessionFile: "/tmp/canvas-open.jsonl" };
+		});
+		await platformChatPrompt("draw a cat");
+		expect(useUiStore.getState()).toMatchObject({
+			rightSidebarOpen: true,
+			rightSidebarTab: "canvases",
+			selectedCanvasId: "canvas-1",
+		});
 	});
 
 	it("shows a pending worker approval inline and responds when the user decides", async () => {

@@ -44,6 +44,8 @@ export interface UiState {
 	selectedArtifactPath: string | null;
 	/** Lesson opened from a Learn card; the Learn panel renders it. */
 	selectedLessonPath: string | null;
+	/** Canvas opened by the agent or panel; the Canvas panel renders it. */
+	selectedCanvasId: string | null;
 	selectedArtifactViewMode: ArtifactViewMode;
 
 	setLeftSidebarOpen: (open: boolean) => void;
@@ -57,6 +59,8 @@ export interface UiState {
 	setInterfaceMode: (mode: InterfaceMode) => void;
 	setSelectedArtifactPath: (path: string | null) => void;
 	setSelectedLessonPath: (path: string | null) => void;
+	setSelectedCanvasId: (canvasId: string | null) => void;
+	openCanvas: (canvasId: string) => void;
 	setSelectedArtifactViewMode: (mode: ArtifactViewMode) => void;
 	toggleLeftSidebar: () => void;
 	toggleRightSidebar: () => void;
@@ -77,6 +81,7 @@ export const useUiStore = create<UiState>()(
 
 			selectedArtifactPath: null,
 			selectedLessonPath: null,
+			selectedCanvasId: null,
 			selectedArtifactViewMode: "preview",
 
 			setLeftSidebarOpen: (open) => set({ leftSidebarOpen: open }),
@@ -97,6 +102,9 @@ export const useUiStore = create<UiState>()(
 						? { selectedLessonPath: path, rightSidebarTab: "learn", rightSidebarOpen: true }
 						: { selectedLessonPath: null },
 				),
+			setSelectedCanvasId: (canvasId) => set({ selectedCanvasId: canvasId }),
+			openCanvas: (canvasId) =>
+				set({ selectedCanvasId: canvasId, rightSidebarTab: "canvases", rightSidebarOpen: true }),
 			setSelectedArtifactViewMode: (mode) => set({ selectedArtifactViewMode: mode }),
 			toggleLeftSidebar: () => set({ leftSidebarOpen: !get().leftSidebarOpen }),
 			toggleRightSidebar: () => set({ rightSidebarOpen: !get().rightSidebarOpen }),

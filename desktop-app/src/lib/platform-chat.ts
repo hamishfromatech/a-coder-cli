@@ -11,6 +11,7 @@ import { useSettingsStore } from "../stores/settings-store";
 import { toast } from "../stores/toast-store";
 import { useToolProgressStore } from "../stores/tool-progress-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
+import { maybeRevealCanvas } from "./canvas-reveal";
 import { startNewSession } from "./new-session";
 import {
 	platformDeliver,
@@ -223,7 +224,8 @@ function applyPlatformEvent(raw: string): AppliedPlatformEvent {
 				return { assistantEnd: true, queuedTurnEnd: false };
 			}
 			if (message.role === "toolResult") {
-				const result = message as ToolResultMessage;
+				const result = message as ToolResultMessage & { readonly details?: unknown };
+				maybeRevealCanvas(result);
 				const messages = useSessionStore.getState().messages;
 				const index = messages.findLastIndex(
 					(entry) =>
