@@ -98,6 +98,7 @@ export function Composer() {
 	const composerRef = useRef<HTMLDivElement>(null);
 	const fileInputRef = useRef<HTMLInputElement>(null);
 	const textareaRef = useRef<HTMLTextAreaElement>(null);
+	const sendHandlerRef = useRef<((overrideText?: string) => Promise<void>) | null>(null);
 	const micRef = useRef<MicRecorder | null>(null);
 	const [recording, setRecording] = useState(false);
 	const [transcribing, setTranscribing] = useState(false);
@@ -416,12 +417,13 @@ export function Composer() {
 		await rpc.prompt(message, images);
 	};
 
-	const handleSend = async () => {
-		if ((!text.trim() && attachments.length === 0) || !connected) return;
-		const trimmed = text.trim();
-		const pending = attachments;
+	const handleSend = async (overrideText?: string) => {
+		const sourceText = overrideText ?? text;
+		const pending = overrideText === undefined ? attachments : [];
+		if ((!sourceText.trim() && pending.length === 0) || !connected) return;
+		const trimmed = sourceText.trim();
 		setText("");
-		setAttachmentState([]);
+		if (overrideText === undefined) setAttachmentState([]);
 
 		// Slash commands typed directly (no palette selection) get the same
 		// routing as picking them from the popover: built-ins like /compact,
@@ -453,7 +455,7 @@ export function Composer() {
 		try {
 			// Image payloads are read here, at send time, and released with the
 			// prompt (see buildAttachmentPrompt).
-			const payload = await buildAttachmentPrompt(text, pending);
+			const payload = await buildAttachmentPrompt(sourceText, pending);
 			const message = payload.text || "Please review the attached file(s).";
 			const images = payload.images.length > 0 ? payload.images : undefined;
 			await promptThroughPipeline(message, images);
@@ -472,6 +474,21 @@ export function Composer() {
 	const handleAbort = async () => {
 		await abortRun();
 	};
+
+	// The Home surface submits through the same path as the composer: once the
+	// chat view mounts, send the drafted task immediately instead of leaving it
+	// parked in the editor.
+	sendHandlerRef.current = handleSend;
+	useEffect(() => {
+		const handler = (event: Event) => {
+			const detail = (event as CustomEvent).detail as { text?: string } | undefined;
+			if (typeof detail?.text !== "string" || detail.text.trim() === "") return;
+			setText(detail.text);
+			void sendHandlerRef.current?.(detail.text);
+		};
+		window.addEventListener("a-coder:submit-message", handler);
+		return () => window.removeEventListener("a-coder:submit-message", handler);
+	}, []);
 
 	const handleMic = async () => {
 		if (transcribing || useVoiceCallStore.getState().active) return;

@@ -113,7 +113,7 @@ export function FirstRunSetup({
 		>
 			<div className="mx-auto w-full max-w-lg">
 				<div className="pi-eyebrow text-pi-text-faint">Setup · model &amp; first turn</div>
-				<h1 className="mt-2.5 font-serif text-[34px] leading-none tracking-tight text-pi-text">
+				<h1 className="mt-2.5 font-serif text-[36px] font-semibold leading-none tracking-tight text-pi-text">
 					One last step.
 				</h1>
 				<p className="mt-3 text-xs leading-relaxed text-pi-text-muted">

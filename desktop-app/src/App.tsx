@@ -1766,7 +1766,7 @@ export default function App() {
 									setShowHome(false);
 									requestAnimationFrame(() => {
 										window.dispatchEvent(
-											new CustomEvent("a-coder:set-editor-text", { detail: { text } }),
+											new CustomEvent("a-coder:submit-message", { detail: { text } }),
 										);
 									});
 								}}
@@ -2097,7 +2097,7 @@ function ProjectSwitcherCard({
 		>
 			<span className="flex min-w-0 items-center gap-1.5">
 				<ChevronsUpDown className="h-3 w-3 shrink-0 text-pi-text-faint" />
-				<span className="truncate font-serif text-sm leading-tight tracking-tight text-pi-text">
+				<span className="truncate font-serif text-sm font-semibold leading-tight tracking-tight text-pi-text">
 					{projectName}
 				</span>
 			</span>

@@ -76,7 +76,7 @@ export function OnboardingFlow({ onComplete, replay = false }: OnboardingFlowPro
 
 				{step === "folder" ? (
 					<>
-						<h1 className="mt-2.5 font-serif text-[38px] leading-[1.02] tracking-tight text-pi-text">
+						<h1 className="mt-2.5 font-serif text-[38px] font-semibold leading-[1.02] tracking-tight text-pi-text">
 							{replay ? "Pick a project." : "Start a project."}
 						</h1>
 						<p className="mt-3.5 text-[13px] leading-relaxed text-pi-text-muted">
@@ -120,7 +120,7 @@ export function OnboardingFlow({ onComplete, replay = false }: OnboardingFlowPro
 					</>
 				) : (
 					<>
-						<h1 className="mt-2.5 font-serif text-[38px] leading-[1.02] tracking-tight text-pi-text">
+						<h1 className="mt-2.5 font-serif text-[38px] font-semibold leading-[1.02] tracking-tight text-pi-text">
 							Trust this folder?
 						</h1>
 						<p className="mt-3.5 text-[13px] leading-relaxed text-pi-text-muted">

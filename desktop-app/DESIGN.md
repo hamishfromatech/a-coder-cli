@@ -25,7 +25,7 @@ When a rule and the code disagree, fix whichever is wrong rather than forking a 
 
 - **Chat is the home surface.** The transcript and composer stay primary; tools, previews, files, and settings complement the conversation.
 - **Home is a launch surface, not a dashboard.** `HomeDashboard` renders in the main column beside the rail and sidebar: a hero composer, then only recent sessions, what waits for you, the next scheduled run, and one row of quick actions.
-- **Sidebar is the map.** The 40px left rail carries Home, Sessions, Scheduled and More (Office, Learning, Browser, Voice, Capabilities), with the attention orb and Settings pinned at the bottom. The drawer lists Home / Sessions / Scheduled, the recent sessions, the projects, and pins the working-directory switcher at bottom-left with its git branch and permission-mode chip. The sidebar can be pinned (always visible) or hover-rail (collapsed until mouse nears).
+- **Sidebar is the map.** The 40px left rail carries Home, Sessions, Scheduled, Capabilities and More (Office, Learning, Browser, Voice), with the attention orb and Settings pinned at the bottom. The drawer lists Home / Sessions / Scheduled, the recent sessions, the projects, and pins the working-directory switcher at bottom-left with its git branch and permission-mode chip. The sidebar can be pinned (always visible) or hover-rail (collapsed until mouse nears).
 - **Right sidebar is tool context.** A horizontal tab strip leads with **Review** (which owns git change review — there is no separate Git tab), then Files, Tasks, Projects, Web, Office, Voice, Schedule, Log, Learn. Projects is the durable-project attach/inbox surface: parked approvals and questions waiting for a person at the top, the project list with plan progress and usage, and an attached project view with its plan checklist, compact durable transcript and Run/Resume/Stop controls; the tab carries a count of parked requests. Review is the change set as a navigable surface: scope (Turn / Working), filter, Unified / Split diff, line hover `+` comments, and threads that attach to the composer as cards. Resizable drawer; Review widens itself to 472px when opened.
 - **Settings is a page; pickers are overlays.** Settings renders as a durable destination in the main
   column (`SettingsPanel variant="page"`: rail → settings nav → page header → sections) and keeps a
@@ -111,15 +111,15 @@ Use the semantic classes where possible (`z-overlay`, `z-modal`, etc.) rather th
 
 | Token | Use |
 | --- | --- |
-| `--font-display` | Page titles, workspace and agent names only — **Newsreader Variable** (editorial serif), tracked tight, optical sizing on |
+| `--font-display` | Page titles, workspace and agent names only — **Inter Variable** semibold (restrained corporate sans), tracked tight |
 | `--font-sans` | UI text — **Inter Variable** (bundled, offline), kerning/ligatures on |
 | `--font-mono` | Code, numerals, signal text — **JetBrains Mono Variable** (bundled, offline) |
-| `--conversation-text-font-size` | Body text in chat (0.8125rem × chat text scale) |
-| `--conversation-tool-font-size` | Tool captions (0.6875rem × chat text scale) |
+| `--conversation-text-font-size` | Body text in chat (0.875rem × chat text scale) |
+| `--conversation-tool-font-size` | Tool captions (0.75rem × chat text scale) |
 
-All three faces are bundled as Latin-subset variable woff2 files in `src/assets/fonts/` (OFL, see the README there) with `@font-face` declarations at the top of `src/index.css`, so every platform renders the same type system with no network fetch. Do not add remote font URLs; do not rely on system fonts as the primary face.
+Inter Variable and JetBrains Mono Variable are bundled as Latin-subset variable woff2 files in `src/assets/fonts/` (OFL, see the README there) with `@font-face` declarations at the top of `src/index.css`, so every platform renders the same professional type system with no network fetch. Do not add remote font URLs; do not rely on system fonts as the primary face. The UI scale (Tailwind `4xs`–`sm`) is deliberately business-readable: 10.5/11.5/12.5/13/15px.
 
-Three roles, one utility each: `.pi-display`/`.pi-h1`/`.pi-h2` (display), `.pi-eyebrow` (mono, uppercase, `.14em`) for section labels and table headers, `.pi-meta` (mono, tabular) for timestamps, paths, counts and statuses. Tailwind's `font-sans`/`font-mono`/`font-serif` map to the three tokens, so a heading picks up the brand face without a new class.
+Three roles, one utility each: `.pi-display`/`.pi-h1`/`.pi-h2` (display semibold), `.pi-eyebrow` (sans, uppercase, 600 weight, `.12em`) for section labels and table headers, `.pi-meta` (mono, tabular, 12px) for timestamps, paths, counts and statuses. Tailwind's `font-sans`/`font-mono`/`font-serif` map to the three tokens, so a heading picks up the display face without a new class.
 
 Use `font-mono` for code blocks, inline code, and numerical stats (tabular figures). The `.pi-tabular` utility sets `font-variant-numeric: tabular-nums`; body copy uses proportional lining numerals. Never set `cv11`/`ss01` on Inter — keep default glyph shapes.
 
@@ -135,7 +135,7 @@ Use `font-mono` for code blocks, inline code, and numerical stats (tabular figur
 
 There is no modal dialog primitive (`ui/Modal.tsx` was removed on purpose). Every destination is one of:
 
-- **Main-column page** via `src/components/ui/PageShell.tsx`: eyebrow → serif title → quiet description → optional header actions/close → flat scrollable body. Used by Settings, Capabilities, Memory, Changelog, Sessions, Teams, Command Center, Project Trust, First Run Setup and Capabilities. Onboarding is a full-screen page (`OnboardingFlow`).
+- **Main-column page** via `src/components/ui/PageShell.tsx`: eyebrow → display title → quiet description → optional header actions/close → flat scrollable body. Used by Settings, Capabilities, Memory, Changelog, Sessions, Teams, Command Center, Project Trust, First Run Setup and Capabilities. Onboarding is a full-screen page (`OnboardingFlow`).
 - **Inline panel view** inside the owning right-sidebar panel: Cron editor/detail/run values, Office editors/details and task-run details replace the panel's content with a header `Back` action instead of opening a dialog.
 - **Docked strip / bar** in the surface it belongs to: `UpdateBanner` under the titlebar, browser agent-ask and external-handoff permission strips above the page, dirty-file save strip in the IDE editor, inline quick-edit bar, composer approval prompt (`ApprovalPrompt`) and approval cards, and the non-modal confirm strip (`ConfirmHost`, docked above the status bar with no backdrop or focus trap).
 - **Popover / palette** anchored to a trigger: `ModelDropdown` (with hover `Options` flyout), `ProjectSwitcher`, command palette, find bar, overflow menus, context menus, image lightboxes and the guided tour. These float on `.pi-card-overlay` styling; they never dim or trap the whole window.
@@ -176,9 +176,7 @@ stack of tool cards:
 
 Tool rows inside the fold use `RichToolCall variant="row"`: no rail, no per-row card.
 
-User messages are right-aligned glass bubbles that hug their content (`w-fit`, `max-w-[85%]`), with a
-16px radius and a square bottom-right corner pointing at the actions/timestamp edge; the hairline
-strengthens on hover as the action row reveals. Assistant prose stays borderless and full-width. The composer is one rounded surface with a 2px accent edge on its
+User messages are right-aligned glass bubbles that hug their content (`w-fit`, `max-w-[70%]`), with a uniform 12px rounded-rectangle shape; the hairline strengthens on hover as the action row reveals. Assistant prose stays borderless and full-width. The composer is one rounded surface with a 2px accent edge on its
 bottom edge (`.pi-accent-edge`) — quiet at rest, lit on focus.
 
 ## Animation & Motion

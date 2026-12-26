@@ -70,10 +70,13 @@ const config: Config = {
 				"ring-error": "0 0 0 1px var(--pi-error)",
 			},
 			fontSize: {
-				// Fine-grained UI sizes below Tailwind's default `xs` (12px).
-				"4xs": ["9.5px", { lineHeight: "1.4" }],
-				"3xs": ["10px", { lineHeight: "1.4" }],
-				"2xs": ["11px", { lineHeight: "1.4" }],
+				// Slightly larger, business-readable UI scale. Tailwind's default
+				// `xs` (12px) was too small for dense settings and capability pages.
+				"4xs": ["10.5px", { lineHeight: "1.45" }],
+				"3xs": ["11.5px", { lineHeight: "1.45" }],
+				"2xs": ["12.5px", { lineHeight: "1.45" }],
+				xs: ["13px", { lineHeight: "1.5" }],
+				sm: ["15px", { lineHeight: "1.5" }],
 			},
 			borderRadius: {
 				xl: "10px",

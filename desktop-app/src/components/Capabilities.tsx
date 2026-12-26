@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Loader2, Search, X } from "lucide-react";
 import * as rpc from "../lib/rpc";
+import { ExtensionsSection } from "./panels/widgets/ExtensionsSection";
 import { McpServersEditor } from "./panels/widgets/McpServersEditor";
+import { RecipeSettingsPanel } from "./panels/widgets/RecipeSettingsPanel";
 import { toast } from "../stores/toast-store";
 
-type Tab = "skills" | "integrations";
+type Tab = "skills" | "integrations" | "extensions" | "recipes";
 type ScopeFilter = "all" | "builtin" | "project" | "off";
 
 interface CapabilitiesProps {
@@ -196,15 +198,15 @@ export function Capabilities({ cwd, onClose }: CapabilitiesProps) {
 			<header className="relative shrink-0 border-b border-pi-border px-8 pb-5 pt-7">
 				<div className="flex items-end justify-between gap-6">
 					<div className="min-w-0">
-						<p className="mb-2 font-mono text-3xs uppercase tracking-[0.22em] text-pi-text-faint">
+						<p className="mb-2 font-sans text-3xs font-semibold uppercase tracking-[0.16em] text-pi-text-faint">
 							Workspace / extensions
 						</p>
-						<h1 className="font-serif text-[34px] leading-none tracking-tight text-pi-text">
+						<h1 className="font-serif text-[36px] font-semibold leading-none tracking-tight text-pi-text">
 							Capabilities
 						</h1>
 						<p className="mt-2.5 max-w-md text-xs leading-relaxed text-pi-text-muted">
-							What this agent can reach beyond the repo — skills it loads and servers
-							it speaks to.
+							What this agent can reach beyond the repo — skills it loads, servers it
+							speaks to, extensions it installs and recipes it runs.
 						</p>
 					</div>
 					<div className="flex shrink-0 items-stretch gap-0">
@@ -233,12 +235,18 @@ export function Capabilities({ cwd, onClose }: CapabilitiesProps) {
 					>
 						Integrations
 					</LedgerTab>
+					<LedgerTab active={tab === "extensions"} onClick={() => setTab("extensions")}>
+						Extensions
+					</LedgerTab>
+					<LedgerTab active={tab === "recipes"} onClick={() => setTab("recipes")}>
+						Recipes
+					</LedgerTab>
 				</nav>
 			</header>
 
 			<div className="relative flex min-h-0 flex-1">
 				{/* Index: filters live here, with counts, as a column not a chip row. */}
-				{(
+				{(tab === "skills" || tab === "integrations") && (
 				<aside className="hidden w-[228px] shrink-0 flex-col border-r border-pi-border px-5 py-5 md:flex">
 					<label className="mb-5 flex h-8 items-center gap-2 border-b border-pi-border focus-within:border-pi-text-muted">
 						<Search className="h-3.5 w-3.5 shrink-0 text-pi-text-faint" />
@@ -252,7 +260,7 @@ export function Capabilities({ cwd, onClose }: CapabilitiesProps) {
 
 					{tab === "skills" ? (
 						<div className="flex flex-col">
-							<p className="mb-2 font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
+							<p className="mb-2 font-sans text-3xs font-semibold uppercase tracking-[0.14em] text-pi-text-faint">
 								Scope
 							</p>
 							{(
@@ -274,7 +282,7 @@ export function Capabilities({ cwd, onClose }: CapabilitiesProps) {
 						</div>
 					) : (
 						<div className="flex flex-col">
-							<p className="mb-2 font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
+							<p className="mb-2 font-sans text-3xs font-semibold uppercase tracking-[0.14em] text-pi-text-faint">
 								Manage
 							</p>
 							<button
@@ -313,7 +321,11 @@ export function Capabilities({ cwd, onClose }: CapabilitiesProps) {
 
 				{/* Field */}
 				<div className="min-h-0 flex-1 overflow-y-auto px-8 py-6">
-					{tab === "skills" ? (
+					{tab === "extensions" ? (
+						<ExtensionsSection />
+					) : tab === "recipes" ? (
+						<RecipeSettingsPanel cwd={cwd ?? undefined} />
+					) : tab === "skills" ? (
 						skills === null ? (
 							<Busy label="Reading skills" />
 						) : visibleSkills.length === 0 ? (
@@ -396,8 +408,8 @@ export function Capabilities({ cwd, onClose }: CapabilitiesProps) {
 function Stat({ value, label }: { value: number; label: string }) {
 	return (
 		<div className="flex min-w-[74px] flex-col items-end justify-end border-l border-pi-border px-4">
-			<span className="font-mono text-lg leading-none tabular-nums text-pi-text">{value}</span>
-			<span className="mt-1 font-mono text-3xs uppercase tracking-[0.16em] text-pi-text-faint">
+			<span className="font-mono text-xl leading-none tabular-nums text-pi-text">{value}</span>
+			<span className="mt-1 font-sans text-3xs font-semibold uppercase tracking-[0.12em] text-pi-text-faint">
 				{label}
 			</span>
 		</div>
@@ -421,7 +433,7 @@ function LedgerTab({
 			role="tab"
 			aria-selected={active}
 			onClick={onClick}
-			className={`group relative -mb-5 flex items-baseline gap-1.5 pb-4 text-xs transition-hover focus-visible:outline-none ${
+			className={`group relative -mb-5 flex items-baseline gap-1.5 pb-4 text-sm transition-hover focus-visible:outline-none ${
 				active ? "text-pi-text" : "text-pi-text-muted hover:text-pi-text"
 			}`}
 		>
@@ -485,7 +497,7 @@ function LedgerSection({
 	return (
 		<section className={first ? "" : "mt-9"}>
 			<div className="mb-1 flex items-baseline justify-between border-b border-pi-text/10 pb-2">
-				<h2 className="font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-muted">
+				<h2 className="font-sans text-2xs font-semibold uppercase tracking-[0.14em] text-pi-text-muted">
 					{label}
 				</h2>
 				<span className="font-mono text-3xs tabular-nums text-pi-text-faint">{meta}</span>
@@ -520,7 +532,7 @@ function SkillRow({
 			</span>
 			<div className="min-w-0">
 				<div className="flex items-baseline gap-2">
-					<h3 className="truncate text-[13px] font-medium text-pi-text">{skill.name}</h3>
+					<h3 className="truncate text-[15px] font-semibold text-pi-text">{skill.name}</h3>
 					{skill.source && (
 						<span className="shrink-0 font-mono text-3xs uppercase tracking-wider text-pi-text-faint">
 							{skill.source}
@@ -572,7 +584,7 @@ function ServerRow({
 			</span>
 			<div className="min-w-0">
 				<div className="flex items-baseline gap-2">
-					<h3 className="truncate text-[13px] font-medium text-pi-text">{server.name}</h3>
+					<h3 className="truncate text-[15px] font-semibold text-pi-text">{server.name}</h3>
 					<span className="shrink-0 font-mono text-3xs uppercase tracking-wider text-pi-text-faint">
 						MCP · {server.source ?? "global"}
 					</span>
@@ -617,7 +629,7 @@ function CatalogRow({
 				{String(index).padStart(2, "0")}
 			</span>
 			<div className="min-w-0">
-				<h3 className="truncate text-[13px] font-medium text-pi-text">
+				<h3 className="truncate text-[15px] font-semibold text-pi-text">
 					{entry.title || entry.name}
 				</h3>
 				<p className="mt-0.5 truncate text-2xs text-pi-text-muted">{entry.description}</p>
@@ -648,7 +660,7 @@ function Busy({ label }: { label: string }) {
 function Nothing({ title, body }: { title: string; body: string }) {
 	return (
 		<div className="py-10">
-			<h3 className="font-serif text-lg text-pi-text">{title}</h3>
+			<h3 className="font-serif text-lg font-semibold text-pi-text">{title}</h3>
 			<p className="mt-1 max-w-md text-xs leading-relaxed text-pi-text-muted">{body}</p>
 		</div>
 	);

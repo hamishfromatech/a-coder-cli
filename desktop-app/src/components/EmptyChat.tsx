@@ -73,7 +73,7 @@ export function EmptyChat({
 			data-empty-hero=""
 		>
 			<div className={`empty-hero chat-column flex flex-col items-center ${compact ? "empty-hero--compact" : ""}`}>
-				<div className="flex items-center gap-2.5 font-mono text-4xs uppercase tracking-[0.2em] text-pi-text-faint">
+				<div className="flex items-center gap-2.5 font-sans text-3xs font-semibold uppercase tracking-[0.14em] text-pi-text-faint">
 					<span className="h-px w-6 bg-pi-border-strong" aria-hidden />
 					<span>
 						New session{project ? ` · ${project}` : ""}
@@ -81,7 +81,7 @@ export function EmptyChat({
 					<span className="h-px w-6 bg-pi-border-strong" aria-hidden />
 				</div>
 
-				<h2 className="m-0 mt-4 font-serif text-[30px] font-normal leading-tight tracking-[-0.02em] text-pi-text">
+				<h2 className="m-0 mt-4 font-serif text-[32px] font-semibold leading-tight tracking-[-0.025em] text-pi-text">
 					What are we working on?
 				</h2>
 				<p className="m-0 mt-2 max-w-sm text-[13px] leading-relaxed text-pi-text-muted">

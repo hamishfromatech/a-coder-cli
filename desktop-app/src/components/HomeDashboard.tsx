@@ -114,7 +114,7 @@ export function HomeDashboard({
 				className="pointer-events-none absolute inset-x-0 top-0 h-96 bg-[radial-gradient(720px_320px_at_50%_0%,var(--pi-accent-soft),transparent_72%)]"
 			/>
 			<div className="relative mx-auto flex w-full max-w-3xl flex-1 flex-col px-8 pb-10 pt-14">
-				<h2 className="m-0 font-serif text-[34px] font-normal leading-tight tracking-[-0.02em] text-pi-text">
+				<h2 className="m-0 font-serif text-[36px] font-semibold leading-tight tracking-[-0.025em] text-pi-text">
 					What are we building?
 				</h2>
 				<p className="mb-6 mt-1.5 text-xs text-pi-text-muted">
@@ -194,7 +194,7 @@ export function HomeDashboard({
 
 				<div className="mt-7 grid grid-cols-1 gap-4 md:grid-cols-[1.25fr_1fr]">
 					<section className="rounded-pi-xl border border-pi-border bg-pi-surface/80 p-3">
-						<div className="mb-2 flex items-center gap-2 font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
+						<div className="mb-2 flex items-center gap-2 font-sans text-3xs font-semibold uppercase tracking-[0.14em] text-pi-text-faint">
 							Recent sessions
 							<button
 								type="button"
@@ -228,7 +228,7 @@ export function HomeDashboard({
 
 					<div className="flex flex-col gap-4">
 						<section className="rounded-pi-xl border border-pi-border bg-pi-surface/80 p-3">
-							<div className="mb-2 flex items-center gap-2 font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
+							<div className="mb-2 flex items-center gap-2 font-sans text-3xs font-semibold uppercase tracking-[0.14em] text-pi-text-faint">
 								Waiting for you
 								<span className="ml-auto text-pi-accent">{pendingApprovals}</span>
 							</div>
@@ -253,7 +253,7 @@ export function HomeDashboard({
 						</section>
 
 						<section className="rounded-pi-xl border border-pi-border bg-pi-surface/80 p-3">
-							<div className="mb-2 flex items-center gap-2 font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
+							<div className="mb-2 flex items-center gap-2 font-sans text-3xs font-semibold uppercase tracking-[0.14em] text-pi-text-faint">
 								Next scheduled
 								<span className="ml-auto text-pi-accent">{cronJobs.length} total</span>
 							</div>

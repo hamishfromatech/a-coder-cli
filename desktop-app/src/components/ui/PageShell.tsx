@@ -41,7 +41,7 @@ export function PageShell({
 			<header className="flex shrink-0 items-start justify-between gap-6 border-b border-pi-border px-8 pb-5 pt-6">
 				<div className="min-w-0">
 					{eyebrow && <div className="pi-eyebrow mb-2 text-pi-text-faint">{eyebrow}</div>}
-					<h1 className="font-serif text-[32px] leading-none tracking-tight text-pi-text">
+					<h1 className="font-serif text-[32px] font-semibold leading-none tracking-tight text-pi-text">
 						{title}
 					</h1>
 					{description && (

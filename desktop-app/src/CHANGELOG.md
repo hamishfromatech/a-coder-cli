@@ -4,8 +4,14 @@
 
 ### Added
 
-- **Recipes settings page.** Settings → Recipes configures automation recipes: enable/disable the `recipe` tool, allow or block local model helpers inside scripts, choose the default save scope (project or user), and pick the local chat/vision model (`recipe.chatModel`) and System One decision model (`recipe.decisionModel`) from live local/decision model lists. Changes apply to running sessions immediately and persist to the current settings scope.
-- **Extensions marketplace.** Settings → Extensions lists built-in features (IDE, Voice, Browser, Terminal, Office, Workflows, Review, Learn, Scheduled jobs and more) alongside community extensions and Claude Code plugins, with search/filtering, enable/disable, update, rollback, remove, local/git Claude plugin installs and Claude-style marketplace sources.
+- **Recipes settings.** Capabilities → Recipes configures automation recipes: enable/disable the `recipe` tool, allow or block local model helpers inside scripts, choose the default save scope (project or user), and pick the local chat/vision model (`recipe.chatModel`) and System One decision model (`recipe.decisionModel`) from live local/decision model lists. Changes apply to running sessions immediately and persist to the selected global/project scope.
+- **Extensions marketplace.** Capabilities → Extensions lists built-in features (IDE, Voice, Browser, Terminal, Office, Workflows, Review, Learn, Scheduled jobs and more) alongside community extensions and Claude Code plugins, with search/filtering, enable/disable, update, rollback, remove, local/git Claude plugin installs and Claude-style marketplace sources.
+
+### Changed
+
+- **Home sends straight into chat.** Submitting a task from the Home page now opens the chat and sends the message immediately instead of only drafting it into the composer.
+- **Business typography and larger UI scale.** Display headings now use Inter Variable semibold instead of the editorial Newsreader serif, and section labels use sans instead of mono. The small-text scale increased across the desktop UI (micro labels 10.5/11.5/12.5px, UI text 13px, section text 15px), conversation body text is 14px and tool captions are 12px.
+- **Extensions and Recipes moved to Capabilities.** Capabilities now has **Extensions** and **Recipes** tabs alongside Skills and Integrations; both sections were removed from the Settings navigation.
 
 ### Fixed
 

@@ -773,7 +773,7 @@ function HostedModelsCard() {
 				</div>
 
 				<div className="max-w-[26rem]">
-					<h3 className="font-serif text-[22px] leading-tight tracking-tight text-pi-text">
+					<h3 className="font-serif text-[24px] font-semibold leading-tight tracking-tight text-pi-text">
 						Hosted models, on Australian soil.
 					</h3>
 					<p className="mt-1 font-mono text-3xs uppercase tracking-[0.16em] text-pi-text-faint">

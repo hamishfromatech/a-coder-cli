@@ -63,7 +63,7 @@ export interface CliSettingsFieldSpec {
 	/** Number-only: step */
 	step?: number;
 	/** Custom-widget name; the desktop keeps this union in sync with renderCustom(). */
-	widget?: "theme" | "thinking" | "models" | "defaultModel" | "subagents" | "cronModel" | "mcpServers" | "permissionPolicies" | "packages" | "resources" | "completionSound" | "benchRunner" | "onboardingTour" | "computerUse" | "browserSettings" | "chatTextSize" | "interfaceMode" | "chatBackdrop" | "keepAwake" | "autoContinue" | "llamaCpp" | "dependencyCheck" | "fimModel" | "ideEditor" | "recipeChatModel" | "recipeDecisionModel";
+	widget?: "theme" | "thinking" | "models" | "defaultModel" | "subagents" | "cronModel" | "mcpServers" | "permissionPolicies" | "packages" | "resources" | "completionSound" | "benchRunner" | "onboardingTour" | "computerUse" | "browserSettings" | "chatTextSize" | "interfaceMode" | "chatBackdrop" | "keepAwake" | "autoContinue" | "llamaCpp" | "dependencyCheck" | "fimModel" | "ideEditor";
 	/** If true, change is also pushed to the engine at runtime (not just persisted) */
 	runtimeSync?:
 		| "thinkingLevel"
@@ -74,8 +74,7 @@ export interface CliSettingsFieldSpec {
 		| "cronModel"
 		| "cronDurable"
 		| "diffusionVisuals"
-		| "prediction"
-		| "recipe";
+		| "prediction";
 	/** If true, this field is tucked behind a per-card "Show advanced" disclosure */
 	advanced?: boolean;
 }
@@ -94,8 +93,6 @@ export type SettingsSectionId =
 	| "privacy"
 	| "tools-and-permissions"
 	| "external-tools"
-	| "extensions"
-	| "recipes"
 	| "resources"
 	| "keybindings"
 	| "voice"
@@ -151,11 +148,6 @@ const permissionOptions: FieldOption[] = [
 	{ value: "allow", label: "Run tools automatically" },
 	{ value: "read-only", label: "Read files only" },
 	{ value: "auto", label: "Use permission policies" },
-];
-
-const recipeScopeOptions: FieldOption[] = [
-	{ value: "project", label: "This project" },
-	{ value: "user", label: "This computer (user)" },
 ];
 
 const doubleEscapeOptions: FieldOption[] = [
@@ -927,66 +919,8 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 		description: "Speech-to-text and text-to-speech endpoints (OpenAI-compatible).",
 	},
 
-	// ---- Extensions -------------------------------------------------------
-	// No fields — the Extensions section is a custom marketplace widget.
-	{
-		id: "extensions",
-		navId: "extensions",
-		label: "Extensions",
-		description: "Browse, install and manage A-Coder extensions, built-in features and Claude Code plugins.",
-	},
-
-	// ---- Recipes ----------------------------------------------------------
-	{
-		id: "recipes",
-		navId: "recipes",
-		label: "Recipes",
-		description: "Configure saved browser and desktop automation scripts, and choose the local models they use.",
-		fields: [
-			{
-				path: "recipe.enabled",
-				label: "Enable automation recipes",
-				hint: "Let the assistant save and run recipe scripts for repeatable browser or desktop work.",
-				kind: "toggle",
-				runtimeSync: "recipe",
-			},
-			{
-				path: "recipe.models",
-				label: "Allow local model helpers",
-				hint: "Let recipes call `models.chat` and `models.classify`. Cloud chat models are never allowed from scripts.",
-				kind: "toggle",
-				runtimeSync: "recipe",
-			},
-			{
-				path: "recipe.defaultScope",
-				label: "Save new recipes",
-				hint: "Where new recipes go when the assistant does not pick a scope. Project recipes live in .a-coder-cli/recipes.",
-				kind: "select",
-				options: recipeScopeOptions,
-				runtimeSync: "recipe",
-			},
-			{
-				path: "recipe.chatModel",
-				label: "Recipe local model",
-				hint: "Local chat/vision model used when a recipe calls models.chat without a model. Leave automatic to pick the first running local model.",
-				kind: "custom",
-				widget: "recipeChatModel",
-				runtimeSync: "recipe",
-			},
-			{
-				path: "recipe.decisionModel",
-				label: "Recipe decision model",
-				hint: "System One decision model used when a recipe calls models.classify without a model. Leave automatic to follow the global decision model, then the first available one.",
-				kind: "custom",
-				widget: "recipeDecisionModel",
-				runtimeSync: "recipe",
-			},
-		],
-	},
-
-	// ---- Updates ----------------------------------------------------------
-	// No fields — the Updates section is a custom widget (current version +
-	// manual check; found updates hand off to the app's UpdateModal flow).
+	// ---- Platform server --------------------------------------------------
+	// No fields — the Platform server section is a custom widget.
 	{
 		id: "platform",
 		navId: "platform",
@@ -1105,7 +1039,7 @@ const NAV_GROUPS: { label: string; ids: string[] }[] = [
 	{ label: "App", ids: ["general", "account"] },
 	{
 		label: "Assistant",
-		ids: ["ai-model", "tools-and-permissions", "external-tools", "extensions", "recipes", "resources"],
+		ids: ["ai-model", "tools-and-permissions", "external-tools", "resources"],
 	},
 	{
 		label: "Workspace",
@@ -1298,33 +1232,6 @@ export function applyRuntimeSync(
 			void rpc.setPredictionSettings({ [key]: number }, scope).catch(() => {});
 			return;
 		}
-		case "recipe.enabled":
-			void rpc.setRecipeSettings({ enabled: Boolean(value) }, scope).catch(() => {});
-			return;
-		case "recipe.models":
-			void rpc.setRecipeSettings({ models: Boolean(value) }, scope).catch(() => {});
-			return;
-		case "recipe.defaultScope":
-			void rpc
-				.setRecipeSettings({ defaultScope: value === "user" ? "user" : "project" }, scope)
-				.catch(() => {});
-			return;
-		case "recipe.chatModel":
-			void rpc
-				.setRecipeSettings(
-					{ chatModel: typeof value === "string" && value.trim() ? value.trim() : null },
-					scope,
-				)
-				.catch(() => {});
-			return;
-		case "recipe.decisionModel":
-			void rpc
-				.setRecipeSettings(
-					{ decisionModel: typeof value === "string" && value.trim() ? value.trim() : null },
-					scope,
-				)
-				.catch(() => {});
-			return;
 	}
 }
 

@@ -40,37 +40,14 @@ describe("scheduled task durability", () => {
 	});
 });
 
-describe("recipe settings", () => {
-	const fields = SETTINGS_SECTIONS.find((section) => section.navId === "recipes")?.fields ?? [];
-
-	it("exposes recipe switches, save scope and model pickers", () => {
-		expect(fields.find((field) => field.path === "recipe.enabled")).toMatchObject({
-			kind: "toggle",
-			runtimeSync: "recipe",
-		});
-		expect(fields.find((field) => field.path === "recipe.models")).toMatchObject({
-			kind: "toggle",
-			runtimeSync: "recipe",
-		});
-		expect(fields.find((field) => field.path === "recipe.defaultScope")).toMatchObject({
-			kind: "select",
-			runtimeSync: "recipe",
-		});
-		expect(fields.find((field) => field.path === "recipe.chatModel")).toMatchObject({
-			kind: "custom",
-			widget: "recipeChatModel",
-			runtimeSync: "recipe",
-		});
-		expect(fields.find((field) => field.path === "recipe.decisionModel")).toMatchObject({
-			kind: "custom",
-			widget: "recipeDecisionModel",
-			runtimeSync: "recipe",
-		});
-	});
-
-	it("lives in the Assistant group", () => {
+describe("capabilities surfaces", () => {
+	it("keeps Extensions and Recipes on the Capabilities page, not in Settings", () => {
+		expect(SETTINGS_SECTIONS.find((section) => section.navId === "extensions")).toBeUndefined();
+		expect(SETTINGS_SECTIONS.find((section) => section.navId === "recipes")).toBeUndefined();
 		const assistant = listNavGroups().find((group) => group.label === "Assistant");
-		expect(assistant?.items.map((item) => item.id)).toContain("recipes");
+		const ids = assistant?.items.map((item) => item.id) ?? [];
+		expect(ids).not.toContain("extensions");
+		expect(ids).not.toContain("recipes");
 	});
 });
 

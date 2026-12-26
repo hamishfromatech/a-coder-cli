@@ -58,7 +58,7 @@ export function ApprovalPrompt({ request, onResolve }: ApprovalPromptProps) {
 							<div className="pi-eyebrow text-pi-text-faint">
 								{isEditor ? "Extension input" : "Extension request"}
 							</div>
-							<h3 className="mt-1 font-serif text-[19px] leading-tight tracking-tight text-pi-text">
+							<h3 className="mt-1 font-serif text-[21px] font-semibold leading-tight tracking-tight text-pi-text">
 								{title}
 							</h3>
 							{request.message && (

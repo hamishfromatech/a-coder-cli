@@ -176,7 +176,7 @@ export function RightSidebar({ projectPath }: Props) {
 			<div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
 				{activeId !== "browser" && !hasOwnHeader && (
 					<div className="flex h-9 shrink-0 items-center border-b border-pi-border px-3">
-						<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
+						<span className="font-sans text-3xs font-semibold uppercase tracking-[0.14em] text-pi-text-faint">
 							{activeLabel}
 						</span>
 					</div>

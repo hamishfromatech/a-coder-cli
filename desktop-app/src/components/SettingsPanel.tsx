@@ -84,10 +84,8 @@ import { PermissionPoliciesEditor } from "./panels/widgets/PermissionPoliciesEdi
 import { BenchRunnerSection } from "./panels/widgets/BenchRunnerSection";
 import { VoiceSection } from "./panels/widgets/VoiceSection";
 import { FimModelPicker } from "./panels/widgets/FimModelPicker";
-import { RecipeModelPicker } from "./panels/widgets/RecipeModelPicker";
 import { IdeEditorSection } from "./panels/widgets/IdeEditorSection";
 import { PlatformServerSection } from "./panels/widgets/PlatformServerSection";
-import { ExtensionsSection } from "./panels/widgets/ExtensionsSection";
 import { UpdatesSection } from "./panels/widgets/UpdatesSection";
 import { CompletionSoundPicker } from "./panels/widgets/CompletionSoundPicker";
 import { ChatBackdropPicker } from "./panels/widgets/ChatBackdropPicker";
@@ -115,8 +113,6 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 	privacy: Shield,
 	"tools-and-permissions": Sliders,
 	"external-tools": Puzzle,
-	extensions: Puzzle,
-	recipes: Wrench,
 	resources: Brain,
 	keybindings: Keyboard,
 	bench: FlaskConical,
@@ -646,22 +642,6 @@ function renderCustom(
 		case "fimModel":
 			return (
 				<FimModelPicker
-					value={value as string | undefined}
-					onChange={(next) => onChange(next)}
-				/>
-			);
-		case "recipeChatModel":
-			return (
-				<RecipeModelPicker
-					kind="chat"
-					value={value as string | undefined}
-					onChange={(next) => onChange(next)}
-				/>
-			);
-		case "recipeDecisionModel":
-			return (
-				<RecipeModelPicker
-					kind="decision"
 					value={value as string | undefined}
 					onChange={(next) => onChange(next)}
 				/>
@@ -1599,7 +1579,7 @@ export function SettingsPanel({
 						aria-label="Settings sections"
 						className="flex w-60 shrink-0 flex-col overflow-y-auto border-r border-pi-border px-4 py-5"
 					>
-						<div className="mb-4 font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
+						<div className="mb-4 font-sans text-3xs font-semibold uppercase tracking-[0.16em] text-pi-text-faint">
 							Settings
 						</div>
 
@@ -1623,7 +1603,7 @@ export function SettingsPanel({
 													? "Settings for every project"
 													: "Settings for this project only"
 										}
-										className={`-mb-px pb-1 font-mono text-3xs uppercase tracking-[0.16em] transition-colors focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 ${
+										className={`-mb-px pb-1 font-sans text-3xs font-semibold uppercase tracking-[0.12em] transition-colors focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 ${
 											active
 												? "border-b border-pi-accent text-pi-text"
 												: "border-b border-transparent text-pi-text-faint hover:text-pi-text-muted"
@@ -1644,7 +1624,7 @@ export function SettingsPanel({
 						<div>
 							{navGroups.map((group) => (
 								<div key={group.label}>
-									<div className="mb-1 mt-4 border-t border-pi-border/60 pt-3 font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
+									<div className="mb-1 mt-4 border-t border-pi-border/60 pt-3 font-sans text-3xs font-semibold uppercase tracking-[0.14em] text-pi-text-faint">
 										{group.label}
 									</div>
 									<div>
@@ -1681,7 +1661,7 @@ export function SettingsPanel({
 							))}
 						{preferenceSections.length > 0 && (
 							<div>
-								<div className="mb-1 mt-4 border-t border-pi-border/60 pt-3 font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
+								<div className="mb-1 mt-4 border-t border-pi-border/60 pt-3 font-sans text-3xs font-semibold uppercase tracking-[0.14em] text-pi-text-faint">
 									Extensions
 								</div>
 								<div>
@@ -1725,7 +1705,7 @@ export function SettingsPanel({
 									className={
 										isPage
 											? "pi-h1 text-pi-text"
-											: "font-serif text-[22px] leading-tight tracking-tight text-pi-text"
+											: "font-serif text-[24px] font-semibold leading-tight tracking-tight text-pi-text"
 									}
 								>
 									{headerTitle}
@@ -1836,9 +1816,7 @@ export function SettingsPanel({
 													</p>
 												</header>
 											)}
-											{s.id === "extensions" ? (
-												<ExtensionsSection />
-											) : s.id === "office" ? (
+											{s.id === "office" ? (
 												<OfficeSection />
 											) : s.id === "account" ? (
 												<AccountSection />

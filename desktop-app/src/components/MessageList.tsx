@@ -497,7 +497,7 @@ function UserMessageItem({
 				    takes the raised glass + hairline. The bottom-right corner is cut
 				    square so it points back at the actions/timestamp edge; the border
 				    warms on hover along with the action row. */}
-				<div className="pi-glass ml-auto w-fit min-w-0 max-w-[85%] space-y-2 break-words rounded-[16px] rounded-br-[5px] border border-pi-border px-3.5 py-2.5 text-[13px] leading-relaxed text-pi-text transition-hover hover:border-pi-border-strong">
+				<div className="pi-glass ml-auto w-fit min-w-0 max-w-[70%] space-y-2 break-words rounded-[12px] border border-pi-border px-3.5 py-2.5 text-[14px] leading-relaxed text-pi-text transition-hover hover:border-pi-border-strong">
 					{text.length > 0 && (
 						<MarkdownTextContent text={text} isRunning={false} />
 					)}

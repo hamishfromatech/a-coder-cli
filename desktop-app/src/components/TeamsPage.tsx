@@ -94,7 +94,7 @@ export function TeamsPage({ onClose }: TeamsPageProps) {
 						<section key={team.name} className="border-t border-pi-border py-5 first:border-t-0 first:pt-0">
 							<header className="mb-3 flex items-baseline justify-between gap-3">
 								<div className="min-w-0">
-									<h2 className="font-serif text-[20px] leading-tight tracking-tight text-pi-text">
+									<h2 className="font-serif text-[22px] font-semibold leading-tight tracking-tight text-pi-text">
 										{team.name}
 									</h2>
 									{team.description && (
