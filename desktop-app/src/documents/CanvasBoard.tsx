@@ -77,6 +77,8 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 	const clientId = useMemo(() => `canvas-${Math.random().toString(36).slice(2, 10)}`, []);
 	const revisionRef = useRef(0);
 	const elementsRef = useRef<readonly CanvasElement[]>([]);
+	/** The elements last acknowledged by the server, so local saves send only the difference. */
+	const serverElementsRef = useRef<readonly CanvasElement[]>([]);
 	const draggingRef = useRef<{ readonly id: string; readonly offsetX: number; readonly offsetY: number } | null>(null);
 	const editingRef = useRef(false);
 	const cursorRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -90,6 +92,7 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 		setCanvas(loaded.canvas);
 		setElements(parsed.elements);
 		elementsRef.current = parsed.elements;
+		serverElementsRef.current = parsed.elements;
 		setRevision(loaded.revision);
 		revisionRef.current = loaded.revision;
 		setSelectedId((current) =>
@@ -117,18 +120,28 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 	const persist = useCallback(
 		async (next: readonly CanvasElement[]) => {
 			elementsRef.current = next;
+			const before = new Map(serverElementsRef.current.map((element) => [element.id, element] as const));
+			const after = new Set(next.map((element) => element.id));
+			const upsert = next.filter((element) => {
+				const previous = before.get(element.id);
+				return previous === undefined || JSON.stringify(previous) !== JSON.stringify(element);
+			});
+			const remove = serverElementsRef.current
+				.filter((element) => !after.has(element.id))
+				.map((element) => element.id);
+			if (upsert.length === 0 && remove.length === 0) return;
 			try {
 				const saved = await client.update(canvasId, {
-					state: { elements: next },
-					baseRevision: revisionRef.current,
+					elementOps: {
+						...(upsert.length > 0 ? { upsert } : {}),
+						...(remove.length > 0 ? { remove } : {}),
+					},
 				});
 				applyLoaded({ canvas: saved.canvas, revision: saved.revision, state: saved.state });
 			} catch (saveError) {
 				const message = saveError instanceof Error ? saveError.message : String(saveError);
-				if (message.includes("conflict")) {
-					setError("The canvas changed elsewhere; reloaded the latest version.");
-					await load();
-				} else setError(message);
+				setError(message);
+				await load();
 			}
 		},
 		[applyLoaded, client, canvasId, load],
@@ -175,7 +188,7 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 					}
 				})
 				.catch(() => undefined);
-		}, 1500);
+		}, 700);
 		return () => clearInterval(timer);
 	}, [applyLoaded, client, canvasId]);
 

@@ -194,13 +194,39 @@ describe("canvas boards", () => {
 		});
 		expect(conflict.status).toBe(409);
 
+		const patched = await jsonFetch<{
+			revision: number;
+			state: { elements: { id: string; x: number; y: number; text: string }[] };
+		}>(platform, `/api/canvases/${id}`, "PUT", {
+			elementOps: {
+				upsert: [
+					{ id: "n1", y: 65 },
+					{ id: "n2", type: "card", x: 220, y: 40, text: "Agent note" },
+				],
+			},
+		});
+		expect(patched.status).toBe(200);
+		expect(patched.body.revision).toBe(3);
+		expect(patched.body.state.elements).toEqual([
+			expect.objectContaining({ id: "n1", x: 42, y: 65, text: "Start" }),
+			expect.objectContaining({ id: "n2", type: "card", x: 220, y: 40, text: "Agent note" }),
+		]);
+		const removedElement = await jsonFetch<{ revision: number; state: { elements: { id: string }[] } }>(
+			platform,
+			`/api/canvases/${id}`,
+			"PUT",
+			{ elementOps: { upsert: [{ id: "n3", type: "note", text: "Keep me" }], remove: ["n2"] } },
+		);
+		expect(removedElement.body.revision).toBe(4);
+		expect(removedElement.body.state.elements.map((element) => element.id)).toEqual(["n1", "n3"]);
+
 		const replaced = await jsonFetch<{ revision: number; state: { elements: unknown[] }; canvas: { name: string } }>(
 			platform,
 			`/api/canvases/${id}`,
 			"PUT",
-			{ baseRevision: 2, name: "Roadmap v2", state: { elements: [], viewport: { x: 5, y: 6, zoom: 1 } } },
+			{ baseRevision: 4, name: "Roadmap v2", state: { elements: [], viewport: { x: 5, y: 6, zoom: 1 } } },
 		);
-		expect(replaced.body.revision).toBe(3);
+		expect(replaced.body.revision).toBe(5);
 		expect(replaced.body.canvas.name).toBe("Roadmap v2");
 		expect(replaced.body.state).toEqual({ elements: [], viewport: { x: 5, y: 6, zoom: 1 } });
 

@@ -983,9 +983,20 @@ export async function platformGetCanvas(id: string): Promise<PlatformCanvasDetai
 	return await expectOk(await platformRequest<PlatformCanvasDetail>("GET", `/api/canvases/${encodeURIComponent(id)}`));
 }
 
+export interface PlatformCanvasElementOps {
+	readonly upsert?: readonly unknown[];
+	readonly remove?: readonly string[];
+}
+
 export async function platformUpdateCanvas(
 	id: string,
-	input: { readonly name?: string; readonly state?: unknown; readonly ops?: readonly unknown[]; readonly baseRevision?: number },
+	input: {
+		readonly name?: string;
+		readonly state?: unknown;
+		readonly ops?: readonly unknown[];
+		readonly elementOps?: PlatformCanvasElementOps;
+		readonly baseRevision?: number;
+	},
 ): Promise<{ readonly canvas: PlatformCanvasSummary; readonly revision: number; readonly state: unknown }> {
 	return await expectOk(await platformRequest("PUT", `/api/canvases/${encodeURIComponent(id)}`, input));
 }

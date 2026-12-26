@@ -434,6 +434,7 @@ export async function startPlatform(
 		string,
 		{
 			readonly cwd?: string;
+			readonly workspaceId?: string;
 			readonly toolSwitches?: Readonly<Record<string, boolean>>;
 			readonly durable?: boolean;
 			readonly model?: { readonly provider: string; readonly id: string };
@@ -487,6 +488,8 @@ export async function startPlatform(
 								.claudePlugins()
 								.filter((plugin) => plugin.enabled)
 								.map((plugin) => extensionStore.claudeFolder(plugin.name)),
+							platformDataDir: dataDir,
+							...(prepared?.workspaceId === undefined ? {} : { workspaceId: prepared.workspaceId }),
 						};
 					},
 					authorize: (principal) => principal.kind === "owner" || principal.kind === "server",

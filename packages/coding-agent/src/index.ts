@@ -332,6 +332,10 @@ export {
 	type ProjectTrustUpdate,
 } from "./core/trust-manager.ts";
 export { type CodemodeExtensionOptions, createCodemodeExtension } from "./extensions/codemode/index.ts";
+export {
+	createPlatformToolsExtension,
+	type PlatformToolsOptions,
+} from "./extensions/platform/index.ts";
 export { createRecipeExtension, type RecipeExtensionOptions } from "./extensions/recipe/index.ts";
 // Main entry point
 export { type MainOptions, main } from "./main.ts";

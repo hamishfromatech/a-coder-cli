@@ -268,6 +268,94 @@ function applyCanvasOps(state: Record<string, unknown>, rawOps: readonly unknown
 	return next;
 }
 
+/** Canvas elements are stable-id records the board draws; an upsert merges fields over the existing element. */
+type CanvasElementRecord = Record<string, unknown> & { readonly id: string };
+
+function normalizeCanvasElement(
+	raw: unknown,
+	existing: CanvasElementRecord | undefined,
+): CanvasElementRecord {
+	if (!isPlainObject(raw)) throw new Error("each canvas element must be a JSON object");
+	const source: Record<string, unknown> = existing ?? {};
+	const id = typeof raw.id === "string" ? raw.id.trim() : typeof source.id === "string" ? source.id : "";
+	if (id === "") throw new Error("each canvas element needs a non-empty id");
+	const merged: Record<string, unknown> = { ...source, ...raw, id };
+	const type = merged.type === "card" || merged.type === "rect" ? merged.type : "note";
+	merged.type = type;
+	merged.x = typeof merged.x === "number" && Number.isFinite(merged.x) ? merged.x : 0;
+	merged.y = typeof merged.y === "number" && Number.isFinite(merged.y) ? merged.y : 0;
+	merged.width =
+		typeof merged.width === "number" && Number.isFinite(merged.width) && merged.width > 0
+			? merged.width
+			: type === "note"
+				? 170
+				: 150;
+	merged.height =
+		typeof merged.height === "number" && Number.isFinite(merged.height) && merged.height > 0
+			? merged.height
+			: type === "note"
+				? 96
+				: 84;
+	merged.text =
+		typeof merged.text === "string" ? merged.text : type === "note" ? "New note" : type === "card" ? "New card" : "";
+	if (typeof merged.color !== "string") delete merged.color;
+	return merged as CanvasElementRecord;
+}
+
+/**
+ * Apply element-level canvas changes against the latest server state: upsert by stable id (merging
+ * with an existing element) and remove by id. Unrelated elements stay untouched, so two editors on
+ * the same board do not overwrite each other's work.
+ */
+function applyCanvasElementOps(
+	state: Record<string, unknown>,
+	rawElementOps: unknown,
+): Record<string, unknown> {
+	if (!isPlainObject(rawElementOps)) throw new Error("elementOps must be a JSON object");
+	const upsert = rawElementOps.upsert;
+	const remove = rawElementOps.remove;
+	if (upsert !== undefined && (!Array.isArray(upsert) || upsert.length > 256)) {
+		throw new Error("elementOps.upsert must be an array of at most 256 elements");
+	}
+	if (remove !== undefined && (!Array.isArray(remove) || remove.length > 256 || remove.some((id) => typeof id !== "string"))) {
+		throw new Error("elementOps.remove must be an array of at most 256 element ids");
+	}
+	if ((upsert === undefined || upsert.length === 0) && (remove === undefined || remove.length === 0)) {
+		throw new Error("elementOps needs at least one upsert or remove entry");
+	}
+	const next = jsonClone(state);
+	const current = Array.isArray(next.elements) ? (next.elements as unknown[]) : [];
+	const elements: unknown[] = current.map((entry) => (isPlainObject(entry) ? jsonClone(entry) : entry));
+	const indexById = new Map<string, number>();
+	for (let index = 0; index < elements.length; index++) {
+		const entry = elements[index];
+		if (isPlainObject(entry) && typeof entry.id === "string") indexById.set(entry.id, index);
+	}
+	for (const raw of (upsert ?? []) as readonly unknown[]) {
+		if (!isPlainObject(raw) || typeof raw.id !== "string" || raw.id.trim() === "") {
+			throw new Error("each upserted canvas element needs a non-empty id");
+		}
+		const id = raw.id.trim();
+		const existingIndex = indexById.get(id);
+		const existing =
+			existingIndex !== undefined && isPlainObject(elements[existingIndex])
+				? (elements[existingIndex] as CanvasElementRecord)
+				: undefined;
+		const normalized = normalizeCanvasElement(raw, existing);
+		if (existingIndex !== undefined) elements[existingIndex] = normalized;
+		else {
+			indexById.set(id, elements.length);
+			elements.push(normalized);
+		}
+	}
+	const removed = new Set((remove ?? []) as readonly string[]);
+	if (removed.size > 0) next.elements = elements.filter((entry) => !(isPlainObject(entry) && typeof entry.id === "string" && removed.has(entry.id)));
+	else next.elements = elements;
+	if (!isPlainObject(next)) throw new Error("canvas state must be a JSON object");
+	if (JSON.stringify(next).length > CANVAS_MAX) throw new Error("canvas is too large");
+	return next;
+}
+
 type ThingSummary = {
 	readonly id: string;
 	readonly workspace: string;
@@ -721,6 +809,8 @@ export default defineFacet((host, self) => {
 						throw new Error("ops must be an array of 1 to 512 operations");
 					}
 					nextState = applyCanvasOps(currentState, body.ops as readonly unknown[]);
+				} else if (body.elementOps !== undefined) {
+					nextState = applyCanvasElementOps(currentState, body.elementOps);
 				} else {
 					nextState = currentState;
 				}

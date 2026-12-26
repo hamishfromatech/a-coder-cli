@@ -334,7 +334,7 @@ export class ProjectService {
 		const control = createProjectControlTools({
 			onPending,
 			onResolved,
-			onPlanItemUpdate: (change) => this.updatePlanItem(record, change),
+			onPlanItemUpdate: (change) => this.applyPlanItemUpdate(record, change),
 		});
 		registry.install(control.extension);
 		if (record.tools?.includes("codemode")) {
@@ -602,8 +602,18 @@ export class ProjectService {
 		this.emit({ type: "updated", record });
 	}
 
+	/** Check off (or reopen) a plan item on an existing project, by index or text snippet. */
+	updatePlanItem(
+		id: string,
+		change: { readonly item: string; readonly done: boolean },
+	): ProjectPlanItemUpdate | undefined {
+		const record = this.store.get(id);
+		if (!record) throw new Error(`Unknown project "${id}"`);
+		return this.applyPlanItemUpdate(record, change);
+	}
+
 	/** Sync a plan checkbox change into the record and plan files. */
-	private updatePlanItem(
+	private applyPlanItemUpdate(
 		record: ProjectRecord,
 		change: { readonly item: string; readonly done: boolean },
 	): ProjectPlanItemUpdate | undefined {

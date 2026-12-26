@@ -48,7 +48,9 @@ import {
 	AuthStorage,
 	createAgentSession,
 	createAgentSessionServices,
+	createPlatformToolsExtension,
 	getAgentDir,
+	type ExtensionFactory,
 	ModelRegistry,
 	SessionManager,
 	SettingsManager,
@@ -104,7 +106,35 @@ type StartData = {
 	readonly codemode?: boolean;
 	readonly toolSwitches?: Readonly<Record<string, boolean>>;
 	readonly claudePluginPaths?: readonly string[];
+	readonly platformDataDir?: string;
+	readonly workspaceId?: string;
 };
+
+/** Resource-loader options carrying Claude plugin paths and the platform tools extension. */
+function sessionResourceLoaderOptions(start: StartData): {
+	readonly additionalExtensionPaths?: string[];
+	readonly extensionFactories?: ExtensionFactory[];
+} | undefined {
+	const additionalExtensionPaths =
+		start.claudePluginPaths !== undefined && start.claudePluginPaths.length > 0
+			? [...start.claudePluginPaths]
+			: undefined;
+	const extensionFactories: ExtensionFactory[] =
+		start.platformDataDir === undefined
+			? []
+			: [
+					createPlatformToolsExtension({
+						dataDir: start.platformDataDir,
+						...(start.workspaceId === undefined ? {} : { workspaceId: start.workspaceId }),
+						...(start.agentDir === undefined ? {} : { agentDir: start.agentDir }),
+					}),
+				];
+	if (additionalExtensionPaths === undefined && extensionFactories.length === 0) return undefined;
+	return {
+		...(additionalExtensionPaths === undefined ? {} : { additionalExtensionPaths }),
+		...(extensionFactories.length === 0 ? {} : { extensionFactories }),
+	};
+}
 
 type ApprovalEntry = {
 	readonly row: ApprovalRow;
@@ -266,11 +296,15 @@ function parseStart(value: unknown): StartData {
 		codemode?: boolean;
 		toolSwitches?: Readonly<Record<string, boolean>>;
 		claudePluginPaths?: readonly string[];
+		platformDataDir?: string;
+		workspaceId?: string;
 	} = { session, sessionFile, cwd };
 	if (typeof record.agentDir === "string") start.agentDir = record.agentDir;
 	if (Array.isArray(record.claudePluginPaths)) {
 		start.claudePluginPaths = record.claudePluginPaths.filter((entry): entry is string => typeof entry === "string" && entry !== "");
 	}
+	if (typeof record.platformDataDir === "string" && record.platformDataDir !== "") start.platformDataDir = record.platformDataDir;
+	if (typeof record.workspaceId === "string" && record.workspaceId !== "") start.workspaceId = record.workspaceId;
 	if (record.faux === true) start.faux = true;
 	if (record.durable === true) start.durable = true;
 	if (record.fauxHang === true) start.fauxHang = true;
@@ -692,12 +726,11 @@ async function createDurableRuntime(start: StartData, changed: () => void): Prom
 				: faux.getModel();
 		model = { provider: registered.provider, id: registered.id };
 	} else {
+		const resourceLoaderOptions = sessionResourceLoaderOptions(start);
 		services = await createAgentSessionServices({
 			cwd: start.cwd,
 			...(start.agentDir === undefined ? {} : { agentDir: start.agentDir }),
-			...(start.claudePluginPaths === undefined
-				? {}
-				: { resourceLoaderOptions: { additionalExtensionPaths: [...start.claudePluginPaths] } }),
+			...(resourceLoaderOptions === undefined ? {} : { resourceLoaderOptions }),
 		});
 		model = await resolveDurableModel(services, start.model);
 		models = createRegistryModels(services.modelRegistry);
@@ -738,6 +771,7 @@ async function createAgentRuntime(start: StartData, changed: () => void): Promis
 	await mkdir(dirname(start.sessionFile), { recursive: true });
 	const sessionsDir = dirname(start.sessionFile);
 	const sessionManager = SessionManager.open(start.sessionFile, sessionsDir, start.cwd);
+	const resourceLoaderOptions = sessionResourceLoaderOptions(start);
 	let faux: FauxProviderRegistration | undefined;
 	let session: AgentSession;
 	if (start.faux === true) {
@@ -773,9 +807,7 @@ async function createAgentRuntime(start: StartData, changed: () => void): Promis
 			settingsManager,
 			sessionManager,
 			tools: [],
-			...(start.claudePluginPaths === undefined
-				? {}
-				: { resourceLoaderOptions: { additionalExtensionPaths: [...start.claudePluginPaths] } }),
+			...(resourceLoaderOptions === undefined ? {} : { resourceLoaderOptions }),
 		});
 		session = created.session;
 	} else {
@@ -783,9 +815,7 @@ async function createAgentRuntime(start: StartData, changed: () => void): Promis
 			cwd: start.cwd,
 			...(start.agentDir === undefined ? {} : { agentDir: start.agentDir }),
 			sessionManager,
-			...(start.claudePluginPaths === undefined
-				? {}
-				: { resourceLoaderOptions: { additionalExtensionPaths: [...start.claudePluginPaths] } }),
+			...(resourceLoaderOptions === undefined ? {} : { resourceLoaderOptions }),
 		});
 		session = created.session;
 	}

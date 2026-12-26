@@ -675,6 +675,7 @@ export default defineFacet((_host, self) => {
 				if (admin === undefined) throw new Error("session admin unavailable");
 				admin.prepareSession(id, {
 					...(cwd === undefined ? {} : { cwd }),
+					...(workspaceId === undefined ? {} : { workspaceId }),
 					...(toolSwitches === undefined ? {} : { toolSwitches }),
 				});
 				const appInfo = await ctx.get(AppInfo, {});

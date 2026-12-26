@@ -83,7 +83,13 @@ export type CanvasClient = {
 	get(id: string): Promise<PlatformCanvasDetail>;
 	update(
 		id: string,
-		input: { readonly name?: string; readonly state?: unknown; readonly ops?: readonly unknown[]; readonly baseRevision?: number },
+		input: {
+			readonly name?: string;
+			readonly state?: unknown;
+			readonly ops?: readonly unknown[];
+			readonly elementOps?: { readonly upsert?: readonly unknown[]; readonly remove?: readonly string[] };
+			readonly baseRevision?: number;
+		},
 	): Promise<{ readonly canvas: PlatformCanvasSummary; readonly revision: number; readonly state: unknown }>;
 	remove(id: string): Promise<{ readonly deleted: boolean }>;
 	presence(id: string): Promise<PlatformPresence>;

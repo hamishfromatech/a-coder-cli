@@ -219,14 +219,38 @@ function fakeCanvasClient(): CanvasClient & {
 		list: vi.fn(async () => [detail.canvas]),
 		create: vi.fn(async () => ({ canvas: detail.canvas, revision: 1, state: detail.state })),
 		get: vi.fn(async () => detail),
-		update: vi.fn(async (_id: string, input: { readonly state?: unknown; readonly baseRevision?: number }) => {
-			detail = {
-				canvas: { ...detail.canvas, revision: detail.revision + 1 },
-				revision: detail.revision + 1,
-				state: input.state ?? detail.state,
-			};
-			return { canvas: detail.canvas, revision: detail.revision, state: detail.state };
-		}),
+		update: vi.fn(
+			async (
+				_id: string,
+				input: {
+					readonly state?: unknown;
+					readonly elementOps?: { readonly upsert?: readonly unknown[]; readonly remove?: readonly string[] };
+					readonly baseRevision?: number;
+				},
+			) => {
+				let state = detail.state as { elements?: Record<string, unknown>[] };
+				if (input.elementOps !== undefined) {
+					let elements = [...(state.elements ?? [])];
+					for (const raw of input.elementOps.upsert ?? []) {
+						const element = raw as Record<string, unknown>;
+						const index = elements.findIndex((entry) => entry.id === element.id);
+						if (index >= 0) elements[index] = { ...elements[index], ...element };
+						else elements.push(element);
+					}
+					const removed = new Set(input.elementOps.remove ?? []);
+					if (removed.size > 0) elements = elements.filter((entry) => !removed.has(String(entry.id)));
+					state = { ...state, elements };
+				} else if (input.state !== undefined) {
+					state = input.state as { elements?: Record<string, unknown>[] };
+				}
+				detail = {
+					canvas: { ...detail.canvas, revision: detail.revision + 1 },
+					revision: detail.revision + 1,
+					state,
+				};
+				return { canvas: detail.canvas, revision: detail.revision, state: detail.state };
+			},
+		),
 		remove: vi.fn(async () => ({ deleted: true })),
 		presence: vi.fn(async () => people),
 		touchPresence: vi.fn(async () => people),
@@ -253,10 +277,9 @@ describe("CanvasBoard", () => {
 		click(addNote);
 		await vi.waitFor(() => {
 			expect(client.update).toHaveBeenCalledWith("k1", {
-				state: {
-					elements: [expect.objectContaining({ type: "note", text: "New note" })],
+				elementOps: {
+					upsert: [expect.objectContaining({ type: "note", text: "New note" })],
 				},
-				baseRevision: 1,
 			});
 		});
 		await vi.waitFor(() => {
@@ -274,8 +297,9 @@ describe("CanvasBoard", () => {
 		});
 		await vi.waitFor(() => {
 			expect(client.update).toHaveBeenLastCalledWith("k1", {
-				state: { elements: [expect.objectContaining({ text: "Roadmap idea" })] },
-				baseRevision: 2,
+				elementOps: {
+					upsert: [expect.objectContaining({ text: "Roadmap idea" })],
+				},
 			});
 		});
 		expect(container.querySelector("[data-element-type='note'] text")?.textContent).toBe("Roadmap idea");
@@ -283,7 +307,9 @@ describe("CanvasBoard", () => {
 		const remove = [...container.querySelectorAll("button")].find((button) => button.textContent === "Delete");
 		click(remove);
 		await vi.waitFor(() => {
-			expect(client.update).toHaveBeenLastCalledWith("k1", { state: { elements: [] }, baseRevision: 3 });
+			expect(client.update).toHaveBeenLastCalledWith("k1", {
+				elementOps: { remove: [expect.any(String)] },
+			});
 		});
 		expect(container.querySelector("[data-element-type='note']")).toBeNull();
 	});
