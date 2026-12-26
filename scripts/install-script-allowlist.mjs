@@ -3,5 +3,6 @@
 // install-lock generators import this map so the two artifacts cannot drift.
 export const allowedInstallScriptPackages = new Map([
 	["@google/genai@2.32.0", "preinstall is a no-op in the published package"],
+	["esbuild@0.28.1", "postinstall verifies or installs the platform binary from pinned optionalDependencies"],
 	["protobufjs@7.6.6", "postinstall only warns about protobufjs version scheme mismatches"],
 ]);

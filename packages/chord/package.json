@@ -181,21 +181,15 @@
 	},
 	"dependencies": {
 		"@earendil-works/pi-schema": "0.80.237",
-		"@earendil-works/pi-telemetry": "0.80.237"
+		"@earendil-works/pi-telemetry": "0.80.237",
+		"esbuild": "0.28.1",
+		"ws": "8.23.2"
 	},
 	"peerDependencies": {
-		"esbuild": "^0.28.1",
-		"react": "^19.3.0",
-		"ws": "^8.21.3"
+		"react": "^19.3.0"
 	},
 	"peerDependenciesMeta": {
-		"esbuild": {
-			"optional": true
-		},
 		"react": {
-			"optional": true
-		},
-		"ws": {
 			"optional": true
 		}
 	},
