@@ -311,6 +311,10 @@
 - Fixed oversized bash tool timeouts to fail with a clear validation error instead of being clamped to an immediate timeout ([#6181](https://github.com/earendil-works/pi/issues/6181)).
 - Fixed the desktop app to launch the a-coder-cli executable directly instead of always invoking `node`, which broke startup for users who installed the unified-release Bun-compiled binary.
 
+### Removed
+
+- **Legacy mobile bridge controls.** Removed the Settings → Mobile access bridge card and the Tauri `serve_*` commands that spawned `a-coder serve`; remote/mobile access now uses the platform server with Reach, sign-in pairing and the PWA shell.
+
 ## [0.80.3] - 2026-06-30
 
 ### New Features

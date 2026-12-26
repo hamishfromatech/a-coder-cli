@@ -382,6 +382,7 @@
 
 ### Removed
 
+- **Legacy mobile bridge retired.** Removed the `a-coder serve` WebSocket/engine-process bridge (`src/serve/` and its tests); remote/mobile access now runs through the platform server, sign-in pairing, reach tunnels and the PWA shell.
 - The `@composio/core` + `@composio/experimental` SDK integration: the bespoke session-tools/custom-tools wiring, the Composio system-prompt section, and the `composio.*` settings (`enabled`, `apiKey`, `toolkits`, `sandbox`, `includeWorkbenchTools`, `callbackUrl`; leftovers in old settings files are ignored). App discovery/connect moved entirely into the MCP meta tools (the agent lists and connects apps for the user), so the `/apps` CLI command, the `composio_list_apps` / `composio_connect_app` / `composio_disconnect_app` RPC commands, and the desktop Apps panel were removed with it, and the desktop `Composio` settings card is empty by design pointing at the MCP servers editor.
 
 ### Fixed

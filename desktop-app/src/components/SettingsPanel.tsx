@@ -23,7 +23,6 @@ import {
 	Settings as SettingsIcon,
 	Shield,
 	Sliders,
-	Smartphone,
 	Sparkles,
 	User,
 	Wrench,
@@ -86,7 +85,6 @@ import { BenchRunnerSection } from "./panels/widgets/BenchRunnerSection";
 import { VoiceSection } from "./panels/widgets/VoiceSection";
 import { FimModelPicker } from "./panels/widgets/FimModelPicker";
 import { IdeEditorSection } from "./panels/widgets/IdeEditorSection";
-import { MobileAccessSection } from "./panels/widgets/MobileAccessSection";
 import { PlatformServerSection } from "./panels/widgets/PlatformServerSection";
 import { UpdatesSection } from "./panels/widgets/UpdatesSection";
 import { CompletionSoundPicker } from "./panels/widgets/CompletionSoundPicker";
@@ -112,7 +110,6 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 	office: Building2,
 	browser: Globe,
 	voice: Mic,
-	mobile: Smartphone,
 	privacy: Shield,
 	"tools-and-permissions": Sliders,
 	"external-tools": Puzzle,
@@ -1829,8 +1826,6 @@ export function SettingsPanel({
 												<KeybindingsSection />
 																			) : s.id === "voice" ? (
 												<VoiceSection />
-											) : s.id === "mobile" ? (
-												<MobileAccessSection />
 											) : s.id === "platform" ? (
 												<PlatformServerSection />
 											) : s.id === "updates" ? (
