@@ -1,6 +1,6 @@
 {
 	"name": "@earendil-works/a-coder-platform",
-	"version": "0.80.237",
+	"version": "0.81.0",
 	"description": "A-Coder platform server: Chord hosts, plugin facets, workers and the local control socket",
 	"type": "module",
 	"main": "./dist/index.js",
@@ -67,7 +67,7 @@
 		"node": ">=22.19.0"
 	},
 	"dependencies": {
-		"@earendil-works/chord": "0.80.237"
+		"@earendil-works/chord": "0.81.0"
 	},
 	"devDependencies": {
 		"vitest": "4.1.12"

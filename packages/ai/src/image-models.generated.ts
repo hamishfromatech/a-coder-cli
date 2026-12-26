@@ -5,10 +5,42 @@ import type { ImageApi, ImageModel } from "./types.ts";
 
 export const IMAGE_MODELS = {
 	"openrouter": {
+		"black-forest-labs/flux-3-1-image": {
+			id: "black-forest-labs/flux-3-1-image",
+			type: "image",
+			name: "Black Forest Labs: FLUX 3.1 Image",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 0,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
 		"black-forest-labs/flux-3-image": {
 			id: "black-forest-labs/flux-3-image",
 			type: "image",
-			name: "Black Forest Labs: FLUX.3 Image",
+			name: "Black Forest Labs: FLUX 3 Image",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 0,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"black-forest-labs/flux-3-image-klein": {
+			id: "black-forest-labs/flux-3-image-klein",
+			type: "image",
+			name: "Black Forest Labs: FLUX 3 Image Klein",
 			api: "openrouter-images",
 			provider: "openrouter",
 			baseUrl: "https://openrouter.ai/api/v1",
@@ -149,6 +181,22 @@ export const IMAGE_MODELS = {
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
+		"bytedance-seed/seedream-5-5": {
+			id: "bytedance-seed/seedream-5-5",
+			type: "image",
+			name: "ByteDance Seed: Seedream 5.5",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 0,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
 		"google/gemini-2.5-flash-image": {
 			id: "google/gemini-2.5-flash-image",
 			type: "image",
@@ -245,26 +293,90 @@ export const IMAGE_MODELS = {
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
-		"inclusionai/ming-image-0.1-design": {
-			id: "inclusionai/ming-image-0.1-design",
+		"google/gemini-3.1-flash-lite-image:batch": {
+			id: "google/gemini-3.1-flash-lite-image:batch",
 			type: "image",
-			name: "inclusionAI: Ming Image 0.1 Design",
+			name: "Google: Nano Banana 2 Lite (Gemini 3.1 Flash Lite Image) (batch)",
 			api: "openrouter-images",
 			provider: "openrouter",
 			baseUrl: "https://openrouter.ai/api/v1",
-			input: ["text"],
-			output: ["image"],
+			input: ["image","text"],
+			output: ["image","text"],
 			cost: 	{
-	  "input": 0,
-	  "output": 0,
+	  "input": 0.125,
+	  "output": 0.75,
+	  "cacheRead": 0.012499999999999999,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"google/gemini-nano-banana-2.1": {
+			id: "google/gemini-nano-banana-2.1",
+			type: "image",
+			name: "Google: Nano Banana 2.1",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["image","text"],
+			output: ["image","text"],
+			cost: 	{
+	  "input": 1.5,
+	  "output": 7.5,
 	  "cacheRead": 0,
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
-		"inclusionai/ming-image-0.1-design-layer": {
-			id: "inclusionai/ming-image-0.1-design-layer",
+		"google/gemini-nano-banana-2.1:batch": {
+			id: "google/gemini-nano-banana-2.1:batch",
 			type: "image",
-			name: "inclusionAI: Ming Image 0.1 Design Layer",
+			name: "Google: Nano Banana 2.1 (batch)",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["image","text"],
+			output: ["image","text"],
+			cost: 	{
+	  "input": 0.75,
+	  "output": 3.75,
+	  "cacheRead": 0.075,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"google/gemini-nano-banana-3": {
+			id: "google/gemini-nano-banana-3",
+			type: "image",
+			name: "Google: Nano Banana 3",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["image","text"],
+			output: ["image","text"],
+			cost: 	{
+	  "input": 1.5,
+	  "output": 7.5,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"google/gemini-nano-banana-3:batch": {
+			id: "google/gemini-nano-banana-3:batch",
+			type: "image",
+			name: "Google: Nano Banana 3 (batch)",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["image","text"],
+			output: ["image","text"],
+			cost: 	{
+	  "input": 0.75,
+	  "output": 3.75,
+	  "cacheRead": 0.075,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"krea/k3-edit": {
+			id: "krea/k3-edit",
+			type: "image",
+			name: "Krea: K3 Edit",
 			api: "openrouter-images",
 			provider: "openrouter",
 			baseUrl: "https://openrouter.ai/api/v1",
@@ -341,33 +453,17 @@ export const IMAGE_MODELS = {
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
-		"microsoft/mai-image-2.5": {
-			id: "microsoft/mai-image-2.5",
+		"meta/muse-image-2": {
+			id: "meta/muse-image-2",
 			type: "image",
-			name: "Microsoft AI: MAI-Image-2.5",
+			name: "Meta: Muse Image 2",
 			api: "openrouter-images",
 			provider: "openrouter",
 			baseUrl: "https://openrouter.ai/api/v1",
 			input: ["text","image"],
 			output: ["image"],
 			cost: 	{
-	  "input": 5,
-	  "output": 0,
-	  "cacheRead": 0,
-	  "cacheWrite": 0
-	}
-		} satisfies ImageModel<"openrouter-images">,
-		"microsoft/mai-image-2.5-pro": {
-			id: "microsoft/mai-image-2.5-pro",
-			type: "image",
-			name: "Microsoft AI: MAI-Image-2.5 Pro",
-			api: "openrouter-images",
-			provider: "openrouter",
-			baseUrl: "https://openrouter.ai/api/v1",
-			input: ["text","image"],
-			output: ["image"],
-			cost: 	{
-	  "input": 5,
+	  "input": 0,
 	  "output": 0,
 	  "cacheRead": 0,
 	  "cacheWrite": 0
@@ -405,35 +501,67 @@ export const IMAGE_MODELS = {
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
-		"openai/gpt-5-image": {
-			id: "openai/gpt-5-image",
+		"microsoft/mai-image-2.7": {
+			id: "microsoft/mai-image-2.7",
 			type: "image",
-			name: "OpenAI: GPT-5 Image",
+			name: "Microsoft AI: MAI-Image-2.7",
 			api: "openrouter-images",
 			provider: "openrouter",
 			baseUrl: "https://openrouter.ai/api/v1",
-			input: ["image","text"],
-			output: ["image","text"],
+			input: ["text","image"],
+			output: ["image"],
 			cost: 	{
-	  "input": 10,
-	  "output": 10,
-	  "cacheRead": 1.25,
+	  "input": 5,
+	  "output": 0,
+	  "cacheRead": 0,
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
-		"openai/gpt-5-image-mini": {
-			id: "openai/gpt-5-image-mini",
+		"microsoft/mai-image-2.7-flash": {
+			id: "microsoft/mai-image-2.7-flash",
 			type: "image",
-			name: "OpenAI: GPT-5 Image Mini",
+			name: "Microsoft AI: MAI-Image-2.7 Flash",
 			api: "openrouter-images",
 			provider: "openrouter",
 			baseUrl: "https://openrouter.ai/api/v1",
-			input: ["image","text"],
-			output: ["image","text"],
+			input: ["text","image"],
+			output: ["image"],
 			cost: 	{
-	  "input": 2.5,
-	  "output": 2,
-	  "cacheRead": 0.25,
+	  "input": 1.75,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"minimax/minimax-h3-image": {
+			id: "minimax/minimax-h3-image",
+			type: "image",
+			name: "MiniMax: MiniMax H3 Image",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 2.3,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"minimax/minimax-h3-image-highspeed": {
+			id: "minimax/minimax-h3-image-highspeed",
+			type: "image",
+			name: "MiniMax: MiniMax H3 Image Highspeed",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 2.3,
+	  "output": 0,
+	  "cacheRead": 0,
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
@@ -450,38 +578,6 @@ export const IMAGE_MODELS = {
 	  "input": 8,
 	  "output": 15,
 	  "cacheRead": 2,
-	  "cacheWrite": 0
-	}
-		} satisfies ImageModel<"openrouter-images">,
-		"openai/gpt-image-1": {
-			id: "openai/gpt-image-1",
-			type: "image",
-			name: "OpenAI: GPT Image 1",
-			api: "openrouter-images",
-			provider: "openrouter",
-			baseUrl: "https://openrouter.ai/api/v1",
-			input: ["text","image"],
-			output: ["image"],
-			cost: 	{
-	  "input": 10,
-	  "output": 10,
-	  "cacheRead": 1.25,
-	  "cacheWrite": 0
-	}
-		} satisfies ImageModel<"openrouter-images">,
-		"openai/gpt-image-1-mini": {
-			id: "openai/gpt-image-1-mini",
-			type: "image",
-			name: "OpenAI: GPT Image 1 Mini",
-			api: "openrouter-images",
-			provider: "openrouter",
-			baseUrl: "https://openrouter.ai/api/v1",
-			input: ["text","image"],
-			output: ["image"],
-			cost: 	{
-	  "input": 2.5,
-	  "output": 2.5,
-	  "cacheRead": 0.25,
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
@@ -517,6 +613,22 @@ export const IMAGE_MODELS = {
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
+		"openai/gpt-image-2.5-flare:batch": {
+			id: "openai/gpt-image-2.5-flare:batch",
+			type: "image",
+			name: "OpenAI: GPT Image 2.5 Flare (batch)",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 4,
+	  "output": 4,
+	  "cacheRead": 1,
+	  "cacheWrite": 4
+	}
+		} satisfies ImageModel<"openrouter-images">,
 		"openai/gpt-image-2.5-sunburst": {
 			id: "openai/gpt-image-2.5-sunburst",
 			type: "image",
@@ -531,6 +643,86 @@ export const IMAGE_MODELS = {
 	  "output": 8,
 	  "cacheRead": 2,
 	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"openai/gpt-image-2.5-sunburst:batch": {
+			id: "openai/gpt-image-2.5-sunburst:batch",
+			type: "image",
+			name: "OpenAI: GPT Image 2.5 Sunburst (batch)",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 4,
+	  "output": 4,
+	  "cacheRead": 1,
+	  "cacheWrite": 4
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"openai/gpt-image-2.6-flare": {
+			id: "openai/gpt-image-2.6-flare",
+			type: "image",
+			name: "OpenAI: GPT Image 2.6 Flare",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 8,
+	  "output": 8,
+	  "cacheRead": 2,
+	  "cacheWrite": 10
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"openai/gpt-image-2.6-flare:batch": {
+			id: "openai/gpt-image-2.6-flare:batch",
+			type: "image",
+			name: "OpenAI: GPT Image 2.6 Flare (batch)",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 4,
+	  "output": 4,
+	  "cacheRead": 1,
+	  "cacheWrite": 5
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"openai/gpt-image-2.6-sunburst": {
+			id: "openai/gpt-image-2.6-sunburst",
+			type: "image",
+			name: "OpenAI: GPT Image 2.6 Sunburst",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 8,
+	  "output": 8,
+	  "cacheRead": 2,
+	  "cacheWrite": 10
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"openai/gpt-image-2.6-sunburst:batch": {
+			id: "openai/gpt-image-2.6-sunburst:batch",
+			type: "image",
+			name: "OpenAI: GPT Image 2.6 Sunburst (batch)",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 4,
+	  "output": 4,
+	  "cacheRead": 1,
+	  "cacheWrite": 5
 	}
 		} satisfies ImageModel<"openrouter-images">,
 		"openrouter/auto": {
@@ -565,6 +757,54 @@ export const IMAGE_MODELS = {
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
+		"openrouter/auto-code": {
+			id: "openrouter/auto-code",
+			type: "image",
+			name: "Auto Code",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["text","image"],
+			cost: 	{
+	  "input": -1000000,
+	  "output": -1000000,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"qwen/qwen-image-2.1-pro": {
+			id: "qwen/qwen-image-2.1-pro",
+			type: "image",
+			name: "Qwen: Qwen Image 2.1 Pro",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 0,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"qwen/qwen-image-2.1-turbo": {
+			id: "qwen/qwen-image-2.1-turbo",
+			type: "image",
+			name: "Qwen: Qwen Image 2.1 Turbo",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 0,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
 		"qwen/qwen-image-3": {
 			id: "qwen/qwen-image-3",
 			type: "image",
@@ -589,6 +829,22 @@ export const IMAGE_MODELS = {
 			provider: "openrouter",
 			baseUrl: "https://openrouter.ai/api/v1",
 			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 0,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"recraft/recraft-v2": {
+			id: "recraft/recraft-v2",
+			type: "image",
+			name: "Recraft: Recraft V2",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text"],
 			output: ["image"],
 			cost: 	{
 	  "input": 0,
@@ -773,6 +1029,22 @@ export const IMAGE_MODELS = {
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
+		"recraft/recraft-v4.1-flash-v2": {
+			id: "recraft/recraft-v4.1-flash-v2",
+			type: "image",
+			name: "Recraft: Recraft V4.1 Flash V2",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text"],
+			output: ["image"],
+			cost: 	{
+	  "input": 0,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
 		"recraft/recraft-v4.1-pro": {
 			id: "recraft/recraft-v4.1-pro",
 			type: "image",
@@ -853,6 +1125,22 @@ export const IMAGE_MODELS = {
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
+		"recraft/remove-background": {
+			id: "recraft/remove-background",
+			type: "image",
+			name: "Recraft: Remove Background",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 0,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
 		"sourceful/riverflow-v2-fast": {
 			id: "sourceful/riverflow-v2-fast",
 			type: "image",
@@ -917,6 +1205,70 @@ export const IMAGE_MODELS = {
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
+		"sourceful/riverflow-v2.6-pro": {
+			id: "sourceful/riverflow-v2.6-pro",
+			type: "image",
+			name: "Sourceful: Riverflow V2.6 Pro",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 0,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"sourceful/riverflow-v2.7-pro": {
+			id: "sourceful/riverflow-v2.7-pro",
+			type: "image",
+			name: "Sourceful: Riverflow V2.7 Pro",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 0,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"tencent/hy-image-v3.5-preview": {
+			id: "tencent/hy-image-v3.5-preview",
+			type: "image",
+			name: "Tencent: Hy Image 3.5 Preview",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text","image"],
+			output: ["image"],
+			cost: 	{
+	  "input": 0,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
+		"tencent/hy-world-2.1-panorama": {
+			id: "tencent/hy-world-2.1-panorama",
+			type: "image",
+			name: "Tencent: HY-World 2.1 Panorama",
+			api: "openrouter-images",
+			provider: "openrouter",
+			baseUrl: "https://openrouter.ai/api/v1",
+			input: ["text"],
+			output: ["image"],
+			cost: 	{
+	  "input": 0,
+	  "output": 0,
+	  "cacheRead": 0,
+	  "cacheWrite": 0
+	}
+		} satisfies ImageModel<"openrouter-images">,
 		"x-ai/grok-imagine-image-2.0": {
 			id: "x-ai/grok-imagine-image-2.0",
 			type: "image",
@@ -933,10 +1285,10 @@ export const IMAGE_MODELS = {
 	  "cacheWrite": 0
 	}
 		} satisfies ImageModel<"openrouter-images">,
-		"x-ai/grok-imagine-image-quality": {
-			id: "x-ai/grok-imagine-image-quality",
+		"x-ai/grok-imagine-image-2.0:batch": {
+			id: "x-ai/grok-imagine-image-2.0:batch",
 			type: "image",
-			name: "SpaceXAI: Grok Imagine Image Quality",
+			name: "xAI: Grok Imagine Image 2.0 (batch)",
 			api: "openrouter-images",
 			provider: "openrouter",
 			baseUrl: "https://openrouter.ai/api/v1",
