@@ -105,20 +105,20 @@ export function WidgetsPanel() {
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col overflow-hidden" data-widgets-panel>
-			<div className="flex shrink-0 items-center gap-1 border-b border-pi-border px-2 py-1.5">
+			<div className="flex shrink-0 items-center gap-2 border-b border-pi-border bg-pi-surface px-3 py-2">
 				<button
 					type="button"
 					onClick={() => setCreating((value) => !value)}
-					className="flex items-center gap-1 rounded border border-pi-border px-1.5 py-0.5 text-3xs text-pi-text-muted hover:text-pi-text"
+					className="inline-flex h-7 items-center gap-1.5 rounded-md bg-pi-surface-raised px-2.5 text-2xs font-medium text-pi-text-secondary shadow-ring transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 				>
-					<Plus className="h-3 w-3" /> New
+					<Plus className="h-3.5 w-3.5" /> New
 				</button>
 				<button
 					type="button"
 					onClick={() => void refresh()}
-					className="flex items-center gap-1 rounded border border-pi-border px-1.5 py-0.5 text-3xs text-pi-text-muted hover:text-pi-text"
+					className="inline-flex h-7 items-center gap-1.5 rounded-md bg-pi-surface-raised px-2.5 text-2xs font-medium text-pi-text-secondary shadow-ring transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 				>
-					{loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />} Refresh
+					{loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />} Refresh
 				</button>
 			</div>
 			{error !== null && <div className="shrink-0 border-b border-pi-border px-3 py-2 text-2xs text-pi-error">{error}</div>}
@@ -163,11 +163,11 @@ export function WidgetsPanel() {
 			)}
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				{widgets.length === 0 ? (
-					<div className="p-4 text-2xs text-pi-text-faint">No widgets yet. Agents and extensions create widgets as things.</div>
+					<div className="p-5 text-xs leading-relaxed text-pi-text-muted">No widgets yet. Agents and extensions create widgets as things.</div>
 				) : (
 					<ul className="divide-y divide-pi-border">
 						{widgets.map((widget) => (
-							<li key={widget.id} className="flex items-center gap-2 px-3 py-1.5">
+							<li key={widget.id} className="flex items-center gap-2 px-3 py-2 transition-colors hover:bg-pi-surface-raised/50">
 								<button
 									type="button"
 									onClick={() => {

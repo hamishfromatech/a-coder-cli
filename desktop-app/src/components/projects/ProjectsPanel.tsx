@@ -585,11 +585,11 @@ export function ProjectsPanel() {
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col">
-			<div className="flex shrink-0 items-center gap-1.5 border-b border-pi-border px-3 py-1.5">
-				<ListChecks className="h-3.5 w-3.5 text-pi-text-faint" aria-hidden />
-				<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">Durable projects</span>
+			<div className="flex shrink-0 items-center gap-2 border-b border-pi-border bg-pi-surface px-3 py-2">
+				<ListChecks className="h-3.5 w-3.5 text-pi-text-muted" aria-hidden />
+				<span className="font-sans text-xs font-semibold text-pi-text">Durable projects</span>
 				{liveCount > 0 && (
-					<span className="flex items-center gap-1 rounded-full bg-pi-accent/10 px-1.5 py-0.5 font-mono text-4xs uppercase tracking-[0.12em] text-pi-accent">
+					<span className="flex items-center gap-1 rounded-full bg-pi-accent/10 px-1.5 py-0.5 font-mono text-3xs text-pi-accent">
 						<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pi-accent" aria-hidden />
 						{liveCount} live
 					</span>
@@ -635,7 +635,7 @@ export function ProjectsPanel() {
 							role="tab"
 							aria-selected={active}
 							onClick={() => setFilter(id)}
-							className={`rounded-md px-1.5 py-0.5 font-mono text-4xs transition-hover focus-visible:outline-none ${
+							className={`rounded-md px-2 py-1 font-sans text-2xs font-medium transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
 								active
 									? "bg-pi-surface-raised text-pi-text"
 									: "text-pi-text-faint hover:text-pi-text-secondary"

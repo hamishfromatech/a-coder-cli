@@ -48,7 +48,7 @@ export function BrowserStartPage({
 		<div className="flex h-full flex-col items-center overflow-y-auto bg-pi-bg px-6 py-10">
 			<div className="w-full max-w-sm">
 				<div className="pi-eyebrow text-pi-text-faint">Browser · New tab</div>
-				<h1 className="mt-2 font-serif text-[28px] leading-[1.05] tracking-tight text-pi-text">
+				<h1 className="mt-2 font-serif text-[30px] font-semibold leading-[1.05] tracking-tight text-pi-text">
 					Where to?
 				</h1>
 				<p className="mt-2.5 text-xs leading-relaxed text-pi-text-muted">
@@ -70,7 +70,7 @@ export function BrowserStartPage({
 						aria-label="Search or enter address"
 						spellCheck={false}
 						autoComplete="off"
-						className="h-7 min-w-0 flex-1 bg-transparent text-[13px] text-pi-text placeholder:text-pi-text-faint focus:outline-none"
+						className="h-7 min-w-0 flex-1 bg-transparent text-sm text-pi-text placeholder:text-pi-text-faint focus:outline-none"
 					/>
 					<kbd className="shrink-0 rounded-pi-sm border border-pi-border px-1.5 py-0.5 font-mono text-4xs text-pi-text-faint">
 						↵

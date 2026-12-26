@@ -1,5 +1,6 @@
 import { type ComponentType, useEffect, useState } from "react";
 import {
+	Check,
 	Ellipsis,
 	FileText,
 	GitBranch,
@@ -7,6 +8,7 @@ import {
 	Inbox,
 	LayoutGrid,
 	ListChecks,
+	Pin,
 } from "lucide-react";
 import { useUiStore, type RightSidebarTab } from "../stores/ui-store";
 import { useActivityAttentionCount } from "../stores/activity-store";
@@ -30,9 +32,6 @@ const PANELS_WITH_OWN_HEADER = new Set<RightSidebarTab>([
 	"activity",
 	"projects",
 ]);
-
-/** The tab strip stays calm: only the daily drivers get a permanent tab. */
-const PRIMARY_PANELS = new Set<string>(["review", "files", "tasks", "projects"]);
 
 const TABS: {
 	id: RightSidebarTab;
@@ -61,8 +60,16 @@ interface SidebarTab {
 
 export function RightSidebar({ projectPath }: Props) {
 	const [moreOpen, setMoreOpen] = useState(false);
-	const { rightSidebarTab, setRightSidebarTab, rightSidebarWidth, setRightSidebarWidth } =
-		useUiStore();
+	const [customizeOpen, setCustomizeOpen] = useState(false);
+	const {
+		rightSidebarTab,
+		setRightSidebarTab,
+		rightSidebarWidth,
+		setRightSidebarWidth,
+		rightSidebarPinnedTabs,
+		setRightSidebarPinnedTabs,
+		resetRightSidebarPinnedTabs,
+	} = useUiStore();
 	const attention = useActivityAttentionCount();
 	const pendingProjects = useProjectsStore((s) => s.projects.reduce((count, project) => count + project.pending.length, 0));
 	const runningProjects = useProjectsStore((s) => s.projects.filter((project) => project.status === "running").length);
@@ -93,17 +100,32 @@ export function RightSidebar({ projectPath }: Props) {
 	const activeId = tabs.some((tab) => tab.id === rightSidebarTab) ? rightSidebarTab : (tabs[0]?.id ?? "files");
 	const activeTab = tabs.find((tab) => tab.id === activeId);
 	const activeLabel = activeTab?.label ?? "";
-	const primaryTabs = tabs.filter((tab) => PRIMARY_PANELS.has(tab.id));
-	const overflowTabs = tabs.filter((tab) => !PRIMARY_PANELS.has(tab.id));
+	const knownIds = new Set(tabs.map((tab) => tab.id));
+	const pinnedIds = new Set((rightSidebarPinnedTabs ?? []).filter((id) => knownIds.has(id)));
+	const primaryTabs = tabs.filter((tab) => pinnedIds.has(tab.id));
+	const overflowTabs = tabs.filter((tab) => !pinnedIds.has(tab.id));
 	const activeOverflow = overflowTabs.find((tab) => tab.id === activeId);
 	const stripTabs = activeOverflow ? [...primaryTabs, activeOverflow] : primaryTabs;
 	const pluginIds = new Set(pluginPanels.map(({ value }) => value.id));
 	const hasOwnHeader = PANELS_WITH_OWN_HEADER.has(activeId as RightSidebarTab) || pluginIds.has(activeId);
 	const ActivePlugin = activeTab?.plugin?.component;
+	const ActiveIcon = activeTab?.icon;
 
 	useEffect(() => {
 		setMoreOpen(false);
+		setCustomizeOpen(false);
 	}, [activeId]);
+
+	useEffect(() => {
+		if (!moreOpen) setCustomizeOpen(false);
+	}, [moreOpen]);
+
+	const togglePinnedTab = (id: string) => {
+		const next = new Set(pinnedIds);
+		if (next.has(id)) next.delete(id);
+		else next.add(id);
+		setRightSidebarPinnedTabs([...next]);
+	};
 
 	// The review needs room for a change tree beside a diff; the browser needs
 	// room for a page. Widen once when either tab opens (the user can always
@@ -196,7 +218,7 @@ export function RightSidebar({ projectPath }: Props) {
 					})}
 				</div>
 
-				{overflowTabs.length > 0 && (
+				{tabs.length > 0 && (
 					<button
 						type="button"
 						aria-label="More right sidebar panels"
@@ -228,35 +250,102 @@ export function RightSidebar({ projectPath }: Props) {
 						/>
 						<div
 							role="menu"
-							aria-label="More right sidebar panels"
-							className="absolute right-2 top-full z-popover mt-1 max-h-80 w-52 overflow-y-auto rounded-pi-lg border border-pi-border bg-pi-surface-overlay p-1 shadow-overlay"
+							aria-label={customizeOpen ? "Pin right sidebar tabs" : "More right sidebar panels"}
+							className="absolute right-2 top-full z-popover mt-1 max-h-96 w-56 overflow-y-auto rounded-pi-lg border border-pi-border bg-pi-surface-overlay p-1 shadow-overlay"
 						>
-							{overflowTabs.map((tab) => {
-								const { id, label, icon: Icon } = tab;
-								const active = activeId === id;
-								return (
-									<button
-										key={id}
-										type="button"
-										role="menuitem"
-										aria-current={active ? "true" : undefined}
-										onClick={() => {
-											setMoreOpen(false);
-											triggerHaptic("selection");
-											setRightSidebarTab(id as RightSidebarTab);
-										}}
-										className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover focus-visible:outline-none ${
-											active
-												? "bg-pi-accent-soft text-pi-accent"
-												: "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"
-										}`}
-									>
-										{Icon && <Icon className="h-3 w-3 shrink-0" aria-hidden />}
-										<span className="flex-1 truncate">{label}</span>
-										{renderTabStatus(tab)}
-									</button>
-								);
-							})}
+							{customizeOpen ? (
+								<>
+									<div className="flex items-center justify-between px-2 py-1.5">
+										<span className="font-sans text-3xs font-semibold uppercase tracking-[0.14em] text-pi-text-faint">
+											Pin tabs
+										</span>
+										<button
+											type="button"
+											onClick={() => resetRightSidebarPinnedTabs()}
+											className="rounded px-1 py-0.5 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+										>
+											Reset
+										</button>
+									</div>
+									{tabs.map((tab) => {
+										const { id, label, icon: Icon } = tab;
+										const pinned = pinnedIds.has(id);
+										return (
+											<button
+												key={id}
+												type="button"
+												role="menuitemcheckbox"
+												aria-checked={pinned}
+												onClick={() => {
+													triggerHaptic("selection");
+													togglePinnedTab(id);
+												}}
+												className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover focus-visible:outline-none ${
+													pinned
+														? "text-pi-text"
+														: "text-pi-text-muted hover:bg-pi-surface-raised hover:text-pi-text"
+												}`}
+											>
+												{Icon && <Icon className="h-3 w-3 shrink-0" aria-hidden />}
+												<span className="flex-1 truncate">{label}</span>
+												{pinned && <Check className="h-3 w-3 shrink-0 text-pi-accent" aria-hidden />}
+											</button>
+										);
+									})}
+									<div className="mt-1 border-t border-pi-border pt-1">
+										<button
+											type="button"
+											onClick={() => setCustomizeOpen(false)}
+											className="flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:outline-none"
+										>
+											Back to panels
+										</button>
+									</div>
+								</>
+							) : (
+								<>
+									{overflowTabs.map((tab) => {
+										const { id, label, icon: Icon } = tab;
+										const active = activeId === id;
+										return (
+											<button
+												key={id}
+												type="button"
+												role="menuitem"
+												aria-current={active ? "true" : undefined}
+												onClick={() => {
+													setMoreOpen(false);
+													triggerHaptic("selection");
+													setRightSidebarTab(id as RightSidebarTab);
+												}}
+												className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover focus-visible:outline-none ${
+													active
+														? "bg-pi-accent-soft text-pi-accent"
+														: "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"
+												}`}
+											>
+												{Icon && <Icon className="h-3 w-3 shrink-0" aria-hidden />}
+												<span className="flex-1 truncate">{label}</span>
+												{renderTabStatus(tab)}
+											</button>
+										);
+									})}
+									{overflowTabs.length === 0 && (
+										<p className="px-2 py-2 text-2xs text-pi-text-faint">Every panel is pinned.</p>
+									)}
+									<div className="mt-1 border-t border-pi-border pt-1">
+										<button
+											type="button"
+											role="menuitem"
+											onClick={() => setCustomizeOpen(true)}
+											className="flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:outline-none"
+										>
+											<Pin className="h-3 w-3 shrink-0" aria-hidden />
+											<span className="flex-1">Customize pinned tabs</span>
+										</button>
+									</div>
+								</>
+							)}
 						</div>
 					</>
 				)}
@@ -265,10 +354,9 @@ export function RightSidebar({ projectPath }: Props) {
 			{/* Content: a slim active-panel header where the panel brings none. */}
 			<div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
 				{activeId !== "browser" && !hasOwnHeader && (
-					<div className="flex h-9 shrink-0 items-center border-b border-pi-border px-3">
-						<span className="font-sans text-3xs font-semibold uppercase tracking-[0.14em] text-pi-text-faint">
-							{activeLabel}
-						</span>
+					<div className="flex h-10 shrink-0 items-center gap-2 border-b border-pi-border bg-pi-surface px-3">
+						{ActiveIcon && <ActiveIcon className="h-3.5 w-3.5 text-pi-text-muted" aria-hidden />}
+						<span className="font-sans text-xs font-semibold text-pi-text">{activeLabel}</span>
 					</div>
 				)}
 				<div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">

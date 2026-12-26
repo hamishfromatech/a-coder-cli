@@ -73,6 +73,14 @@ describe("ui-store", () => {
 			store.setRightSidebarWidth(500);
 			expect(useUiStore.getState().rightSidebarWidth).toBe(500);
 		});
+
+		it("persists pinned tabs and resets to the defaults", () => {
+			const store = useUiStore.getState();
+			store.setRightSidebarPinnedTabs(["review", "browser", "browser", ""]);
+			expect(useUiStore.getState().rightSidebarPinnedTabs).toEqual(["review", "browser"]);
+			store.resetRightSidebarPinnedTabs();
+			expect(useUiStore.getState().rightSidebarPinnedTabs).toEqual(["review", "files", "tasks", "projects"]);
+		});
 	});
 
 	describe("artifact selection", () => {

@@ -77,8 +77,8 @@ export function CronPanel({ projectPath }: { readonly projectPath?: string | nul
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-			<div className="flex h-9 shrink-0 items-center justify-between border-b border-pi-border px-3">
-				<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">Scheduled</span>
+			<div className="flex h-10 shrink-0 items-center justify-between border-b border-pi-border bg-pi-surface px-3">
+				<span className="font-sans text-xs font-semibold text-pi-text">Scheduled</span>
 				<div className="flex items-center gap-0.5">
 					<Button
 						variant="ghost"

@@ -138,9 +138,9 @@ export function ActivityPanel() {
 
 	return (
 		<div className="flex h-full min-h-0 flex-col" onMouseEnter={() => markSeen()} onFocus={() => markSeen()}>
-			<div className="border-b border-pi-border px-3 py-2">
+			<div className="border-b border-pi-border bg-pi-surface px-3 py-2.5">
 				<div className="flex items-center justify-between gap-2">
-					<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">Decisions</span>
+					<span className="font-sans text-xs font-semibold text-pi-text">Decisions</span>
 					<div className="flex items-center gap-1">
 						<Button
 							variant={view === "open" ? "secondary" : "ghost"}
@@ -287,7 +287,7 @@ export function ActivityPanel() {
 function ActivitySection({ label, children }: { label: string; children: ReactNode }) {
 	return (
 		<div className="mb-1">
-			<div className="px-1.5 pb-1 pt-2.5 font-mono text-4xs uppercase tracking-[0.18em] text-pi-text-faint">
+			<div className="px-1.5 pb-1.5 pt-3 font-sans text-2xs font-semibold uppercase tracking-[0.1em] text-pi-text-faint">
 				{label}
 			</div>
 			<div className="flex flex-col gap-0.5">{children}</div>

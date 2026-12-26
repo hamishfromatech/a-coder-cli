@@ -143,9 +143,9 @@ export function ReviewPanel({ projectPath }: Props) {
 	return (
 		<div className="flex h-full min-h-0 w-full min-w-0 flex-col bg-pi-bg/30">
 			{/* Header: title, scope, filter, diff style */}
-			<div className="flex shrink-0 flex-col gap-2 border-b border-pi-border px-3 py-2.5">
+			<div className="flex shrink-0 flex-col gap-2.5 border-b border-pi-border bg-pi-surface px-3 py-3">
 				<div className="flex items-center gap-2">
-					<span className="font-serif text-base leading-tight tracking-tight text-pi-text">
+					<span className="font-serif text-lg font-semibold leading-tight tracking-tight text-pi-text">
 						Review
 					</span>
 					<span className="ml-auto font-mono text-3xs text-pi-text-muted">
@@ -229,8 +229,8 @@ export function ReviewPanel({ projectPath }: Props) {
 			) : (
 				<div className="flex min-h-0 flex-1">
 					{/* Change tree */}
-					<div className="flex w-[128px] shrink-0 flex-col gap-px overflow-y-auto border-r border-pi-border px-1.5 py-2">
-						<div className="px-1.5 pb-1.5 font-mono text-3xs uppercase tracking-[0.16em] text-pi-text-faint">
+					<div className="flex w-[150px] shrink-0 flex-col gap-px overflow-y-auto border-r border-pi-border px-2 py-2.5">
+						<div className="px-1.5 pb-2 font-sans text-2xs font-semibold uppercase tracking-[0.12em] text-pi-text-faint">
 							Changes
 						</div>
 						{visibleFiles.map((file) => {
@@ -241,14 +241,14 @@ export function ReviewPanel({ projectPath }: Props) {
 									type="button"
 									onClick={() => setActivePath(file.path)}
 									title={file.path}
-									className={`flex items-center gap-1.5 rounded-pi-md px-1.5 py-1.5 text-left transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+									className={`flex items-center gap-1.5 rounded-pi-md px-2 py-1.5 text-left transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
 										selected
 											? "bg-pi-surface-raised text-pi-text shadow-[inset_0_0_0_1px_var(--pi-border)]"
 											: "text-pi-text-secondary hover:bg-pi-surface-raised"
 									}`}
 								>
 									<FileText className="h-3 w-3 shrink-0 text-pi-text-faint" />
-									<span className="min-w-0 flex-1 truncate font-mono text-3xs">
+									<span className="min-w-0 flex-1 truncate font-mono text-2xs">
 										{file.path.split(/[/\\]/).pop()}
 									</span>
 									<span className="flex shrink-0 items-center gap-0.5 font-mono text-4xs">
@@ -331,7 +331,7 @@ function ReviewFooter({
 		? comments.filter((c) => c.projectPath === projectPath && c.path === file.path && !c.resolved).length
 		: 0;
 	return (
-		<div className="flex h-7 shrink-0 items-center gap-1.5 border-t border-pi-border px-3 font-mono text-4xs text-pi-text-muted">
+		<div className="flex h-8 shrink-0 items-center gap-1.5 border-t border-pi-border px-3 font-mono text-3xs text-pi-text-muted">
 			<MessageSquare className="h-3 w-3 shrink-0" />
 			<span>
 				{count} {count === 1 ? "comment" : "comments"} · hover a line and press + to comment
@@ -372,7 +372,7 @@ function SegGroup({
 					title={option.title}
 					aria-pressed={value === option.id}
 					onClick={() => onChange(option.id)}
-					className={`rounded-pi-sm px-1.5 py-1 text-3xs transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+					className={`rounded-pi-sm px-2 py-1 text-2xs transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
 						value === option.id
 							? "bg-pi-surface-raised text-pi-text shadow-[inset_0_0_0_1px_var(--pi-border)]"
 							: "text-pi-text-muted hover:text-pi-text-secondary"

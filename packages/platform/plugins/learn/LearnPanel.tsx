@@ -176,8 +176,8 @@ export function LearnPanel(): ReactNode {
 	return (
 		<div className="flex h-full min-h-0 flex-col bg-pi-bg/30">
 			{/* Header — same shape as Review: serif title, mono meta, one action. */}
-			<div className="flex shrink-0 items-center gap-2 border-b border-pi-border px-3 py-2.5">
-				<span className="font-serif text-base leading-tight tracking-tight text-pi-text">Learn</span>
+			<div className="flex shrink-0 items-center gap-2 border-b border-pi-border bg-pi-surface px-3 py-3">
+				<span className="font-serif text-lg font-semibold leading-tight tracking-tight text-pi-text">Learn</span>
 				<span className="ml-auto truncate font-mono text-3xs text-pi-text-muted">
 					{level} · {lessons.length} {lessons.length === 1 ? "lesson" : "lessons"}
 				</span>
@@ -189,7 +189,7 @@ export function LearnPanel(): ReactNode {
 					title="Refresh progress"
 					className="shrink-0 rounded-pi-sm p-1 text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-50"
 				>
-					<RefreshCw className={cn("h-3 w-3", loading && "animate-spin")} />
+					<RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} />
 				</button>
 			</div>
 

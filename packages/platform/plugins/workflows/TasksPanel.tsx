@@ -575,12 +575,12 @@ export function TasksPanel({ projectPath }: Props) {
 
 	return (
 		<div className="flex h-full min-h-0 flex-col">
-				<div className="flex shrink-0 items-start justify-between gap-3 border-b border-pi-border px-3 pb-3 pt-4">
+				<div className="flex shrink-0 items-start justify-between gap-3 border-b border-pi-border bg-pi-surface px-4 pb-3 pt-4">
 					<div>
-						<div className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
+						<div className="font-sans text-2xs font-semibold uppercase tracking-[0.12em] text-pi-text-faint">
 							Tasks
 						</div>
-						<h2 className="mt-1.5 font-serif text-[22px] leading-tight tracking-tight text-pi-text">
+						<h2 className="mt-1.5 font-serif text-[22px] font-semibold leading-tight tracking-tight text-pi-text">
 							Running tasks
 						</h2>
 						<div className="mt-1.5 flex items-center gap-2 font-mono text-3xs text-pi-text-muted">
@@ -599,11 +599,11 @@ export function TasksPanel({ projectPath }: Props) {
 					</div>
 				) : null}
 
-				<div className="flex shrink-0 items-center gap-4 border-b border-pi-border px-3 pb-1.5">
+				<div className="flex shrink-0 items-center gap-4 border-b border-pi-border px-4 pb-2">
 					<button
 						type="button"
 						aria-pressed={filter === "active"}
-						className={`-mb-px pb-1 font-mono text-3xs uppercase tracking-[0.16em] transition-colors ${
+						className={`-mb-px pb-1 font-sans text-2xs font-semibold tracking-tight transition-colors ${
 							filter === "active"
 								? "border-b border-pi-accent text-pi-text"
 								: "border-b border-transparent text-pi-text-faint hover:text-pi-text-muted"
@@ -615,7 +615,7 @@ export function TasksPanel({ projectPath }: Props) {
 					<button
 						type="button"
 						aria-pressed={filter === "all"}
-						className={`-mb-px pb-1 font-mono text-3xs uppercase tracking-[0.16em] transition-colors ${
+						className={`-mb-px pb-1 font-sans text-2xs font-semibold tracking-tight transition-colors ${
 							filter === "all"
 								? "border-b border-pi-accent text-pi-text"
 								: "border-b border-transparent text-pi-text-faint hover:text-pi-text-muted"

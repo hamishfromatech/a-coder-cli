@@ -102,16 +102,16 @@ export function ArtifactViewer({ projectPath, path }: Props) {
 	return (
 		<div className="flex h-full w-full min-w-0 flex-col">
 			{/* Header */}
-			<div className="flex items-center gap-2 border-b border-pi-border px-2 py-1.5">
+			<div className="flex h-10 shrink-0 items-center gap-2 border-b border-pi-border bg-pi-surface px-3">
 				<button
 					onClick={() => setSelectedArtifactPath(null)}
-					className="rounded p-1 text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex h-6 w-6 items-center justify-center rounded-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 aria-label="Back to files"
 				>
 					<ArrowLeft className="h-3.5 w-3.5" />
 				</button>
 
-				<div className="min-w-0 flex-1 truncate font-mono text-2xs text-pi-text">
+				<div className="min-w-0 flex-1 truncate font-mono text-xs text-pi-text">
 					{path}
 				</div>
 
@@ -132,23 +132,23 @@ aria-label="Back to files"
 
 				<button
 					onClick={() => void load()}
-					className="rounded p-1 text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex h-6 w-6 items-center justify-center rounded-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 aria-label="Refresh"
 					disabled={loading}
 				>
 					{loading ? (
-						<Loader2 className="h-3 w-3 animate-spin" />
+						<Loader2 className="h-3.5 w-3.5 animate-spin" />
 					) : (
-						<RefreshCw className="h-3 w-3" />
+						<RefreshCw className="h-3.5 w-3.5" />
 					)}
 				</button>
 
 				<button
 					onClick={() => fullPath && void openInEditor(fullPath)}
-					className="rounded p-1 text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex h-6 w-6 items-center justify-center rounded-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 aria-label="Open in editor"
 				>
-					<ExternalLink className="h-3 w-3" />
+					<ExternalLink className="h-3.5 w-3.5" />
 				</button>
 			</div>
 
@@ -156,7 +156,7 @@ aria-label="Open in editor"
 			<div className="flex-1 min-h-0 overflow-hidden bg-pi-bg">
 				{loading && (
 					<div className="flex h-full items-center justify-center gap-2 text-2xs text-pi-text-muted">
-						<Loader2 className="h-3 w-3 animate-spin" /> Loading file…
+						<Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading file…
 					</div>
 				)}
 
@@ -198,7 +198,7 @@ function ToggleButton({
 	return (
 		<button
 			onClick={onClick}
-			className={`rounded px-2 py-0.5 text-3xs font-medium transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+			className={`rounded px-2 py-1 text-2xs font-medium transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
 				active
 					? "bg-pi-accent text-pi-accent-foreground shadow-sm"
 					: "text-pi-text-muted hover:bg-pi-surface-overlay hover:text-pi-text"

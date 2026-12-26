@@ -53,7 +53,7 @@ function ReachLink({ url, label }: { readonly url: string; readonly label: strin
 				<button
 					type="button"
 					onClick={() => void navigator.clipboard.writeText(url).catch(() => undefined)}
-					className="flex items-center gap-1 rounded border border-pi-border px-1.5 py-0.5 text-3xs text-pi-text-muted hover:text-pi-text"
+					className="inline-flex h-7 items-center gap-1.5 rounded-md bg-pi-surface-raised px-2.5 text-2xs font-medium text-pi-text-secondary shadow-ring transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 				>
 					<Copy className="h-3 w-3" /> Copy link
 				</button>
@@ -137,9 +137,9 @@ export function ReachSharePanel({ client = defaultReachClient }: { client?: Reac
 
 	return (
 		<div className="flex min-h-0 flex-1 flex-col overflow-hidden" data-reach-panel>
-			<div className="flex shrink-0 items-center gap-2 border-b border-pi-border px-3 py-1.5">
+			<div className="flex shrink-0 items-center gap-2 border-b border-pi-border bg-pi-surface px-3 py-2">
 				<Globe className="h-3.5 w-3.5 text-pi-text-muted" />
-				<span className="flex-1 text-xs font-medium text-pi-text">Roam & Share</span>
+				<span className="flex-1 text-xs font-semibold text-pi-text">Roam & Share</span>
 				{healthy !== null && (
 					<span className={`text-3xs ${healthy ? "text-pi-success" : "text-pi-error"}`} data-reach-health>
 						{healthy ? "Healthy" : "Unreachable"}
@@ -148,7 +148,7 @@ export function ReachSharePanel({ client = defaultReachClient }: { client?: Reac
 				<button
 					type="button"
 					onClick={() => void refresh()}
-					className="flex items-center gap-1 rounded border border-pi-border px-1.5 py-0.5 text-3xs text-pi-text-muted hover:text-pi-text"
+					className="inline-flex h-7 items-center gap-1.5 rounded-md bg-pi-surface-raised px-2.5 text-2xs font-medium text-pi-text-secondary shadow-ring transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 				>
 					{loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />} Refresh
 				</button>

@@ -19,6 +19,14 @@ export type RightSidebarTab =
 export type ArtifactViewMode = "raw" | "preview";
 export type InterfaceMode = "simple" | "advanced" | "ide";
 
+/** Default pinned right-sidebar panels; users can pin/unpin any panel. */
+export const DEFAULT_RIGHT_SIDEBAR_PINNED_TABS: readonly string[] = [
+	"review",
+	"files",
+	"tasks",
+	"projects",
+];
+
 /** The left sidebar's active section; the rail switches it. */
 export type LeftSidebarSection = "sessions" | "projects";
 
@@ -29,6 +37,8 @@ export interface UiState {
 	rightSidebarOpen: boolean;
 	rightSidebarWidth: number;
 	rightSidebarTab: RightSidebarTab;
+	/** Tab ids pinned in the right sidebar strip; unpinned tabs live in the More menu. */
+	rightSidebarPinnedTabs: string[];
 	interfaceMode: InterfaceMode;
 
 	selectedArtifactPath: string | null;
@@ -42,6 +52,8 @@ export interface UiState {
 	setRightSidebarOpen: (open: boolean) => void;
 	setRightSidebarWidth: (width: number) => void;
 	setRightSidebarTab: (tab: RightSidebarTab) => void;
+	setRightSidebarPinnedTabs: (tabIds: string[]) => void;
+	resetRightSidebarPinnedTabs: () => void;
 	setInterfaceMode: (mode: InterfaceMode) => void;
 	setSelectedArtifactPath: (path: string | null) => void;
 	setSelectedLessonPath: (path: string | null) => void;
@@ -60,6 +72,7 @@ export const useUiStore = create<UiState>()(
 			rightSidebarOpen: false,
 			rightSidebarWidth: 320,
 			rightSidebarTab: "files",
+			rightSidebarPinnedTabs: [...DEFAULT_RIGHT_SIDEBAR_PINNED_TABS],
 			interfaceMode: "advanced",
 
 			selectedArtifactPath: null,
@@ -72,6 +85,10 @@ export const useUiStore = create<UiState>()(
 			setRightSidebarOpen: (open) => set({ rightSidebarOpen: open }),
 			setRightSidebarWidth: (width) => set({ rightSidebarWidth: width }),
 			setRightSidebarTab: (tab) => set({ rightSidebarTab: tab, rightSidebarOpen: true }),
+			setRightSidebarPinnedTabs: (tabIds) =>
+				set({ rightSidebarPinnedTabs: [...new Set(tabIds.filter((id) => typeof id === "string" && id !== ""))] }),
+			resetRightSidebarPinnedTabs: () =>
+				set({ rightSidebarPinnedTabs: [...DEFAULT_RIGHT_SIDEBAR_PINNED_TABS] }),
 			setInterfaceMode: (interfaceMode) => set({ interfaceMode }),
 			setSelectedArtifactPath: (path) => set({ selectedArtifactPath: path }),
 			setSelectedLessonPath: (path) =>
@@ -122,6 +139,7 @@ export const useUiStore = create<UiState>()(
 				rightSidebarOpen: state.rightSidebarOpen,
 				rightSidebarWidth: state.rightSidebarWidth,
 				rightSidebarTab: state.rightSidebarTab,
+				rightSidebarPinnedTabs: state.rightSidebarPinnedTabs,
 				interfaceMode: state.interfaceMode,
 			}),
 		},

@@ -578,8 +578,8 @@ export function ExplorerTree({
 
 	return (
 		<div className="relative flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-			<div className="flex h-9 shrink-0 items-center gap-1.5 border-b border-pi-border px-3">
-				<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
+			<div className="flex h-10 shrink-0 items-center gap-2 border-b border-pi-border bg-pi-surface px-3">
+				<span className="font-sans text-xs font-semibold text-pi-text">
 					{title}
 				</span>
 				<div className="ml-auto flex items-center gap-0.5">
@@ -589,10 +589,10 @@ export function ExplorerTree({
 								setEdit({ kind: "create", parent: root, isFolder: false });
 								setSelectedPath(null);
 							}}
-							className="flex h-5 w-5 cursor-pointer items-center justify-center rounded text-pi-text-faint transition-smooth hover:bg-pi-surface-raised hover:text-pi-text"
+							className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 							aria-label="New file"
 						>
-							<FilePlus2 className="size-3" />
+							<FilePlus2 className="size-3.5" />
 						</button>
 					</Tip>
 					<Tip content="New folder" placement="toolbar">
@@ -601,10 +601,10 @@ export function ExplorerTree({
 								setEdit({ kind: "create", parent: root, isFolder: true });
 								setSelectedPath(null);
 							}}
-							className="flex h-5 w-5 cursor-pointer items-center justify-center rounded text-pi-text-faint transition-smooth hover:bg-pi-surface-raised hover:text-pi-text"
+							className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 							aria-label="New folder"
 						>
-							<FolderPlus className="size-3" />
+							<FolderPlus className="size-3.5" />
 						</button>
 					</Tip>
 					<Tip content="Collapse all" placement="toolbar">
@@ -613,26 +613,26 @@ export function ExplorerTree({
 								setExpanded(new Set());
 								persistExpanded(new Set());
 							}}
-							className="flex h-5 w-5 cursor-pointer items-center justify-center rounded text-pi-text-faint transition-smooth hover:bg-pi-surface-raised hover:text-pi-text"
+							className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 							aria-label="Collapse all folders"
 						>
-							<ListCollapse className="size-3" />
+							<ListCollapse className="size-3.5" />
 						</button>
 					</Tip>
 					<Tip content="Refresh" placement="toolbar">
 						<button
 							onClick={() => void refreshLoaded()}
-							className="flex h-5 w-5 cursor-pointer items-center justify-center rounded text-pi-text-faint transition-smooth hover:bg-pi-surface-raised hover:text-pi-text"
+							className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 							aria-label="Refresh file tree"
 						>
-							<RefreshCw className="size-3" />
+							<RefreshCw className="size-3.5" />
 						</button>
 					</Tip>
 				</div>
 			</div>
 
-			<div className="flex h-7 shrink-0 items-center gap-1.5 border-b border-pi-border px-2">
-				<Search className="size-3 shrink-0 text-pi-text-faint" />
+			<div className="flex h-9 shrink-0 items-center gap-2 border-b border-pi-border px-3">
+				<Search className="size-3.5 shrink-0 text-pi-text-faint" />
 				<input
 					value={filter}
 					onChange={(event) => setFilter(event.target.value)}
@@ -648,7 +648,7 @@ export function ExplorerTree({
 					placeholder="Filter files…"
 					aria-label="Filter files"
 					spellCheck={false}
-					className="h-full min-w-0 flex-1 bg-transparent text-2xs text-pi-text outline-none placeholder:text-pi-text-faint"
+					className="h-full min-w-0 flex-1 bg-transparent text-xs text-pi-text outline-none placeholder:text-pi-text-faint"
 				/>
 				{filtering && (
 					<button
@@ -848,7 +848,7 @@ export function ExplorerTree({
 												expand(entry.path, true);
 											}}
 										>
-											<FilePlus2 className="size-3" />
+											<FilePlus2 className="size-3.5" />
 										</RowAction>
 									)}
 									{entry.path !== root && (

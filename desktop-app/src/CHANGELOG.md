@@ -9,7 +9,7 @@
 
 ### Changed
 
-- **Calmer right sidebar.** The right sidebar tab strip now keeps only Review, Files, Tasks and Projects pinned; Browser, Office, Voice, Schedule, Decisions, Learning, Widgets, Documents, Canvas, Share and plugin panels move into a single `⋯` More menu. The active overflow panel stays pinned beside the primary tabs.
+- **Calmer right sidebar.** The right sidebar tab strip now keeps only Review, Files, Tasks and Projects pinned; Browser, Office, Voice, Schedule, Decisions, Learning, Widgets, Documents, Canvas, Share and plugin panels move into a single `⋯` More menu. The active overflow panel stays pinned beside the primary tabs. Open `⋯` → **Customize pinned tabs** to pin or unpin any panel (persisted locally; Reset restores the defaults), and the primary panel pages got refreshed headers, spacing and controls.
 - **Home sends straight into chat.** Submitting a task from the Home page now opens the chat and sends the message immediately instead of only drafting it into the composer.
 - **Business typography and larger UI scale.** Display headings now use Inter Variable semibold instead of the editorial Newsreader serif, and section labels use sans instead of mono. The small-text scale increased across the desktop UI (micro labels 10.5/11.5/12.5px, UI text 13px, section text 15px), conversation body text is 14px and tool captions are 12px.
 - **Extensions and Recipes moved to Capabilities.** Capabilities now has **Extensions** and **Recipes** tabs alongside Skills and Integrations; both sections were removed from the Settings navigation.
