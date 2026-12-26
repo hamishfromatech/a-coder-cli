@@ -202,7 +202,23 @@ describe("canvas boards", () => {
 				upsert: [
 					{ id: "n1", y: 65 },
 					{ id: "n2", type: "card", x: 220, y: 40, text: "Agent note" },
-					{ id: "n3", type: "ellipse", x: 10, y: 20, width: 50, height: 30, color: "#bfdbfe" },
+					{
+						id: "n3",
+						type: "ellipse",
+						x: 10,
+						y: 20,
+						width: 50,
+						height: 30,
+						color: "#60a5fa",
+						fill: "#60a5fa",
+						fillOpacity: 0.18,
+						text: "Hero",
+						textColor: "#e2e8f0",
+						fontSize: 18,
+						radius: 14,
+						dashed: true,
+						strokeWidth: 4,
+					},
 					{
 						id: "n4",
 						type: "stroke",
@@ -225,7 +241,21 @@ describe("canvas boards", () => {
 		expect(patched.body.state.elements).toEqual([
 			expect.objectContaining({ id: "n1", x: 42, y: 65, text: "Start" }),
 			expect.objectContaining({ id: "n2", type: "card", x: 220, y: 40, text: "Agent note" }),
-			expect.objectContaining({ id: "n3", type: "ellipse", width: 50, height: 30 }),
+			expect.objectContaining({
+				id: "n3",
+				type: "ellipse",
+				width: 50,
+				height: 30,
+				color: "#60a5fa",
+				fill: "#60a5fa",
+				fillOpacity: 0.18,
+				text: "Hero",
+				textColor: "#e2e8f0",
+				fontSize: 18,
+				radius: 14,
+				dashed: true,
+				strokeWidth: 4,
+			}),
 			expect.objectContaining({
 				id: "n4",
 				type: "stroke",
@@ -236,14 +266,33 @@ describe("canvas boards", () => {
 				strokeWidth: 3,
 			}),
 		]);
-		const removedElement = await jsonFetch<{ revision: number; state: { elements: { id: string }[] } }>(
-			platform,
-			`/api/canvases/${id}`,
-			"PUT",
-			{ elementOps: { upsert: [{ id: "n5", type: "note", text: "Keep me" }], remove: ["n2"] } },
-		);
+		const removedElement = await jsonFetch<{
+			revision: number;
+			state: {
+				elements: {
+					id: string;
+					type?: string;
+					width?: number;
+					height?: number;
+					fontSize?: number;
+					textColor?: string;
+				}[];
+			};
+		}>(platform, `/api/canvases/${id}`, "PUT", {
+			elementOps: {
+				upsert: [{ id: "n5", type: "text", x: 5, y: 6, text: "Keep me", fontSize: 22, textColor: "#fbbf24" }],
+				remove: ["n2"],
+			},
+		});
 		expect(removedElement.body.revision).toBe(4);
 		expect(removedElement.body.state.elements.map((element) => element.id)).toEqual(["n1", "n3", "n4", "n5"]);
+		expect(removedElement.body.state.elements.find((element) => element.id === "n5")).toMatchObject({
+			type: "text",
+			width: 180,
+			height: 40,
+			fontSize: 22,
+			textColor: "#fbbf24",
+		});
 
 		const replaced = await jsonFetch<{ revision: number; state: { elements: unknown[] }; canvas: { name: string } }>(
 			platform,

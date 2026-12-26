@@ -286,7 +286,8 @@ function normalizeCanvasElement(
 		merged.type === "ellipse" ||
 		merged.type === "line" ||
 		merged.type === "arrow" ||
-		merged.type === "stroke"
+		merged.type === "stroke" ||
+		merged.type === "text"
 			? merged.type
 			: "note";
 	merged.type = type;
@@ -297,23 +298,42 @@ function normalizeCanvasElement(
 			? merged.width
 			: type === "note"
 				? 170
-				: type === "stroke" || type === "line" || type === "arrow"
-					? 120
-					: 150;
+				: type === "text"
+					? 180
+					: type === "stroke" || type === "line" || type === "arrow"
+						? 120
+						: 150;
 	merged.height =
 		typeof merged.height === "number" && Number.isFinite(merged.height) && merged.height > 0
 			? merged.height
 			: type === "note"
 				? 96
-				: type === "stroke" || type === "line" || type === "arrow"
-					? 4
-					: 84;
+				: type === "text"
+					? 40
+					: type === "stroke" || type === "line" || type === "arrow"
+						? 4
+						: 84;
 	merged.text =
 		typeof merged.text === "string" ? merged.text : type === "note" ? "New note" : type === "card" ? "New card" : "";
 	if (merged.strokeWidth !== undefined && (typeof merged.strokeWidth !== "number" || !(merged.strokeWidth > 0))) {
 		delete merged.strokeWidth;
 	}
 	if (typeof merged.color !== "string") delete merged.color;
+	if (typeof merged.fill !== "string") delete merged.fill;
+	for (const key of ["fillOpacity", "opacity"] as const) {
+		const value = merged[key];
+		if (value !== undefined && (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 1)) {
+			delete merged[key];
+		}
+	}
+	if (typeof merged.textColor !== "string") delete merged.textColor;
+	if (typeof merged.fontSize !== "number" || !Number.isFinite(merged.fontSize) || merged.fontSize <= 0) {
+		delete merged.fontSize;
+	}
+	if (typeof merged.radius !== "number" || !Number.isFinite(merged.radius) || merged.radius < 0) {
+		delete merged.radius;
+	}
+	if (typeof merged.dashed !== "boolean") delete merged.dashed;
 	return merged as CanvasElementRecord;
 }
 

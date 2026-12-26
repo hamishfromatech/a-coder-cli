@@ -175,6 +175,22 @@ describe("platform tools extension", () => {
 						elements: [
 							{ type: "note", text: "Agent note", x: 120, y: 80 },
 							{
+								type: "rect",
+								x: 40,
+								y: 40,
+								width: 220,
+								height: 64,
+								text: "Sign in",
+								color: "#34d399",
+								fill: "#34d399",
+								fillOpacity: 0.18,
+								textColor: "#ffffff",
+								fontSize: 18,
+								radius: 32,
+								strokeWidth: 2,
+								dashed: false,
+							},
+							{
 								type: "stroke",
 								x: 200,
 								y: 120,
@@ -238,6 +254,18 @@ describe("platform tools extension", () => {
 		expect(elementOps?.upsert?.[0]).toMatchObject({ type: "note", text: "Agent note", x: 120, y: 80 });
 		expect(typeof elementOps?.upsert?.[0]?.id).toBe("string");
 		expect(elementOps?.upsert?.[1]).toMatchObject({
+			type: "rect",
+			text: "Sign in",
+			color: "#34d399",
+			fill: "#34d399",
+			fillOpacity: 0.18,
+			textColor: "#ffffff",
+			fontSize: 18,
+			radius: 32,
+			dashed: false,
+			strokeWidth: 2,
+		});
+		expect(elementOps?.upsert?.[2]).toMatchObject({
 			type: "stroke",
 			points: [
 				{ x: 0, y: 0 },

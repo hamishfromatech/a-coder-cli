@@ -79,27 +79,52 @@ const canvasElementSchema = Type.Object({
 				Type.Literal("line"),
 				Type.Literal("arrow"),
 				Type.Literal("stroke"),
+				Type.Literal("text"),
 			],
 			{
 				description:
-					"Visual kind: note, card, rect (rectangle), ellipse, line, arrow, or stroke (freehand pen). Default note.",
+					"Visual kind: note (sticky), card, rect (wireframe box/button/input), ellipse, line, arrow, stroke (freehand pen) or text (plain label). Default note.",
 			},
 		),
 	),
-	x: Type.Optional(Type.Number()),
-	y: Type.Optional(Type.Number()),
+	x: Type.Optional(Type.Number({ description: "World x (pixels) of the element's top-left." })),
+	y: Type.Optional(Type.Number({ description: "World y (pixels) of the element's top-left." })),
 	width: Type.Optional(Type.Number()),
 	height: Type.Optional(Type.Number()),
 	text: Type.Optional(Type.String({ description: "Text shown inside the element." })),
-	color: Type.Optional(Type.String({ description: "Optional CSS fill/stroke color." })),
+	color: Type.Optional(
+		Type.String({
+			description:
+				"CSS hex color for the outline/stroke, or text color for text elements. For notes/cards without `fill`, this is their background.",
+		}),
+	),
+	fill: Type.Optional(
+		Type.String({ description: 'CSS hex fill for rect/ellipse wireframe shapes, or "none" for outline-only.' }),
+	),
+	fillOpacity: Type.Optional(
+		Type.Number({ description: "Fill opacity 0–1 for shapes (e.g. 0.16 for a light block)." }),
+	),
+	textColor: Type.Optional(
+		Type.String({ description: "CSS hex text color for labels inside shapes or text elements." }),
+	),
+	fontSize: Type.Optional(
+		Type.Number({ description: "Font size for text elements/labels (default 14; titles 22–28)." }),
+	),
+	radius: Type.Optional(
+		Type.Number({ description: "Corner radius for rect/note/card elements; set to height/2 for pill buttons." }),
+	),
+	dashed: Type.Optional(
+		Type.Boolean({ description: "Draw the outline dashed (image placeholders, frames, guides)." }),
+	),
+	opacity: Type.Optional(Type.Number({ description: "Element opacity 0–1." })),
 	points: Type.Optional(
 		Type.Array(Type.Object({ x: Type.Number(), y: Type.Number() }), {
 			description:
-				"Relative points for pen strokes (a polyline) or two-point line/arrow elements; x,y is the element's top-left origin.",
+				"Relative points for pen strokes (freehand, smoothed when rendered) or two-point line/arrow elements; x,y is the element's top-left origin. Build strokes from 8–30 sampled points.",
 		}),
 	),
 	strokeWidth: Type.Optional(
-		Type.Number({ description: "Stroke width for pen strokes, lines and arrows (default 3)." }),
+		Type.Number({ description: "Stroke width for pen strokes, lines, arrows and shape outlines (default 3)." }),
 	),
 });
 
@@ -161,13 +186,20 @@ const documentSchema = Type.Object({
 
 type CanvasElementInput = {
 	readonly id?: string;
-	readonly type?: "note" | "card" | "rect" | "ellipse" | "line" | "arrow" | "stroke";
+	readonly type?: "note" | "card" | "rect" | "ellipse" | "line" | "arrow" | "stroke" | "text";
 	readonly x?: number;
 	readonly y?: number;
 	readonly width?: number;
 	readonly height?: number;
 	readonly text?: string;
 	readonly color?: string;
+	readonly fill?: string;
+	readonly fillOpacity?: number;
+	readonly textColor?: string;
+	readonly fontSize?: number;
+	readonly radius?: number;
+	readonly dashed?: boolean;
+	readonly opacity?: number;
 	readonly points?: readonly { readonly x: number; readonly y: number }[];
 	readonly strokeWidth?: number;
 };
@@ -193,6 +225,13 @@ function elementRecord(element: CanvasElementInput): Record<string, unknown> {
 	if (element.height !== undefined) record.height = element.height;
 	if (element.text !== undefined) record.text = element.text;
 	if (element.color !== undefined) record.color = element.color;
+	if (element.fill !== undefined) record.fill = element.fill;
+	if (element.fillOpacity !== undefined) record.fillOpacity = element.fillOpacity;
+	if (element.textColor !== undefined) record.textColor = element.textColor;
+	if (element.fontSize !== undefined) record.fontSize = element.fontSize;
+	if (element.radius !== undefined) record.radius = element.radius;
+	if (element.dashed !== undefined) record.dashed = element.dashed;
+	if (element.opacity !== undefined) record.opacity = element.opacity;
 	if (element.points !== undefined) record.points = element.points.map((point) => ({ x: point.x, y: point.y }));
 	if (element.strokeWidth !== undefined) record.strokeWidth = element.strokeWidth;
 	return record;
@@ -310,12 +349,13 @@ function canvasTool(client: PlatformClient): ToolDefinition<typeof canvasSchema,
 		name: "canvas",
 		label: "Canvas",
 		description:
-			"Create, read and collaboratively edit canvas boards in the right sidebar Canvas panel. Actions: list; read (state + revision); create (name + optional elements/state); add (append notes, cards, rectangles, ellipses, lines, arrows or pen strokes, ids generated); update (upsert existing elements by id — move, resize or edit text; unrelated elements and concurrent user edits are preserved); remove (delete element ids); presence (show an A-Coder cursor and see who is on the board, or leave); delete. Element types: note, card, rect, ellipse, line, arrow, stroke (freehand; supply points relative to x,y). Use add/update/remove while the user works on the canvas: saves are element-level, the board picks up remote revisions live, and no full-state overwrite is needed.",
-		promptSnippet: "canvas: read and collaboratively add/move/edit notes and cards on canvas boards",
+			"Create, read and collaboratively sketch on canvas boards in the right sidebar Canvas panel, like a shared whiteboard/paint app. Actions: list; read (state + revision); create (name + optional elements/state); add (append notes, cards, wireframe rects, ellipses, lines, arrows, text labels or freehand strokes in one batch, ids generated); update (upsert existing elements by id — move, resize, restyle or edit text; unrelated elements and concurrent user edits are preserved); remove (delete element ids); presence (show an A-Coder cursor/selection and see who and what the user is selecting, or leave); delete. Element types: note, card, rect (boxes, buttons, inputs, image placeholders), ellipse, line, arrow, stroke (freehand ink with relative points), text (plain labels). Use color/fill/fillOpacity/textColor/fontSize/radius/dashed/strokeWidth for quick low-fidelity UI wireframes. Use add/update/remove while the user draws: saves are element-level, the board picks up remote revisions live, and no full-state overwrite is needed.",
+		promptSnippet: "canvas: collaboratively sketch UI/layout wireframes and drawings with A-Coder and the user",
 		promptGuidelines: [
-			"Use the `canvas` tool to draw on or edit a canvas board; the open board shows agent updates and the A-Coder cursor within about a second.",
-			"Prefer `add`, `update` and `remove` over replacing the whole board state so concurrent user edits are not lost.",
-			"Keep element ids stable when moving or editing an existing note or card.",
+			"Use the `canvas` tool when the user wants to sketch, draw, or think visually about a layout or UI before building it.",
+			"For layout/UI exploration, keep it rough and cheap: a handful of rects, text labels, arrows and notes placed to scale; update/move existing ids as the idea evolves instead of redrawing everything.",
+			"Read the canvas first when joining an in-progress sketch, then add around the user's existing elements; never wipe or overwrite their strokes/notes. Batch related elements in one `add` call.",
+			"Use colors sparingly to mark regions (e.g. blue=shell, emerald=primary action, amber=notes) and dashed rects for placeholders; ask the user what to refine rather than detailing the whole design unprompted.",
 		],
 		parameters: canvasSchema,
 		async execute(_toolCallId, params, signal, _onUpdate, ctx: ExtensionToolContext) {

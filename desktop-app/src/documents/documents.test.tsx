@@ -2,6 +2,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CanvasBoard } from "./CanvasBoard.tsx";
+import { CanvasesPanel } from "../components/documents/CanvasesPanel.tsx";
 import { MarkdownDocumentView } from "./MarkdownDocumentView.tsx";
 import { documentCommentMessage, type CanvasClient, type DocumentClient } from "./client.ts";
 import type {
@@ -376,7 +377,7 @@ describe("CanvasBoard", () => {
 			});
 		});
 		await vi.waitFor(() => {
-			expect(container.querySelector("[data-element-type='stroke'] polyline")).not.toBeNull();
+			expect(container.querySelector("[data-element-type='stroke'] path")).not.toBeNull();
 		});
 
 		click(container.querySelector("[data-canvas-tool='ellipse']"));
@@ -426,7 +427,217 @@ describe("CanvasBoard", () => {
 			expect(client.update).toHaveBeenLastCalledWith("k1", {
 				elementOps: { remove: [expect.any(String)] },
 			});
-				expect(container.querySelector("[data-element-type='arrow']")).toBeNull();
+			expect(container.querySelector("[data-element-type='arrow']")).toBeNull();
+		});
+	});
+
+	it("paints with colors/brush sizes, supports fill, undo/redo, resize handles and text labels", async () => {
+		const client = fakeCanvasClient();
+		const container = mount(<CanvasBoard canvasId="k1" client={client} />);
+		await vi.waitFor(() => {
+			expect(container.querySelector("svg[aria-label='Canvas Roadmap']")).not.toBeNull();
+		});
+		const svg = container.querySelector<SVGSVGElement>("svg[aria-label='Canvas Roadmap']");
+		const dispatchPointer = (target: Element | null | undefined, type: string, x: number, y: number) => {
+			act(() => {
+				target?.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 }));
+			});
+		};
+
+		click(container.querySelector("[data-canvas-tool='pen']"));
+		click(container.querySelector("[data-canvas-color='#34d399']"));
+		click(container.querySelector("[data-canvas-brush='8']"));
+		dispatchPointer(svg, "pointerdown", 100, 100);
+		dispatchPointer(svg, "pointermove", 130, 120);
+		dispatchPointer(svg, "pointermove", 160, 150);
+		dispatchPointer(svg, "pointerup", 160, 150);
+		await vi.waitFor(() => {
+			expect(client.update).toHaveBeenLastCalledWith("k1", {
+				elementOps: {
+					upsert: [
+						expect.objectContaining({
+							type: "stroke",
+							color: "#34d399",
+							strokeWidth: 8,
+						}),
+					],
+				},
+			});
+		});
+		act(() => {
+			svg?.dispatchEvent(new KeyboardEvent("keydown", { bubbles: true, key: "Escape" }));
+		});
+		const stroke = container.querySelector("[data-element-type='stroke']");
+		const strokePath = stroke?.querySelector("path:last-of-type");
+		expect(strokePath?.getAttribute("stroke")).toBe("#34d399");
+		expect(strokePath?.getAttribute("d")).toContain("C");
+
+		click(container.querySelector("button[aria-label='Undo']"));
+		await vi.waitFor(() => {
+			expect(client.update).toHaveBeenLastCalledWith("k1", {
+				elementOps: { remove: [expect.any(String)] },
+			});
+		});
+		expect(container.querySelector("[data-element-type='stroke']")).toBeNull();
+		click(container.querySelector("button[aria-label='Redo']"));
+		await vi.waitFor(() => {
+			expect(container.querySelector("[data-element-type='stroke']")).not.toBeNull();
+		});
+
+		click(container.querySelector("[data-canvas-tool='rect']"));
+		click(container.querySelector("[data-canvas-color='#fbbf24']"));
+		click(container.querySelector("[data-canvas-fill-toggle]"));
+		dispatchPointer(svg, "pointerdown", 200, 200);
+		dispatchPointer(svg, "pointermove", 260, 240);
+		dispatchPointer(svg, "pointerup", 260, 240);
+		await vi.waitFor(() => {
+			expect(client.update).toHaveBeenLastCalledWith("k1", {
+				elementOps: {
+					upsert: expect.arrayContaining([
+						expect.objectContaining({
+							type: "rect",
+							color: "#fbbf24",
+							fill: "#fbbf24",
+							fillOpacity: 0.18,
+							strokeWidth: 8,
+						}),
+					]),
+				},
+			});
+		});
+
+		click(container.querySelector("[data-canvas-tool='select']"));
+		click(container.querySelector("[data-element-type='rect']"));
+		await vi.waitFor(() => {
+			expect(container.querySelector("[data-canvas-resize-handle='se']")).not.toBeNull();
+		});
+		const handle = container.querySelector("[data-canvas-resize-handle='se']");
+		dispatchPointer(handle, "pointerdown", 260, 240);
+		dispatchPointer(svg, "pointermove", 300, 270);
+		dispatchPointer(svg, "pointerup", 300, 270);
+		await vi.waitFor(() => {
+			expect(client.update).toHaveBeenLastCalledWith("k1", {
+				elementOps: {
+					upsert: expect.arrayContaining([expect.objectContaining({ type: "rect", width: 100, height: 70 })]),
+				},
+			});
+		});
+
+		click(container.querySelector("[data-canvas-tool='text']"));
+		dispatchPointer(svg, "pointerdown", 80, 90);
+		await vi.waitFor(() => {
+			expect(container.querySelector("[data-element-type='text']")).not.toBeNull();
+		});
+		const editor = container.querySelector<HTMLTextAreaElement>("textarea[aria-label='Selected element text']");
+		expect(editor?.value).toBe("Text");
+		typeInto(editor, "Hero title");
+		act(() => {
+			editor?.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+		});
+		await vi.waitFor(() => {
+			expect(client.update).toHaveBeenLastCalledWith("k1", {
+				elementOps: {
+					upsert: expect.arrayContaining([
+						expect.objectContaining({ type: "text", text: "Hero title", x: 80, y: 90 }),
+					]),
+				},
+			});
+		});
+		expect(container.querySelector("[data-element-type='text'] text")?.textContent).toBe("Hero title");
+
+		let prompt = "";
+		const listener = (event: Event) => {
+			prompt = (event as CustomEvent<{ text: string }>).detail.text;
+		};
+		window.addEventListener("a-coder:set-editor-text", listener);
+		try {
+			click(container.querySelector("[data-canvas-ask-agent]"));
+		} finally {
+			window.removeEventListener("a-coder:set-editor-text", listener);
+		}
+		expect(prompt).toContain("canvas id: k1");
+		expect(prompt).toContain("Roadmap");
+	});
+
+	it("switches, creates and deletes boards from the compact canvas board menu", async () => {
+		const client = fakeCanvasClient();
+		const boards: PlatformCanvasSummary[] = [canvasSummary, { ...canvasSummary, id: "k2", name: "Second board" }];
+		const onBack = vi.fn();
+		const onSelectBoard = vi.fn();
+		const onCreateBoard = vi.fn();
+		const onDeleteBoard = vi.fn();
+		const container = mount(
+			<CanvasBoard
+				canvasId="k1"
+				client={client}
+				boards={boards}
+				onBack={onBack}
+				onSelectBoard={onSelectBoard}
+				onCreateBoard={onCreateBoard}
+				onDeleteBoard={onDeleteBoard}
+			/>,
+		);
+		await vi.waitFor(() => {
+			expect(container.querySelector("svg[aria-label='Canvas Roadmap']")).not.toBeNull();
+		});
+		const menuButton = () => container.querySelector("[data-canvas-board-menu]");
+		click(menuButton());
+		expect(container.querySelector("[data-canvas-board-menu-panel]")).not.toBeNull();
+		expect(container.querySelectorAll("[data-canvas-board-option]")).toHaveLength(2);
+		click(container.querySelector("[data-canvas-board-option='k2']"));
+		expect(onSelectBoard).toHaveBeenCalledWith("k2");
+		expect(container.querySelector("[data-canvas-board-menu-panel]")).toBeNull();
+
+		click(menuButton());
+		click(container.querySelector("[data-canvas-board-new]"));
+		expect(onCreateBoard).toHaveBeenCalledTimes(1);
+		click(menuButton());
+		click(container.querySelector("[data-canvas-board-delete]"));
+		expect(onDeleteBoard).toHaveBeenCalledWith("k1");
+
+		click(container.querySelector("button[aria-label='All canvases']"));
+		expect(onBack).toHaveBeenCalledTimes(1);
+	});
+
+	it("fills the Canvases panel with the open board and returns to the board list", async () => {
+		const client = fakeCanvasClient();
+		const container = mount(<CanvasesPanel client={client} />);
+		await vi.waitFor(() => {
+			expect([...container.querySelectorAll("button")].some((button) => button.textContent?.includes("Roadmap"))).toBe(true);
+		});
+		click([...container.querySelectorAll("button")].find((button) => button.textContent?.includes("Roadmap")));
+		await vi.waitFor(() => {
+			expect(container.querySelector("svg[aria-label='Canvas Roadmap']")).not.toBeNull();
+		});
+		expect(container.querySelector("[data-canvas-board-menu]")).not.toBeNull();
+		expect([...container.querySelectorAll("button")].some((button) => button.textContent?.includes("Refresh"))).toBe(false);
+		click(container.querySelector("button[aria-label='All canvases']"));
+		await vi.waitFor(() => {
+			expect(container.querySelector("svg[aria-label='Canvas Roadmap']")).toBeNull();
+		});
+		expect([...container.querySelectorAll("button")].some((button) => button.textContent?.includes("Refresh"))).toBe(true);
+	});
+
+	it("announces the user's selection to collaborators", async () => {
+		const client = fakeCanvasClient();
+		const container = mount(<CanvasBoard canvasId="k1" client={client} />);
+		await vi.waitFor(() => {
+			expect(container.querySelector("svg[aria-label='Canvas Roadmap']")).not.toBeNull();
+		});
+		click([...container.querySelectorAll("button")].find((button) => button.textContent?.includes("+ Note")));
+		await vi.waitFor(() => {
+			expect(container.querySelector("[data-element-type='note']")).not.toBeNull();
+		});
+		client.touchPresence.mockClear();
+		const note = container.querySelector("[data-element-type='note']");
+		act(() => {
+			note?.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 60, clientY: 60, button: 0 }));
+		});
+		await vi.waitFor(() => {
+			expect(client.touchPresence).toHaveBeenCalledWith(
+				"k1",
+				expect.objectContaining({ selection: [expect.any(String)] }),
+			);
 		});
 	});
 });

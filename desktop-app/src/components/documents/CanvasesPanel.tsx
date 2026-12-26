@@ -69,6 +69,29 @@ export function CanvasesPanel({ client = defaultCanvasClient }: { client?: Canva
 		}
 	};
 
+	if (selectedId !== null) {
+		return (
+			<div className="flex min-h-0 flex-1 flex-col overflow-hidden" data-canvases-panel>
+				<CanvasBoard
+					canvasId={selectedId}
+					client={client}
+					className="flex min-h-0 flex-1 flex-col"
+					boards={canvases}
+					onBack={() => {
+						setSelectedId(null);
+						void refresh();
+					}}
+					onSelectBoard={setSelectedId}
+					onCreateBoard={() => {
+						setSelectedId(null);
+						setCreating(true);
+					}}
+					onDeleteBoard={(id) => void remove(id)}
+				/>
+			</div>
+		);
+	}
+
 	return (
 		<div className="flex min-h-0 flex-1 flex-col overflow-hidden" data-canvases-panel>
 			<div className="flex shrink-0 items-center gap-2 border-b border-pi-border bg-pi-surface px-3 py-2">
@@ -155,11 +178,6 @@ export function CanvasesPanel({ client = defaultCanvasClient }: { client?: Canva
 					</ul>
 				)}
 			</div>
-			{selectedId !== null && (
-				<div className="flex min-h-0 flex-[2] flex-col border-t border-pi-border">
-					<CanvasBoard canvasId={selectedId} client={client} className="flex min-h-0 flex-1 flex-col" />
-				</div>
-			)}
 		</div>
 	);
 }
