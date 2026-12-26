@@ -5,6 +5,7 @@
 ### Added
 
 - Ported upstream v1.x `@earendil-works/pi-schema` formats, JSON pointer helpers, resolver and TypeBox validator surface used by tool declarations and config schemas.
+- Initial vendored `@earendil-works/pi-schema` package (upstream v1.11.0): TypeBox-compatible schema builders, validation, coercions and static types used for tool argument validation.
 
 ## [1.11.0] - 2026-12-21
 

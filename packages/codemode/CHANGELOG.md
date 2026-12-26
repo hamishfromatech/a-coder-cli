@@ -5,6 +5,7 @@
 ### Added
 
 - Ported upstream v1.x code-mode namespace lookup, pending namespaces, portable entries and tool-description updates used by durable code mode.
+- Initial vendored `@earendil-works/pi-codemode` package (upstream v1.11.0): the QuickJS codemode sandbox, discovery helpers and declarations used by the coding agent's codemode tool.
 
 ## [1.11.0] - 2026-12-21
 

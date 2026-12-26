@@ -14,8 +14,8 @@
   ],
   "scripts": {
     "clean": "npm run clean --workspaces",
-    "build": "cd packages/schema && npm run build && cd ../tui && npm run build && cd ../telemetry && npm run build && cd ../ai && npm run build && cd ../agent && npm run build && cd ../chord && npm run build && cd ../durable && npm run build && cd ../env && npm run build && cd ../codemode && npm run build && cd ../mcp && npm run build && cd ../cloud && npm run build && cd ../coding-agent && npm run build && cd ../orchestrator && npm run build && cd ../platform && npm run build",
-    "check": "biome check --write --error-on-warnings . && npm run check:pinned-deps && npm run check:ts-imports && npm run check:shrinkwrap && npm run check:install-lock:coding-agent && tsgo --noEmit && npm run check:browser-smoke && npm run check:desktop",
+    "build": "cd packages/schema && npm run build && cd ../tui && npm run build && cd ../telemetry && npm run build && cd ../ai && npm run build && cd ../agent && npm run build && cd ../chord && npm run build && cd ../cloud && npm run build && cd ../codemode && npm run build && cd ../durable && npm run build && cd ../env && npm run build && cd ../mcp && npm run build && cd ../coding-agent && npm run build && cd ../orchestrator && npm run build && cd ../platform && npm run build",
+    "check": "node scripts/bootstrap-virtual-office-ui.mjs && biome check --write --error-on-warnings . && npm run check:pinned-deps && npm run check:ts-imports && npm run check:shrinkwrap && npm run check:install-lock:coding-agent && tsgo --noEmit && npm run check:browser-smoke && npm run check:desktop",
     "check:browser-smoke": "node scripts/check-browser-smoke.mjs",
     "check:desktop": "tsc --noEmit --project desktop-app/tsconfig.json",
     "check:pinned-deps": "node scripts/check-pinned-deps.mjs",
@@ -57,7 +57,7 @@
   "engines": {
     "node": ">=22.19.0"
   },
-  "version": "0.80.234",
+  "version": "0.80.237",
   "overrides": {
     "dompurify": "3.4.17",
     "postcss-selector-parser": "6.1.5",

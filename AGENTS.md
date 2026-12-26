@@ -33,6 +33,9 @@
 - Put issue-specific regressions under `packages/coding-agent/test/suite/regressions/` named `<issue-number>-<short-slug>.test.ts`.
 - For ad-hoc scripts, `write` them to a temp file (e.g. `/tmp`), run, edit if needed, remove when done. Don't embed multi-line scripts in `bash` commands.
 - Never commit unless the user asks.
+- `npm run build` in `packages/ai` compiles from the committed model catalog (`src/providers/data/*.json`) and never re-fetches upstream. Refresh the catalog only explicitly (`npm --prefix packages/ai run generate-models`, or a release via `scripts/release.mjs`), review the diff, and commit it — unreviewed regeneration makes check/test see live upstream state and silently dirties git.
+- Fresh checkouts: after root `npm ci`, just run `npm run check` — it self-bootstraps `virtual-office-ui`'s pinned deps on first use (`scripts/bootstrap-virtual-office-ui.mjs`). That folder is intentionally NOT an npm workspace: CI installs it standalone (several workflows do), and running `npm ci` inside a workspace member destructively prunes the root tree, so don't "fix" it by adding workspaces.
+- tsx-based commands (e.g. `generate-models`) can fail under the Paperclip harness `$TMPDIR` with `Error: listen EINVAL: invalid argument .../tsx-501/*.pipe`. Not a repo bug: export `TMPDIR=/private/tmp/<dir>` and re-run.
 
 ## Dependency and Install Security
 
@@ -47,6 +50,8 @@
 **`main` is upstream-only. Never commit, push, tag, or release on `main`.** It exists so we can fetch upstream `earendil-works/pi` and see what to port into our CLI and desktop app; a local commit there destroys the ability to fast-forward and makes the next upstream sync a merge conflict. Every change to this fork — human, agent, or script — lands on `feat/desktop-unified-release`, and every `v*` tag is cut from that branch. Branches other than these two are fine for work in progress (the Paperclip agents use them), but they merge into `feat/desktop-unified-release` and never into `main`.
 
 If a change would touch `main`, stop and raise it instead.
+
+**Check branch sync before broad changes or release work.** Branches other than `feat/desktop-unified-release` are working branches, not release bases. Before starting a large migration/refactor, and again before integrating or releasing, run `git fetch origin`, compare the working branch against `origin/feat/desktop-unified-release` (`git merge-base` + `git rev-list --left-right --count`), and flag any meaningful behind/diverged state to the user immediately. Do not spend a large effort on a branch based on an older release commit; merge/rebase the latest `feat/desktop-unified-release` first or get explicit confirmation. Every working branch must be synced with the latest release branch before it lands there.
 
 Multiple pi sessions may be running in this cwd at the same time, each modifying different files. Git operations that touch unstaged, staged, or untracked files outside your own changes will stomp on other sessions' work. Follow these rules:
 

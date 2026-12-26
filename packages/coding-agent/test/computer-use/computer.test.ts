@@ -18,6 +18,13 @@ import { stripAnsi } from "../../src/utils/ansi.ts";
 
 const FAKE_SERVER = join(import.meta.dirname, "fixtures", "fake-cua-driver.mjs");
 
+/**
+ * The modifier name the connected driver vocabulary uses for Command on this
+ * platform (driverModifiers maps cmd -> super on Linux, ctrl on Windows).
+ * Tests that assert delivered key combos must expect this name, not "cmd".
+ */
+const COMMAND_MODIFIER = process.platform === "win32" ? "ctrl" : process.platform === "linux" ? "super" : "cmd";
+
 describe("key combo canonicalization", () => {
 	it("resolves aliases, splits on + and -, and orders segments", () => {
 		expect(canonKeyCombo("cmd+shift+backspace")).toEqual(["backspace", "cmd", "shift"]);
@@ -325,7 +332,7 @@ describe("computer tool conformance against a fake cua-driver MCP server", () =>
 		await execute({ action: "capture" } as ComputerToolInput);
 		await execute({ action: "key", keys: "cmd+a" } as ComputerToolInput);
 		const hotkey = readCalls().find((call) => call.name === "hotkey");
-		expect(hotkey?.args.keys).toEqual(["cmd", "a"]);
+		expect(hotkey?.args.keys).toEqual([COMMAND_MODIFIER, "a"]);
 	});
 
 	it("types at a pixel target with an optional inter-character delay", async () => {
@@ -671,7 +678,7 @@ describe("computer tool conformance against a fake cua-driver MCP server", () =>
 		expect(names).toContain("press_key");
 		expect(names).toContain("hotkey");
 		const hotkey = readCalls().find((call) => call.name === "hotkey");
-		expect(hotkey?.args.keys).toEqual(["cmd", "s"]);
+		expect(hotkey?.args.keys).toEqual([COMMAND_MODIFIER, "s"]);
 	});
 
 	it("refuses foreground delivery when the live schema does not accept it", async () => {
