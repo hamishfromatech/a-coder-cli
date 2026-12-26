@@ -196,6 +196,51 @@ describe("SettingsManager", () => {
 		});
 	});
 
+	describe("recipe settings", () => {
+		it("resolves defaults and updates recipe options without touching unrelated settings", () => {
+			const manager = SettingsManager.inMemory();
+			expect(manager.getRecipeSettings()).toEqual({
+				enabled: true,
+				models: true,
+				defaultScope: "project",
+			});
+
+			const updated = manager.setRecipeSettings({
+				enabled: false,
+				models: false,
+				defaultScope: "user",
+				chatModel: " ollama/lfm3-vl:2b-nvfp4 ",
+				decisionModel: "ollama/tev1:4b-nvfp4",
+			});
+			expect(updated).toEqual({
+				enabled: false,
+				models: false,
+				defaultScope: "user",
+				chatModel: "ollama/lfm3-vl:2b-nvfp4",
+				decisionModel: "ollama/tev1:4b-nvfp4",
+			});
+
+			manager.setRecipeSettings({ chatModel: null, decisionModel: "  " });
+			expect(manager.getRecipeSettings()).toEqual({
+				enabled: false,
+				models: false,
+				defaultScope: "user",
+			});
+		});
+
+		it("persists to the requested scope and refuses an untrusted project", () => {
+			const manager = SettingsManager.inMemory({ recipe: { chatModel: "ollama/first" } });
+			manager.setRecipeSettings({ chatModel: "ollama/second" }, "project");
+			expect(manager.getRecipeSettings().chatModel).toBe("ollama/second");
+
+			const untrusted = SettingsManager.inMemory({}, { projectTrusted: false });
+			expect(() => untrusted.setRecipeSettings({ enabled: true }, "project")).toThrow(/not trusted/i);
+			expect(() => manager.setRecipeSettings({ defaultScope: "elsewhere" as "project" })).toThrow(
+				/project or user/i,
+			);
+		});
+	});
+
 	describe("computerUse", () => {
 		const SAVED_ENV = process.env.A_CODER_CLI_COMPUTER_USE;
 

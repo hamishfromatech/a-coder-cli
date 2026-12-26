@@ -8,6 +8,8 @@ import type {
 	DecisionModelInfo,
 	PredictionSettings,
 	PredictionSettingsPatch,
+	RecipeSettings,
+	RecipeSettingsPatch,
 	ResolvedAutoContinueSettings,
 } from "./settings.types";
 
@@ -1417,6 +1419,14 @@ export const setCronModel = (model?: string) => sendCommand({ type: "set_cron_mo
 
 export const setCronDurableRuns = (enabled: boolean) =>
 	sendCommand({ type: "set_cron_durable", enabled });
+
+export const setRecipeSettings = (
+	settings: RecipeSettingsPatch,
+	scope: "global" | "project" = "global",
+) =>
+	sendCommand({ type: "set_recipe_settings", settings, scope }) as Promise<{
+		settings: RecipeSettings;
+	}>;
 
 // ---- thinking ----
 export const setThinkingLevel = (level: ThinkingLevel) =>

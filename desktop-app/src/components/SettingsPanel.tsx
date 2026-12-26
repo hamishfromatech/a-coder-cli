@@ -84,6 +84,7 @@ import { PermissionPoliciesEditor } from "./panels/widgets/PermissionPoliciesEdi
 import { BenchRunnerSection } from "./panels/widgets/BenchRunnerSection";
 import { VoiceSection } from "./panels/widgets/VoiceSection";
 import { FimModelPicker } from "./panels/widgets/FimModelPicker";
+import { RecipeModelPicker } from "./panels/widgets/RecipeModelPicker";
 import { IdeEditorSection } from "./panels/widgets/IdeEditorSection";
 import { PlatformServerSection } from "./panels/widgets/PlatformServerSection";
 import { ExtensionsSection } from "./panels/widgets/ExtensionsSection";
@@ -115,6 +116,7 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 	"tools-and-permissions": Sliders,
 	"external-tools": Puzzle,
 	extensions: Puzzle,
+	recipes: Wrench,
 	resources: Brain,
 	keybindings: Keyboard,
 	bench: FlaskConical,
@@ -644,6 +646,22 @@ function renderCustom(
 		case "fimModel":
 			return (
 				<FimModelPicker
+					value={value as string | undefined}
+					onChange={(next) => onChange(next)}
+				/>
+			);
+		case "recipeChatModel":
+			return (
+				<RecipeModelPicker
+					kind="chat"
+					value={value as string | undefined}
+					onChange={(next) => onChange(next)}
+				/>
+			);
+		case "recipeDecisionModel":
+			return (
+				<RecipeModelPicker
+					kind="decision"
 					value={value as string | undefined}
 					onChange={(next) => onChange(next)}
 				/>

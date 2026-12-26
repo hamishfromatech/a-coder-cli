@@ -57,6 +57,8 @@ import type {
 	PermissionMode,
 	PredictionSettings,
 	PredictionSettingsPatch,
+	RecipeSettings,
+	RecipeSettingsPatch,
 	ResolvedAutoContinueSettings,
 } from "../../core/settings-manager.ts";
 import type { SourceInfo } from "../../core/source-info.ts";
@@ -294,6 +296,8 @@ export type RpcCommand =
 	| { id?: string; type: "set_auto_continue_settings"; settings: AutoContinueSettings }
 	| { id?: string; type: "set_cron_model"; model?: string }
 	| { id?: string; type: "set_cron_durable"; enabled: boolean }
+	| { id?: string; type: "get_recipe_settings" }
+	| { id?: string; type: "set_recipe_settings"; settings: RecipeSettingsPatch; scope?: "global" | "project" }
 
 	// Retry
 	| { id?: string; type: "set_auto_retry"; enabled: boolean }
@@ -1109,6 +1113,13 @@ export type RpcResponse =
 			command: "set_prediction_settings";
 			success: true;
 			data: { settings: PredictionSettings };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "get_recipe_settings" | "set_recipe_settings";
+			success: true;
+			data: { settings: RecipeSettings };
 	  }
 	| {
 			id?: string;

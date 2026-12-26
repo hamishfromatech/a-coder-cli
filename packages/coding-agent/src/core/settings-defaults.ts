@@ -7,4 +7,9 @@ export const SETTINGS_DEFAULTS = {
 		mode: "on",
 		inlineBudget: 0,
 	},
+	recipe: {
+		enabled: true,
+		models: true,
+		defaultScope: "project",
+	},
 } as const;

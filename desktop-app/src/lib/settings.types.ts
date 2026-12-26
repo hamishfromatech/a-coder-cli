@@ -98,6 +98,27 @@ export interface CronSettings {
 	durable?: boolean;
 }
 
+export interface RecipeSettings {
+	/** Enable the `recipe` tool. Default: true. */
+	enabled?: boolean;
+	/** Allow recipe scripts to call local `models.chat` / `models.classify`. Default: true. */
+	models?: boolean;
+	/** Where `recipe save` writes when no scope is passed. Default: `project`. */
+	defaultScope?: "project" | "user";
+	/** Local chat/vision model for recipes when a script omits the model, as `provider/modelId`. */
+	chatModel?: string;
+	/** Decision model for recipes when a script omits the model, as `provider/modelId`. */
+	decisionModel?: string;
+}
+
+export interface RecipeSettingsPatch {
+	enabled?: boolean;
+	models?: boolean;
+	defaultScope?: "project" | "user";
+	chatModel?: string | null;
+	decisionModel?: string | null;
+}
+
 export interface DecisionModelInfo {
 	provider: string;
 	id: string;
@@ -202,6 +223,7 @@ export interface CliSettings {
 	compaction?: CompactionSettings;
 	autoContinue?: AutoContinueSettings;
 	cron?: CronSettings;
+	recipe?: RecipeSettings;
 	branchSummary?: BranchSummarySettings;
 	retry?: RetrySettings;
 	hideThinkingBlock?: boolean;

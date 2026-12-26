@@ -92,6 +92,19 @@ function recipeName(raw: unknown): string {
 	return name;
 }
 
+interface RecipeModelRef {
+	provider: string;
+	id: string;
+}
+
+function parseModelRef(ref: string | undefined): RecipeModelRef | undefined {
+	const trimmed = ref?.trim();
+	if (!trimmed) return undefined;
+	const slash = trimmed.indexOf("/");
+	if (slash <= 0 || slash === trimmed.length - 1) return undefined;
+	return { provider: trimmed.slice(0, slash), id: trimmed.slice(slash + 1) };
+}
+
 function recipePath(cwd: string, name: string, scope: "project" | "user"): string {
 	const root = scope === "user" ? join(agentDir(), "recipes") : join(cwd, ".a-coder-cli", "recipes");
 	return join(root, `${name}.js`);
@@ -178,11 +191,15 @@ export function createRecipeToolDefinition(
 		promptSnippet: "Run or save a browser/desktop automation recipe",
 		promptGuidelines: [
 			"For browser or desktop tasks, scope the first screen or two with the ordinary browser/computer tools, then author one `recipe` script for the repeatable path instead of stepping through every action by hand.",
-			"Recipe scripts run in the codemode sandbox and can call `browser.*` across Chrome DevTools MCP or desktop-browser MCP, `desktop.*` over the cua `computer` tool, `tools.*`, and local models: `models.chat` for small vision/LLM judgments and `models.classify` for fast decision-model branches.",
+			"Recipe scripts run in the codemode sandbox and can call `browser.*` across Chrome DevTools MCP or desktop-browser MCP, `desktop.*` over the cua `computer` tool, `tools.*`, and local models: `models.chat(prompt, options)` for small vision/LLM judgments and `models.classify(context)` for fast decision-model branches. Omitting the model uses the local chat and decision models selected in Settings → Recipes; pass an explicit model to override.",
 			"Verify the outcome inside the recipe (fresh snapshot text, expected element, or a follow-up capture) before returning success; use `desktop.batch(steps, { capture_after: true })` or `browser.waitFor(...)` at checkpoints.",
 		],
 		parameters: recipeSchema,
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
+			const settings = pi.getSettings();
+			if (settings.recipe?.enabled === false) {
+				throw new Error("Automation recipes are disabled in Settings → Recipes.");
+			}
 			const action = params.action ?? (params.code !== undefined || params.name !== undefined ? "run" : "list");
 			const cwd = ctx?.cwd ?? process.cwd();
 
@@ -200,7 +217,12 @@ export function createRecipeToolDefinition(
 				if (typeof params.code !== "string" || params.code.trim() === "") {
 					throw new Error("recipe save requires non-empty `code`.");
 				}
-				const scope = params.scope === "user" ? "user" : "project";
+				const scope =
+					params.scope === "user" || params.scope === "project"
+						? params.scope
+						: settings.recipe?.defaultScope === "user"
+							? "user"
+							: "project";
 				const path = recipePath(cwd, name, scope);
 				await mkdir(dirname(path), { recursive: true });
 				await writeFile(path, params.code, "utf8");
@@ -254,8 +276,16 @@ export function createRecipeToolDefinition(
 			const args = (params.args ?? {}) as Record<string, unknown>;
 			const executor = await loadCodemodeExecutor();
 			const piTools = pi.getAllTools();
+			const decisionSettings = settings.decisions;
+			const defaultDecisionModel =
+				parseModelRef(settings.recipe?.decisionModel) ??
+				(decisionSettings?.provider && decisionSettings?.model
+					? { provider: decisionSettings.provider, id: decisionSettings.model }
+					: undefined);
 			const codemodeOptions: CodemodeToolOptions = {
-				models: options.models ?? true,
+				models: (options.models ?? true) && settings.recipe?.models !== false,
+				defaultChatModel: parseModelRef(settings.recipe?.chatModel),
+				defaultDecisionModel,
 				getPendingNamespaces: () => pi.getPendingNamespaces(),
 				getToolNamespace: (toolName) => piTools.find((tool) => tool.name === toolName)?.namespace,
 				getToolGuidelines: () => new Map(piTools.map((tool) => [tool.name, tool.promptGuidelines ?? []] as const)),

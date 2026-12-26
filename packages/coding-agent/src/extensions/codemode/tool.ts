@@ -83,6 +83,10 @@ export interface CodemodeToolOptions {
 	 * (`ctx.modelRegistry`). Without it, `models` is not declared.
 	 */
 	models?: boolean;
+	/** Default local chat model for `models.chat(prompt, options?)`, from recipe settings. */
+	defaultChatModel?: { readonly provider: string; readonly id: string };
+	/** Default decision model for `models.classify(context)`, from recipe settings. */
+	defaultDecisionModel?: { readonly provider: string; readonly id: string };
 	/**
 	 * Persists `store()` writes as a session custom entry. Without it, writes last only for the
 	 * current script; `load()` still reads entries already on the branch.

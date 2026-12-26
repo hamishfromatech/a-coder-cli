@@ -17,7 +17,21 @@ Recipes run in the same QuickJS sandbox as `codemode`. Every action goes through
 - `name` — recipe name (`letters`, `digits`, `-`, `_`; max 64 characters).
 - `code` — JavaScript source. Required for `save`; optional inline source for `run`.
 - `args` — JSON object made available to the script as `args`.
-- `scope` — `project` (default) or `user`.
+- `scope` — `project` (default) or `user`; the default can be changed in settings.
+
+## Settings
+
+Recipes are configured in `settings.json` under `recipe` (Settings → Recipes in the desktop app):
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `recipe.enabled` | `true` | Allow the `recipe` tool to list, save, run, show or delete recipes. When off, the tool refuses calls with an explicit settings message. |
+| `recipe.models` | `true` | Expose `models.chat` and `models.classify` inside recipe scripts. Turn off to run only browser/desktop actions and other tools. |
+| `recipe.defaultScope` | `"project"` | Where `recipe save` writes when `scope` is omitted: `project` (`.a-coder-cli/recipes`) or `user` (`~/.a-coder/cli/agent/recipes`). |
+| `recipe.chatModel` | blank | Local chat/vision model used when `models.chat` omits the model, as `provider/modelId`. Blank picks the first available keyless local model. |
+| `recipe.decisionModel` | blank | System One decision model used when `models.classify` omits the model, as `provider/modelId`. Blank falls back to `decisions`, then the first available decision model. |
+
+Scripts can still pass an explicit model object to override the settings for one call. Settings changes apply to the running session after the next turn (or immediately when changed from Settings in the desktop app).
 
 Saved recipes live at:
 
@@ -96,17 +110,15 @@ Refs are snapshot-scoped. Take a fresh snapshot after an action and resolve the 
 
 ## Local models
 
-Both helpers use the session's model registry credentials and enforce local providers for `models.chat`.
+Both helpers use the session's model registry credentials and enforce local providers for `models.chat`. When the model argument is omitted, they use the recipe settings described above.
 
-### `models.chat(model, prompt, options?)`
+### `models.chat(model, prompt, options?)` / `models.chat(prompt, options?)`
 
-Runs a local chat model (Ollama, LM Studio, llama.cpp, Unsloth, vLLM, SGLang) one-shot. Chat calls from scripts are local-only; cloud chat providers are rejected so a recipe cannot silently spend cloud tokens.
+Runs a local chat model (Ollama, LM Studio, llama.cpp, Unsloth, vLLM, SGLang) one-shot. Chat calls from scripts are local-only; cloud chat providers are rejected so a recipe cannot silently spend cloud tokens. Pass a model to override the recipe default:
 
 ```js
-const visionModel = { provider: "ollama", id: "lfm3-vl:2b-nvfp4" };
 const shot = await browser.screenshot();
 const reply = await models.chat(
-  visionModel,
   'Is the sign-in form visible? Reply with JSON only: {"visible": true|false, "submitLabel": string}',
   { system: "You inspect browser screenshots for an automation script.", images: [shot.image], maxTokens: 160, temperature: 0 },
 );
@@ -118,13 +130,12 @@ Options: `system`, `images` (one image block or an array), `maxTokens` (1–6553
 
 The result has `text`, `stopReason`, `errorMessage?`, `usage?`, `provider`, `model`, `responseModel?`, and `imageNotes?`.
 
-### `models.classify(model, context)`
+### `models.classify(model, context)` / `models.classify(context)`
 
 Runs a local System One decision model (for example Ollama `tev1`) for fast typed judgments without a chat round trip. See [decision models](./decision-models.md) and [codemode](./codemode.md) for the context shape.
 
 ```js
-const tev = { provider: "ollama", id: "tev1:4b-nvfp4" };
-const decision = await models.classify(tev, {
+const decision = await models.classify({
   state: { page: snapshot.text.slice(0, 4000), vision: reply.text },
   questions: {
     next: {
@@ -158,18 +169,16 @@ const snapshot = await browser.snapshot();
 const emailField = snapshot.elements.find((element) => element.role === "textbox" && /email/i.test(element.name));
 if (!emailField) return { ok: false, reason: "email field not found" };
 
-const vision = { provider: "ollama", id: "lfm3-vl:2b-nvfp4" };
 const shot = await browser.screenshot();
-const inspection = await models.chat(vision, "Is a password field visible? Reply JSON only.", {
+const vision = await models.chat("Is a password field visible? Reply JSON only.", {
   images: [shot.image],
   maxTokens: 80,
   temperature: 0,
 });
 
 await browser.fill(emailField.ref, email);
-const decisionModel = { provider: "ollama", id: "tev1:4b-nvfp4" };
-const decision = await models.classify(decisionModel, {
-  state: { url, inspection: inspection.text },
+const decision = await models.classify({
+  state: { url, inspection: vision.text },
   questions: {
     continue: {
       type: "bool",
@@ -178,7 +187,7 @@ const decision = await models.classify(decisionModel, {
     },
   },
 });
-if (decision.answers.continue.probability < 0.8) return { ok: false, reason: "password step not ready", vision: inspection.text };
+if (decision.answers.continue.probability < 0.8) return { ok: false, reason: "password step not ready", vision: vision.text };
 return { ok: true, emailFilled: true };
 ```
 

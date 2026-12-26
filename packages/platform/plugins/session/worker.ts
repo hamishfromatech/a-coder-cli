@@ -1021,6 +1021,8 @@ export default defineFacet((host) => {
 							(context) => fauxAssistantMessage(`Echo: ${lastUserText(context.messages)}`),
 						]);
 					}
+					// Pick up desktop settings edits (recipe models, toggles, decision policy) before the turn.
+					await active.session.settingsManager.reload().catch(() => {});
 					// Voice turns bind the auxiliary voice model for this turn only; typed turns and background work
 					// keep the user's model. Unknown or unconfigured ids fall back to the current model.
 					let unbindTurnModel: (() => void) | undefined;
@@ -1098,6 +1100,7 @@ export default defineFacet((host) => {
 					// Wrapped AgentSession: only a turn that is already streaming can take a steered or queued message.
 					// A parked session has nothing to steer into, so the caller starts a normal turn instead.
 					if (mode === "reject" || !active.session.isStreaming) return { delivered: false };
+					await active.session.settingsManager.reload().catch(() => {});
 					await storeAttachments(active.start, attachments);
 					const images = attachments.length === 0 ? undefined : imageParts(attachments);
 					if (mode === "followUp") await active.session.followUp(prompt, images, { source: "rpc" });

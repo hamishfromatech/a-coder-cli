@@ -1666,6 +1666,28 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				session.settingsManager.setCronModel(model);
 				return success(id, "set_cron_model");
 			}
+			case "get_recipe_settings": {
+				return success(id, "get_recipe_settings", { settings: session.settingsManager.getRecipeSettings() });
+			}
+			case "set_recipe_settings": {
+				const patch = command.settings;
+				if (!patch || typeof patch !== "object" || Array.isArray(patch)) {
+					return error(id, "set_recipe_settings", "settings must be an object");
+				}
+				const scope = command.scope ?? "global";
+				if (scope !== "global" && scope !== "project") {
+					return error(id, "set_recipe_settings", `Unknown scope: ${String(scope)}`);
+				}
+				try {
+					const settings = session.settingsManager.setRecipeSettings(
+						patch as Parameters<typeof session.settingsManager.setRecipeSettings>[0],
+						scope,
+					);
+					return success(id, "set_recipe_settings", { settings });
+				} catch (e) {
+					return error(id, "set_recipe_settings", e instanceof Error ? e.message : String(e));
+				}
+			}
 
 			// =================================================================
 			// Thinking

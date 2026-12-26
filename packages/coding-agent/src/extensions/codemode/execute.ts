@@ -793,6 +793,8 @@ export async function executeCodemode(
 							publish,
 							addModelUsage,
 							addGeneratedImages,
+							options.defaultChatModel,
+							options.defaultDecisionModel,
 						)
 					: []),
 			],
@@ -1120,6 +1122,8 @@ function createModelGlobals(
 	publish: () => void,
 	addUsage: (usage: Usage) => void,
 	addGeneratedImages: (count: number) => void,
+	defaultChatModel?: { readonly provider: string; readonly id: string },
+	defaultDecisionModel?: { readonly provider: string; readonly id: string },
 ): CodemodeTool[] {
 	const limit = createLimiter(MAX_CONCURRENT_MODEL_CALLS);
 	let callCount = 0;
@@ -1148,6 +1152,72 @@ function createModelGlobals(
 			if (auth) available.push(decisionModelAsClassifier(model));
 		}
 		return available;
+	};
+
+	type ModelArgument = { readonly provider: string; readonly id: string };
+
+	const resolveDefaultChatModel = async (): Promise<ModelArgument | undefined> => {
+		if (defaultChatModel) return defaultChatModel;
+		const cached = await models.getAvailableOfType("chat").catch(() => []);
+		const knownLocal = cached.find((model) => KEYLESS_LOCAL_PROVIDERS.has(model.provider));
+		if (knownLocal) return { provider: knownLocal.provider, id: knownLocal.id };
+		// Nothing local is cached yet: probe the keyless servers in parallel so a closed
+		// server does not add its timeout to every other provider's wait.
+		const localProviders = [...KEYLESS_LOCAL_PROVIDERS];
+		const discovered = await Promise.all(
+			localProviders.map(async (provider) => {
+				await models.refreshLocalProvider(provider).catch(() => {});
+				const available = await models.getAvailableOfType("chat", provider).catch(() => []);
+				return available[0];
+			}),
+		);
+		const first = discovered.find((model) => model !== undefined);
+		return first ? { provider: first.provider, id: first.id } : undefined;
+	};
+
+	const resolveDefaultDecisionModel = async (): Promise<ModelArgument | undefined> => {
+		if (defaultDecisionModel) return defaultDecisionModel;
+		const available = await availableDecisionClassifiers();
+		const first = available[0];
+		return first ? { provider: first.provider, id: first.id } : undefined;
+	};
+
+	const normalizeChatArgs = async (args: unknown[]): Promise<unknown[]> => {
+		const [first, second, third] = args;
+		// `models.chat(prompt, options?)` and `models.chat(null, prompt, options?)` use the
+		// recipe's configured local model. An explicit model object keeps the original form.
+		if (typeof first === "string" || first === undefined || first === null) {
+			const fallback = await resolveDefaultChatModel();
+			if (!fallback) {
+				throw new Error(
+					"models.chat() has no default local chat model. Choose one in Settings → Recipes or pass a model as the first argument.",
+				);
+			}
+			return typeof first === "string" ? [fallback, first, second] : [fallback, second, third];
+		}
+		return args;
+	};
+
+	const normalizeClassifyArgs = async (args: unknown[]): Promise<unknown[]> => {
+		const [first, second] = args;
+		const firstIsContext =
+			first !== null &&
+			typeof first === "object" &&
+			!Array.isArray(first) &&
+			!("provider" in first) &&
+			!("id" in first);
+		// `models.classify(context)` and `models.classify(null, context)` use the recipe's
+		// configured decision model. An explicit model object keeps the original form.
+		if (first === undefined || first === null || firstIsContext) {
+			const fallback = await resolveDefaultDecisionModel();
+			if (!fallback) {
+				throw new Error(
+					"models.classify() has no default decision model. Choose one in Settings → Recipes or pass a model as the first argument.",
+				);
+			}
+			return [fallback, firstIsContext ? first : second];
+		}
+		return args;
 	};
 
 	/**
@@ -1264,7 +1334,8 @@ function createModelGlobals(
 			return model === undefined ? undefined : toModelInfo(model);
 		},
 		"models.classify": async (args, { signal }) => {
-			const [given] = args as unknown[];
+			const normalized = await normalizeClassifyArgs(args as unknown[]);
+			const [given] = normalized;
 			const record = given !== null && typeof given === "object" ? (given as Record<string, unknown>) : undefined;
 			const provider = typeof record?.provider === "string" ? record.provider : undefined;
 			const id = typeof record?.id === "string" ? record.id : undefined;
@@ -1280,7 +1351,7 @@ function createModelGlobals(
 			return runModelCall(
 				"models.classify",
 				"classifier",
-				args as unknown[],
+				normalized,
 				(callArgs) => checkClassifierContext(callArgs[1]),
 				(resolved, context) => {
 					const decision =
@@ -1297,8 +1368,9 @@ function createModelGlobals(
 			);
 		},
 		"models.chat": async (args, { signal }) => {
-			const input = checkChatInput(args as unknown[]);
-			const [given] = args as unknown[];
+			const normalized = await normalizeChatArgs(args as unknown[]);
+			const input = checkChatInput(normalized);
+			const [given] = normalized;
 			const record = given !== null && typeof given === "object" ? (given as Record<string, unknown>) : undefined;
 			const provider = typeof record?.provider === "string" ? record.provider : undefined;
 			if (provider !== undefined && !KEYLESS_LOCAL_PROVIDERS.has(provider)) {
@@ -1316,7 +1388,7 @@ function createModelGlobals(
 			return runModelCall(
 				"models.chat",
 				"chat",
-				args as unknown[],
+				normalized,
 				() => input,
 				async (
 					resolved,

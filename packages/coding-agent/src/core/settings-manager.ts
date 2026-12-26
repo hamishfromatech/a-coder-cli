@@ -252,6 +252,37 @@ export interface CodemodeSettings {
 	inlineBudget?: number;
 }
 
+/** Automation recipe settings: enable saved browser/desktop scripts and choose their defaults. */
+export interface RecipeSettings {
+	/** Enable the `recipe` tool. Default: true. */
+	enabled?: boolean;
+	/** Allow recipe scripts to call local `models.chat` / `models.classify`. Default: true. */
+	models?: boolean;
+	/** Where `recipe save` writes when no scope is passed. Default: `project`. */
+	defaultScope?: "project" | "user";
+	/** Local chat/vision model used when a recipe omits the model, as `provider/modelId`. Blank picks the first available local chat model. */
+	chatModel?: string;
+	/** System One decision model used when a recipe omits the model, as `provider/modelId`. Blank falls back to `decisions`, then the first available decision model. */
+	decisionModel?: string;
+}
+
+/** Partial runtime update for {@link RecipeSettings}; `null` clears a model selection. */
+export interface RecipeSettingsPatch {
+	enabled?: boolean;
+	models?: boolean;
+	defaultScope?: "project" | "user";
+	chatModel?: string | null;
+	decisionModel?: string | null;
+}
+
+export interface ResolvedRecipeSettings {
+	enabled: boolean;
+	models: boolean;
+	defaultScope: "project" | "user";
+	chatModel?: string;
+	decisionModel?: string;
+}
+
 export type DefaultProjectTrust = "ask" | "always" | "never";
 /** true hides all startup output, "header" keeps only the startup header. */
 export type QuietStartup = boolean | "header";
@@ -504,6 +535,7 @@ export interface Settings {
 	// MCP server (mcpServers entry) now. Leftover keys in old files round-trip
 	// harmlessly.
 	codemode?: CodemodeSettings;
+	recipe?: RecipeSettings;
 	sessionDir?: string; // Custom session storage directory (same format as --session-dir CLI flag)
 	permissionMode?: PermissionMode; // default: "ask"
 	permissionPolicies?: PermissionPolicyConfig; // policy rules for "auto" mode
@@ -1778,6 +1810,66 @@ export class SettingsManager {
 			provider: this.settings.decisions?.provider,
 			model: this.settings.decisions?.model,
 		};
+	}
+
+	getRecipeSettings(): ResolvedRecipeSettings {
+		const recipe = this.settings.recipe;
+		const chatModel = recipe?.chatModel?.trim();
+		const decisionModel = recipe?.decisionModel?.trim();
+		return {
+			enabled: recipe?.enabled !== false,
+			models: recipe?.models !== false,
+			defaultScope: recipe?.defaultScope === "user" ? "user" : "project",
+			...(chatModel ? { chatModel } : {}),
+			...(decisionModel ? { decisionModel } : {}),
+		};
+	}
+
+	/**
+	 * Apply a partial recipe settings update and persist it to `scope`.
+	 * Validation matches the RPC layer: booleans, the save scope and model ids.
+	 */
+	setRecipeSettings(patch: RecipeSettingsPatch, scope: "global" | "project" = "global"): ResolvedRecipeSettings {
+		if (scope !== "global" && scope !== "project") {
+			throw new Error(`Unknown settings scope: ${String(scope)}`);
+		}
+		if (patch.enabled !== undefined && typeof patch.enabled !== "boolean") {
+			throw new Error("recipe.enabled must be a boolean");
+		}
+		if (patch.models !== undefined && typeof patch.models !== "boolean") {
+			throw new Error("recipe.models must be a boolean");
+		}
+		if (patch.defaultScope !== undefined && patch.defaultScope !== "project" && patch.defaultScope !== "user") {
+			throw new Error("recipe.defaultScope must be project or user");
+		}
+		for (const key of ["chatModel", "decisionModel"] as const) {
+			const value = patch[key];
+			if (value !== undefined && value !== null && typeof value !== "string") {
+				throw new Error(`recipe.${key} must be provider/model or null`);
+			}
+		}
+		const apply = (settings: Settings): void => {
+			const next: RecipeSettings = { ...settings.recipe };
+			if (patch.enabled !== undefined) next.enabled = patch.enabled;
+			if (patch.models !== undefined) next.models = patch.models;
+			if (patch.defaultScope !== undefined) next.defaultScope = patch.defaultScope;
+			for (const key of ["chatModel", "decisionModel"] as const) {
+				const value = patch[key];
+				if (value === undefined) continue;
+				const trimmed = value?.trim();
+				if (trimmed) next[key] = trimmed;
+				else delete next[key];
+			}
+			settings.recipe = next;
+		};
+		if (scope === "project") {
+			this.updateProjectSettings("recipe", apply);
+		} else {
+			apply(this.globalSettings);
+			this.markModified("recipe");
+			this.save();
+		}
+		return this.getRecipeSettings();
 	}
 
 	/**

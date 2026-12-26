@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Recipes settings page.** Settings → Recipes configures automation recipes: enable/disable the `recipe` tool, allow or block local model helpers inside scripts, choose the default save scope (project or user), and pick the local chat/vision model (`recipe.chatModel`) and System One decision model (`recipe.decisionModel`) from live local/decision model lists. Changes apply to running sessions immediately and persist to the current settings scope.
 - **Extensions marketplace.** Settings → Extensions lists built-in features (IDE, Voice, Browser, Terminal, Office, Workflows, Review, Learn, Scheduled jobs and more) alongside community extensions and Claude Code plugins, with search/filtering, enable/disable, update, rollback, remove, local/git Claude plugin installs and Claude-style marketplace sources.
 
 ### Fixed

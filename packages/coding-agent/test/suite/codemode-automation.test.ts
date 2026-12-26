@@ -539,6 +539,146 @@ describe("recipe tool", () => {
 		expect(existsSync(file)).toBe(false);
 	});
 
+	it("uses recipe settings for default local chat and decision models", async () => {
+		const harness = await createHarness({
+			initialActiveToolNames: ["recipe"],
+			extensionFactories: [createRecipeExtension()],
+			settings: {
+				recipe: {
+					chatModel: "ollama/lfm3-vl:2b-nvfp4",
+					decisionModel: "testdec/judge",
+				},
+			},
+		});
+		harnesses.push(harness);
+		let observedChat: Model<string> | undefined;
+		harness.session.modelRegistry.registerProvider("ollama", {
+			baseUrl: "http://127.0.0.1:11434/v1",
+			apiKey: "not-needed",
+			api: "local-test",
+			models: [
+				{
+					id: "lfm3-vl:2b-nvfp4",
+					name: "Local vision model",
+					api: "local-test",
+					reasoning: false,
+					input: ["text", "image"] as Array<"text" | "image">,
+					cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+					contextWindow: 8192,
+					maxTokens: 1024,
+					baseUrl: "http://127.0.0.1:11434/v1",
+				},
+			],
+			streamSimple: (model) => {
+				observedChat = model;
+				const message = fauxAssistantMessage("vision says hi");
+				message.provider = "ollama";
+				message.model = model.id;
+				return answerStream(message);
+			},
+		});
+		const decisions = createDecisionsModels();
+		decisions.setProvider(
+			createDecisionsProvider({
+				id: "testdec",
+				name: "Test decisions",
+				auth: {
+					apiKey: {
+						name: "Test decisions",
+						resolve: async () => ({ auth: { apiKey: "not-needed" }, source: "test" }),
+					},
+				},
+				models: [
+					{
+						id: "judge",
+						name: "Judge",
+						api: "systemone",
+						provider: "testdec",
+						baseUrl: "http://127.0.0.1:1234/v1",
+						input: ["text"],
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+						contextWindow: 32000,
+					},
+				],
+				api: async (model) => ({
+					api: "systemone",
+					provider: "testdec",
+					model: model.id,
+					answers: {
+						pick: { type: "choice", choice: "go", probabilities: { go: 1 }, confidence: 1 },
+					},
+					usage: { inputTokens: 10, outputTokens: 0, cost: 0 },
+					stopReason: "stop",
+					timestamp: 1,
+				}),
+			}),
+		);
+		harness.session.setDecisionModels(decisions);
+		harness.setResponses([
+			fauxAssistantMessage(
+				[
+					fauxToolCall("recipe", {
+						code: `
+							const chat = await models.chat("Look at this", { maxTokens: 16 });
+							const decision = await models.classify({
+								state: { ok: true },
+								questions: {
+									pick: { type: "choice", instructions: "Go?", criteria: { go: "yes", stop: "no" } },
+								},
+							});
+							return { text: chat.text, model: chat.model, choice: decision.answers.pick.choice };
+						`,
+					}),
+				],
+				{ stopReason: "toolUse" },
+			),
+			fauxAssistantMessage("done"),
+		]);
+		await harness.session.prompt("go");
+		const result = getToolResult(harness, "recipe");
+		expect(result.isError, resultText(result)).toBe(false);
+		expect(resultText(result)).toContain('"text":"vision says hi"');
+		expect(resultText(result)).toContain('"model":"lfm3-vl:2b-nvfp4"');
+		expect(resultText(result)).toContain('"choice":"go"');
+		expect(observedChat?.provider).toBe("ollama");
+	});
+
+	it("refuses recipe actions when recipes are disabled", async () => {
+		const harness = await createHarness({
+			initialActiveToolNames: ["recipe"],
+			extensionFactories: [createRecipeExtension()],
+			settings: { recipe: { enabled: false } },
+		});
+		harnesses.push(harness);
+		harness.setResponses([
+			fauxAssistantMessage([fauxToolCall("recipe", { action: "list" })], { stopReason: "toolUse" }),
+			fauxAssistantMessage("done"),
+		]);
+		await harness.session.prompt("go");
+		const result = getToolResult(harness, "recipe");
+		expect(result.isError).toBe(true);
+		expect(resultText(result)).toContain("Automation recipes are disabled in Settings → Recipes.");
+	});
+
+	it("hides local model helpers when recipe.models is disabled", async () => {
+		const harness = await createHarness({
+			initialActiveToolNames: ["recipe"],
+			extensionFactories: [createRecipeExtension()],
+			settings: { recipe: { models: false } },
+		});
+		harnesses.push(harness);
+		harness.setResponses([
+			fauxAssistantMessage([fauxToolCall("recipe", { code: "return { models: typeof models };" })], {
+				stopReason: "toolUse",
+			}),
+			fauxAssistantMessage("done"),
+		]);
+		await harness.session.prompt("go");
+		const result = getToolResult(harness, "recipe");
+		expect(result.isError, resultText(result)).toBe(false);
+		expect(resultText(result)).toContain('"models":"undefined"');
+	});
+
 	it("rejects recipe names that could escape the recipes directory", async () => {
 		const harness = await createHarness({
 			initialActiveToolNames: ["recipe"],
