@@ -346,7 +346,7 @@ describe("CanvasBoard", () => {
 				svg?.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y, button: 0 }));
 			});
 		};
-		for (const name of ["select", "pen", "rect", "ellipse", "line", "arrow"]) {
+		for (const name of ["select", "pen", "rect", "ellipse", "line", "arrow", "eraser"]) {
 			expect(container.querySelector(`[data-canvas-tool='${name}']`)).not.toBeNull();
 		}
 
@@ -415,6 +415,18 @@ describe("CanvasBoard", () => {
 					],
 				},
 			});
+		});
+
+		click(container.querySelector("[data-canvas-tool='eraser']"));
+		dispatchPointer("pointerdown", 340, 320);
+		expect(container.querySelector("[data-canvas-eraser]")).not.toBeNull();
+		dispatchPointer("pointermove", 360, 330);
+		dispatchPointer("pointerup", 360, 330);
+		await vi.waitFor(() => {
+			expect(client.update).toHaveBeenLastCalledWith("k1", {
+				elementOps: { remove: [expect.any(String)] },
+			});
+				expect(container.querySelector("[data-element-type='arrow']")).toBeNull();
 		});
 	});
 });

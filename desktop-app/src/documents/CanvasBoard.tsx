@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import {
 	ArrowUpRight,
 	Circle,
+	Eraser,
 	Minus,
 	MousePointer2,
 	PenLine,
@@ -16,7 +17,7 @@ import type {
 } from "../lib/platform-server.ts";
 
 export type CanvasElementType = "note" | "card" | "rect" | "ellipse" | "line" | "arrow" | "stroke";
-export type CanvasDrawTool = "select" | "pen" | "rect" | "ellipse" | "line" | "arrow";
+export type CanvasDrawTool = "select" | "pen" | "rect" | "ellipse" | "line" | "arrow" | "eraser";
 
 export type CanvasPoint = {
 	readonly x: number;
@@ -61,7 +62,7 @@ const DRAW_COLOR = "#60a5fa";
 const SHAPE_FILL = "#bfdbfe";
 const GRID_SIZE = 24;
 
-type DrawTool = Exclude<CanvasDrawTool, "select">;
+type DrawTool = Exclude<CanvasDrawTool, "select" | "eraser">;
 
 type DrawDraft = {
 	readonly tool: DrawTool;
@@ -162,6 +163,60 @@ function boundsOfPoints(points: readonly CanvasPoint[]): { x: number; y: number;
 	};
 }
 
+function distanceToSegment(point: CanvasPoint, start: CanvasPoint, end: CanvasPoint): number {
+	const dx = end.x - start.x;
+	const dy = end.y - start.y;
+	const lengthSquared = dx * dx + dy * dy;
+	if (lengthSquared === 0) return Math.hypot(point.x - start.x, point.y - start.y);
+	const t = Math.max(0, Math.min(1, ((point.x - start.x) * dx + (point.y - start.y) * dy) / lengthSquared));
+	return Math.hypot(point.x - (start.x + t * dx), point.y - (start.y + t * dy));
+}
+
+/** Whether a world-space eraser point hits an element. */
+function elementHit(element: CanvasElement, point: CanvasPoint): boolean {
+	if (element.type === "stroke" || element.type === "line" || element.type === "arrow") {
+		const points = element.points ?? [];
+		if (points.length === 0) return false;
+		const tolerance = Math.max(10, elementStrokeWidth(element) / 2 + 6);
+		const world = points.map((relative) => ({ x: element.x + relative.x, y: element.y + relative.y }));
+		if (world.length === 1) {
+			const single = world[0];
+			return single !== undefined && Math.hypot(point.x - single.x, point.y - single.y) <= tolerance;
+		}
+		for (let index = 0; index < world.length - 1; index++) {
+			const start = world[index];
+			const end = world[index + 1];
+			if (start !== undefined && end !== undefined && distanceToSegment(point, start, end) <= tolerance) return true;
+		}
+		return false;
+	}
+	const tolerance = 4;
+	if (element.type === "ellipse") {
+		const rx = Math.max(1, element.width / 2 + tolerance);
+		const ry = Math.max(1, element.height / 2 + tolerance);
+		const cx = element.x + element.width / 2;
+		const cy = element.y + element.height / 2;
+		return ((point.x - cx) / rx) ** 2 + ((point.y - cy) / ry) ** 2 <= 1;
+	}
+	return (
+		point.x >= element.x - tolerance &&
+		point.x <= element.x + element.width + tolerance &&
+		point.y >= element.y - tolerance &&
+		point.y <= element.y + element.height + tolerance
+	);
+}
+
+function sampleLine(from: CanvasPoint, to: CanvasPoint, step: number): CanvasPoint[] {
+	const distance = Math.hypot(to.x - from.x, to.y - from.y);
+	const count = Math.max(1, Math.ceil(distance / step));
+	const samples: CanvasPoint[] = [];
+	for (let index = 1; index <= count; index++) {
+		const t = index / count;
+		samples.push({ x: Math.round(from.x + (to.x - from.x) * t), y: Math.round(from.y + (to.y - from.y) * t) });
+	}
+	return samples;
+}
+
 function arrowHeadPoints(points: readonly CanvasPoint[], strokeWidth: number): string | undefined {
 	const start = points[0];
 	const end = points[1];
@@ -254,6 +309,7 @@ const CANVAS_TOOLS: ReadonlyArray<{ readonly id: CanvasDrawTool; readonly label:
 	{ id: "ellipse", label: "Ellipse", icon: Circle },
 	{ id: "line", label: "Line", icon: Minus },
 	{ id: "arrow", label: "Arrow", icon: ArrowUpRight },
+	{ id: "eraser", label: "Eraser", icon: Eraser },
 ];
 
 /** Draft preview rendered in world coordinates while a pen stroke or shape is being dragged out. */
@@ -340,6 +396,7 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 	const [editing, setEditing] = useState(false);
 	const [tool, setTool] = useState<CanvasDrawTool>("select");
 	const [draft, setDraft] = useState<DrawDraft | null>(null);
+	const [eraserPoint, setEraserPoint] = useState<CanvasPoint | null>(null);
 	const [viewport, setViewport] = useState<{ readonly x: number; readonly y: number }>({ x: 0, y: 0 });
 	const [isPanning, setIsPanning] = useState(false);
 	const svgRef = useRef<SVGSVGElement | null>(null);
@@ -356,6 +413,8 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 		readonly originY: number;
 	} | null>(null);
 	const drawingRef = useRef<DrawDraft | null>(null);
+	const erasingRef = useRef<Set<string> | null>(null);
+	const lastEraserPointRef = useRef<CanvasPoint | null>(null);
 	const editingRef = useRef(false);
 	const cursorRef = useRef<CanvasPoint>({ x: 0, y: 0 });
 	const lastPresenceRef = useRef(0);
@@ -393,6 +452,9 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 		setTool("select");
 		setDraft(null);
 		drawingRef.current = null;
+		erasingRef.current = null;
+		lastEraserPointRef.current = null;
+		setEraserPoint(null);
 		setViewport({ x: 0, y: 0 });
 		setIsPanning(false);
 		panRef.current = null;
@@ -504,6 +566,9 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 		setIsPanning(false);
 		drawingRef.current = null;
 		setDraft(null);
+		erasingRef.current = null;
+		lastEraserPointRef.current = null;
+		setEraserPoint(null);
 		setTool(next);
 	};
 
@@ -520,6 +585,28 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 			offsetY: point.y - element.y,
 		};
 		svgRef.current?.setPointerCapture?.(event.pointerId);
+	};
+
+	const erasePoints = (points: readonly CanvasPoint[]) => {
+		const erased = erasingRef.current;
+		if (erased === null) return;
+		let next = elementsRef.current;
+		let changed = false;
+		for (const point of points) {
+			for (let index = next.length - 1; index >= 0; index--) {
+				const candidate = next[index];
+				if (candidate === undefined || erased.has(candidate.id) || !elementHit(candidate, point)) continue;
+				erased.add(candidate.id);
+				next = next.filter((element) => element.id !== candidate.id);
+				changed = true;
+				setSelectedId((current) => (current === candidate.id ? null : current));
+				break;
+			}
+		}
+		if (changed) {
+			elementsRef.current = next;
+			setElements(next);
+		}
 	};
 
 	const addElement = (type: CanvasElement["type"]) => {
@@ -662,6 +749,15 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 							onPointerDown={(event) => {
 								if (event.button !== 0) return;
 								const point = pointOf(event);
+								if (tool === "eraser") {
+									erasingRef.current = new Set<string>();
+									lastEraserPointRef.current = point;
+									setEraserPoint(point);
+									erasePoints([point]);
+									svgRef.current?.setPointerCapture?.(event.pointerId);
+									event.preventDefault();
+									return;
+								}
 								if (tool !== "select") {
 									const nextDraft: DrawDraft = {
 										tool,
@@ -684,6 +780,14 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 								event.preventDefault();
 							}}
 							onPointerMove={(event) => {
+								if (erasingRef.current !== null) {
+									const point = pointOf(event);
+									setEraserPoint(point);
+									const previous = lastEraserPointRef.current ?? point;
+									erasePoints(sampleLine(previous, point, 4));
+									lastEraserPointRef.current = point;
+									return;
+								}
 								const drawing = drawingRef.current;
 								if (drawing !== null) {
 									const point = pointOf(event);
@@ -730,6 +834,15 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 								setElements(next);
 							}}
 							onPointerUp={(event) => {
+								if (erasingRef.current !== null) {
+									const erased = erasingRef.current;
+									erasingRef.current = null;
+									lastEraserPointRef.current = null;
+									setEraserPoint(null);
+									svgRef.current?.releasePointerCapture?.(event.pointerId);
+									if (erased.size > 0) void persist(elementsRef.current);
+									return;
+								}
 								if (drawingRef.current !== null) {
 									const finished = drawingRef.current;
 									drawingRef.current = null;
@@ -757,6 +870,12 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 								void persist(elementsRef.current);
 							}}
 							onPointerCancel={() => {
+								if (erasingRef.current !== null) {
+									erasingRef.current = null;
+									lastEraserPointRef.current = null;
+									setEraserPoint(null);
+									return;
+								}
 								if (drawingRef.current !== null) {
 									drawingRef.current = null;
 									setDraft(null);
@@ -895,6 +1014,19 @@ export function CanvasBoard({ canvasId, client = defaultCanvasClient, className 
 									);
 								})}
 								{draft !== null && <DraftPreview draft={draft} />}
+								{eraserPoint !== null && (
+									<circle
+										data-canvas-eraser
+										cx={eraserPoint.x}
+										cy={eraserPoint.y}
+										r={14}
+										fill="none"
+										stroke="var(--pi-accent)"
+										strokeWidth={1.5}
+										strokeDasharray="3 3"
+										pointerEvents="none"
+									/>
+								)}
 								{people.map((person) => {
 									const point = cursorPoint(person.cursor);
 									if (point === null || person.client === clientId) return null;
