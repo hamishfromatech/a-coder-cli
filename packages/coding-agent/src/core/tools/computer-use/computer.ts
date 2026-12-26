@@ -56,6 +56,7 @@ const computerSchema = Type.Object(
 				"set_value",
 				"zoom",
 				"wait",
+				"run_steps",
 				"list_apps",
 				"list_windows",
 				"focus_app",
@@ -63,7 +64,7 @@ const computerSchema = Type.Object(
 			],
 			{
 				description:
-					"Which action to perform. capture (free, no side effects) returns a screenshot plus interactable elements; prefer clicking elements by index over pixel coordinates. zoom (free) crops a region of the last capture at native resolution for reading small text. doctor (free) reports driver health + TCC grants. All other actions except list/wait/focus/zoom/doctor require approval.",
+					"Which action to perform. capture (free, no side effects) returns a screenshot plus interactable elements; prefer clicking elements by index over pixel coordinates. zoom (free) crops a region of the last capture at native resolution for reading small text. doctor (free) reports driver health + TCC grants. run_steps executes 1-16 input actions on one captured target in order, stopping on failure. All other actions except list/wait/focus/zoom/doctor require approval.",
 			},
 		),
 		mode: Type.Optional(
@@ -122,6 +123,14 @@ const computerSchema = Type.Object(
 			Type.String({ description: "Key or combo, e.g. 'return', 'escape', 'cmd+s'. Use '+' to combine a chord." }),
 		),
 		seconds: Type.Optional(Type.Number({ description: "wait: seconds to pause (max 30, default 1)." })),
+		steps: Type.Optional(
+			Type.Array(Type.Object({ action: Type.String() }, { additionalProperties: true }), {
+				minItems: 1,
+				maxItems: 16,
+				description:
+					"run_steps: 1-16 input actions { action, ...args } executed in order on the current target; each is a normal action and stops the batch on failure.",
+			}),
+		),
 		raise_window: Type.Optional(
 			Type.Boolean({
 				description:
@@ -240,6 +249,24 @@ const BLOCKED_TYPE_PATTERNS = [
 
 /** JSON error string for hard-blocked input, else null. Runs BEFORE approval. */
 export function rejectUnsafe(action: string, args: ComputerToolInput): string | null {
+	if (action === "run_steps") {
+		const steps = (args as unknown as { steps?: unknown }).steps;
+		if (!Array.isArray(steps)) return null;
+		const shared = {
+			delivery_mode: args.delivery_mode,
+			app: args.app,
+			pid: args.pid,
+			window_id: args.window_id,
+		};
+		for (const raw of steps) {
+			if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
+			const step = raw as Record<string, unknown>;
+			if (typeof step.action !== "string" || step.action === "run_steps") continue;
+			const reason = rejectUnsafe(step.action, { ...shared, ...step } as unknown as ComputerToolInput);
+			if (reason) return reason;
+		}
+		return null;
+	}
 	if (action === "type" && typeof args.text === "string") {
 		for (const { pattern, label } of BLOCKED_TYPE_PATTERNS) {
 			if (pattern.test(args.text)) {
@@ -278,7 +305,23 @@ export const COMPUTER_INPUT_ACTIONS: ReadonlySet<string> = new Set([
 	"key",
 	"set_value",
 	"focus_app",
+	"run_steps",
 ]);
+
+/** Actions allowed inside a run_steps batch (each still goes through the same guards). */
+const COMPUTER_STEP_ACTIONS: ReadonlySet<string> = new Set([
+	"click",
+	"double_click",
+	"right_click",
+	"middle_click",
+	"drag",
+	"scroll",
+	"type",
+	"key",
+	"set_value",
+	"wait",
+]);
+const MAX_COMPUTER_BATCH_STEPS = 16;
 
 /** Default accessibility-walk bound (driver-side `max_elements`). */
 const MAX_AX_ELEMENTS = 200;
@@ -1286,6 +1329,94 @@ async function doInput(args: ComputerToolInput): Promise<AgentToolResult<Record<
 	return textResult(payload);
 }
 
+async function doRunSteps(args: ComputerToolInput): Promise<AgentToolResult<Record<string, unknown>>> {
+	const rawSteps = (args as unknown as { steps?: unknown }).steps;
+	if (!Array.isArray(rawSteps) || rawSteps.length === 0 || rawSteps.length > MAX_COMPUTER_BATCH_STEPS) {
+		return textResult({
+			ok: false,
+			action: "run_steps",
+			error: `run_steps requires steps: 1-${MAX_COMPUTER_BATCH_STEPS} input actions.`,
+		});
+	}
+	const shared = {
+		...(args.delivery_mode ? { delivery_mode: args.delivery_mode } : {}),
+		...(args.app !== undefined ? { app: args.app } : {}),
+		...(args.pid !== undefined ? { pid: args.pid } : {}),
+		...(args.window_id !== undefined ? { window_id: args.window_id } : {}),
+	};
+	let completed = 0;
+	for (const raw of rawSteps) {
+		if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
+			return textResult({
+				ok: false,
+				action: "run_steps",
+				completed,
+				failedStep: completed + 1,
+				error: "Each step must be an object with an action.",
+			});
+		}
+		const record = raw as Record<string, unknown>;
+		const action = typeof record.action === "string" ? record.action : "";
+		if (!action || action === "run_steps" || !COMPUTER_STEP_ACTIONS.has(action)) {
+			return textResult({
+				ok: false,
+				action: "run_steps",
+				completed,
+				failedStep: completed + 1,
+				error: `Step ${completed + 1} has unsupported action ${JSON.stringify(action || record.action)}.`,
+			});
+		}
+		if (record.capture_after === true) {
+			return textResult({
+				ok: false,
+				action: "run_steps",
+				completed,
+				failedStep: completed + 1,
+				error: "Steps cannot set capture_after; set capture_after on run_steps for one follow-up capture.",
+			});
+		}
+		if (action === "wait") {
+			const seconds = Math.max(0, Math.min(30, typeof record.seconds === "number" ? record.seconds : 1));
+			await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+			completed++;
+			continue;
+		}
+		const step = { ...shared, ...record, action, capture_after: false } as unknown as ComputerToolInput;
+		const blocked = rejectUnsafe(action, step);
+		if (blocked) {
+			return textResult({
+				...(JSON.parse(blocked) as Record<string, unknown>),
+				action: "run_steps",
+				completed,
+				failedStep: completed + 1,
+			});
+		}
+		const result = await doInput(step);
+		const details = result.details as Record<string, unknown> | undefined;
+		if (details?.ok === false) {
+			return textResult({
+				ok: false,
+				action: "run_steps",
+				completed,
+				failedStep: completed + 1,
+				error: typeof details.error === "string" ? details.error : "Step failed",
+				last: details,
+			});
+		}
+		completed++;
+	}
+	const summary = { ok: true, action: "run_steps", count: completed, steps: rawSteps.length };
+	if (args.capture_after !== true) return textResult(summary);
+	const followUp = await doCapture({ ...args, action: "capture", mode: "som" });
+	const captureText = followUp.content[0];
+	const text = `${JSON.stringify(summary)}\n\n${captureText?.type === "text" ? captureText.text : ""}`;
+	const image = followUp.content.find((block) => block.type === "image");
+	return {
+		content: image ? [{ type: "text", text }, image] : [{ type: "text", text }],
+		details: { ...summary, followUpCapture: followUp.details },
+	};
+}
+
 function textResult(payload: Record<string, unknown>): AgentToolResult<Record<string, unknown>> {
 	return { content: [{ type: "text", text: JSON.stringify(payload) }], details: payload };
 }
@@ -1307,6 +1438,9 @@ async function dispatch(action: string, params: ComputerToolInput): Promise<Agen
 	}
 	if (action === "zoom") {
 		return doZoom(params);
+	}
+	if (action === "run_steps") {
+		return doRunSteps(params);
 	}
 	return doInput(params);
 }
@@ -1485,6 +1619,10 @@ function formatComputerCall(args: Record<string, unknown>, theme: Theme): string
 		case "wait": {
 			const seconds = numberField(args, "seconds") ?? 1;
 			return `${title} ${theme.fg("accent", "wait")} ${theme.fg("toolOutput", `${seconds}s`)}`;
+		}
+		case "run_steps": {
+			const steps = Array.isArray(args.steps) ? args.steps.length : 0;
+			return prefix(`run ${steps} step${steps === 1 ? "" : "s"}`) + suffix(after);
 		}
 		case "list_apps":
 			return `${title} ${theme.fg("accent", "list apps")}`;

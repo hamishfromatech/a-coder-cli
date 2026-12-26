@@ -1049,7 +1049,7 @@ describe("codemode models", () => {
 		const { harness } = await setup();
 		const codemode = harness.session.agent.state.tools.find((tool) => tool.name === "codemode");
 		// The description names the models globals and points to the docs for the API.
-		expect(codemode?.description).toContain("`models`: classifiers and image generation");
+		expect(codemode?.description).toContain("`models`: classifiers, local chat models and image generation");
 		expect(codemode?.description).toContain(CODEMODE_DOCS_PATH);
 
 		const overridden = await createHarness({ tools: [createCodemodeTool() as AgentTool] });

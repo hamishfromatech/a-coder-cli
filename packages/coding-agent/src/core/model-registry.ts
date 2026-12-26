@@ -992,6 +992,30 @@ export class ModelRegistry {
 	}
 
 	/**
+	 * Refresh one keyless local provider on demand (scripted local chat/model
+	 * lookup). Uses the attached runtime when present so Ollama/LM Studio/llama.cpp
+	 * discovery follows the same `/v1/models` path as startup; failures are best-effort.
+	 */
+	async refreshLocalProvider(providerId: string): Promise<void> {
+		const runtime = this.modelRuntime;
+		if (!runtime) {
+			await this.refreshDynamicModels(true);
+			return;
+		}
+		try {
+			await runtime.refresh({
+				allowNetwork: true,
+				force: true,
+				providers: [providerId],
+				signal: AbortSignal.timeout(ModelRegistry.DYNAMIC_MODEL_REFRESH_TIMEOUT_MS),
+			});
+			this.adoptRuntimeCatalog(runtime);
+		} catch {
+			// Best effort, like startup discovery: a missing local server keeps prior models.
+		}
+	}
+
+	/**
 	 * Unified dynamic discovery: when a runtime is attached, its providers' `refreshModels`
 	 * (local servers and live `/v1/models` endpoints) are the only fetch path. The registry then
 	 * adopts the runtime's refreshed catalog so its own consumers see the discovered models.
@@ -1003,10 +1027,14 @@ export class ModelRegistry {
 				: ModelRegistry.RUNTIME_DYNAMIC_FAILURE_RETRY_MS;
 			if (Date.now() - this.runtimeDynamicRefresh.at < window) return undefined;
 		}
-		// Only providers with configured auth are fetched, as on the built-in path: an unconfigured
-		// local server or a keyless provider the user never set up is not probed on startup.
-		const providers = ModelRegistry.DYNAMIC_MODEL_PROVIDERS.filter((providerId) =>
-			this.hasConfiguredAuthForProvider(providerId),
+		// Only providers with configured auth are fetched on automatic startup, as on the
+		// built-in path: an unconfigured local server or a keyless provider the user never
+		// set up is not probed. An explicit forced refresh also probes keyless local servers
+		// (Ollama, LM Studio, llama.cpp, ...), which is what `models.chat` and the refresh
+		// action use to find newly installed local models.
+		const providers = ModelRegistry.DYNAMIC_MODEL_PROVIDERS.filter(
+			(providerId) =>
+				(force && KEYLESS_LOCAL_PROVIDERS.has(providerId)) || this.hasConfiguredAuthForProvider(providerId),
 		);
 		let result: { aborted: boolean; errors: ReadonlyMap<string, Error> };
 		try {

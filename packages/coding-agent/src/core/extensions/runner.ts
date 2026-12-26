@@ -372,6 +372,7 @@ export class ExtensionRunner {
 	private getSystemPromptFn: () => string = () => "";
 	private getSystemPromptOptionsFn: () => BuildSystemPromptOptions = () => ({ cwd: this.cwd });
 	private executeToolFn: ExtensionContextActions["executeTool"];
+	private getDecisionModelsFn: ExtensionContextActions["getDecisionModels"];
 	private getCallableToolsFn: () => readonly AgentTool[] = () => [];
 	private runSubAgentFn: (params: RunSubAgentParams) => Promise<SubAgentRunResult> = () =>
 		Promise.reject(new Error("runSubAgent not bound"));
@@ -448,6 +449,7 @@ export class ExtensionRunner {
 		this.getSystemPromptFn = contextActions.getSystemPrompt;
 		this.getSystemPromptOptionsFn = contextActions.getSystemPromptOptions ?? (() => ({ cwd: this.cwd }));
 		this.executeToolFn = contextActions.executeTool;
+		this.getDecisionModelsFn = contextActions.getDecisionModels;
 		this.getCallableToolsFn = contextActions.getCallableTools ?? (() => []);
 		this.runSubAgentFn = contextActions.runSubAgent;
 		this.runSubAgentBackgroundFn = contextActions.runSubAgentBackground;
@@ -840,6 +842,10 @@ export class ExtensionRunner {
 			get modelRegistry() {
 				runner.assertActive();
 				return runner.modelRegistry;
+			},
+			get decisionModels() {
+				runner.assertActive();
+				return runner.getDecisionModelsFn?.();
 			},
 			get model() {
 				runner.assertActive();

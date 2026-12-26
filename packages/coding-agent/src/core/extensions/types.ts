@@ -22,6 +22,7 @@ import type {
 	AssistantMessageEvent,
 	AssistantMessageEventStream,
 	ConstrainedSamplingConfig,
+	DecisionsModels,
 	ImageContent,
 	JsonValue,
 	Model,
@@ -456,6 +457,8 @@ export interface ExtensionContext {
 	sessionManager: ReadonlySessionManager;
 	/** Model registry for API key resolution */
 	modelRegistry: ModelRegistry;
+	/** Decision-model collection (System One) for extensions that run local decision models. */
+	readonly decisionModels?: DecisionsModels;
 	/** Current model (may be undefined) */
 	model: Model<any> | undefined;
 	/** Current thinking level, when provided by the session runtime. */
@@ -2069,6 +2072,8 @@ export interface ExtensionContextActions {
 	) => Promise<AgentToolCallOutcome>;
 	/** Backs `ExtensionToolContext.tools`. */
 	getCallableTools?: () => readonly AgentTool[];
+	/** Backs `ExtensionContext.decisionModels`. */
+	getDecisionModels?: () => DecisionsModels;
 	runSubAgent: (params: RunSubAgentParams) => Promise<SubAgentRunResult>;
 	runSubAgentBackground: (params: RunSubAgentBackgroundParams) => { id: string };
 	getSubAgent: (id: string) => InProcessSubAgentRecord | undefined;

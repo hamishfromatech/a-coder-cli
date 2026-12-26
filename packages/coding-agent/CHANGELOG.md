@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Automation recipes and local-model browser/desktop scripting.** Added the built-in `recipe` tool for saving and running codemode scripts, portable `browser.*` helpers over Chrome DevTools MCP and the desktop-browser MCP server, `desktop.*` helpers over the cua `computer` tool, and `models.chat` for local chat/vision models (Ollama, LM Studio, llama.cpp, Unsloth, vLLM, SGLang) with screenshot downscaling. `computer` gained `run_steps` batching with per-step guards and `capture_after`; scripts can combine deterministic steps with local vision models and `models.classify` decision models.
 - **Claude Code plugin package support.** Package and resource discovery now recognizes `.claude-plugin/plugin.json`: Claude `skills/` load as skills, `commands/` as prompt templates, `agents/` as custom sub-agents, `hooks/hooks.json` as merged Claude-compatible hooks, and `.mcp.json` as MCP server configurations. `DefaultResourceLoader` exposes hook files, loads package agents on reload, and accepts `resourceLoaderOptions` for Claude plugin paths in session construction.
 
 ## [0.81.0] - 2026-12-26

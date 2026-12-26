@@ -31,6 +31,8 @@ export const DEFAULT_MUTATING_TOOL_NAMES = new Set<string>([
 export const READ_ONLY_DENIED_TOOL_NAMES = new Set<string>([
 	...DEFAULT_MUTATING_TOOL_NAMES,
 	"schedule_task",
+	// Recipes can save/delete files and drive browser/desktop inputs.
+	"recipe",
 	// Acting on a remote desktop or browser is not a read, even though it does not
 	// touch the local filesystem.
 	"sandbox_process",

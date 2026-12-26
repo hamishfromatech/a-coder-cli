@@ -6,7 +6,20 @@
 import type { AgentTool, AgentToolCallOutcome, AgentToolResult } from "@earendil-works/pi-agent-core";
 import type {
 	AnyModel,
+	AssistantMessage,
+	ClassifierAnswer,
+	ClassifierApi,
 	ClassifierContext,
+	ClassifierModel,
+	ClassifierResult,
+	Context,
+	DecisionAnswer,
+	DecisionQuestion,
+	DecisionResult,
+	DecisionsApi,
+	DecisionsContext,
+	DecisionsModel,
+	DecisionsModels,
 	ImageContent,
 	ImagesContext,
 	ImagesOptions,
@@ -35,11 +48,14 @@ import {
 } from "@earendil-works/pi-codemode/discovery";
 import { getCodemodeWorkerSpecifier, getQuickJSWasmPath } from "../../config.ts";
 import type { ExtensionToolContext, PendingNamespace, ToolNamespace } from "../../core/extensions/types.ts";
+import { KEYLESS_LOCAL_PROVIDERS } from "../../core/local-providers.ts";
 import type { SessionEntry } from "../../core/session-manager.ts";
 import { formatSize, sliceHead, sliceTail } from "../../core/tools/truncate.ts";
 import { combineUsage } from "../../core/usage-totals.ts";
 import { raceWithAbortSignal } from "../../utils/abort.ts";
+import { formatDimensionNote, resizeImage } from "../../utils/image-resize.ts";
 import { writeOutputFile } from "../../utils/output-files.ts";
+import { type AutomationCaller, createAutomationGlobals } from "../automation/helpers.ts";
 import {
 	CODEMODE_DOCS_PATH,
 	CODEMODE_STORE_ENTRY_TYPE,
@@ -57,6 +73,10 @@ const ARGS_PREVIEW_CHARS = 200;
 const ERROR_PREVIEW_CHARS = 500;
 /** `models.classify()` and `models.generateImages()` calls one script may have in flight; `Promise.all` over many items queues the rest. */
 const MAX_CONCURRENT_MODEL_CALLS = 4;
+/** Local vision models stay responsive when captures are downscaled to this longest edge. */
+const LOCAL_VISION_MAX_DIMENSION = 1456;
+const LOCAL_VISION_MAX_BYTES = 2 * 1024 * 1024;
+const SKIP_RESIZE_BASE64_CHARS = 256 * 1024;
 /**
  * Heap limit for the QuickJS VM. The worker shares pi's process, so without a limit a runaway
  * script can grow to wasm32's 4 GiB and take the session down. Overruns throw
@@ -295,6 +315,104 @@ function checkImagesOptions(options: unknown): CodemodeImagesOptions | undefined
 		checked.size = record.size.trim();
 	}
 	return Object.keys(checked).length > 0 ? checked : undefined;
+}
+
+/** Validate optional chat options and return the prompt context. */
+interface CodemodeChatInput {
+	prompt: string;
+	systemPrompt?: string;
+	images: ImageContent[];
+	maxTokens?: number;
+	temperature?: number;
+}
+
+const CHAT_OPTION_KEYS = new Set(["system", "images", "maxTokens", "temperature"]);
+
+function checkChatInput(args: unknown[]): CodemodeChatInput {
+	const [, prompt, rawOptions] = args;
+	const fail = (problem: string) =>
+		new Error(
+			`models.chat() ${problem}. Expected (model, prompt, options?: { system?, images?, maxTokens?, temperature? }). See "Chat" in ${CODEMODE_DOCS_PATH}.`,
+		);
+	if (typeof prompt !== "string" || prompt.trim().length === 0) {
+		throw fail(`prompt must be a non-empty string, got ${describeValue(prompt)}`);
+	}
+	const checked: CodemodeChatInput = { prompt, images: [] };
+	if (rawOptions === undefined || rawOptions === null) return checked;
+	if (typeof rawOptions !== "object" || Array.isArray(rawOptions)) {
+		throw fail(`options must be an object, got ${describeValue(rawOptions)}`);
+	}
+	const record = rawOptions as Record<string, unknown>;
+	const unknownKey = Object.keys(record).find((key) => !CHAT_OPTION_KEYS.has(key));
+	if (unknownKey !== undefined) throw fail(`does not accept options.${unknownKey}`);
+	if (record.system !== undefined) {
+		if (typeof record.system !== "string")
+			throw fail(`options.system must be a string, got ${describeValue(record.system)}`);
+		if (record.system.length > 0) checked.systemPrompt = record.system;
+	}
+	if (record.images !== undefined) {
+		const images = Array.isArray(record.images) ? record.images : [record.images];
+		images.forEach((image: ScriptValue, index) => {
+			if (image?.type !== "image" || typeof image.data !== "string" || typeof image.mimeType !== "string") {
+				throw fail(`options.images[${index}] must be an image block, got ${describeValue(image)}`);
+			}
+			checked.images.push(image as unknown as ImageContent);
+		});
+	}
+	if (record.maxTokens !== undefined) {
+		if (
+			typeof record.maxTokens !== "number" ||
+			!Number.isInteger(record.maxTokens) ||
+			record.maxTokens <= 0 ||
+			record.maxTokens > 65536
+		) {
+			throw fail(`options.maxTokens must be an integer from 1 to 65536, got ${describeValue(record.maxTokens)}`);
+		}
+		checked.maxTokens = record.maxTokens;
+	}
+	if (record.temperature !== undefined) {
+		if (
+			typeof record.temperature !== "number" ||
+			!Number.isFinite(record.temperature) ||
+			record.temperature < 0 ||
+			record.temperature > 2
+		) {
+			throw fail(`options.temperature must be a number from 0 to 2, got ${describeValue(record.temperature)}`);
+		}
+		checked.temperature = record.temperature;
+	}
+	return checked;
+}
+
+async function prepareChatImages(
+	images: readonly ImageContent[],
+): Promise<{ images: ImageContent[]; notes: string[] }> {
+	const prepared: ImageContent[] = [];
+	const notes: string[] = [];
+	for (const image of images) {
+		if (image.data.length <= SKIP_RESIZE_BASE64_CHARS) {
+			prepared.push(image);
+			continue;
+		}
+		try {
+			const resized = await resizeImage(Buffer.from(image.data, "base64"), image.mimeType, {
+				maxWidth: LOCAL_VISION_MAX_DIMENSION,
+				maxHeight: LOCAL_VISION_MAX_DIMENSION,
+				maxBytes: LOCAL_VISION_MAX_BYTES,
+				jpegQuality: 75,
+			});
+			if (!resized) {
+				prepared.push(image);
+				continue;
+			}
+			prepared.push({ type: "image", data: resized.data, mimeType: resized.mimeType });
+			const note = formatDimensionNote(resized);
+			if (note) notes.push(note);
+		} catch {
+			prepared.push(image);
+		}
+	}
+	return { images: prepared, notes };
 }
 
 /** The fields of `ClassifierResult` and `AssistantImages` that a nested call row reports. */
@@ -571,27 +689,56 @@ export async function executeCodemode(
 			publish();
 			return { record, startedAt: performance.now() };
 		},
-		run: async ({ record, startedAt: rowStartedAt }, tool, args, callSignal) => {
-			// Only tools from ctx.tools are callable, so ctx is set here.
-			if (!ctx) throw new Error("Tool calls need a session");
-			record.name = tool.name;
-			const outcome = await ctx.executeTool(tool.name, args, { signal: callSignal });
-			record.id = outcome.toolCall.id;
-			record.durationMs = performance.now() - rowStartedAt;
-			if (outcome.isError) {
-				record.status = callSignal.aborted ? "cancelled" : "error";
-				record.error = truncateText(textOf(outcome.result) || `Tool "${tool.name}" failed`, ERROR_PREVIEW_CHARS);
-			} else {
-				record.status = "ok";
-			}
-			publish();
-			return toScriptValue(tool, outcome);
-		},
+		run: async (row, tool, args, callSignal) => toScriptValue(tool, await executeRow(row, tool, args, callSignal)),
 		fail: ({ record, startedAt: rowStartedAt }, error, callSignal) => {
 			record.durationMs = performance.now() - rowStartedAt;
 			record.status = callSignal.aborted ? "cancelled" : "error";
 			record.error = truncateText(error instanceof Error ? error.message : String(error), ERROR_PREVIEW_CHARS);
 			publish();
+		},
+	};
+	async function executeRow(
+		{ record, startedAt: rowStartedAt }: NestedRow,
+		tool: AgentTool<any>,
+		args: unknown,
+		callSignal: AbortSignal,
+	): Promise<AgentToolCallOutcome> {
+		// Only tools from ctx.tools are callable, so ctx is set here.
+		if (!ctx) throw new Error("Tool calls need a session");
+		record.name = tool.name;
+		const outcome = await ctx.executeTool(tool.name, args, { signal: callSignal });
+		record.id = outcome.toolCall.id;
+		record.durationMs = performance.now() - rowStartedAt;
+		if (outcome.isError) {
+			record.status = callSignal.aborted ? "cancelled" : "error";
+			record.error = truncateText(textOf(outcome.result) || `Tool "${tool.name}" failed`, ERROR_PREVIEW_CHARS);
+		} else {
+			record.status = "ok";
+		}
+		publish();
+		return outcome;
+	}
+	const automationCaller: AutomationCaller = {
+		names: () => callable.map((tool) => tool.name),
+		call: async (name, args, callSignal) => {
+			const tool = callable.find((candidate) => candidate.name === name);
+			if (!tool) throw new Error(`Tool "${name}" is not available in this session`);
+			const row = rows.start(name, args);
+			try {
+				const outcome = await executeRow(row, tool, args, callSignal);
+				return {
+					isError: outcome.isError,
+					text: textOf(outcome.result),
+					images: (outcome.result.content ?? []).filter((block): block is ImageContent => block.type === "image"),
+					...(outcome.result.structuredContent !== undefined
+						? { structured: outcome.result.structuredContent }
+						: {}),
+					...(outcome.result.details !== undefined ? { details: outcome.result.details } : {}),
+				};
+			} catch (error) {
+				rows.fail(row, error, callSignal);
+				throw error;
+			}
 		},
 	};
 	const sandboxTools: CodemodeTool[] = callable.map((tool) => ({
@@ -635,9 +782,11 @@ export async function executeCodemode(
 			tools: sandboxTools,
 			globals: [
 				...createDiscoveryGlobals(callable, pending, options),
+				...createAutomationGlobals(automationCaller),
 				...(options.models && ctx
 					? createModelGlobals(
 							ctx.modelRegistry,
+							ctx.decisionModels,
 							toolCallId,
 							ctx.sessionManager.getSessionId(),
 							calls,
@@ -875,6 +1024,88 @@ function createDiscoveryGlobals(
 	}));
 }
 
+/** Present a System One decision model through the classifier-model API used by codemode. */
+function decisionModelAsClassifier(model: DecisionsModel<DecisionsApi>): ClassifierModel<ClassifierApi> {
+	return {
+		type: "classifier",
+		id: model.id,
+		name: model.name,
+		api: model.api,
+		provider: model.provider,
+		baseUrl: model.baseUrl,
+		input: model.input,
+		cost: model.cost,
+		contextWindow: model.contextWindow ?? 32000,
+		...(model.headers ? { headers: model.headers } : {}),
+	};
+}
+
+function decisionContextFromClassifier(context: ClassifierContext): DecisionsContext {
+	const questions: Record<string, DecisionQuestion> = {};
+	for (const [id, question] of Object.entries(context.questions)) {
+		if (question.type === "choice") {
+			questions[id] = { type: "choice", instructions: question.instructions, criteria: question.criteria };
+		} else if (question.type === "score") {
+			questions[id] = { type: "score", instructions: question.instructions, criteria: question.criteria };
+		} else {
+			questions[id] = { type: "noul", instructions: question.instructions };
+		}
+	}
+	return {
+		state: context.state,
+		questions,
+		...(context.images?.length ? { images: context.images.map((image) => image.data) } : {}),
+	};
+}
+
+function classifierAnswerFromDecision(answer: DecisionAnswer): ClassifierAnswer {
+	if (answer.type === "choice") {
+		return {
+			type: "choice",
+			choice: answer.choice,
+			probabilities: answer.probabilities ?? {},
+			confidence: answer.confidence ?? 0,
+		};
+	}
+	if (answer.type === "noul") {
+		return { type: "bool", probability: answer.noul };
+	}
+	return { type: "score", score: answer.score, confidence: answer.confidence ?? 0 };
+}
+
+function classifierResultFromDecision(result: DecisionResult): ClassifierResult {
+	const answers: Record<string, ClassifierAnswer> = {};
+	for (const [name, answer] of Object.entries(result.answers)) {
+		answers[name] = classifierAnswerFromDecision(answer);
+	}
+	const usage: Usage | undefined = result.usage
+		? {
+				input: result.usage.inputTokens ?? 0,
+				output: result.usage.outputTokens ?? 0,
+				cacheRead: 0,
+				cacheWrite: 0,
+				totalTokens: (result.usage.inputTokens ?? 0) + (result.usage.outputTokens ?? 0),
+				cost: {
+					input: result.usage.cost ?? 0,
+					output: 0,
+					cacheRead: 0,
+					cacheWrite: 0,
+					total: result.usage.cost ?? 0,
+				},
+			}
+		: undefined;
+	return {
+		api: result.api as ClassifierApi,
+		provider: result.provider,
+		model: result.model,
+		answers,
+		...(usage ? { usage } : {}),
+		stopReason: result.stopReason,
+		...(result.errorMessage ? { errorMessage: result.errorMessage } : {}),
+		timestamp: result.timestamp,
+	};
+}
+
 /**
  * `models.*` for scripts: the model registry methods documented in docs/codemode.md.
  * Classifier and image calls appear as nested call rows so the renderer shows them, and their usage
@@ -882,6 +1113,7 @@ function createDiscoveryGlobals(
  */
 function createModelGlobals(
 	models: CodemodeModelRuntime,
+	decisions: DecisionsModels | undefined,
 	toolCallId: string,
 	sessionId: string | undefined,
 	calls: CodemodeNestedCall[],
@@ -892,17 +1124,48 @@ function createModelGlobals(
 	const limit = createLimiter(MAX_CONCURRENT_MODEL_CALLS);
 	let callCount = 0;
 
+	const resolveModel = <TType extends ModelType>(
+		type: TType,
+		provider: string,
+		id: string,
+	): ModelTypeMap[TType] | undefined => {
+		const direct = models.getModelOfType(type, provider, id);
+		if (direct || type !== "classifier" || !decisions) return direct;
+		const decision = decisions.getModel(provider, id);
+		return decision ? (decisionModelAsClassifier(decision) as ModelTypeMap[TType]) : undefined;
+	};
+
+	const decisionClassifierModels = (provider?: string): ClassifierModel<ClassifierApi>[] =>
+		(decisions?.getModels(provider) ?? []).map(decisionModelAsClassifier);
+
+	const availableDecisionClassifiers = async (provider?: string): Promise<ClassifierModel<ClassifierApi>[]> => {
+		if (!decisions) return [];
+		if (provider !== undefined) await decisions.refresh(provider).catch(() => {});
+		else await decisions.refresh().catch(() => {});
+		const available: ClassifierModel<ClassifierApi>[] = [];
+		for (const model of decisions.getModels(provider)) {
+			const auth = await decisions.getAuth(model).catch(() => undefined);
+			if (auth) available.push(decisionModelAsClassifier(model));
+		}
+		return available;
+	};
+
 	/**
 	 * Resolve the script's model by provider and id only, check the context, then run the call as a
 	 * nested call row. A script-supplied baseUrl or headers must never receive the credentials.
 	 */
-	const runModelCall = async <TType extends "classifier" | "image", TContext, TResult extends ModelCallResult>(
+	const runModelCall = async <
+		TType extends "chat" | "classifier" | "image",
+		TContext,
+		TResult extends ModelCallResult,
+	>(
 		name: string,
 		type: TType,
-		[model, context]: unknown[],
-		checkContext: (context: unknown) => TContext,
+		args: unknown[],
+		checkContext: (args: unknown[]) => TContext,
 		run: (resolved: ModelTypeMap[TType], context: TContext) => Promise<TResult>,
 	): Promise<TResult> => {
+		const [model] = args;
 		const listHint = `List the ${type} models you can use with models.getAvailableOfType("${type}").`;
 		const given = model as ScriptValue;
 		if (typeof given?.provider !== "string" || typeof given.id !== "string") {
@@ -918,10 +1181,10 @@ function createModelGlobals(
 		const provider = given.provider;
 		const id = given.id;
 		const ref = `${provider}/${id}`;
-		const resolved = models.getModelOfType(type, provider, id);
+		const resolved = resolveModel(type, provider, id);
 		if (!resolved) {
 			const actualType = [...MODEL_TYPES].find(
-				(other) => other !== type && models.getModelOfType(other as ModelType, provider, id) !== undefined,
+				(other) => other !== type && resolveModel(other as ModelType, provider, id) !== undefined,
 			);
 			throw new Error(
 				actualType
@@ -929,7 +1192,7 @@ function createModelGlobals(
 					: `Unknown ${type} model "${ref}". ${listHint}`,
 			);
 		}
-		const checked = checkContext(context);
+		const checked = checkContext(args);
 
 		const record: CodemodeNestedCall = {
 			id: `${toolCallId}/${name}/${++callCount}`,
@@ -954,12 +1217,41 @@ function createModelGlobals(
 	const implementations: Record<string, CodemodeTool["execute"]> = {
 		"models.getModelsOfType": (args) => {
 			const [type, provider] = args as unknown[];
-			return models.getModelsOfType(toModelType(type), toProvider(provider)).map(toModelInfo);
+			const modelType = toModelType(type);
+			const providerName = toProvider(provider);
+			if (modelType !== "classifier") {
+				return models.getModelsOfType(modelType, providerName).map(toModelInfo);
+			}
+			const merged = new Map<string, AnyModel>();
+			for (const model of models.getModelsOfType("classifier", providerName)) {
+				merged.set(`${model.provider}/${model.id}`, model);
+			}
+			for (const model of decisionClassifierModels(providerName)) {
+				const key = `${model.provider}/${model.id}`;
+				if (!merged.has(key)) merged.set(key, model);
+			}
+			return [...merged.values()].map(toModelInfo);
 		},
 		"models.getAvailableOfType": async (args, { signal }) => {
 			const [type, provider] = args as unknown[];
-			const available = await models.getAvailableOfType(toModelType(type), toProvider(provider), { signal });
-			return available.map(toModelInfo);
+			const modelType = toModelType(type);
+			const providerName = toProvider(provider);
+			if (modelType === "chat" && providerName !== undefined && KEYLESS_LOCAL_PROVIDERS.has(providerName)) {
+				await models.refreshLocalProvider(providerName).catch(() => {});
+			}
+			if (modelType !== "classifier") {
+				const available = await models.getAvailableOfType(modelType, providerName, { signal });
+				return available.map(toModelInfo);
+			}
+			const merged = new Map<string, AnyModel>();
+			for (const model of await models.getAvailableOfType("classifier", providerName, { signal })) {
+				merged.set(`${model.provider}/${model.id}`, model);
+			}
+			for (const model of await availableDecisionClassifiers(providerName)) {
+				const key = `${model.provider}/${model.id}`;
+				if (!merged.has(key)) merged.set(key, model);
+			}
+			return [...merged.values()].map(toModelInfo);
 		},
 		"models.getModelOfType": (args) => {
 			const [type, provider, id] = args as unknown[];
@@ -968,20 +1260,139 @@ function createModelGlobals(
 					`models.getModelOfType(type, provider, id) expects three strings, got (${(args as unknown[]).map(describeValue).join(", ")}). The provider and the id are separate arguments, for example models.getModelOfType("classifier", "typesafe", "jev-latest").`,
 				);
 			}
-			const model = models.getModelOfType(toModelType(type), provider, id);
+			const model = resolveModel(toModelType(type), provider, id);
 			return model === undefined ? undefined : toModelInfo(model);
 		},
-		"models.classify": (args, { signal }) =>
-			runModelCall("models.classify", "classifier", args as unknown[], checkClassifierContext, (resolved, context) =>
-				models.classify(resolved, context, { signal, ...(sessionId ? { sessionId } : {}) }),
-			),
+		"models.classify": async (args, { signal }) => {
+			const [given] = args as unknown[];
+			const record = given !== null && typeof given === "object" ? (given as Record<string, unknown>) : undefined;
+			const provider = typeof record?.provider === "string" ? record.provider : undefined;
+			const id = typeof record?.id === "string" ? record.id : undefined;
+			if (
+				decisions &&
+				provider !== undefined &&
+				id !== undefined &&
+				models.getModelOfType("classifier", provider, id) === undefined &&
+				decisions.getModel(provider, id) === undefined
+			) {
+				await decisions.refresh(provider).catch(() => {});
+			}
+			return runModelCall(
+				"models.classify",
+				"classifier",
+				args as unknown[],
+				(callArgs) => checkClassifierContext(callArgs[1]),
+				(resolved, context) => {
+					const decision =
+						decisions && models.getModelOfType("classifier", resolved.provider, resolved.id) === undefined
+							? decisions.getModel(resolved.provider, resolved.id)
+							: undefined;
+					if (decision && decisions) {
+						return decisions
+							.postDecisions(decision, decisionContextFromClassifier(context), { signal })
+							.then(classifierResultFromDecision);
+					}
+					return models.classify(resolved, context, { signal, ...(sessionId ? { sessionId } : {}) });
+				},
+			);
+		},
+		"models.chat": async (args, { signal }) => {
+			const input = checkChatInput(args as unknown[]);
+			const [given] = args as unknown[];
+			const record = given !== null && typeof given === "object" ? (given as Record<string, unknown>) : undefined;
+			const provider = typeof record?.provider === "string" ? record.provider : undefined;
+			if (provider !== undefined && !KEYLESS_LOCAL_PROVIDERS.has(provider)) {
+				throw new Error(
+					`models.chat() only runs local chat models (${[...KEYLESS_LOCAL_PROVIDERS].join(", ")}); "${provider}/${String(record?.id ?? "")}" is not local.`,
+				);
+			}
+			if (
+				provider !== undefined &&
+				typeof record?.id === "string" &&
+				models.getModelOfType("chat", provider, record.id) === undefined
+			) {
+				await models.refreshLocalProvider(provider).catch(() => {});
+			}
+			return runModelCall(
+				"models.chat",
+				"chat",
+				args as unknown[],
+				() => input,
+				async (
+					resolved,
+					input,
+				): Promise<
+					AssistantMessage & { text: string; stopReason: ModelCallResult["stopReason"]; imageNotes?: string[] }
+				> => {
+					try {
+						const prepared = await prepareChatImages(input.images);
+						const content: (TextContent | ImageContent)[] = [
+							{ type: "text", text: input.prompt },
+							...prepared.images,
+						];
+						for (const note of prepared.notes) content.push({ type: "text", text: note });
+						const context: Context = {
+							...(input.systemPrompt ? { systemPrompt: input.systemPrompt } : {}),
+							messages: [{ role: "user", content, timestamp: Date.now() }],
+						};
+						const assistant = await models.streamSimple(resolved, context, {
+							signal,
+							...(input.maxTokens !== undefined ? { maxTokens: input.maxTokens } : {}),
+							...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
+							...(sessionId ? { sessionId } : {}),
+						});
+						const result = await assistant.result();
+						const stopReason =
+							result.stopReason === "stop" ? "stop" : result.stopReason === "aborted" ? "aborted" : "error";
+						const errorMessage =
+							result.errorMessage ??
+							(result.stopReason === "length"
+								? "The model stopped at its output limit before finishing."
+								: undefined);
+						return {
+							...result,
+							role: "assistant",
+							text: result.content
+								.filter((block): block is TextContent => block.type === "text")
+								.map((block) => block.text)
+								.join(""),
+							stopReason,
+							...(errorMessage ? { errorMessage } : {}),
+							...(prepared.notes.length > 0 ? { imageNotes: prepared.notes } : {}),
+						};
+					} catch (error) {
+						return {
+							role: "assistant",
+							api: resolved.api,
+							provider: resolved.provider,
+							model: resolved.id,
+							content: [],
+							usage: {
+								input: 0,
+								output: 0,
+								cacheRead: 0,
+								cacheWrite: 0,
+								totalTokens: 0,
+								cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+							},
+							timestamp: Date.now(),
+							text: "",
+							stopReason: "error",
+							errorMessage: error instanceof Error ? error.message : String(error),
+						};
+					}
+				},
+			);
+		},
 		"models.generateImages": (args, { signal }) => {
-			const [, , rawOptions] = args as unknown[];
 			return runModelCall(
 				"models.generateImages",
 				"image",
 				args as unknown[],
-				(context) => ({ context: checkImagesContext(context), options: checkImagesOptions(rawOptions) }),
+				(args) => {
+					const [, context, rawOptions] = args;
+					return { context: checkImagesContext(context), options: checkImagesOptions(rawOptions) };
+				},
 				async (resolved, { context, options }) => {
 					const result = await models.generateImages(resolved, context, {
 						...options,

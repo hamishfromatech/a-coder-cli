@@ -58,7 +58,14 @@ export interface CodemodeStoreEntryData {
 /** The part of the model registry that scripts reach through `models`. */
 export type CodemodeModelRuntime = Pick<
 	ModelRegistry,
-	"getModelsOfType" | "getAvailableOfType" | "getModelOfType" | "classify" | "generateImages"
+	| "getModelsOfType"
+	| "getAvailableOfType"
+	| "getModelOfType"
+	| "classify"
+	| "generateImages"
+	| "streamSimple"
+	| "refreshDynamicModels"
+	| "refreshLocalProvider"
 >;
 
 export interface CodemodeToolOptions {
@@ -137,7 +144,7 @@ export const CODEMODE_DOCS_PATH = join(getDocsPath(), "codemode.md");
 function describeScripts(models: boolean): string {
 	const reference = `When a script does not work as described: ${CODEMODE_DOCS_PATH}.`;
 	return models
-		? `${CODEMODE_DESCRIPTION}\n\`models\`: classifiers and image generation, described in the same file. ${reference}`
+		? `${CODEMODE_DESCRIPTION}\n\`models\`: classifiers, local chat models and image generation, described in the same file. ${reference}`
 		: `${CODEMODE_DESCRIPTION}\n${reference}`;
 }
 

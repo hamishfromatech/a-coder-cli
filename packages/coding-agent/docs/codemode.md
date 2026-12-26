@@ -70,9 +70,13 @@ While `codemode` is active, `codemode.mode` in [settings](settings.md#tools) dec
 
 The store is for small state such as IDs, cursors, or summaries. One value may have at most 262144 characters of JSON and all values together at most 1048576. Do not store image data; show images with `image()`, which also saves them to a temp file.
 
+## Browser and desktop helpers
+
+Scripts also have `browser.*` and `desktop.*` globals when a browser MCP server or the `computer` tool is available. `browser.*` normalizes Chrome DevTools MCP and the desktop-browser MCP server (`open`, `snapshot`, `find`, `click`, `fill`, `select`, `press`, `scroll`, `screenshot`, `evaluate`, `waitFor`), and `desktop.*` wraps cua-driver (`capture`, `act`, `batch`). Both return observations with text, normalized elements and any screenshot blocks. See [Automation Recipes](recipes.md) for the full helper API.
+
 ## Models
 
-`models` reaches the model catalog and runs non-LLM models with the session's credentials: decision models (type `"classifier"`), which answer typed questions about JSON state and, for some models, images, and image models, which generate images. Chat models are listed but cannot be run from scripts. Which decision and image models exist is described in [Use decision models](models.md#use-decision-models) and [Use image models](models.md#use-image-models).
+`models` reaches the model catalog and runs non-LLM models plus local chat models with the session's credentials: decision models (type `"classifier"`), which answer typed questions about JSON state and, for some models, images; image models, which generate images; and local chat models for one-shot text or vision work. Chat calls from scripts are restricted to local keyless providers (Ollama, LM Studio, llama.cpp, Unsloth, vLLM, SGLang); cloud chat providers are listed but cannot be run from scripts. Which decision and image models exist is described in [Use decision models](models.md#use-decision-models) and [Use image models](models.md#use-image-models). For portable browser/desktop helpers built on top of these APIs, see [Automation Recipes](recipes.md).
 
 ```ts
 type ModelType = "chat" | "image" | "classifier";
@@ -98,14 +102,56 @@ declare const models: {
   getModelOfType(type: ModelType, provider: string, id: string): Promise<ModelInfo | undefined>;
   /** Answer `context.questions` about `context.state`; answers are in `result.answers` by question ID. */
   classify(model: ModelInfo, context: ClassifierContext): Promise<ClassifierResult>;
+  /** Run a local chat model one-shot with optional image blocks. */
+  chat(model: ModelInfo, prompt: string, options?: ChatOptions): Promise<ChatResult>;
   /** Generate images from `context.input` text and image blocks; show `result.output` blocks with image(). Can take minutes. */
   generateImages(model: ModelInfo, context: ImagesContext, options?: ImagesOptions): Promise<ImagesResult>;
 };
 ```
 
-`classify()` and `generateImages()` use only the `provider` and `id` of `model`, so `{ provider, id }` works as well. They do not throw on provider errors: check `stopReason` and `errorMessage`. At most four such calls run at once per script; more calls wait for a free slot, so `Promise.all()` over many items is fine. Their usage is added to the `codemode` tool result and counts toward the session cost.
+`classify()`, `chat()` and `generateImages()` use only the `provider` and `id` of `model`, so `{ provider, id }` works as well. They do not throw on provider errors: check `stopReason` and `errorMessage`. At most four such calls run at once per script; more calls wait for a free slot, so `Promise.all()` over many items is fine. Their usage is added to the `codemode` tool result and counts toward the session cost.
 
-Model IDs differ between providers, for example `typesafe/jev-latest` and `openrouter/typesafe/jev-1.13`. Use `models.getAvailableOfType(type)` to find the IDs that work with the current credentials.
+Model IDs differ between providers, for example `typesafe/jev-latest` and `openrouter/typesafe/jev-1.13`. Use `models.getAvailableOfType(type)` to find the IDs that work with the current credentials. Local models installed after session start are refreshed when `models.chat()` cannot find an Ollama/local model yet.
+
+### Chat
+
+```ts
+interface ChatOptions {
+  /** Optional system prompt. */
+  system?: string;
+  /** Optional image blocks (one block or an array), for vision-capable local models. */
+  images?: ImageBlock | ImageBlock[];
+  /** Output token cap, 1–65536. */
+  maxTokens?: number;
+  /** 0–2. */
+  temperature?: number;
+}
+
+interface ChatResult {
+  provider: string;
+  model: string;
+  text: string;
+  stopReason: "stop" | "error" | "aborted";
+  errorMessage?: string;
+  usage?: ModelUsage;
+  /** Coordinate-scale notes when large screenshots were downscaled for a local vision model. */
+  imageNotes?: string[];
+}
+```
+
+`models.chat()` runs a single user turn against a **local** chat model. It is useful for inspecting screenshots with a small vision model (for example Ollama `lfm3-vl`) inside a recipe without sending pixels to a cloud model. Large images are downscaled to at most 1456px on the longest edge; `imageNotes` contains the scale note when that happens. Example:
+
+```js
+const vision = { provider: "ollama", id: "lfm3-vl:2b-nvfp4" };
+const shot = await browser.screenshot();
+const reply = await models.chat(vision, 'What button submits this form? Reply with JSON only: {"label": string}', {
+  images: [shot.image],
+  maxTokens: 120,
+  temperature: 0,
+});
+if (reply.stopReason !== "stop") throw new Error(reply.errorMessage ?? "vision failed");
+return JSON.parse(reply.text);
+```
 
 ### Classify
 
