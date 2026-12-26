@@ -164,11 +164,18 @@ describe("sign-in people and invites", () => {
 		expect(JSON.stringify(tokens.body)).not.toContain("tokenHash");
 		expect(tokens.body.tokens.some((token) => token.id === paired.body.tokenId)).toBe(true);
 
-		const verified = await publicFetch<{ ok: boolean; person?: { name: string } }>(platform, "/api/signin/verify", {
-			token: paired.body.token,
-		});
+		const verified = await publicFetch<{ ok: boolean; person?: { name: string }; sessionToken?: string }>(
+			platform,
+			"/api/signin/verify",
+			{ token: paired.body.token },
+		);
 		expect(verified.status).toBe(200);
 		expect(verified.body).toMatchObject({ ok: true, person: { name: "Bob" } });
+		expect(typeof verified.body.sessionToken).toBe("string");
+		const authed = await fetch(new URL("/api/sessions", platform.info.url), {
+			headers: { authorization: `Bearer ${verified.body.sessionToken ?? ""}` },
+		});
+		expect(authed.status).toBe(200);
 		expect(
 			(await publicFetch<{ ok: boolean }>(platform, "/api/signin/verify", { token: "wrong-token" })).status,
 		).toBe(401);

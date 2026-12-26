@@ -4,6 +4,7 @@
 
 ### Added
 
+- **Authenticated PWA shell.** Device/invite verification now issues a Chord device session token for the paired browser, and the PWA shell stores it in session storage to list sessions, read transcripts and send turns through the platform session API without cookies.
 - **Shared plugin UI toolkit and desktop-host removal.** Added `@a-coder/plugin-ui` backed by `packages/platform/plugins-shared` (primitives, toast/confirm/escape/haptics singletons, plugin-local files/monaco helpers, orb, heavy UI components supplied by the page host), moved all plugin web facets off `@a-coder/desktop-host`, and deleted the legacy desktop-host declarations/modules and heavy host bridge.
 - **Browser plugin local store/native bindings.** Moved the embedded-browser store, recent-pages store, native Tauri bindings, native-hole helpers and browser permission commands into the Browser plugin; desktop shell modules re-export them and the shell/plugin copies sync through events. Browser web facets now share `@tauri-apps/api/event` and `@tauri-apps/plugin-shell`, and the plugin server exposes `/api/browser/settings` for PWA link-target hydration.
 - **Voice screen share plugin-local.** Moved screen-share state/capture into the Voice plugin: native desktop capture uses the Tauri core host module when present, with a `getDisplayMedia` + canvas fallback for web/PWA hosts; shared plugin web facets can now import `@tauri-apps/api/core`.

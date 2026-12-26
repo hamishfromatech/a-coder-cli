@@ -7,7 +7,7 @@ import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypt
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { AppInfo, Things, defineFacet, type JsonValue } from "@earendil-works/a-coder-platform/v1";
-import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
+import { Http, type HttpRoute, type HttpResponse, SignIns } from "@earendil-works/a-coder-platform/v1/server";
 
 type PersonRecord = { id: string; name: string; kind: "person" | "agent"; disabled: boolean; createdAt: number };
 type GroupRecord = { id: string; name: string; createdAt: number };
@@ -429,7 +429,12 @@ export default defineFacet((_host, self) => {
 					};
 				});
 				if (!result.ok) return { kind: "json", status: 401, value: { ok: false } };
-				return { kind: "json", value: result as unknown as JsonValue };
+				const signIns = await ctx.get(SignIns, {});
+				const issued = await signIns.issue(
+					{ principal: { kind: "owner" }, label: `pwa: ${result.token.name}`, kind: "device" },
+					ctx,
+				);
+				return { kind: "json", value: { ...result, sessionToken: issued.token } as unknown as JsonValue };
 			}),
 			"GET /api/people/:id/roles": route(async (request, ctx) => {
 				const id = request.params.id ?? "";

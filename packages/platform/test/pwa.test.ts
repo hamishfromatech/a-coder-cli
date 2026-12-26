@@ -16,6 +16,9 @@ describe("PWA shell", () => {
 		const html = await shell.text();
 		expect(html).toContain('rel="manifest" href="/chord/pwa/manifest.webmanifest"');
 		expect(html).toContain("/api/signin/verify");
+		expect(html).toContain("/transcript");
+		expect(html).toContain("/turn");
+		expect(html).toContain("sessionToken");
 		expect(html).toContain('serviceWorker.register("/chord/pwa/sw.js")');
 
 		const manifest = await fetch(new URL("/chord/pwa/manifest.webmanifest", base));
