@@ -1,8 +1,48 @@
 import { mkdir } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { StatementSync } from "node:sqlite";
-import { DatabaseSync } from "node:sqlite";
 import type { SqliteDatabase, SqliteExecutor, SqliteValue } from "./database.ts";
+
+type SqliteStatement = {
+	run(...params: SqliteValue[]): { changes: number | bigint };
+	get(...params: SqliteValue[]): unknown;
+	all(...params: SqliteValue[]): unknown[];
+};
+
+type SqliteConnection = {
+	exec(sql: string): void;
+	prepare(sql: string): SqliteStatement;
+	close(): void;
+};
+
+type NodeSqliteModule = {
+	DatabaseSync: new (path: string, options?: { timeout?: number; readOnly?: boolean }) => SqliteConnection;
+};
+
+type BunSqliteModule = {
+	Database: new (path: string, options?: { readonly?: boolean }) => SqliteConnection;
+};
+
+type SqliteLoader = {
+	open(path: string, options: { timeout: number; readOnly?: boolean }): SqliteConnection;
+};
+
+function loadSqlite(): SqliteLoader {
+	const nodeSqlite = process.getBuiltinModule("node:sqlite") as NodeSqliteModule | undefined;
+	if (typeof nodeSqlite?.DatabaseSync === "function") {
+		return { open: (path, options) => new nodeSqlite.DatabaseSync(path, options) };
+	}
+	const bunSqlite = process.getBuiltinModule("bun:sqlite") as BunSqliteModule | undefined;
+	if (typeof bunSqlite?.Database === "function") {
+		return {
+			open: (path, options) => {
+				const database = new bunSqlite.Database(path, options.readOnly ? { readonly: true } : undefined);
+				database.exec(`PRAGMA busy_timeout = ${Math.max(0, Math.floor(options.timeout))}`);
+				return database;
+			},
+		};
+	}
+	throw new Error("SQLite is unavailable in this runtime (neither node:sqlite nor bun:sqlite is available)");
+}
 
 /** Node SQLite connection settings for a database file. */
 export type NodeSqliteDatabaseOptions = {
@@ -86,10 +126,10 @@ const STATEMENT_CACHE_LIMIT = 256;
  * cannot grow it without bound.
  */
 abstract class NodeSqliteExecutor implements SqliteExecutor {
-	protected readonly database: DatabaseSync;
-	protected readonly statements: Map<string, StatementSync>;
+	protected readonly database: SqliteConnection;
+	protected readonly statements: Map<string, SqliteStatement>;
 
-	constructor(database: DatabaseSync, statements: Map<string, StatementSync>) {
+	constructor(database: SqliteConnection, statements: Map<string, SqliteStatement>) {
 		this.database = database;
 		this.statements = statements;
 	}
@@ -120,7 +160,7 @@ abstract class NodeSqliteExecutor implements SqliteExecutor {
 
 	protected abstract runOperation<T>(operation: () => T): Promise<T>;
 
-	private statement(sql: string): StatementSync {
+	private statement(sql: string): SqliteStatement {
 		const statements = this.statements;
 		let statement = statements.get(sql);
 		if (statement !== undefined) {
@@ -142,7 +182,7 @@ abstract class NodeSqliteExecutor implements SqliteExecutor {
 class NodeSqliteTransaction extends NodeSqliteExecutor {
 	private readonly scope: TransactionScope;
 
-	constructor(database: DatabaseSync, statements: Map<string, StatementSync>, scope: TransactionScope) {
+	constructor(database: SqliteConnection, statements: Map<string, SqliteStatement>, scope: TransactionScope) {
 		super(database, statements);
 		this.scope = scope;
 	}
@@ -159,7 +199,7 @@ export class NodeSqliteDatabase extends NodeSqliteExecutor implements SqliteData
 	private readonly mode: NodeSqliteMode;
 	private closed = false;
 
-	constructor(database: DatabaseSync, mode: NodeSqliteMode = "read-write") {
+	constructor(database: SqliteConnection, mode: NodeSqliteMode = "read-write") {
 		super(database, new Map());
 		this.mode = mode;
 	}
@@ -209,12 +249,13 @@ export async function openNodeSqliteDatabase(
 	path: string,
 	options: NodeSqliteDatabaseOptions = {},
 ): Promise<NodeSqliteDatabase> {
+	const sqlite = loadSqlite();
 	const checkpointPages = options.walAutoCheckpointPages ?? DEFAULT_WAL_AUTO_CHECKPOINT_PAGES;
 	const timeout = options.busyTimeoutMs ?? DEFAULT_BUSY_TIMEOUT_MS;
 	if (options.mode === "read-only")
-		return new NodeSqliteDatabase(new DatabaseSync(path, { timeout, readOnly: true }), "read-only");
+		return new NodeSqliteDatabase(sqlite.open(path, { timeout, readOnly: true }), "read-only");
 	if (path !== ":memory:") await mkdir(dirname(path), { recursive: true });
-	const database = new DatabaseSync(path, { timeout });
+	const database = sqlite.open(path, { timeout });
 	const adapter = new NodeSqliteDatabase(database);
 	try {
 		await adapter.exec("PRAGMA journal_mode = WAL");
