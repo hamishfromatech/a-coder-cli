@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseOpenRouterImageModels } from "../scripts/generate-image-models.ts";
+import { generateImageModelsFile, parseOpenRouterImageModels } from "../scripts/generate-image-models.ts";
 
 const validImageModel = {
 	id: "example/image-model",
@@ -43,5 +43,10 @@ describe("OpenRouter image model parsing", () => {
 				output: ["image"],
 			}),
 		]);
+	});
+
+	it("serializes the required image model type", () => {
+		const models = parseOpenRouterImageModels({ data: [validImageModel] }, true);
+		expect(generateImageModelsFile(models)).toContain('type: "image"');
 	});
 });

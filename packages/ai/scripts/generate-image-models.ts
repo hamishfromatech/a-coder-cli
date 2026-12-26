@@ -105,7 +105,7 @@ async function fetchOpenRouterImageModels(strict: boolean): Promise<ImageModel<"
 	}
 }
 
-function generateImageModelsFile(models: ImageModel<"openrouter-images">[]): string {
+export function generateImageModelsFile(models: ImageModel<"openrouter-images">[]): string {
 	const imageModelsByProvider = {
 		openrouter: Object.fromEntries(
 			models
@@ -114,6 +114,7 @@ function generateImageModelsFile(models: ImageModel<"openrouter-images">[]): str
 					model.id,
 					`{
 			id: ${JSON.stringify(model.id)},
+			type: "image",
 			name: ${JSON.stringify(model.name)},
 			api: ${JSON.stringify(model.api)},
 			provider: ${JSON.stringify(model.provider)},
