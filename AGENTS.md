@@ -51,6 +51,8 @@
 
 If a change would touch `main`, stop and raise it instead.
 
+**Check branch sync before broad changes or release work.** Branches other than `feat/desktop-unified-release` are working branches, not release bases. Before starting a large migration/refactor, and again before integrating or releasing, run `git fetch origin`, compare the working branch against `origin/feat/desktop-unified-release` (`git merge-base` + `git rev-list --left-right --count`), and flag any meaningful behind/diverged state to the user immediately. Do not spend a large effort on a branch based on an older release commit; merge/rebase the latest `feat/desktop-unified-release` first or get explicit confirmation. Every working branch must be synced with the latest release branch before it lands there.
+
 Multiple pi sessions may be running in this cwd at the same time, each modifying different files. Git operations that touch unstaged, staged, or untracked files outside your own changes will stomp on other sessions' work. Follow these rules:
 
 Committing:
