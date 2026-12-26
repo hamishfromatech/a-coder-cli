@@ -10,6 +10,7 @@
 ### Fixed
 
 - **Offline platform server errors.** A loopback connection failure from a stale `server.json` now reports `Platform server is not running. Start it with \`a-coder server\`.` instead of the raw reqwest URL error in platform panels.
+- **Capabilities on the left rail.** Capabilities is now a direct left-sidebar icon next to Scheduled instead of being tucked inside the three-dot More menu.
 
 ## [0.81.0] - 2026-12-26
 

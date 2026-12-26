@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
 	Bell,
+	Blocks,
 	CalendarClock,
 	ChevronsUpDown,
 	Ellipsis,
@@ -2129,7 +2130,7 @@ interface SidebarRailProps {
 	onOpenPanel: (tab: "office" | "learn" | "browser" | "voice") => void;
 }
 
-/** 40px icon rail: Home, Sessions, Scheduled, More — then attention + Settings. */
+/** 40px icon rail: Home, Sessions, Scheduled, Capabilities, More — then attention + Settings. */
 function SidebarRail({
 	activeSection,
 	onOpenSettings,
@@ -2153,7 +2154,6 @@ function SidebarRail({
 		{ label: "Learning", icon: GraduationCap, onClick: () => onOpenPanel("learn") },
 		{ label: "Browser", icon: Globe, onClick: () => onOpenPanel("browser") },
 		{ label: "Voice", icon: PhoneCall, onClick: () => onOpenPanel("voice") },
-		{ label: "Capabilities", icon: Settings, onClick: onOpenCapabilities, active: capabilitiesOpen },
 	];
 
 	return (
@@ -2179,6 +2179,12 @@ function SidebarRail({
 				icon={CalendarClock}
 				label="Scheduled"
 				onClick={onOpenScheduled}
+			/>
+			<RailIconButton
+				icon={Blocks}
+				label="Capabilities"
+				active={capabilitiesOpen}
+				onClick={onOpenCapabilities}
 			/>
 			<RailIconButton
 				icon={Ellipsis}
