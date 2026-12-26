@@ -6,10 +6,20 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
 const packages = [
+	{ directory: "packages/schema", name: "@earendil-works/pi-schema" },
+	{ directory: "packages/telemetry", name: "@earendil-works/pi-telemetry" },
 	{ directory: "packages/ai", name: "@earendil-works/pi-ai" },
 	{ directory: "packages/tui", name: "@earendil-works/pi-tui" },
 	{ directory: "packages/agent", name: "@earendil-works/pi-agent-core" },
+	{ directory: "packages/chord", name: "@earendil-works/chord" },
+	{ directory: "packages/cloud", name: "@earendil-works/pi-cloud" },
+	{ directory: "packages/codemode", name: "@earendil-works/pi-codemode" },
+	{ directory: "packages/durable", name: "@earendil-works/pi-durable" },
+	{ directory: "packages/env", name: "@earendil-works/pi-env" },
+	{ directory: "packages/mcp", name: "@earendil-works/pi-mcp" },
+	{ directory: "packages/platform", name: "@earendil-works/a-coder-platform" },
 	{ directory: "packages/coding-agent", name: "@earendil-works/pi-coding-agent" },
+	{ directory: "packages/orchestrator", name: "@earendil-works/pi-orchestrator" },
 ];
 
 function printUsage() {
@@ -204,7 +214,8 @@ if (!options.skipCheck) {
 }
 
 for (const pkg of packages) {
-	run("npm", ["run", "clean"], { cwd: pkg.directory });
+	const packageJson = readPackageJson(pkg.directory);
+	if (packageJson.scripts?.clean) run("npm", ["run", "clean"], { cwd: pkg.directory });
 	run("npm", ["run", "build"], { cwd: pkg.directory });
 }
 

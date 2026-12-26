@@ -39,11 +39,6 @@
 			"import": "./dist/core/inference/index.js",
 			"default": "./dist/core/inference/index.js"
 		},
-		"./inference": {
-			"types": "./dist/core/inference/index.d.ts",
-			"import": "./dist/core/inference/index.js",
-			"default": "./dist/core/inference/index.js"
-		},
 		"./learn": {
 			"types": "./dist/core/learn/index.d.ts",
 			"import": "./dist/core/learn/index.js",
