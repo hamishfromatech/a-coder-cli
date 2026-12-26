@@ -3,11 +3,14 @@
 // stay on the server: the panel only ever sees whether the endpoints are configured.
 
 export type VoiceSpeechMode = "concise" | "verbatim";
+export type VoiceTtsProvider = "local" | "custom";
 
 export interface VoiceSettings {
 	readonly voiceSttBaseUrl: string;
 	readonly voiceSttApiKey: string;
 	readonly voiceSttModel: string;
+	/** `local` runs ptts/Phonon on this device; `custom` calls an OpenAI-compatible endpoint. */
+	readonly voiceTtsProvider: VoiceTtsProvider;
 	readonly voiceTtsBaseUrl: string;
 	readonly voiceTtsApiKey: string;
 	readonly voiceTtsModel: string;
@@ -35,6 +38,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 	voiceSttBaseUrl: "",
 	voiceSttApiKey: "",
 	voiceSttModel: "whisper-1",
+	voiceTtsProvider: "custom",
 	voiceTtsBaseUrl: "",
 	voiceTtsApiKey: "",
 	voiceTtsModel: "gpt-4o-mini-tts",
@@ -79,6 +83,7 @@ export function publicVoiceSettings(settings: VoiceSettings): PublicVoiceSetting
 	return {
 		voiceSttBaseUrl: settings.voiceSttBaseUrl,
 		voiceSttModel: settings.voiceSttModel,
+		voiceTtsProvider: settings.voiceTtsProvider,
 		voiceTtsBaseUrl: settings.voiceTtsBaseUrl,
 		voiceTtsModel: settings.voiceTtsModel,
 		voiceTtsVoice: settings.voiceTtsVoice,
@@ -96,7 +101,7 @@ export function voiceSettingsResponse(settings: VoiceSettings): VoiceSettingsRes
 	return {
 		settings: publicVoiceSettings(settings),
 		sttConfigured: settings.voiceSttBaseUrl.trim() !== "",
-		ttsConfigured: settings.voiceTtsBaseUrl.trim() !== "",
+		ttsConfigured: settings.voiceTtsProvider === "local" || settings.voiceTtsBaseUrl.trim() !== "",
 	};
 }
 
@@ -128,6 +133,7 @@ export function applyVoiceSettingsPatch(body: Record<string, unknown>, current: 
 		...BOOLEAN_KEYS,
 		...Object.keys(NUMBER_KEYS),
 		"voiceSpeechMode",
+		"voiceTtsProvider",
 	]);
 	for (const key of Object.keys(body)) {
 		if (!known.has(key)) throw new Error(`unknown voice setting: ${key}`);
@@ -154,6 +160,13 @@ export function applyVoiceSettingsPatch(body: Record<string, unknown>, current: 
 	if (mode !== undefined) {
 		if (mode !== "concise" && mode !== "verbatim") throw new Error('voiceSpeechMode must be "concise" or "verbatim"');
 		next.voiceSpeechMode = mode;
+	}
+	const provider = body.voiceTtsProvider;
+	if (provider !== undefined) {
+		if (provider !== "local" && provider !== "custom") {
+			throw new Error('voiceTtsProvider must be "local" or "custom"');
+		}
+		next.voiceTtsProvider = provider;
 	}
 	return next as unknown as VoiceSettings;
 }

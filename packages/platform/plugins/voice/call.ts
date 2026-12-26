@@ -324,7 +324,7 @@ class VoiceCallController {
 		this.settings = response.settings;
 		if (!response.sttConfigured || !response.ttsConfigured) {
 			patchCall({
-				error: "Speech endpoints not configured — set your STT and TTS base URLs under Settings → Voice, then start a call.",
+				error: "Speech not configured — set your STT endpoint and choose Local or a custom TTS endpoint under Settings → Voice, then start a call.",
 			});
 			return;
 		}

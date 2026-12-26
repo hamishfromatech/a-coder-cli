@@ -10,12 +10,16 @@
  */
 
 import { invoke } from "@tauri-apps/api/core";
+import { platformRequest } from "./platform-server";
 import { normalizeOutputLevel } from "./voice-level";
+
+export type VoiceTtsProvider = "local" | "custom";
 
 export interface VoiceSettings {
 	voiceSttBaseUrl: string;
 	voiceSttApiKey: string;
 	voiceSttModel: string;
+	voiceTtsProvider: VoiceTtsProvider;
 	voiceTtsBaseUrl: string;
 	voiceTtsApiKey: string;
 	voiceTtsModel: string;
@@ -133,15 +137,36 @@ export async function transcribe(
 }
 
 /**
- * Synthesize speech. Routed through the Rust `voice_synthesize` command to
- * bypass webview CORS. Returns an mp3 Blob ready for playback.
+ * Synthesize speech. Local mode asks the platform server's on-device PTTS
+ * backend; custom mode routes through the Rust `voice_synthesize` command to
+ * bypass webview CORS. Returns an audio Blob ready for playback.
  */
 export async function synthesize(
 	text: string,
 	settings: VoiceSettings,
 ): Promise<Blob> {
-	if (!settings.voiceTtsBaseUrl.trim()) throw new Error("Text-to-speech base URL is not configured.");
 	if (!text.trim()) throw new Error("Nothing to synthesize.");
+	if (settings.voiceTtsProvider === "local") {
+		const response = await platformRequest<{ readonly audioBase64?: unknown; readonly mimeType?: unknown }>(
+			"POST",
+			"/api/voice/synthesize",
+			{
+				text,
+				voiceTtsProvider: "local",
+				voiceTtsVoice: settings.voiceTtsVoice,
+			},
+		);
+		if (response.status < 200 || response.status >= 300) {
+			const body = response.body as { readonly message?: unknown; readonly error?: unknown } | null;
+			const message = body?.message ?? body?.error;
+			throw new Error(typeof message === "string" && message !== "" ? message : `Local text-to-speech failed (${response.status}).`);
+		}
+		const audioBase64 = response.body?.audioBase64;
+		if (typeof audioBase64 !== "string") throw new Error("Local text-to-speech returned no audio.");
+		const mimeType = typeof response.body?.mimeType === "string" ? response.body.mimeType : "audio/wav";
+		return base64ToBlob(audioBase64, mimeType);
+	}
+	if (!settings.voiceTtsBaseUrl.trim()) throw new Error("Text-to-speech base URL is not configured.");
 	const base64 = await invoke<string>("voice_synthesize", { text, settings });
 	return base64ToBlob(base64, "audio/mpeg");
 }

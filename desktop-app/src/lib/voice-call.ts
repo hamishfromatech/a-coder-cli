@@ -179,6 +179,7 @@ function voiceSettingsFromStore(): VoiceSettings {
 		voiceSttBaseUrl: s.voiceSttBaseUrl,
 		voiceSttApiKey: s.voiceSttApiKey,
 		voiceSttModel: s.voiceSttModel,
+		voiceTtsProvider: s.voiceTtsProvider,
 		voiceTtsBaseUrl: s.voiceTtsBaseUrl,
 		voiceTtsApiKey: s.voiceTtsApiKey,
 		voiceTtsModel: s.voiceTtsModel,

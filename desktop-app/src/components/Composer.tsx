@@ -506,6 +506,7 @@ export function Composer() {
 					voiceSttBaseUrl: voice.voiceSttBaseUrl,
 					voiceSttApiKey: voice.voiceSttApiKey,
 					voiceSttModel: voice.voiceSttModel,
+					voiceTtsProvider: voice.voiceTtsProvider,
 					voiceTtsBaseUrl: voice.voiceTtsBaseUrl,
 					voiceTtsApiKey: voice.voiceTtsApiKey,
 					voiceTtsModel: voice.voiceTtsModel,

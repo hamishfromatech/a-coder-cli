@@ -916,7 +916,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 		id: "voice",
 		navId: "voice",
 		label: "Voice",
-		description: "Speech-to-text and text-to-speech endpoints (OpenAI-compatible).",
+		description: "Local PTTS text-to-speech or OpenAI-compatible speech endpoints.",
 	},
 
 	// ---- Platform server --------------------------------------------------

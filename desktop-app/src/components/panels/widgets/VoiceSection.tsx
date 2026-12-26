@@ -189,6 +189,84 @@ function LabeledInput({
 	);
 }
 
+/** Pick a voice from the platform server's on-device PTTS catalog. */
+function LocalVoicePicker({
+	value,
+	onChange,
+}: {
+	value: string;
+	onChange: (v: string) => void;
+}) {
+	const [voices, setVoices] = useState<string[] | null>(null);
+	const [loading, setLoading] = useState(false);
+	const [error, setError] = useState("");
+	const selected = value.trim() === "" || value === "alloy" ? "default" : value;
+
+	async function fetchVoices() {
+		setLoading(true);
+		setError("");
+		try {
+			const response = await platformRequest<{ readonly voices?: unknown }>("GET", "/api/voice/local/voices");
+			if (response.status < 200 || response.status >= 300) {
+				const body = response.body as { readonly message?: unknown; readonly error?: unknown } | null;
+				const message = body?.message ?? body?.error;
+				throw new Error(typeof message === "string" && message !== "" ? message : `Local voices failed (${response.status}).`);
+			}
+			const list = Array.isArray(response.body?.voices)
+				? response.body.voices.filter((voice): voice is string => typeof voice === "string" && voice !== "")
+				: [];
+			setVoices(list.length > 0 ? list : ["default"]);
+		} catch (e) {
+			setVoices(["default"]);
+			setError(e instanceof Error ? e.message : String(e));
+		} finally {
+			setLoading(false);
+		}
+	}
+
+	useEffect(() => {
+		void fetchVoices();
+	}, []);
+
+	const options = voices ?? ["default"];
+	const all = options.includes(selected) ? options : [selected, ...options];
+	return (
+		<label className="block space-y-1">
+			<span className="text-3xs font-semibold uppercase tracking-wider text-pi-text-faint">Voice</span>
+			<div className="space-y-1">
+				<div className="flex items-center gap-1">
+					<select
+						value={selected}
+						onChange={(e) => onChange(e.target.value)}
+						disabled={loading}
+						aria-label="Local PTTS voice"
+						className="w-full cursor-pointer rounded-md border border-pi-border bg-pi-surface px-2 py-1.5 text-xs text-pi-text disabled:opacity-50"
+					>
+						{loading && voices === null && <option value="default">Loading voices…</option>}
+						{all.map((voice) => (
+							<option key={voice} value={voice}>
+								{voice === "default" ? "Default (Phonon)" : voice}
+							</option>
+						))}
+					</select>
+					<IconButton
+						variant="ghost"
+						size="sm"
+						icon={loading ? Loader2 : RefreshCw}
+						loading={loading}
+						aria-label="Refresh local voices"
+						onClick={() => void fetchVoices()}
+					/>
+				</div>
+				<span className="block text-3xs text-pi-text-faint">
+					Runs Phonon with ptts on this device; the model downloads and caches on first use.
+				</span>
+				{error && <span className="block text-3xs text-pi-error">{error}</span>}
+			</div>
+		</label>
+	);
+}
+
 import { Card, CardHeader, CardBody } from "../../ui/Card";
 
 function SectionCard({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
@@ -284,6 +362,7 @@ export function VoiceSection() {
 	const voiceSttBaseUrl = s.voiceSttBaseUrl;
 	const voiceSttApiKey = s.voiceSttApiKey;
 	const voiceSttModel = s.voiceSttModel;
+	const voiceTtsProvider = s.voiceTtsProvider;
 	const voiceTtsBaseUrl = s.voiceTtsBaseUrl;
 	const voiceTtsApiKey = s.voiceTtsApiKey;
 	const voiceTtsModel = s.voiceTtsModel;
@@ -300,6 +379,7 @@ export function VoiceSection() {
 			voiceSttBaseUrl,
 			voiceSttApiKey,
 			voiceSttModel,
+			voiceTtsProvider,
 			voiceTtsBaseUrl,
 			voiceTtsApiKey,
 			voiceTtsModel,
@@ -333,6 +413,7 @@ export function VoiceSection() {
 		voiceSttBaseUrl: s.voiceSttBaseUrl,
 		voiceSttApiKey: s.voiceSttApiKey,
 		voiceSttModel: s.voiceSttModel,
+		voiceTtsProvider: s.voiceTtsProvider,
 		voiceTtsBaseUrl: s.voiceTtsBaseUrl,
 		voiceTtsApiKey: s.voiceTtsApiKey,
 		voiceTtsModel: s.voiceTtsModel,
@@ -368,9 +449,10 @@ export function VoiceSection() {
 			<header>
 				<h2 className="text-[15px] font-semibold tracking-tight">Voice</h2>
 				<p className="mt-0.5 text-2xs text-pi-text-muted">
-					Bring your own OpenAI-compatible speech endpoints. STT uses{" "}
-					<code className="font-mono text-pi-text">/v1/audio/transcriptions</code>, TTS uses{" "}
-					<code className="font-mono text-pi-text">/v1/audio/speech</code>.
+					Speech-to-text uses an OpenAI-compatible{" "}
+					<code className="font-mono text-pi-text">/v1/audio/transcriptions</code> endpoint. For TTS, use on-device
+					PTTS/Phonon or your own OpenAI-compatible <code className="font-mono text-pi-text">/v1/audio/speech</code>{" "}
+					endpoint.
 				</p>
 			</header>
 
@@ -411,42 +493,82 @@ export function VoiceSection() {
 			</SectionCard>
 
 			<SectionCard title="Text-to-speech" icon={<Volume2 className="h-4 w-4 text-pi-text-muted" />}>
-				<LabeledInput
-					label="Base URL"
-					value={s.voiceTtsBaseUrl}
-					onChange={s.setVoiceTtsBaseUrl}
-					placeholder="https://api.openai.com/v1"
-					mono
-					hint="Base URL; /v1 is appended automatically if missing."
-				/>
-				<LabeledInput
-					label="API key"
-					value={s.voiceTtsApiKey}
-					onChange={s.setVoiceTtsApiKey}
-					placeholder="sk-... (leave blank for keyless local servers)"
-					type="password"
-				/>
-				<div className="grid grid-cols-2 gap-3">
-					<CatalogSelect
-						label="Model"
-						value={s.voiceTtsModel}
-						onChange={s.setVoiceTtsModel}
-						baseUrl={s.voiceTtsBaseUrl}
-						apiKey={s.voiceTtsApiKey}
-						route="models"
-						placeholder="gpt-4o-mini-tts"
-					/>
-					<CatalogSelect
-						label="Voice"
-						value={s.voiceTtsVoice}
-						onChange={s.setVoiceTtsVoice}
-						baseUrl={s.voiceTtsBaseUrl}
-						apiKey={s.voiceTtsApiKey}
-						route="voices"
-						mono={false}
-						placeholder="alloy"
-					/>
+				<div className="space-y-1">
+					<span className="text-3xs font-semibold uppercase tracking-wider text-pi-text-faint">Provider</span>
+					<div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Text-to-speech provider">
+						<button
+							type="button"
+							role="radio"
+							aria-checked={voiceTtsProvider === "local"}
+							onClick={() => {
+								s.setVoiceTtsProvider("local");
+								if (s.voiceTtsVoice.trim() === "" || s.voiceTtsVoice === "alloy") s.setVoiceTtsVoice("default");
+							}}
+							className={`h-8 rounded-md border px-3 text-xs font-medium transition-hover focus-visible:outline-none ${
+								voiceTtsProvider === "local"
+									? "border-pi-accent bg-pi-accent-soft text-pi-accent"
+									: "border-pi-border bg-pi-surface text-pi-text-muted hover:text-pi-text"
+							}`}
+						>
+							Local (PTTS)
+						</button>
+						<button
+							type="button"
+							role="radio"
+							aria-checked={voiceTtsProvider === "custom"}
+							onClick={() => s.setVoiceTtsProvider("custom")}
+							className={`h-8 rounded-md border px-3 text-xs font-medium transition-hover focus-visible:outline-none ${
+								voiceTtsProvider === "custom"
+									? "border-pi-accent bg-pi-accent-soft text-pi-accent"
+									: "border-pi-border bg-pi-surface text-pi-text-muted hover:text-pi-text"
+							}`}
+						>
+							Custom endpoint
+						</button>
+					</div>
 				</div>
+				{voiceTtsProvider === "local" ? (
+					<LocalVoicePicker value={s.voiceTtsVoice} onChange={s.setVoiceTtsVoice} />
+				) : (
+					<>
+						<LabeledInput
+							label="Base URL"
+							value={s.voiceTtsBaseUrl}
+							onChange={s.setVoiceTtsBaseUrl}
+							placeholder="https://api.openai.com/v1"
+							mono
+							hint="Base URL; /v1 is appended automatically if missing."
+						/>
+						<LabeledInput
+							label="API key"
+							value={s.voiceTtsApiKey}
+							onChange={s.setVoiceTtsApiKey}
+							placeholder="sk-... (leave blank for keyless local servers)"
+							type="password"
+						/>
+						<div className="grid grid-cols-2 gap-3">
+							<CatalogSelect
+								label="Model"
+								value={s.voiceTtsModel}
+								onChange={s.setVoiceTtsModel}
+								baseUrl={s.voiceTtsBaseUrl}
+								apiKey={s.voiceTtsApiKey}
+								route="models"
+								placeholder="gpt-4o-mini-tts"
+							/>
+							<CatalogSelect
+								label="Voice"
+								value={s.voiceTtsVoice}
+								onChange={s.setVoiceTtsVoice}
+								baseUrl={s.voiceTtsBaseUrl}
+								apiKey={s.voiceTtsApiKey}
+								route="voices"
+								mono={false}
+								placeholder="alloy"
+							/>
+						</div>
+					</>
+				)}
 			</SectionCard>
 
 			<SectionCard title="Behaviour" icon={<Volume2 className="h-4 w-4 text-pi-text-muted" />}>
@@ -570,7 +692,7 @@ export function VoiceSection() {
 					icon={testing ? Loader2 : Mic}
 					loading={testing}
 					onClick={() => void runTest()}
-					disabled={testing || !s.voiceSttBaseUrl || !s.voiceTtsBaseUrl}
+					disabled={testing || !s.voiceSttBaseUrl || (s.voiceTtsProvider === "custom" && !s.voiceTtsBaseUrl)}
 				>
 					{testing ? "Listening…" : "Test voice (2.5s)"}
 				</Button>

@@ -37,6 +37,7 @@ describe("voice settings", () => {
 			voiceCallSilenceMs: 900,
 			voiceSpeechMode: "verbatim",
 			// Untouched keys keep their defaults.
+			voiceTtsProvider: "custom",
 			voiceTtsModel: "gpt-4o-mini-tts",
 			voiceTtsVoice: "alloy",
 		});
@@ -56,6 +57,9 @@ describe("voice settings", () => {
 		expect(() => applyVoiceSettingsPatch({ voiceSpeechMode: "shout" }, next)).toThrow(
 			'voiceSpeechMode must be "concise" or "verbatim"',
 		);
+		expect(() => applyVoiceSettingsPatch({ voiceTtsProvider: "cloud" }, next)).toThrow(
+			'voiceTtsProvider must be "local" or "custom"',
+		);
 	});
 
 	it("answers with public settings only and reports which provider is configured", () => {
@@ -69,6 +73,9 @@ describe("voice settings", () => {
 		);
 		const answer = voiceSettingsResponse(configured);
 		expect(answer).toMatchObject({ sttConfigured: true, ttsConfigured: true });
+		const local = applyVoiceSettingsPatch({ voiceTtsProvider: "local" }, DEFAULT_VOICE_SETTINGS);
+		expect(voiceSettingsResponse(local)).toMatchObject({ ttsConfigured: true });
+		expect(publicVoiceSettings(local).voiceTtsProvider).toBe("local");
 		expect("voiceSttApiKey" in answer.settings).toBe(false);
 		expect("voiceTtsApiKey" in answer.settings).toBe(false);
 		// The public copy carries every non-secret setting.

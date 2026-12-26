@@ -418,3 +418,5 @@ The composer attaches files and images with the paperclip (or by dropping them a
 Approvals queued from extensions render as one floating card stack with position, previous/next, and same-tool **Allow all / Deny all**; inline approval rows still anchor the current request to its tool call.
 
 Call mode calibrates the microphone noise floor at call start. The **Mic sensitivity** slider lowers or raises the speech gate above that floor; quiet and loud microphones both open without the orb clipping (mic and TTS levels use square-root normalization). Huddle calls use the same calibration.
+
+Settings → Voice → Text-to-speech supports two providers: **Local (PTTS)** runs Phonon on this device via a small Python backend using the `ptts` package (`uv tool install ptts` or `pip install ptts`; the default model downloads and caches on first use), and **Custom endpoint** uses any OpenAI-compatible `/v1/audio/speech` server. Speech-to-text remains an OpenAI-compatible `/v1/audio/transcriptions` endpoint.

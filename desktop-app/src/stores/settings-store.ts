@@ -88,6 +88,9 @@ export interface SettingsState {
 	setVoiceSttApiKey: (key: string) => void;
 	voiceSttModel: string;
 	setVoiceSttModel: (model: string) => void;
+	/** Local runs ptts/Phonon on device; custom calls an OpenAI-compatible endpoint. */
+	voiceTtsProvider: "local" | "custom";
+	setVoiceTtsProvider: (provider: "local" | "custom") => void;
 	voiceTtsBaseUrl: string;
 	setVoiceTtsBaseUrl: (url: string) => void;
 	voiceTtsApiKey: string;
@@ -240,6 +243,8 @@ export const useSettingsStore = create<SettingsState>()(
 			setVoiceSttApiKey: (voiceSttApiKey) => set({ voiceSttApiKey }),
 			voiceSttModel: "whisper-1",
 			setVoiceSttModel: (voiceSttModel) => set({ voiceSttModel }),
+			voiceTtsProvider: "custom",
+			setVoiceTtsProvider: (voiceTtsProvider) => set({ voiceTtsProvider }),
 			voiceTtsBaseUrl: "",
 			setVoiceTtsBaseUrl: (voiceTtsBaseUrl) => set({ voiceTtsBaseUrl }),
 			voiceTtsApiKey: "",
@@ -329,6 +334,7 @@ export const useSettingsStore = create<SettingsState>()(
 			voiceSttBaseUrl: state.voiceSttBaseUrl,
 			voiceSttApiKey: state.voiceSttApiKey,
 			voiceSttModel: state.voiceSttModel,
+			voiceTtsProvider: state.voiceTtsProvider,
 			voiceTtsBaseUrl: state.voiceTtsBaseUrl,
 			voiceTtsApiKey: state.voiceTtsApiKey,
 			voiceTtsModel: state.voiceTtsModel,

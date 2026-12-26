@@ -108,6 +108,7 @@ describe("voice plugin API", () => {
 		expect(initial.settings).toMatchObject({
 			voiceSttBaseUrl: "",
 			voiceSttModel: "whisper-1",
+			voiceTtsProvider: "custom",
 			voiceTtsModel: "gpt-4o-mini-tts",
 			voiceTtsVoice: "alloy",
 			voiceCallSilenceMs: 1200,
@@ -159,6 +160,13 @@ describe("voice plugin API", () => {
 		expect(await statusOf(platform, "/api/voice/settings", "PUT", { voiceBargeIn: "yes" })).toBe(400);
 		expect(await statusOf(platform, "/api/voice/settings", "PUT", { voiceCallSilenceMs: 5 })).toBe(400);
 		expect(await statusOf(platform, "/api/voice/settings", "PUT", { voiceSpeechMode: "shout" })).toBe(400);
+		expect(await statusOf(platform, "/api/voice/settings", "PUT", { voiceTtsProvider: "cloud" })).toBe(400);
+		const localProvider = await jsonFetch<SettingsAnswer>(platform, "/api/voice/settings", "PUT", {
+			voiceTtsProvider: "local",
+		});
+		expect(localProvider).toMatchObject({ ttsConfigured: true });
+		expect(localProvider.settings.voiceTtsProvider).toBe("local");
+		await jsonFetch<SettingsAnswer>(platform, "/api/voice/settings", "PUT", { voiceTtsProvider: "custom" });
 		// Rejected patches leave the stored settings alone.
 		expect((await jsonFetch<SettingsAnswer>(platform, "/api/voice/settings", "GET")).settings).toMatchObject({
 			voiceTtsModel: "tts-1",

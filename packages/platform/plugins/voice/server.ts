@@ -14,6 +14,8 @@ import {
 	SessionConversation,
 } from "@earendil-works/a-coder-platform/v1";
 import { Http, type HttpResponse, type HttpRoute } from "@earendil-works/a-coder-platform/v1/server";
+import { pluginFile } from "@earendil-works/chord/plugins";
+import { localTts } from "./local-tts.ts";
 import {
 	applyVoiceSettingsPatch,
 	DEFAULT_VOICE_SETTINGS,
@@ -98,9 +100,15 @@ async function readSettings(dataDir: string): Promise<VoiceSettings> {
 		if (parsed !== null && typeof parsed === "object" && !Array.isArray(parsed)) {
 			const stored = (parsed as { readonly settings?: unknown }).settings;
 			if (stored !== null && typeof stored === "object" && !Array.isArray(stored)) {
+				const record = stored as Record<string, unknown>;
 				const merged: Record<string, unknown> = { ...DEFAULT_VOICE_SETTINGS };
-				for (const [key, value] of Object.entries(stored as Record<string, unknown>)) {
+				for (const [key, value] of Object.entries(record)) {
 					if (key in merged && value !== undefined && value !== null) merged[key] = value;
+				}
+				// Older settings files predate the provider switch: keep anyone with a custom URL on custom.
+				if (record.voiceTtsProvider === undefined) {
+					merged.voiceTtsProvider =
+						typeof record.voiceTtsBaseUrl === "string" && record.voiceTtsBaseUrl.trim() !== "" ? "custom" : "local";
 				}
 				return merged as unknown as VoiceSettings;
 			}
@@ -167,6 +175,9 @@ async function synthesizeSpeech(
 	settings: VoiceSettings,
 	text: string,
 ): Promise<{ readonly audioBase64: string; readonly mimeType: string }> {
+	if (settings.voiceTtsProvider === "local") {
+		return await localTts.synthesize(pluginFile("ptts_server.py"), settings, text);
+	}
 	const baseUrl = normalizeVoiceBaseUrl(settings.voiceTtsBaseUrl);
 	if (baseUrl === "") throw new Error("Text-to-speech base URL is not configured.");
 	if (text.trim() === "") throw new Error("Nothing to synthesize.");
@@ -286,9 +297,23 @@ export default defineFacet((_host, self) => {
 				const body = bodyObject(await request.json());
 				const text = requiredString(body, "text");
 				const info = await ctx.get(AppInfo, {});
-				const settings = await readSettings(info.dataDir.value);
+				const stored = await readSettings(info.dataDir.value);
+				const overrides: Record<string, unknown> = {};
+				if (body.voiceTtsProvider !== undefined) overrides.voiceTtsProvider = body.voiceTtsProvider;
+				if (body.voiceTtsVoice !== undefined) overrides.voiceTtsVoice = body.voiceTtsVoice;
+				const settings =
+					Object.keys(overrides).length === 0 ? stored : applyVoiceSettingsPatch(overrides, stored);
 				const audio = await synthesizeSpeech(settings, text);
 				return { kind: "json", value: { ...audio } };
+			}),
+			"GET /api/voice/local/voices": route(async (_request, ctx) => {
+				const info = await ctx.get(AppInfo, {});
+				const settings = await readSettings(info.dataDir.value);
+				const voices = await localTts.voices(pluginFile("ptts_server.py"), {
+					...settings,
+					voiceTtsProvider: "local",
+				});
+				return { kind: "json", value: { voices } };
 			}),
 			"GET /api/voice/session": route(async (request, ctx) => {
 				const cwd = (request.query.get("cwd") ?? "").trim();
