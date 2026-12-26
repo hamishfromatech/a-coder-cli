@@ -314,6 +314,7 @@
 ### Removed
 
 - **Legacy mobile bridge controls.** Removed the Settings → Mobile access bridge card and the Tauri `serve_*` commands that spawned `a-coder serve`; remote/mobile access now uses the platform server with Reach, sign-in pairing and the PWA shell.
+- Removed the `billion-context` recommended package from Resources.
 
 ## [0.80.3] - 2026-06-30
 

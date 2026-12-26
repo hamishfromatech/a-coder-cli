@@ -174,12 +174,6 @@ function filterGroups(
 /** Curated pi packages offered as one-click installs in the skill-pack section. */
 const RECOMMENDED_PACKAGES = [
 	{
-		name: "billion-context",
-		source: "npm:billion-context@0.1.219",
-		description:
-			"Context compression for long sessions — smaller context windows, fewer tokens and month-long durable runs.",
-	},
-	{
 		name: "modern-web-guidance",
 		source: "npm:modern-web-guidance@1.0.5",
 		description:
