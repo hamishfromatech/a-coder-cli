@@ -116,6 +116,8 @@ async function speakReply(text: string): Promise<void> {
 	const voice = useSettingsStore.getState();
 	if (!voice.voiceEnabled || !voice.voiceAutoSpeak) return;
 	const settings: VoiceSettings = {
+		voiceSttProvider: voice.voiceSttProvider,
+		voiceSttLocalModel: voice.voiceSttLocalModel,
 		voiceSttBaseUrl: voice.voiceSttBaseUrl,
 		voiceSttApiKey: voice.voiceSttApiKey,
 		voiceSttModel: voice.voiceSttModel,

@@ -15,6 +15,7 @@ import {
 } from "@earendil-works/a-coder-platform/v1";
 import { Http, type HttpResponse, type HttpRoute } from "@earendil-works/a-coder-platform/v1/server";
 import { pluginFile } from "@earendil-works/chord/plugins";
+import { localSttFor } from "./local-stt.ts";
 import { localTts } from "./local-tts.ts";
 import {
 	applyVoiceSettingsPatch,
@@ -144,7 +145,19 @@ function audioFileName(mimeType: string): string {
 	return "audio.webm";
 }
 
-async function transcribeAudio(settings: VoiceSettings, audioBase64: string, mimeType: string): Promise<string> {
+async function transcribeAudio(
+	dataDir: string,
+	settings: VoiceSettings,
+	audioBase64: string,
+	mimeType: string,
+): Promise<string> {
+	if (settings.voiceSttProvider === "local") {
+		return await localSttFor(join(dataDir, "voice-models")).transcribe(
+			settings.voiceSttLocalModel,
+			audioBase64,
+			mimeType,
+		);
+	}
 	const baseUrl = normalizeVoiceBaseUrl(settings.voiceSttBaseUrl);
 	if (baseUrl === "") throw new Error("Speech-to-text base URL is not configured.");
 	const bytes = Buffer.from(audioBase64, "base64");
@@ -289,9 +302,45 @@ export default defineFacet((_host, self) => {
 				const audioBase64 = requiredString(body, "audioBase64");
 				const mimeType = optionalString(body, "mimeType") ?? "audio/webm";
 				const info = await ctx.get(AppInfo, {});
-				const settings = await readSettings(info.dataDir.value);
-				const text = await transcribeAudio(settings, audioBase64, mimeType);
+				const stored = await readSettings(info.dataDir.value);
+				const overrides: Record<string, unknown> = {};
+				if (body.voiceSttProvider !== undefined) overrides.voiceSttProvider = body.voiceSttProvider;
+				if (body.voiceSttLocalModel !== undefined) overrides.voiceSttLocalModel = body.voiceSttLocalModel;
+				const settings =
+					Object.keys(overrides).length === 0 ? stored : applyVoiceSettingsPatch(overrides, stored);
+				const text = await transcribeAudio(info.dataDir.value, settings, audioBase64, mimeType);
 				return { kind: "json", value: { text } };
+			}),
+			"GET /api/voice/local/stt/models": route(async (_request, ctx) => {
+				const info = await ctx.get(AppInfo, {});
+				const settings = await readSettings(info.dataDir.value);
+				const manager = localSttFor(join(info.dataDir.value, "voice-models"));
+				return {
+					kind: "json",
+					value: {
+						models: manager.models(),
+						selected: settings.voiceSttLocalModel,
+					} as unknown as JsonValue,
+				};
+			}),
+			"GET /api/voice/local/stt/status": route(async (request, ctx) => {
+				const info = await ctx.get(AppInfo, {});
+				const settings = await readSettings(info.dataDir.value);
+				const modelId = (request.query.get("model") ?? "").trim() || settings.voiceSttLocalModel;
+				return {
+					kind: "json",
+					value: localSttFor(join(info.dataDir.value, "voice-models")).status(modelId) as unknown as JsonValue,
+				};
+			}),
+			"POST /api/voice/local/stt/download": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const info = await ctx.get(AppInfo, {});
+				const settings = await readSettings(info.dataDir.value);
+				const modelId = optionalString(body, "model")?.trim() || settings.voiceSttLocalModel;
+				return {
+					kind: "json",
+					value: localSttFor(join(info.dataDir.value, "voice-models")).startDownload(modelId) as unknown as JsonValue,
+				};
 			}),
 			"POST /api/voice/synthesize": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());

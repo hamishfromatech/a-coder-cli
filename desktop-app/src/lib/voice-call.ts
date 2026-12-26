@@ -176,6 +176,8 @@ function pushCallLog(line: string): void {
 function voiceSettingsFromStore(): VoiceSettings {
 	const s = useSettingsStore.getState();
 	return {
+		voiceSttProvider: s.voiceSttProvider,
+		voiceSttLocalModel: s.voiceSttLocalModel,
 		voiceSttBaseUrl: s.voiceSttBaseUrl,
 		voiceSttApiKey: s.voiceSttApiKey,
 		voiceSttModel: s.voiceSttModel,

@@ -37,6 +37,8 @@ describe("voice settings", () => {
 			voiceCallSilenceMs: 900,
 			voiceSpeechMode: "verbatim",
 			// Untouched keys keep their defaults.
+			voiceSttProvider: "custom",
+			voiceSttLocalModel: "parakeet-unified-en-0.6b",
 			voiceTtsProvider: "custom",
 			voiceTtsModel: "gpt-4o-mini-tts",
 			voiceTtsVoice: "alloy",
@@ -60,6 +62,9 @@ describe("voice settings", () => {
 		expect(() => applyVoiceSettingsPatch({ voiceTtsProvider: "cloud" }, next)).toThrow(
 			'voiceTtsProvider must be "local" or "custom"',
 		);
+		expect(() => applyVoiceSettingsPatch({ voiceSttProvider: "cloud" }, next)).toThrow(
+			'voiceSttProvider must be "local" or "custom"',
+		);
 	});
 
 	it("answers with public settings only and reports which provider is configured", () => {
@@ -76,6 +81,9 @@ describe("voice settings", () => {
 		const local = applyVoiceSettingsPatch({ voiceTtsProvider: "local" }, DEFAULT_VOICE_SETTINGS);
 		expect(voiceSettingsResponse(local)).toMatchObject({ ttsConfigured: true });
 		expect(publicVoiceSettings(local).voiceTtsProvider).toBe("local");
+		const localStt = applyVoiceSettingsPatch({ voiceSttProvider: "local" }, DEFAULT_VOICE_SETTINGS);
+		expect(voiceSettingsResponse(localStt)).toMatchObject({ sttConfigured: true });
+		expect(publicVoiceSettings(localStt).voiceSttProvider).toBe("local");
 		expect("voiceSttApiKey" in answer.settings).toBe(false);
 		expect("voiceTtsApiKey" in answer.settings).toBe(false);
 		// The public copy carries every non-secret setting.

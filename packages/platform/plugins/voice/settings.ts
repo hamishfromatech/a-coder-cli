@@ -4,8 +4,12 @@
 
 export type VoiceSpeechMode = "concise" | "verbatim";
 export type VoiceTtsProvider = "local" | "custom";
+export type VoiceSttProvider = "local" | "custom";
 
 export interface VoiceSettings {
+	/** `local` runs pi-voice's transcribe-cpp models on this device; `custom` calls an OpenAI-compatible endpoint. */
+	readonly voiceSttProvider: VoiceSttProvider;
+	readonly voiceSttLocalModel: string;
 	readonly voiceSttBaseUrl: string;
 	readonly voiceSttApiKey: string;
 	readonly voiceSttModel: string;
@@ -35,6 +39,8 @@ export interface VoiceSettingsResponse {
 }
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
+	voiceSttProvider: "custom",
+	voiceSttLocalModel: "parakeet-unified-en-0.6b",
 	voiceSttBaseUrl: "",
 	voiceSttApiKey: "",
 	voiceSttModel: "whisper-1",
@@ -52,7 +58,14 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 	voiceCallCues: true,
 };
 
-const STRING_KEYS = ["voiceSttBaseUrl", "voiceSttModel", "voiceTtsBaseUrl", "voiceTtsModel", "voiceTtsVoice"] as const;
+const STRING_KEYS = [
+	"voiceSttLocalModel",
+	"voiceSttBaseUrl",
+	"voiceSttModel",
+	"voiceTtsBaseUrl",
+	"voiceTtsModel",
+	"voiceTtsVoice",
+] as const;
 
 const SECRET_KEYS = ["voiceSttApiKey", "voiceTtsApiKey"] as const;
 
@@ -81,6 +94,8 @@ export function normalizeVoiceBaseUrl(raw: string): string {
 
 export function publicVoiceSettings(settings: VoiceSettings): PublicVoiceSettings {
 	return {
+		voiceSttProvider: settings.voiceSttProvider,
+		voiceSttLocalModel: settings.voiceSttLocalModel,
 		voiceSttBaseUrl: settings.voiceSttBaseUrl,
 		voiceSttModel: settings.voiceSttModel,
 		voiceTtsProvider: settings.voiceTtsProvider,
@@ -100,7 +115,7 @@ export function publicVoiceSettings(settings: VoiceSettings): PublicVoiceSetting
 export function voiceSettingsResponse(settings: VoiceSettings): VoiceSettingsResponse {
 	return {
 		settings: publicVoiceSettings(settings),
-		sttConfigured: settings.voiceSttBaseUrl.trim() !== "",
+		sttConfigured: settings.voiceSttProvider === "local" || settings.voiceSttBaseUrl.trim() !== "",
 		ttsConfigured: settings.voiceTtsProvider === "local" || settings.voiceTtsBaseUrl.trim() !== "",
 	};
 }
@@ -134,6 +149,7 @@ export function applyVoiceSettingsPatch(body: Record<string, unknown>, current: 
 		...Object.keys(NUMBER_KEYS),
 		"voiceSpeechMode",
 		"voiceTtsProvider",
+		"voiceSttProvider",
 	]);
 	for (const key of Object.keys(body)) {
 		if (!known.has(key)) throw new Error(`unknown voice setting: ${key}`);
@@ -167,6 +183,13 @@ export function applyVoiceSettingsPatch(body: Record<string, unknown>, current: 
 			throw new Error('voiceTtsProvider must be "local" or "custom"');
 		}
 		next.voiceTtsProvider = provider;
+	}
+	const sttProvider = body.voiceSttProvider;
+	if (sttProvider !== undefined) {
+		if (sttProvider !== "local" && sttProvider !== "custom") {
+			throw new Error('voiceSttProvider must be "local" or "custom"');
+		}
+		next.voiceSttProvider = sttProvider;
 	}
 	return next as unknown as VoiceSettings;
 }

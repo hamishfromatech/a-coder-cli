@@ -11,9 +11,11 @@ vi.mock("./platform-server", () => ({
 	platformRequest: (...args: unknown[]) => platformRequestMock(...args),
 }));
 
-import { synthesize, type VoiceSettings } from "./voice";
+import { synthesize, transcribe, type VoiceSettings } from "./voice";
 
 const baseSettings: VoiceSettings = {
+	voiceSttProvider: "custom",
+	voiceSttLocalModel: "parakeet-unified-en-0.6b",
 	voiceSttBaseUrl: "",
 	voiceSttApiKey: "",
 	voiceSttModel: "whisper-1",
@@ -61,6 +63,25 @@ describe("voice synthesis routing", () => {
 		});
 		expect(platformRequestMock).not.toHaveBeenCalled();
 		expect(blob.type).toBe("audio/mpeg");
+	});
+
+	it("routes local pi-voice transcription through the platform voice route", async () => {
+		platformRequestMock.mockResolvedValue({ status: 200, body: { text: "hello local" } });
+		const text = await transcribe(new Blob(["recorded"], { type: "audio/webm" }), {
+			...baseSettings,
+			voiceSttProvider: "local",
+		});
+		expect(text).toBe("hello local");
+		expect(platformRequestMock).toHaveBeenCalledWith(
+			"POST",
+			"/api/voice/transcribe",
+			expect.objectContaining({
+				voiceSttProvider: "local",
+				voiceSttLocalModel: "parakeet-unified-en-0.6b",
+				mimeType: "audio/webm",
+			}),
+		);
+		expect(invokeMock).not.toHaveBeenCalled();
 	});
 
 	it("surfaces a local backend error message", async () => {

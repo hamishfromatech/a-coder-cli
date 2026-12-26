@@ -267,6 +267,152 @@ function LocalVoicePicker({
 	);
 }
 
+function formatBytes(bytes: number): string {
+	if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GiB`;
+	return `${Math.max(1, Math.round(bytes / (1024 * 1024)))} MiB`;
+}
+
+type LocalSttModelInfo = {
+	readonly id: string;
+	readonly name: string;
+	readonly description: string;
+	readonly size: number;
+	readonly languages?: readonly string[];
+	readonly downloaded: boolean;
+	readonly downloading: boolean;
+	readonly downloadedBytes: number;
+	readonly totalBytes: number;
+	readonly error?: string;
+};
+
+/** Pick and download a pi-voice transcribe.cpp model through the platform voice service. */
+function LocalSttModelPicker({
+	value,
+	onChange,
+}: {
+	value: string;
+	onChange: (modelId: string) => void;
+}) {
+	const [models, setModels] = useState<LocalSttModelInfo[]>([]);
+	const [loading, setLoading] = useState(true);
+	const [error, setError] = useState("");
+	const [busy, setBusy] = useState(false);
+
+	async function fetchModels() {
+		try {
+			const response = await platformRequest<{ readonly models?: unknown }>(
+				"GET",
+				"/api/voice/local/stt/models",
+			);
+			if (response.status < 200 || response.status >= 300) {
+				const body = response.body as { readonly message?: unknown; readonly error?: unknown } | null;
+				const message = body?.message ?? body?.error;
+				throw new Error(typeof message === "string" && message !== "" ? message : `Local models failed (${response.status}).`);
+			}
+			const rows = Array.isArray(response.body?.models) ? (response.body.models as LocalSttModelInfo[]) : [];
+			setModels(rows);
+			setError("");
+		} catch (e) {
+			setError(e instanceof Error ? e.message : String(e));
+		} finally {
+			setLoading(false);
+		}
+	}
+
+	useEffect(() => {
+		void fetchModels();
+	}, []);
+
+	const downloading = models.some((model) => model.downloading);
+	useEffect(() => {
+		if (!downloading) return;
+		const timer = window.setInterval(() => void fetchModels(), 1000);
+		return () => window.clearInterval(timer);
+	}, [downloading]);
+
+	const selected = models.find((model) => model.id === value) ?? null;
+
+	async function download() {
+		setBusy(true);
+		setError("");
+		try {
+			const response = await platformRequest("POST", "/api/voice/local/stt/download", { model: value });
+			if (response.status < 200 || response.status >= 300) {
+				const body = response.body as { readonly message?: unknown; readonly error?: unknown } | null;
+				const message = body?.message ?? body?.error;
+				throw new Error(typeof message === "string" && message !== "" ? message : `Download failed (${response.status}).`);
+			}
+			await fetchModels();
+		} catch (e) {
+			setError(e instanceof Error ? e.message : String(e));
+		} finally {
+			setBusy(false);
+		}
+	}
+
+	const progress = selected !== null && selected.totalBytes > 0
+		? Math.min(100, Math.round((selected.downloadedBytes / selected.totalBytes) * 100))
+		: 0;
+	return (
+		<div className="space-y-2">
+			<label className="block space-y-1">
+				<span className="text-3xs font-semibold uppercase tracking-wider text-pi-text-faint">Local model</span>
+				<select
+					value={value}
+					onChange={(e) => onChange(e.target.value)}
+					disabled={loading || busy}
+					aria-label="Local STT model"
+					className="w-full cursor-pointer rounded-md border border-pi-border bg-pi-surface px-2 py-1.5 text-xs text-pi-text disabled:opacity-50"
+				>
+					{models.length === 0 && <option value={value}>{loading ? "Loading models…" : value}</option>}
+					{models.map((model) => (
+						<option key={model.id} value={model.id}>
+							{model.name} · {formatBytes(model.size)}
+							{model.downloaded ? " · Downloaded" : ""}
+						</option>
+					))}
+				</select>
+			</label>
+			{selected !== null && (
+				<div className="space-y-1.5 rounded-md border border-pi-border bg-pi-surface-raised px-3 py-2">
+					<p className="text-2xs leading-relaxed text-pi-text-muted">{selected.description}</p>
+					<div className="flex items-center justify-between gap-2">
+						<span className="text-3xs text-pi-text-faint">
+							{selected.downloaded
+								? "Model ready for local transcription."
+								: selected.downloading
+									? `Downloading ${progress}% (${formatBytes(selected.downloadedBytes)} / ${formatBytes(selected.totalBytes)})`
+									: `Not downloaded (${formatBytes(selected.size)})`}
+						</span>
+						{!selected.downloaded && (
+							<Button
+								variant="secondary"
+								size="xs"
+								icon={selected.downloading || busy ? Loader2 : undefined}
+								loading={selected.downloading || busy}
+								disabled={selected.downloading || busy}
+								onClick={() => void download()}
+							>
+								{selected.downloading ? "Downloading…" : "Download"}
+							</Button>
+						)}
+					</div>
+					{selected.downloading && (
+						<div className="h-1 overflow-hidden rounded-full bg-pi-border" role="progressbar" aria-label="Local STT model download" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}>
+							<div className="h-full rounded-full bg-pi-accent transition-[width]" style={{ width: `${progress}%` }} />
+						</div>
+					)}
+					{selected.error && <p className="text-3xs text-pi-error">{selected.error}</p>}
+				</div>
+			)}
+			<span className="block text-3xs text-pi-text-faint">
+				Uses pi-voice's transcribe.cpp engine on this device. Model download is verified; ffmpeg decodes recorded audio.
+			</span>
+			{error && <span className="block text-3xs text-pi-error">{error}</span>}
+		</div>
+	);
+}
+
 import { Card, CardHeader, CardBody } from "../../ui/Card";
 
 function SectionCard({ title, icon, children }: { title: string; icon: React.ReactNode; children: React.ReactNode }) {
@@ -359,6 +505,8 @@ export function VoiceSection() {
 
 	// The Voice plugin starts calls through the platform server (speech providers and session turns), so mirror the voice
 	// settings edited here into its server-side copy. Best effort: without a platform server the shell keeps its own.
+	const voiceSttProvider = s.voiceSttProvider;
+	const voiceSttLocalModel = s.voiceSttLocalModel;
 	const voiceSttBaseUrl = s.voiceSttBaseUrl;
 	const voiceSttApiKey = s.voiceSttApiKey;
 	const voiceSttModel = s.voiceSttModel;
@@ -376,6 +524,8 @@ export function VoiceSection() {
 	const voiceCallCues = s.voiceCallCues;
 	useEffect(() => {
 		void platformRequest("PUT", "/api/voice/settings", {
+			voiceSttProvider,
+			voiceSttLocalModel,
 			voiceSttBaseUrl,
 			voiceSttApiKey,
 			voiceSttModel,
@@ -393,6 +543,8 @@ export function VoiceSection() {
 			voiceCallCues,
 		}).catch(() => undefined);
 	}, [
+		voiceSttProvider,
+		voiceSttLocalModel,
 		voiceSttBaseUrl,
 		voiceSttApiKey,
 		voiceSttModel,
@@ -410,6 +562,8 @@ export function VoiceSection() {
 	]);
 
 	const settings: VoiceSettings = {
+		voiceSttProvider: s.voiceSttProvider,
+		voiceSttLocalModel: s.voiceSttLocalModel,
 		voiceSttBaseUrl: s.voiceSttBaseUrl,
 		voiceSttApiKey: s.voiceSttApiKey,
 		voiceSttModel: s.voiceSttModel,
@@ -449,7 +603,7 @@ export function VoiceSection() {
 			<header>
 				<h2 className="text-[15px] font-semibold tracking-tight">Voice</h2>
 				<p className="mt-0.5 text-2xs text-pi-text-muted">
-					Speech-to-text uses an OpenAI-compatible{" "}
+					Speech-to-text runs locally with pi-voice's transcribe.cpp engine or an OpenAI-compatible{" "}
 					<code className="font-mono text-pi-text">/v1/audio/transcriptions</code> endpoint. For TTS, use on-device
 					PTTS/Phonon or your own OpenAI-compatible <code className="font-mono text-pi-text">/v1/audio/speech</code>{" "}
 					endpoint.
@@ -466,30 +620,67 @@ export function VoiceSection() {
 			</div>
 
 			<SectionCard title="Speech-to-text" icon={<Mic className="h-4 w-4 text-pi-text-muted" />}>
-				<LabeledInput
-					label="Base URL"
-					value={s.voiceSttBaseUrl}
-					onChange={s.setVoiceSttBaseUrl}
-					placeholder="https://api.openai.com/v1"
-					mono
-					hint="Base URL; /v1 is appended automatically if missing."
-				/>
-				<LabeledInput
-					label="API key"
-					value={s.voiceSttApiKey}
-					onChange={s.setVoiceSttApiKey}
-					placeholder="sk-... (leave blank for keyless local servers)"
-					type="password"
-				/>
-				<CatalogSelect
-					label="Model"
-					value={s.voiceSttModel}
-					onChange={s.setVoiceSttModel}
-					baseUrl={s.voiceSttBaseUrl}
-					apiKey={s.voiceSttApiKey}
-					route="models"
-					placeholder="whisper-1"
-				/>
+				<div className="space-y-1">
+					<span className="text-3xs font-semibold uppercase tracking-wider text-pi-text-faint">Provider</span>
+					<div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Speech-to-text provider">
+						<button
+							type="button"
+							role="radio"
+							aria-checked={voiceSttProvider === "local"}
+							onClick={() => s.setVoiceSttProvider("local")}
+							className={`h-8 rounded-md border px-3 text-xs font-medium transition-hover focus-visible:outline-none ${
+								voiceSttProvider === "local"
+									? "border-pi-accent bg-pi-accent-soft text-pi-accent"
+									: "border-pi-border bg-pi-surface text-pi-text-muted hover:text-pi-text"
+							}`}
+						>
+							Local (pi-voice)
+						</button>
+						<button
+							type="button"
+							role="radio"
+							aria-checked={voiceSttProvider === "custom"}
+							onClick={() => s.setVoiceSttProvider("custom")}
+							className={`h-8 rounded-md border px-3 text-xs font-medium transition-hover focus-visible:outline-none ${
+								voiceSttProvider === "custom"
+									? "border-pi-accent bg-pi-accent-soft text-pi-accent"
+									: "border-pi-border bg-pi-surface text-pi-text-muted hover:text-pi-text"
+							}`}
+						>
+							Custom endpoint
+						</button>
+					</div>
+				</div>
+				{voiceSttProvider === "local" ? (
+					<LocalSttModelPicker value={s.voiceSttLocalModel} onChange={s.setVoiceSttLocalModel} />
+				) : (
+					<>
+						<LabeledInput
+							label="Base URL"
+							value={s.voiceSttBaseUrl}
+							onChange={s.setVoiceSttBaseUrl}
+							placeholder="https://api.openai.com/v1"
+							mono
+							hint="Base URL; /v1 is appended automatically if missing."
+						/>
+						<LabeledInput
+							label="API key"
+							value={s.voiceSttApiKey}
+							onChange={s.setVoiceSttApiKey}
+							placeholder="sk-... (leave blank for keyless local servers)"
+							type="password"
+						/>
+						<CatalogSelect
+							label="Model"
+							value={s.voiceSttModel}
+							onChange={s.setVoiceSttModel}
+							baseUrl={s.voiceSttBaseUrl}
+							apiKey={s.voiceSttApiKey}
+							route="models"
+							placeholder="whisper-1"
+						/>
+					</>
+				)}
 			</SectionCard>
 
 			<SectionCard title="Text-to-speech" icon={<Volume2 className="h-4 w-4 text-pi-text-muted" />}>
@@ -692,7 +883,11 @@ export function VoiceSection() {
 					icon={testing ? Loader2 : Mic}
 					loading={testing}
 					onClick={() => void runTest()}
-					disabled={testing || !s.voiceSttBaseUrl || (s.voiceTtsProvider === "custom" && !s.voiceTtsBaseUrl)}
+					disabled={
+						testing ||
+						(s.voiceSttProvider === "custom" && !s.voiceSttBaseUrl) ||
+						(s.voiceTtsProvider === "custom" && !s.voiceTtsBaseUrl)
+					}
 				>
 					{testing ? "Listening…" : "Test voice (2.5s)"}
 				</Button>

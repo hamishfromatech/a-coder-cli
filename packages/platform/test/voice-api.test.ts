@@ -106,6 +106,8 @@ describe("voice plugin API", () => {
 		expect(initial.sttConfigured).toBe(false);
 		expect(initial.ttsConfigured).toBe(false);
 		expect(initial.settings).toMatchObject({
+			voiceSttProvider: "custom",
+			voiceSttLocalModel: "parakeet-unified-en-0.6b",
 			voiceSttBaseUrl: "",
 			voiceSttModel: "whisper-1",
 			voiceTtsProvider: "custom",
@@ -161,6 +163,31 @@ describe("voice plugin API", () => {
 		expect(await statusOf(platform, "/api/voice/settings", "PUT", { voiceCallSilenceMs: 5 })).toBe(400);
 		expect(await statusOf(platform, "/api/voice/settings", "PUT", { voiceSpeechMode: "shout" })).toBe(400);
 		expect(await statusOf(platform, "/api/voice/settings", "PUT", { voiceTtsProvider: "cloud" })).toBe(400);
+		expect(await statusOf(platform, "/api/voice/settings", "PUT", { voiceSttProvider: "cloud" })).toBe(400);
+		const localSttProvider = await jsonFetch<SettingsAnswer>(platform, "/api/voice/settings", "PUT", {
+			voiceSttProvider: "local",
+			voiceSttLocalModel: "parakeet-unified-en-0.6b",
+		});
+		expect(localSttProvider).toMatchObject({ sttConfigured: true });
+		expect(localSttProvider.settings).toMatchObject({
+			voiceSttProvider: "local",
+			voiceSttLocalModel: "parakeet-unified-en-0.6b",
+		});
+		const localModels = await jsonFetch<{
+			models: { id: string; name: string; downloaded: boolean; size: number }[];
+			selected: string;
+		}>(platform, "/api/voice/local/stt/models", "GET");
+		expect(localModels.selected).toBe("parakeet-unified-en-0.6b");
+		expect(localModels.models).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({
+					id: "parakeet-unified-en-0.6b",
+					name: "Parakeet Unified EN 0.6B",
+					downloaded: false,
+				}),
+			]),
+		);
+		await jsonFetch<SettingsAnswer>(platform, "/api/voice/settings", "PUT", { voiceSttProvider: "custom" });
 		const localProvider = await jsonFetch<SettingsAnswer>(platform, "/api/voice/settings", "PUT", {
 			voiceTtsProvider: "local",
 		});

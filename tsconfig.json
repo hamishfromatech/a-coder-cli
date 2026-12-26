@@ -113,6 +113,7 @@
 			"@earendil-works/pi-coding-agent/inference": ["./packages/coding-agent/src/core/inference/index.ts"],
 			"@earendil-works/pi-coding-agent/learn": ["./packages/coding-agent/src/core/learn/index.ts"],
 			"@earendil-works/pi-coding-agent/models": ["./packages/coding-agent/src/core/model-catalog.ts"],
+			"@earendil-works/pi-coding-agent/voice": ["./packages/coding-agent/src/core/voice-local/index.ts"],
 			"@earendil-works/pi-coding-agent/open-terminal": ["./packages/coding-agent/src/core/open-terminal/index.ts"],
 			"@earendil-works/pi-coding-agent/tasks": ["./packages/coding-agent/src/core/tasks/index.ts"],
 			"@earendil-works/pi-env": [

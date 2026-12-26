@@ -503,6 +503,8 @@ export function Composer() {
 				const blob = await mic.stop();
 				const voice = useSettingsStore.getState();
 				const settings: VoiceSettings = {
+					voiceSttProvider: voice.voiceSttProvider,
+					voiceSttLocalModel: voice.voiceSttLocalModel,
 					voiceSttBaseUrl: voice.voiceSttBaseUrl,
 					voiceSttApiKey: voice.voiceSttApiKey,
 					voiceSttModel: voice.voiceSttModel,

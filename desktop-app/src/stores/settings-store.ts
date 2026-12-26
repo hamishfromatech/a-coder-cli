@@ -82,6 +82,11 @@ export interface SettingsState {
 	// Users supply OpenAI-compatible STT/TTS endpoints so any provider works.
 	voiceEnabled: boolean;
 	setVoiceEnabled: (enabled: boolean) => void;
+	/** Local runs pi-voice's transcribe-cpp models on device; custom calls an OpenAI-compatible endpoint. */
+	voiceSttProvider: "local" | "custom";
+	setVoiceSttProvider: (provider: "local" | "custom") => void;
+	voiceSttLocalModel: string;
+	setVoiceSttLocalModel: (model: string) => void;
 	voiceSttBaseUrl: string;
 	setVoiceSttBaseUrl: (url: string) => void;
 	voiceSttApiKey: string;
@@ -237,6 +242,10 @@ export const useSettingsStore = create<SettingsState>()(
 
 			voiceEnabled: false,
 			setVoiceEnabled: (voiceEnabled) => set({ voiceEnabled }),
+			voiceSttProvider: "custom",
+			setVoiceSttProvider: (voiceSttProvider) => set({ voiceSttProvider }),
+			voiceSttLocalModel: "parakeet-unified-en-0.6b",
+			setVoiceSttLocalModel: (voiceSttLocalModel) => set({ voiceSttLocalModel }),
 			voiceSttBaseUrl: "",
 			setVoiceSttBaseUrl: (voiceSttBaseUrl) => set({ voiceSttBaseUrl }),
 			voiceSttApiKey: "",
@@ -331,6 +340,8 @@ export const useSettingsStore = create<SettingsState>()(
 				hapticsEnabled: state.hapticsEnabled,
 				platformChat: state.platformChat,
 			voiceEnabled: state.voiceEnabled,
+			voiceSttProvider: state.voiceSttProvider,
+			voiceSttLocalModel: state.voiceSttLocalModel,
 			voiceSttBaseUrl: state.voiceSttBaseUrl,
 			voiceSttApiKey: state.voiceSttApiKey,
 			voiceSttModel: state.voiceSttModel,

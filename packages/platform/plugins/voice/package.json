@@ -3,5 +3,10 @@
 	"version": "0.0.1",
 	"private": true,
 	"type": "module",
-	"description": "A-Coder Voice plugin: the right-sidebar voice-call panel and screen-share control."
+	"description": "A-Coder Voice plugin: the right-sidebar voice-call panel and screen-share control.",
+	"chord": {
+		"external": [
+			"@earendil-works/pi-coding-agent"
+		]
+	}
 }

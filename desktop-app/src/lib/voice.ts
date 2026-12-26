@@ -14,8 +14,11 @@ import { platformRequest } from "./platform-server";
 import { normalizeOutputLevel } from "./voice-level";
 
 export type VoiceTtsProvider = "local" | "custom";
+export type VoiceSttProvider = "local" | "custom";
 
 export interface VoiceSettings {
+	voiceSttProvider: VoiceSttProvider;
+	voiceSttLocalModel: string;
 	voiceSttBaseUrl: string;
 	voiceSttApiKey: string;
 	voiceSttModel: string;
@@ -127,8 +130,22 @@ export async function transcribe(
 	audio: Blob,
 	settings: VoiceSettings,
 ): Promise<string> {
-	if (!settings.voiceSttBaseUrl.trim()) throw new Error("Speech-to-text base URL is not configured.");
 	const audioBase64 = await blobToBase64(audio);
+	if (settings.voiceSttProvider === "local") {
+		const response = await platformRequest<{ readonly text?: unknown }>("POST", "/api/voice/transcribe", {
+			audioBase64,
+			mimeType: audio.type || "audio/webm",
+			voiceSttProvider: "local",
+			voiceSttLocalModel: settings.voiceSttLocalModel,
+		});
+		if (response.status < 200 || response.status >= 300) {
+			const body = response.body as { readonly message?: unknown; readonly error?: unknown } | null;
+			const message = body?.message ?? body?.error;
+			throw new Error(typeof message === "string" && message !== "" ? message : `Local speech-to-text failed (${response.status}).`);
+		}
+		return typeof response.body?.text === "string" ? response.body.text : "";
+	}
+	if (!settings.voiceSttBaseUrl.trim()) throw new Error("Speech-to-text base URL is not configured.");
 	return await invoke<string>("voice_transcribe", {
 		audioBase64,
 		mimeType: audio.type || "audio/webm",
