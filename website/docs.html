@@ -100,7 +100,7 @@
 			<nav id="toc" class="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto pr-2 flex flex-col gap-1 text-[13px]" aria-label="Table of contents">
 				<a href="#overview" class="doc-link pl-4 py-1.5 text-steel-400">Overview</a>
 				<a href="#getting-started" class="doc-link pl-4 py-1.5 text-steel-400">Getting started</a>
-				<p class="font-mono text-[10px] tracking-[0.3em] uppercase text-steel-300 mt-5 mb-2 pl-4">A-Coder CLI</p>
+				<p class="font-mono text-[10px] tracking-[0.3em] uppercase text-steel-300 mt-5 mb-2 pl-4">A-Coder</p>
 				<a href="#cli-tour" class="doc-link pl-4 py-1.5 text-steel-400">Interactive tour</a>
 				<a href="#cli-editor" class="doc-link pl-4 py-1.5 text-steel-400">The editor</a>
 				<a href="#cli-commands" class="doc-link pl-4 py-1.5 text-steel-400">Commands</a>
@@ -157,7 +157,7 @@
 				<p class="text-[15px] leading-relaxed mb-4">Every A-Coder surface runs the same agent engine: the same tools, the same session format, the same provider configuration, the same extension model. Configure once — in <code class="font-mono text-[13px] text-steel-200">~/.a-coder/agent/</code> — and every surface picks it up.</p>
 				<div class="grid sm:grid-cols-3 gap-4">
 					<div class="rounded-xl border hairline bg-ink-900 p-4">
-						<p class="text-white text-sm font-medium mb-1">A-Coder CLI</p>
+						<p class="text-white text-sm font-medium mb-1">A-Coder</p>
 						<p class="text-[13px] text-steel-400">The engine itself. Interactive terminal agent, scriptable in print/JSON/RPC modes.</p>
 					</div>
 					<div class="rounded-xl border hairline bg-ink-900 p-4">
@@ -176,8 +176,8 @@
 				<p class="font-mono text-[11px] tracking-[0.35em] uppercase text-steel-500 mb-3">02</p>
 				<h2 class="text-2xl md:text-3xl font-semibold text-white tracking-tight mb-6">Getting started</h2>
 
-				<h3 class="text-white font-medium mb-2">A-Coder CLI</h3>
-				<p class="text-[14px] mb-3">One-line install (self-contained binary), then run <code class="font-mono text-[13px] text-steel-200">a-coder-cli</code> in any project:</p>
+				<h3 class="text-white font-medium mb-2">A-Coder</h3>
+				<p class="text-[14px] mb-3">One-line install (self-contained binary), then run <code class="font-mono text-[13px] text-steel-200">a-coder</code> in any project:</p>
 				<div class="relative mb-3">
 					<pre class="font-mono text-[12px] leading-6 text-steel-300 bg-ink-900 border hairline rounded-xl p-4 pr-10 overflow-x-auto"><code id="d-cmd-1">curl -sSf https://raw.githubusercontent.com/hamishfromatech/a-coder-cli/feat/desktop-unified-release/install-a-coder.sh | bash</code></pre>
 					<button data-copy="d-cmd-1" class="copy-btn absolute top-2.5 right-2.5 text-steel-600 hover:text-white" aria-label="Copy">
@@ -186,7 +186,7 @@
 				</div>
 				<p class="text-[14px] mb-3">Authenticate with an API key or an existing subscription:</p>
 				<pre class="font-mono text-[12px] leading-6 text-steel-300 bg-ink-900 border hairline rounded-xl p-4 overflow-x-auto mb-6"><code>export ANTHROPIC_API_KEY=sk-ant-...
-a-coder-cli            # or: /login to use Claude Pro/Max, ChatGPT, Copilot</code></pre>
+a-coder            # or: /login to use Claude Pro/Max, ChatGPT, Copilot</code></pre>
 
 				<h3 class="text-white font-medium mb-2">A-Coder IDE</h3>
 				<p class="text-[14px] mb-3">Installer script (macOS/Linux) — Windows uses <code class="font-mono text-[13px] text-steel-200">install.ps1</code>:</p>
@@ -199,13 +199,13 @@ a-coder-cli            # or: /login to use Claude Pro/Max, ChatGPT, Copilot</cod
 
 				<h3 class="text-white font-medium mb-2">A-Coder Desktop</h3>
 				<p class="text-[14px] mb-4">Requires the CLI on your <code class="font-mono text-[13px] text-steel-200">PATH</code> (Node 22+). Grab an installer from <a href="https://github.com/hamishfromatech/a-coder-cli/releases" class="text-steel-200 underline decoration-white/20 hover:decoration-white">GitHub Releases</a> — or launch it straight from the terminal:</p>
-				<pre class="font-mono text-[12px] leading-6 text-steel-300 bg-ink-900 border hairline rounded-xl p-4 overflow-x-auto mb-2"><code>a-coder-cli --desktop</code></pre>
+				<pre class="font-mono text-[12px] leading-6 text-steel-300 bg-ink-900 border hairline rounded-xl p-4 overflow-x-auto mb-2"><code>a-coder --desktop</code></pre>
 				<p class="text-[13px] text-steel-500">Set <code class="font-mono text-steel-300">A_CODER_DESKTOP_BINARY</code> to point at a custom build, or <code class="font-mono text-steel-300">A_CODER_DESKTOP_DEV=1</code> to run via <code class="font-mono text-steel-300">tauri dev</code> from a checkout.</p>
 			</section>
 
 			<!-- ════════ CLI ════════ -->
 			<section id="cli-tour" class="scroll-mt-24 mb-16 pt-10 border-t hairline">
-				<p class="font-mono text-[11px] tracking-[0.35em] uppercase text-steel-500 mb-3">A-Coder CLI</p>
+				<p class="font-mono text-[11px] tracking-[0.35em] uppercase text-steel-500 mb-3">A-Coder</p>
 				<h2 class="text-2xl md:text-3xl font-semibold text-white tracking-tight mb-4">The interactive tour</h2>
 				<p class="text-[15px] leading-relaxed mb-5">From top to bottom:</p>
 				<ul class="space-y-3 text-[14px] leading-relaxed">
@@ -279,11 +279,11 @@ a-coder-cli            # or: /login to use Claude Pro/Max, ChatGPT, Copilot</cod
 			<section id="cli-sessions" class="scroll-mt-24 mb-16">
 				<h2 class="text-2xl md:text-3xl font-semibold text-white tracking-tight mb-4">Sessions &amp; branching</h2>
 				<p class="text-[15px] leading-relaxed mb-4">Sessions are JSONL trees — every entry has an <code class="font-mono text-[13px] text-steel-200">id</code> and <code class="font-mono text-[13px] text-steel-200">parentId</code>, so branching happens in place inside a single file. Auto-saved to <code class="font-mono text-[13px] text-steel-200">~/.a-coder/agent/sessions/</code> by working directory.</p>
-				<pre class="font-mono text-[12px] leading-6 text-steel-300 bg-ink-900 border hairline rounded-xl p-4 overflow-x-auto mb-5"><code>a-coder-cli -c                  # continue most recent session
-a-coder-cli -r                  # browse and select past sessions
-a-coder-cli --no-session        # ephemeral mode (don't save)
-a-coder-cli --name "my task"    # named session
-a-coder-cli --fork &lt;id&gt;         # fork a session into a new file</code></pre>
+				<pre class="font-mono text-[12px] leading-6 text-steel-300 bg-ink-900 border hairline rounded-xl p-4 overflow-x-auto mb-5"><code>a-coder -c                  # continue most recent session
+a-coder -r                  # browse and select past sessions
+a-coder --no-session        # ephemeral mode (don't save)
+a-coder --name "my task"    # named session
+a-coder --fork &lt;id&gt;         # fork a session into a new file</code></pre>
 				<p class="text-[14px] leading-relaxed mb-3"><span class="text-steel-200">Compaction</span> keeps long sessions inside the context window: manual via <code class="font-mono text-[13px] text-steel-200">/compact [instructions]</code>, or automatic by default (proactive near the limit, recover-and-retry on overflow). Compaction is lossy — the full history stays in the JSONL file, revisit anything with <code class="font-mono text-[13px] text-steel-200">/tree</code>.</p>
 			</section>
 
@@ -329,14 +329,14 @@ a-coder-cli --fork &lt;id&gt;         # fork a session into a new file</code></p
 					</div>
 					<div class="rounded-xl border hairline bg-ink-900 p-5">
 						<h3 class="text-white font-medium mb-1.5">Themes &amp; packages</h3>
-						<p class="text-[13px] text-steel-400 leading-relaxed">Themes hot-reload — edit the active theme file and changes apply instantly. Share any of the above as <span class="text-steel-200">packages</span>: <code class="font-mono text-steel-300">a-coder-cli install &lt;source&gt;</code>, <code class="font-mono text-steel-300">a-coder-cli update --all</code>, <code class="font-mono text-steel-300">a-coder-cli list</code>.</p>
+						<p class="text-[13px] text-steel-400 leading-relaxed">Themes hot-reload — edit the active theme file and changes apply instantly. Share any of the above as <span class="text-steel-200">packages</span>: <code class="font-mono text-steel-300">a-coder install &lt;source&gt;</code>, <code class="font-mono text-steel-300">a-coder update --all</code>, <code class="font-mono text-steel-300">a-coder list</code>.</p>
 					</div>
 				</div>
 			</section>
 
 			<section id="cli-reference" class="scroll-mt-24 mb-16">
 				<h2 class="text-2xl md:text-3xl font-semibold text-white tracking-tight mb-4">CLI reference</h2>
-				<pre class="font-mono text-[12px] leading-6 text-steel-300 bg-ink-900 border hairline rounded-xl p-4 overflow-x-auto mb-6"><code>a-coder-cli [options] [@files...] [messages...]</code></pre>
+				<pre class="font-mono text-[12px] leading-6 text-steel-300 bg-ink-900 border hairline rounded-xl p-4 overflow-x-auto mb-6"><code>a-coder [options] [@files...] [messages...]</code></pre>
 
 				<h3 class="text-white font-medium mb-2">Modes</h3>
 				<div class="overflow-x-auto rounded-xl border hairline mb-6">
@@ -370,19 +370,19 @@ a-coder-cli --fork &lt;id&gt;         # fork a session into a new file</code></p
 
 				<h3 class="text-white font-medium mb-2">Examples</h3>
 				<pre class="font-mono text-[12px] leading-6 text-steel-300 bg-ink-900 border hairline rounded-xl p-4 overflow-x-auto mb-4"><code># Interactive with an initial prompt
-a-coder-cli "List all .ts files in src/"
+a-coder "List all .ts files in src/"
 
 # One-shot, piped stdin
-cat README.md | a-coder-cli -p "Summarize this text"
+cat README.md | a-coder -p "Summarize this text"
 
 # Different model, provider prefix optional
-a-coder-cli --model openai/gpt-4o "Help me refactor"
+a-coder --model openai/gpt-4o "Help me refactor"
 
 # Read-only review
-a-coder-cli --tools read,grep,find,ls -p "Review the code"
+a-coder --tools read,grep,find,ls -p "Review the code"
 
 # Attach files with @
-a-coder-cli -p @screenshot.png "What's in this image?"</code></pre>
+a-coder -p @screenshot.png "What's in this image?"</code></pre>
 				<p class="text-[13px] text-steel-500">Files prefixed with <code class="font-mono text-steel-300">@</code> are attached to the message — text, code, or images.</p>
 			</section>
 
@@ -448,7 +448,7 @@ a-coder-cli -p @screenshot.png "What's in this image?"</code></pre>
 			<section id="dt-interface" class="scroll-mt-24 mb-16 pt-10 border-t hairline">
 				<p class="font-mono text-[11px] tracking-[0.35em] uppercase text-steel-500 mb-3">A-Coder Desktop</p>
 				<h2 class="text-2xl md:text-3xl font-semibold text-white tracking-tight mb-4">Interface &amp; settings</h2>
-				<p class="text-[15px] leading-relaxed mb-5">A native Tauri wrapper around the CLI engine (requires <code class="font-mono text-[13px] text-steel-200">a-coder-cli</code> on your <code class="font-mono text-[13px] text-steel-200">PATH</code>, Node 22+). Sessions persist across restarts, and auto-updates are opt-in.</p>
+				<p class="text-[15px] leading-relaxed mb-5">A native Tauri wrapper around the CLI engine (requires <code class="font-mono text-[13px] text-steel-200">a-coder</code> on your <code class="font-mono text-[13px] text-steel-200">PATH</code>, Node 22+). Sessions persist across restarts, and auto-updates are opt-in.</p>
 				<div class="overflow-x-auto rounded-xl border hairline mb-6">
 					<table class="w-full text-[13px] min-w-[520px]">
 						<tbody class="divide-y hairline">

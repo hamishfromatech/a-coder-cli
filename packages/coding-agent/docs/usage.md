@@ -83,7 +83,7 @@ Type `/` in the editor to open command completion. Extensions can register custo
 | `/reload` | Re-read settings, keybindings, extensions, skills, prompts, themes, and MCP servers; reports elapsed time and resource changes |
 | `/hotkeys` | Show all keyboard shortcuts |
 | `/changelog` | Display version history |
-| `/quit` | Quit a-coder-cli |
+| `/quit` | Quit a-coder |
 
 ## Running Tasks
 
@@ -112,7 +112,7 @@ You can submit messages while the agent is still working:
 - **Escape** aborts and restores queued messages to the editor.
 - **Alt+Up** retrieves queued messages back to the editor.
 
-On Windows Terminal, Alt+Enter is fullscreen by default. Remap it as described in [Terminal setup](terminal-setup.md) if you want a-coder-cli to receive the shortcut.
+On Windows Terminal, Alt+Enter is fullscreen by default. Remap it as described in [Terminal setup](terminal-setup.md) if you want a-coder to receive the shortcut.
 
 Configure delivery in [Settings](settings.md) with `steeringMode` and `followUpMode`.
 
@@ -163,12 +163,12 @@ Every fire is recorded as a run (trigger, delivery, execution mode, status, erro
 Sessions are saved automatically to `~/.a-coder/cli/agent/sessions/`, organized by working directory.
 
 ```bash
-a-coder-cli -c                    # Continue most recent session
-a-coder-cli -r                    # Browse and select a session
-a-coder-cli --no-session          # Ephemeral mode; do not save
-a-coder-cli --name "my task"      # Set session display name at startup
-a-coder-cli --session <path|id>   # Use a specific session file or session ID
-a-coder-cli --fork <path|id>      # Fork a session into a new session file
+a-coder -c                    # Continue most recent session
+a-coder -r                    # Browse and select a session
+a-coder --no-session          # Ephemeral mode; do not save
+a-coder --name "my task"      # Set session display name at startup
+a-coder --session <path|id>   # Use a specific session file or session ID
+a-coder --fork <path|id>      # Fork a session into a new session file
 ```
 
 Useful session commands:
@@ -185,7 +185,7 @@ See [Sessions](sessions.md) and [Compaction](compaction.md) for details.
 
 ## Context Files
 
-a-coder-cli loads `AGENTS.md` or `CLAUDE.md` at startup from:
+a-coder loads `AGENTS.md` or `CLAUDE.md` at startup from:
 
 - `~/.a-coder/cli/agent/AGENTS.md` for global instructions
 - parent directories, walking up from the current working directory
@@ -204,17 +204,17 @@ Append to the default prompt without replacing it with `APPEND_SYSTEM.md` in eit
 
 ### Project Trust
 
-On interactive startup, a-coder-cli asks before trusting a project folder that contains project-local settings, resources, or project `.agents/skills` and has no saved decision for the folder or a parent folder in `~/.a-coder/cli/agent/trust.json`. Trusting a project allows a-coder-cli to load `.a-coder-cli/settings.json` and project resources, install missing project packages, and execute project extensions.
+On interactive startup, a-coder asks before trusting a project folder that contains project-local settings, resources, or project `.agents/skills` and has no saved decision for the folder or a parent folder in `~/.a-coder/cli/agent/trust.json`. Trusting a project allows a-coder to load `.a-coder-cli/settings.json` and project resources, install missing project packages, and execute project extensions.
 
-Before the trust decision, a-coder-cli loads only context files, user/global extensions, and CLI `-e` extensions so they can handle the `project_trust` event. Project-local extensions, project package-managed extensions, and project settings are loaded only after the project is trusted. This split also applies when switching to a session from a different cwd whose trust has not been resolved in the current process.
+Before the trust decision, a-coder loads only context files, user/global extensions, and CLI `-e` extensions so they can handle the `project_trust` event. Project-local extensions, project package-managed extensions, and project settings are loaded only after the project is trusted. This split also applies when switching to a session from a different cwd whose trust has not been resolved in the current process.
 
 Non-interactive modes (`-p`, `--mode json`, and `--mode rpc`) do not show a trust prompt. Without an applicable saved trust decision, they use `defaultProjectTrust` from global settings: `ask` (default) and `never` ignore those project resources, while `always` trusts them. Pass `--approve`/`-a` or `--no-approve`/`-na` to override project trust for one run.
 
 If no extension or saved decision applies, `defaultProjectTrust` controls the fallback behavior. Set it to `"ask"`, `"always"`, or `"never"` in `~/.a-coder/cli/agent/settings.json`, or change it with `/settings`.
 
-`a-coder-cli config` and package commands use the same project trust flow, except `a-coder-cli update` never prompts. Pass `--approve` to trust project-local settings for one command or `--no-approve` to ignore them.
+`a-coder config` and package commands use the same project trust flow, except `a-coder update` never prompts. Pass `--approve` to trust project-local settings for one command or `--no-approve` to ignore them.
 
-Use `/trust` in interactive mode to save a project trust decision for future sessions, including trust for the immediate parent folder. It writes `~/.a-coder/cli/agent/trust.json` only; the current session is not reloaded, so restart a-coder-cli for changes to take effect.
+Use `/trust` in interactive mode to save a project trust decision for future sessions, including trust for the immediate parent folder. It writes `~/.a-coder/cli/agent/trust.json` only; the current session is not reloaded, so restart a-coder for changes to take effect.
 
 
 ## Exporting and Sharing Sessions
@@ -225,31 +225,31 @@ Use `/share` to upload a private GitHub gist with a shareable HTML link.
 
 Exports redact recognizable credentials before writing — provider API keys, `Bearer` tokens, JWTs, PEM private keys, and `key: value` secret assignments become `[REDACTED]`. Review the file anyway if the transcript contains unusual secret formats.
 
-If you use a-coder-cli for open source work and want to publish sessions for model, prompt, tool, and evaluation research, see [`badlogic/pi-share-hf`](https://github.com/badlogic/pi-share-hf). It publishes sessions to Hugging Face datasets.
+If you use a-coder for open source work and want to publish sessions for model, prompt, tool, and evaluation research, see [`badlogic/pi-share-hf`](https://github.com/badlogic/pi-share-hf). It publishes sessions to Hugging Face datasets.
 
 ## CLI Reference
 
 ```bash
-a-coder-cli [options] [@files...] [messages...]
+a-coder [options] [@files...] [messages...]
 ```
 
 ### Package Commands
 
 ```bash
-a-coder-cli install <source> [-l]     # Install package, -l for project-local
-a-coder-cli remove <source> [-l]      # Remove package
-a-coder-cli uninstall <source> [-l]   # Alias for remove
-a-coder-cli update [source|self]        # Update a-coder-cli only, or one package source
-a-coder-cli update --all              # Update a-coder-cli and packages; reconcile pinned git refs
-a-coder-cli update --extensions       # Update packages only; reconcile pinned git refs
-a-coder-cli update --self             # Update a-coder-cli only
-a-coder-cli update --extension <src>  # Update one package
-a-coder-cli list                      # List installed packages
-a-coder-cli config                    # Enable/disable package resources
-a-coder-cli doctor [--json]           # Diagnose version, config, auth, MCP, and the session store
+a-coder install <source> [-l]     # Install package, -l for project-local
+a-coder remove <source> [-l]      # Remove package
+a-coder uninstall <source> [-l]   # Alias for remove
+a-coder update [source|self]        # Update a-coder only, or one package source
+a-coder update --all              # Update a-coder and packages; reconcile pinned git refs
+a-coder update --extensions       # Update packages only; reconcile pinned git refs
+a-coder update --self             # Update a-coder only
+a-coder update --extension <src>  # Update one package
+a-coder list                      # List installed packages
+a-coder config                    # Enable/disable package resources
+a-coder doctor [--json]           # Diagnose version, config, auth, MCP, and the session store
 ```
 
-These commands manage packages; `a-coder-cli update` can update the a-coder-cli CLI installation. To uninstall a-coder-cli itself, see [Quickstart](quickstart.md#uninstall). `a-coder-cli config` and project package commands accept `--approve`/`--no-approve` to trust or ignore project-local settings for one command. `a-coder-cli update` never prompts for project trust.
+These commands manage packages; `a-coder update` can update the a-coder CLI installation. To uninstall a-coder itself, see [Quickstart](quickstart.md#uninstall). `a-coder config` and project package commands accept `--approve`/`--no-approve` to trust or ignore project-local settings for one command. `a-coder update` never prompts for project trust.
 
 See [Packages](packages.md) for package sources and security notes.
 
@@ -264,10 +264,10 @@ See [Packages](packages.md) for package sources and security notes.
 | `--rpc-log <path>` | Append a JSONL trace of RPC commands and events (RPC mode) |
 | `--export <file>` | Export the current session to HTML and exit |
 
-In print mode, a-coder-cli also reads piped stdin and merges it into the initial prompt:
+In print mode, a-coder also reads piped stdin and merges it into the initial prompt:
 
 ```bash
-cat README.md | a-coder-cli -p "Summarize this text"
+cat README.md | a-coder -p "Summarize this text"
 ```
 
 ### Model Options
@@ -323,7 +323,7 @@ Default-enabled in a new session: `read`, `bash`, `edit`, `write`, `plan_mode`, 
 Combine `--no-*` with explicit flags to load exactly what you need, ignoring settings. Example:
 
 ```bash
-a-coder-cli --no-extensions -e ./my-extension.ts
+a-coder --no-extensions -e ./my-extension.ts
 ```
 
 ### Other Options
@@ -348,43 +348,43 @@ a-coder-cli --no-extensions -e ./my-extension.ts
 Prefix files with `@` to include them in the message:
 
 ```bash
-a-coder-cli @prompt.md "Answer this"
-a-coder-cli -p @screenshot.png "What's in this image?"
-a-coder-cli @code.ts @test.ts "Review these files"
+a-coder @prompt.md "Answer this"
+a-coder -p @screenshot.png "What's in this image?"
+a-coder @code.ts @test.ts "Review these files"
 ```
 
 ### Examples
 
 ```bash
 # Interactive with initial prompt
-a-coder-cli "List all .ts files in src/"
+a-coder "List all .ts files in src/"
 
 # Non-interactive
-a-coder-cli -p "Summarize this codebase"
+a-coder -p "Summarize this codebase"
 
 # Non-interactive with piped stdin
-cat README.md | a-coder-cli -p "Summarize this text"
+cat README.md | a-coder -p "Summarize this text"
 
 # Named one-shot session
-a-coder-cli --name "release audit" -p "Audit this repository"
+a-coder --name "release audit" -p "Audit this repository"
 
 # Different model
-a-coder-cli --provider openai --model gpt-4o "Help me refactor"
+a-coder --provider openai --model gpt-4o "Help me refactor"
 
 # Model with provider prefix
-a-coder-cli --model openai/gpt-4o "Help me refactor"
+a-coder --model openai/gpt-4o "Help me refactor"
 
 # Model with thinking level shorthand
-a-coder-cli --model sonnet:high "Solve this complex problem"
+a-coder --model sonnet:high "Solve this complex problem"
 
 # Limit model cycling
-a-coder-cli --models "claude-*,gpt-4o"
+a-coder --models "claude-*,gpt-4o"
 
 # Read-only mode
-a-coder-cli --tools read,grep,find,ls -p "Review the code"
+a-coder --tools read,grep,find,ls -p "Review the code"
 
 # Disable one extension or built-in tool while keeping the rest available
-a-coder-cli --exclude-tools ask_user_question
+a-coder --exclude-tools ask_user_question
 ```
 
 ### Environment Variables
@@ -395,7 +395,7 @@ a-coder-cli --exclude-tools ask_user_question
 | `A_CODER_CLI_CODING_AGENT_SESSION_DIR` | Override session storage directory; overridden by `--session-dir` |
 | `A_CODER_CLI_PACKAGE_DIR` | Override package directory, useful for Nix/Guix store paths |
 | `A_CODER_CLI_OFFLINE` | Disable startup network operations, including update checks, package update checks, and install/update telemetry |
-| `A_CODER_CLI_SKIP_VERSION_CHECK` | Skip the a-coder-cli version update check at startup. This prevents the GitHub releases latest-version request |
+| `A_CODER_CLI_SKIP_VERSION_CHECK` | Skip the a-coder version update check at startup. This prevents the GitHub releases latest-version request |
 | `A_CODER_CLI_TELEMETRY` | Override install/update telemetry and provider attribution headers: `1`/`true`/`yes` or `0`/`false`/`no`. This does not disable update checks |
 | `PI_HYPERLINKS` | Terminal-capability override (pi-tui library): OSC 8 hyperlink detection, `1`, `0`, or unset for auto |
 | `PI_IMAGE_PROTOCOL` | Terminal-capability override (pi-tui library): `kitty`, `iterm2`, `none`, or unset for auto |
@@ -404,7 +404,7 @@ a-coder-cli --exclude-tools ask_user_question
 
 ## Design Principles
 
-A-Coder CLI keeps the core small and pushes workflow-specific behavior into extensions, skills, prompt templates, packages, and workflows.
+A-Coder keeps the core small and pushes workflow-specific behavior into extensions, skills, prompt templates, packages, and workflows.
 
 By default it ships a strong-but-boring core: a durable default toolset (including a persistent task graph, cross-session memory, agent teams, plan mode, and MCP servers), permission modes with policy rules, and session management. Anything opinionated stays replaceable: run in `--permission-mode allow` or containerize for isolation, build your own confirmation flows and compaction with extensions, and drive multi-agent runs with workflows you author in JavaScript.
 

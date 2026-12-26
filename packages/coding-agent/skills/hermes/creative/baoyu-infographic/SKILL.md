@@ -12,7 +12,7 @@ metadata:
 ---
 
 > Ported from [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous Research).
-> In a-coder-cli: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;
+> In a-coder: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;
 > `search_files` is `bash` (`rg`); `delegate_task` is `spawn_subagent` (one call per subagent);
 > `computer_use` is `computer`; `browser_exec` is `browser_run_script`; `browser_vision` is
 > `browser_screenshot`; `cronjob` is `schedule_task`. `web_search`, `web_extract`,
@@ -21,7 +21,7 @@ metadata:
 
 # Infographic Generator
 
-Adapted from [baoyu-infographic](https://github.com/JimLiu/baoyu-skills) for a-coder-cli's tool ecosystem.
+Adapted from [baoyu-infographic](https://github.com/JimLiu/baoyu-skills) for a-coder's tool ecosystem.
 
 Two dimensions: **layout** (information structure) × **style** (visual aesthetics). Freely combine any layout with any style.
 

@@ -2,7 +2,11 @@
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-26
+
 ### Added
+
+- **Live durable projects page in the right sidebar.** The Projects tab now follows running projects in real time: plan progress bars, status filters (All / Active / Needs you / Done), a live transcript with an “Agent is working…” indicator, a live badge while a project runs, and parked approvals/questions answerable directly inside the attached project detail. The sidebar widens automatically for the page, and project rows show current plan step, rounds, tokens and freshness.
 
 - **The boot screen is a dissolving A.** Cold boot now shows the A-Coder mark as a field of dither dots that breathes, flaps and sheds particles before dissolving into the workspace. It is drawn by a local port of Hermes Agent's wing-breeze engine (MIT, Nous Research), retinted from the live accent and reduced to a still frame under reduced motion. Dev builds can replay it with `?connecting=1` or hold it still with `?connecting=still`.
 
@@ -182,6 +186,7 @@
 
 ### Changed
 
+- Launcher, settings hints, docs and installer references now use the renamed `a-coder` CLI command; the desktop product remains **A-Coder Desktop** (`a-coder-desktop`).
 - **The session rail is a calmer, roomier index.** The left drawer now opens with a proper sessions header and count, a full-width search field, and a prominent new-session action. Rows are two-line cards by default: a clearer title and time, then project, message count and the last-message preview. The active session gets a card surface and an accent rail, hover reveals row actions without shifting the layout, empty and loading states are designed rather than plain text, and the current-session actions and tree toggle moved into a compact icon footer. Rewind snapshots, runtime-event logs and test-server sessions are filtered out of the rail. The default density is now Comfortable; existing preferences are untouched.
 
 - **The right-sidebar Files panel is now the lazy IDE explorer.** It loads one folder at a time instead of eagerly walking up to 5,000 entries, skips generated folders such as `node_modules`, `dist`, `target`, and `.git`, remembers expansion per workspace, and gains filtering, keyboard navigation, git decorations, create/rename/delete, reveal-in-file-manager, attach/drag-to-chat, per-folder loading/error states, auto-refresh after agent file writes, and a tree that scrolls inside the panel instead of growing past the sidebar. Path comparison now normalizes Windows separators before resolving git decorations and preview paths.
@@ -307,6 +312,11 @@
 - Fixed custom session entries appended during assistant streaming to render before the live assistant message, matching persisted session order.
 - Fixed oversized bash tool timeouts to fail with a clear validation error instead of being clamped to an immediate timeout ([#6181](https://github.com/earendil-works/pi/issues/6181)).
 - Fixed the desktop app to launch the a-coder-cli executable directly instead of always invoking `node`, which broke startup for users who installed the unified-release Bun-compiled binary.
+
+### Removed
+
+- **Legacy mobile bridge controls.** Removed the Settings → Mobile access bridge card and the Tauri `serve_*` commands that spawned `a-coder serve`; remote/mobile access now uses the platform server with Reach, sign-in pairing and the PWA shell.
+- Removed the `billion-context` recommended package from Resources.
 
 ## [0.80.3] - 2026-06-30
 

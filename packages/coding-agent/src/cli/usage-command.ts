@@ -1,5 +1,5 @@
 /**
- * `a-coder-cli usage` — print Ollama Cloud account usage and balance.
+ * `a-coder usage` — print Ollama Cloud account usage and balance.
  *
  * The interactive `/usage` command shares the same formatter; this path exists
  * for scripts and for checking usage without starting a session.
@@ -15,7 +15,7 @@ import { AuthStorage } from "../core/auth-storage.ts";
 import { formatCloudUsage, parseCloudUsageArgs } from "../core/cloud-usage.ts";
 
 function printUsage(): void {
-	console.log(`Usage: a-coder-cli usage [options]
+	console.log(`Usage: a-coder usage [options]
 
 Show Ollama Cloud account usage and remaining credits.
 

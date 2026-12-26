@@ -7,8 +7,8 @@ import {
 } from "../src/providers/openrouter.ts";
 
 const NEW_MODEL: OpenRouterModelListItem = {
-	id: "deepseek/deepseek-v4.1-flash-1017",
-	name: "DeepSeek: DeepSeek V4.1 Flash 1017",
+	id: "deepseek/deepseek-v4.1-flash-2027",
+	name: "DeepSeek: DeepSeek V4.1 Flash 2027",
 	supported_parameters: ["tools", "reasoning"],
 	architecture: { modality: "text+image->text", input_modalities: ["text", "image"] },
 	pricing: {
@@ -37,7 +37,7 @@ describe("OpenRouter dynamic models", () => {
 		expect(model.reasoning).toBe(true);
 		expect(model.cost).toEqual({ input: 0.15, output: 0.6, cacheRead: 0.003, cacheWrite: 0 });
 		expect(model.contextWindow).toBe(1048576);
-		expect(model.maxTokens).toBe(262144);
+		expect(model.maxTokens).toBe(393216);
 		expect(model.thinkingLevelMap).toEqual({
 			off: "none",
 			minimal: null,
@@ -106,7 +106,7 @@ describe("OpenRouter dynamic models", () => {
 
 		const models = await fetchOpenRouterModels("test-key");
 		expect(models.map((model) => model.id)).toEqual([
-			"deepseek/deepseek-v4.1-flash-1017",
+			"deepseek/deepseek-v4.1-flash-2027",
 			"anthropic/claude-sonnet-9",
 		]);
 		expect(fetchMock).toHaveBeenCalledOnce();

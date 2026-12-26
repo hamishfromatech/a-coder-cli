@@ -12,7 +12,7 @@ metadata:
 ---
 
 > Ported from [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous Research).
-> In a-coder-cli: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;
+> In a-coder: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;
 > `search_files` is `bash` (`rg`); `delegate_task` is `spawn_subagent` (one call per subagent);
 > `computer_use` is `computer`; `browser_exec` is `browser_run_script`; `browser_vision` is
 > `browser_screenshot`; `cronjob` is `schedule_task`. `web_search`, `web_extract`,
@@ -307,7 +307,7 @@ Can't check all boxes? You skipped TDD. Start over.
 | Must mock everything | Code too coupled. Use dependency injection. |
 | Test setup huge | Extract helpers. Still complex? Simplify the design. |
 
-## a-coder-cli Integration
+## a-coder Integration
 
 ### Running Tests
 

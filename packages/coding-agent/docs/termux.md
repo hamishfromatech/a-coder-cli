@@ -1,6 +1,6 @@
 # Termux (Android) Setup
 
-a-coder-cli runs on Android via [Termux](https://termux.dev/), a terminal emulator and Linux environment for Android.
+a-coder runs on Android via [Termux](https://termux.dev/), a terminal emulator and Linux environment for Android.
 
 ## Prerequisites
 

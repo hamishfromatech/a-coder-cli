@@ -39,6 +39,9 @@ export type CreateAgentSessionRuntimeFactory = (options: {
 	sessionManager: SessionManager;
 	sessionStartEvent?: SessionStartEvent;
 	projectTrustContext?: ProjectTrustContext;
+	/** Model to start the runtime with, carried over from the session being
+	 *  replaced so a new session does not pay for default-model discovery. */
+	modelOverride?: NonNullable<AgentSession["model"]>;
 }) => Promise<CreateAgentSessionRuntimeResult>;
 
 /**
@@ -618,6 +621,9 @@ export class AgentSessionRuntime {
 		discardPrevious?: boolean;
 		setup?: (sessionManager: SessionManager) => Promise<void>;
 		withSession?: (ctx: ReplacedSessionContext) => Promise<void>;
+		/** Model to start the new session with (e.g. the model the caller's
+		 *  active session is using). Skips default-model discovery. */
+		model?: NonNullable<AgentSession["model"]>;
 	}): Promise<{ cancelled: boolean }> {
 		const beforeResult = await this.emitBeforeSwitch("new");
 		if (beforeResult.cancelled) {
@@ -647,6 +653,7 @@ export class AgentSessionRuntime {
 				agentDir: this.services.agentDir,
 				sessionManager,
 				sessionStartEvent: { type: "session_start", reason: "new", previousSessionFile },
+				modelOverride: options?.model,
 			}),
 		);
 		if (options?.setup) {

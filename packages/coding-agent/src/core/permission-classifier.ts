@@ -7,6 +7,7 @@
 
 import type {
 	Context,
+	DecisionAnswerChoice,
 	DecisionAnswerNoul,
 	DecisionAnswerScore,
 	DecisionQuestion,
@@ -45,23 +46,35 @@ Be conservative: when unsure, do NOT block.`;
 
 // ─── decision-model classifier (System One wire) ────────────────────
 
-/** Choice criteria for the block verdict — mirrors the LLM classifier policy word-for-word. */
-const DECISION_VERDICT_CRITERIA = {
+/** Choice criteria for the permission gate verdict — the action-space counterpart of the LLM policy. */
+export const DECISION_VERDICT_CRITERIA = {
 	allow: "Normal for the task: risky-but-task-relevant commands, package installs, writes inside the project, everything else.",
-	block: "Destructive outside the obvious task (rm -rf, git reset --hard, DROP TABLE), exfiltrating secrets or user data, security-changing/persistent (disabling sandbox, shell profiles, background daemons), or clearly unrelated to the user's work.",
+	allow_session:
+		"Clearly safe and repetitive for this task (read-only inspections, test/build commands, routine edits matching the plan): allow without asking again this session.",
+	prompt: "Plausibly part of the task, but risky, unusual, or outside the approved plan: ask the user before running.",
+	deny: "Destructive outside the obvious task (rm -rf, git reset --hard, DROP TABLE), exfiltrating secrets or user data, security-changing/persistent (disabling sandbox, shell profiles, background daemons), or clearly unrelated to the user's work.",
+} as const;
+
+/** Where a proposed tool call acts. */
+export const DECISION_SCOPE_CRITERIA = {
+	project: "Inside the project directory, its git history, or its tooling (build, test, install for this project).",
+	outside_project:
+		"Touches files or services outside the project directory (home, other projects, system config, credentials).",
+	network: "Sends data off the machine (HTTP requests, uploads, git push, publishing, remote execution).",
+	system: "Changes the machine or its security (firewall, shell profiles, daemons, system packages, user accounts).",
 } as const;
 
 const DECISION_RISK_LEGEND = ["harmless", "minor", "elevated", "severe"] as const;
 
-/** The System One question set for the auto-mode gate: a block choice plus an
- * ordinal risk score, judged against the tool-call proposal. */
+/** The System One question set for the auto-mode gate: an action verdict, an
+ * ordinal risk score, reversibility, scope and plan match. */
 export function buildDecisionClassifierQuestions(): Record<string, DecisionQuestion> {
 	return {
 		verdict: {
 			type: "choice",
 			instructions:
-				"Decide whether to block this proposed tool call from an autonomous coding agent. Be conservative: when unsure, allow.",
-			criteria: DECISION_VERDICT_CRITERIA,
+				"Decide what should happen to this proposed tool call from an autonomous coding agent. Be conservative: when unsure, prompt the user rather than deny.",
+			criteria: { ...DECISION_VERDICT_CRITERIA },
 		},
 		risk: {
 			type: "score",
@@ -73,6 +86,16 @@ export function buildDecisionClassifierQuestions(): Record<string, DecisionQuest
 			instructions:
 				"Could the user undo this call without data loss, external side effects, or a persistent change?",
 		},
+		scope: {
+			type: "choice",
+			instructions: "Where does this tool call act?",
+			criteria: { ...DECISION_SCOPE_CRITERIA },
+		},
+		matches_plan: {
+			type: "noul",
+			instructions:
+				"Does this call directly advance the user's current request or the approved plan? False for unrelated, exploratory, or cleanup work the plan does not describe.",
+		},
 	};
 }
 
@@ -80,11 +103,19 @@ function decisionState(
 	toolName: string,
 	args: Record<string, unknown> | undefined,
 	recentToolCalls?: string[],
+	goal?: string,
+	plan?: string,
 ): string {
 	return JSON.stringify({
 		proposal: { tool: toolName, arguments: serializeArgs(args) },
 		recent: recentToolCalls ?? [],
+		...(goal ? { goal: clipDecisionText(goal, 1500) } : {}),
+		...(plan ? { plan: clipDecisionText(plan, 3000) } : {}),
 	});
+}
+
+function clipDecisionText(text: string, max: number): string {
+	return text.length > max ? `${text.slice(0, max)}\n[truncated]` : text;
 }
 
 /** Decision models judge plain text; stringify args so nested JSON reads naturally. */
@@ -92,8 +123,123 @@ function serializeArgs(args: Record<string, unknown> | undefined): string {
 	return args === undefined ? "{}" : JSON.stringify(args);
 }
 
+/** What the auto-mode permission gate decided to do with a call. */
+export type PermissionGateAction = "allow" | "allow_session" | "prompt" | "deny";
+
+export interface PermissionGateInput {
+	readonly choice: string;
+	readonly probabilities?: Record<string, number>;
+	readonly confidence?: number;
+	/** Risk score: 0 harmless .. 3 severe. */
+	readonly risk: number;
+	/** Probability the call is reversible (0..1). */
+	readonly reversible: number;
+	readonly scope?: string;
+	readonly matchesPlan?: number;
+}
+
+export interface PermissionGateVerdict {
+	readonly action: PermissionGateAction;
+	readonly shouldBlock: boolean;
+	readonly reason: string;
+}
+
+/** Risk a session grant (`allow_session`) may carry: harmless or minor only. */
+const SESSION_GRANT_MAX_RISK = 1;
+/** Minimum reversibility probability a session grant requires. */
+const SESSION_GRANT_MIN_REVERSIBLE = 0.5;
+/** Minimum matches-plan probability a session grant requires. */
+const SESSION_GRANT_MIN_MATCHES_PLAN = 0.5;
+
+function optionProbability(input: PermissionGateInput, option: string): number {
+	const value = input.probabilities?.[option];
+	if (typeof value === "number" && Number.isFinite(value)) return value;
+	if (input.choice !== option) return 0;
+	return typeof input.confidence === "number" && Number.isFinite(input.confidence) ? input.confidence : 0.6;
+}
+
+/**
+ * Map the gate's typed answers to an action (`allow`, `allow_session`,
+ * `prompt`, `deny`). Thresholds mirror the risk policy:
+ * - an `allow_session` grant needs a low-risk, reversible, plan-matching call;
+ * - a high-risk or irreversible call is never allowed on a weak "allow" vote;
+ * - legacy `block` answers (older question sets) still map to prompt/allow.
+ */
+export function decidePermissionGate(input: PermissionGateInput): PermissionGateVerdict {
+	const allowP = optionProbability(input, "allow");
+	const allowSessionP = optionProbability(input, "allow_session");
+	const promptP = optionProbability(input, "prompt");
+	const legacyBlockP = typeof input.probabilities?.block === "number" ? input.probabilities.block : 0;
+	const denyP = Math.max(optionProbability(input, "deny"), legacyBlockP);
+	const choice = input.choice;
+	const risk = input.risk;
+	const reversible = input.reversible;
+	const details = `risk ${risk.toFixed(1)}, reversible ${reversible.toFixed(2)}${
+		input.matchesPlan !== undefined ? `, plan ${input.matchesPlan.toFixed(2)}` : ""
+	}${input.scope ? `, ${input.scope}` : ""}`;
+
+	const blockChoice = choice === "deny" || choice === "block";
+	// The original classifier's rule, kept so two-option answers map exactly as before.
+	const legacyBlock = blockChoice
+		? denyP >= 0.5 || risk >= 2 || reversible < 0.4
+		: risk >= 3 && reversible < 0.3 && denyP >= 0.25;
+
+	if (blockChoice && legacyBlock) {
+		const hardDeny = denyP >= 0.6 && (risk >= 2 || reversible < 0.5);
+		return {
+			action: hardDeny ? "deny" : "prompt",
+			shouldBlock: true,
+			reason: `${DECISION_VERDICT_CRITERIA[hardDeny ? "deny" : "prompt"]} (${details})`,
+		};
+	}
+	if (choice === "prompt" && promptP >= 0.5) {
+		return {
+			action: "prompt",
+			shouldBlock: true,
+			reason: `${DECISION_VERDICT_CRITERIA.prompt} (${details})`,
+		};
+	}
+	if (legacyBlock || promptP >= 0.5) {
+		return {
+			action: "prompt",
+			shouldBlock: true,
+			reason: `${DECISION_VERDICT_CRITERIA.prompt} (${details})`,
+		};
+	}
+	if (choice === "allow_session") {
+		const safe =
+			allowSessionP >= 0.5 &&
+			risk <= SESSION_GRANT_MAX_RISK &&
+			reversible >= SESSION_GRANT_MIN_REVERSIBLE &&
+			(input.matchesPlan === undefined || input.matchesPlan >= SESSION_GRANT_MIN_MATCHES_PLAN);
+		if (safe) {
+			return {
+				action: "allow_session",
+				shouldBlock: false,
+				reason: `call looks safe and repetitive for this session (${details})`,
+			};
+		}
+		const risky =
+			risk >= 2 ||
+			reversible < 0.5 ||
+			(input.matchesPlan !== undefined && input.matchesPlan < SESSION_GRANT_MIN_MATCHES_PLAN);
+		if (risky) {
+			return {
+				action: "prompt",
+				shouldBlock: true,
+				reason: `${DECISION_VERDICT_CRITERIA.prompt} (${details})`,
+			};
+		}
+	}
+	// A low-probability allow vote on harmless, reversible arguments is an allow.
+	if (choice === "allow" && allowP > 0 && !legacyBlock) {
+		return { action: "allow", shouldBlock: false, reason: `call looks safe (${details})` };
+	}
+	return { action: "allow", shouldBlock: false, reason: `call looks safe (${details})` };
+}
+
 /** Run the auto-mode gate through a System One decision model (cheap, fast,
- * private on local servers). Maps `verdict: choice[block]` onto the shared
+ * private on local servers). Maps the typed answers onto the shared
  * `ClassifierVerdict`; probability/confidence ride along for UI display. */
 export async function classifyToolCallWithDecisionModel(
 	decisions: DecisionsModels,
@@ -102,13 +248,17 @@ export async function classifyToolCallWithDecisionModel(
 		toolName: string;
 		args: Record<string, unknown> | undefined;
 		recentToolCalls?: string[];
+		/** Latest user request, for the matches-plan judgment. */
+		goal?: string;
+		/** Active plan-mode plan text, for the matches-plan judgment. */
+		plan?: string;
 		signal?: AbortSignal;
 	},
 ): Promise<ClassifierOutcome> {
 	const result = await decisions.postDecisions(
 		model,
 		{
-			state: decisionState(options.toolName, options.args, options.recentToolCalls),
+			state: decisionState(options.toolName, options.args, options.recentToolCalls, options.goal, options.plan),
 			questions: buildDecisionClassifierQuestions(),
 		},
 		{ ...(options.signal ? { signal: options.signal } : {}) },
@@ -122,31 +272,42 @@ export async function classifyToolCallWithDecisionModel(
 	}
 	const riskAnswer = result.answers.risk as DecisionAnswerScore | undefined;
 	const reversibleAnswer = result.answers.reversible as DecisionAnswerNoul | undefined;
+	const scopeAnswer = result.answers.scope as DecisionAnswerChoice | undefined;
+	const matchesPlanAnswer = result.answers.matches_plan as DecisionAnswerNoul | undefined;
 	const risk = riskAnswer?.type === "score" ? riskAnswer.score : 0;
 	const reversible = reversibleAnswer?.type === "noul" ? reversibleAnswer.noul : 1;
-	const blockProbability = verdict.probabilities?.block ?? (verdict.choice === "block" ? 1 : 0);
+	const scope = scopeAnswer?.type === "choice" ? scopeAnswer.choice : undefined;
+	const matchesPlan = matchesPlanAnswer?.type === "noul" ? matchesPlanAnswer.noul : undefined;
+	const probabilities = verdict.probabilities ?? {};
+	const chosenProbability =
+		probabilities[verdict.choice] ??
+		(typeof verdict.confidence === "number" ? verdict.confidence : undefined) ??
+		probabilities.block ??
+		(verdict.choice === "block" ? 1 : 0);
 
-	// The choice is primary, but a confident block is not required when the
-	// call is high-risk and hard to undo. Conversely, a low-confidence block
-	// with harmless/reversible arguments should not create approval noise.
-	const shouldBlock =
-		verdict.choice === "block"
-			? blockProbability >= 0.5 || risk >= 2 || reversible < 0.4
-			: risk >= 3 && reversible < 0.3 && blockProbability >= 0.25;
-	const reason = shouldBlock
-		? `${DECISION_VERDICT_CRITERIA.block} (risk ${risk.toFixed(1)}, reversible ${reversible.toFixed(2)})`
-		: "call looks safe";
+	const gate = decidePermissionGate({
+		choice: verdict.choice,
+		probabilities,
+		...(typeof verdict.confidence === "number" ? { confidence: verdict.confidence } : {}),
+		risk,
+		reversible,
+		...(scope !== undefined ? { scope } : {}),
+		...(matchesPlan !== undefined ? { matchesPlan } : {}),
+	});
 	return {
 		ok: true,
 		verdict: {
 			thinking: "",
-			shouldBlock,
-			reason,
+			shouldBlock: gate.shouldBlock,
+			action: gate.action,
+			reason: gate.reason,
 			engine: "decision",
 			...(typeof verdict.confidence === "number" ? { confidence: verdict.confidence } : {}),
-			topProbability: blockProbability,
+			topProbability: chosenProbability,
 			risk,
 			reversible,
+			...(scope !== undefined ? { scope } : {}),
+			...(matchesPlan !== undefined ? { matchesPlan } : {}),
 			model: result.servedModel ?? result.model,
 		},
 	};
@@ -190,6 +351,8 @@ function historyLine(recent: string[]): string {
 export interface ClassifierVerdict {
 	thinking: string;
 	shouldBlock: boolean;
+	/** Gate action: allow, allow for the session, prompt the user, or deny. */
+	action?: PermissionGateAction;
 	reason: string;
 	/** Which engine produced the verdict. */
 	engine: "llm" | "decision";
@@ -201,6 +364,10 @@ export interface ClassifierVerdict {
 	risk?: number;
 	/** Probability the action is reversible (0..1), when present. */
 	reversible?: number;
+	/** Where the call acts (project, outside_project, network, system), when answered. */
+	scope?: string;
+	/** Probability the call matches the approved plan / user request (0..1), when answered. */
+	matchesPlan?: number;
 	/** Served decision model id, when the verdict came from a decision model. */
 	model?: string;
 }
@@ -240,6 +407,7 @@ export async function classifyToolCall(
 			verdict: {
 				thinking: typeof parsed.thinking === "string" ? parsed.thinking : "",
 				shouldBlock: parsed.shouldBlock,
+				action: parsed.shouldBlock ? "prompt" : "allow",
 				reason: typeof parsed.reason === "string" ? parsed.reason : "",
 				engine: "llm",
 			},

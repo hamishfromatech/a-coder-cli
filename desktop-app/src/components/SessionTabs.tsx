@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { ChevronDown, Loader2, Plus, X } from "lucide-react";
-import * as rpc from "../lib/rpc";
+import { ChevronDown, Loader2, Pencil, Plus, X } from "lucide-react";
+import { startNewSession } from "../lib/new-session";
+import { newPlatformSession, usePlatformChatEnabled } from "../lib/platform-chat";
 import { useTabsStore } from "../stores/tabs-store";
 import { useSessionStore } from "../stores/session-store";
 import { performSessionSwitch } from "../lib/session-switch";
@@ -21,12 +22,21 @@ function TabUnreadDot({ path, active }: { path: string; active: boolean }) {
  *  starting a new session if it was the last one). Tabs drag to reorder and
  *  close on middle click; ⌘⇧[ / ⌘⇧] cycle like browser tabs. The active tab
  *  carries the session-actions caret (rename / pin / fork / delete). */
-export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement) => void }) {
+export function SessionTabs({
+	onOpenMenu,
+	onRename,
+}: {
+	onOpenMenu?: (element: HTMLElement) => void;
+	/** Platform mode has no engine actions menu, so rename gets its own affordance. */
+	onRename?: () => void;
+}) {
 	const tabs = useTabsStore((s) => s.tabs);
 	const activePath = useTabsStore((s) => s.activePath);
 	const closeTab = useTabsStore((s) => s.closeTab);
 	const moveTab = useTabsStore((s) => s.moveTab);
 	const isStreaming = useSessionStore((s) => s.isStreaming);
+	const sessionName = useSessionStore((s) => s.sessionName);
+	const platformMode = usePlatformChatEnabled();
 	const pending = useSwitchStore((s) => s.pending);
 	const bgRunning = useRuntimeStatusStore((s) => s.running);
 	const finishedWhileAway = useRuntimeStatusStore((s) => s.finishedWhileAway);
@@ -71,7 +81,9 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 
 	const startNew = async () => {
 		try {
-			await rpc.sendCommand({ type: "new_session" });
+			// In platform mode "new" means a fresh platform session (a newly
+			// prepared session in the active workspace), not an engine session.
+			await (platformMode ? newPlatformSession() : startNewSession());
 		} catch (e) {
 			toast.error("Failed to start new session", e instanceof Error ? e.message : String(e));
 		}
@@ -90,12 +102,69 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 		}
 	};
 
+	if (platformMode) {
+		// Platform chat runs one session at a time (the platform override), so the
+		// strip reflects that session instead of the engine's tab list: one tab, no
+		// close (a platform session always exists) and no engine actions caret —
+		// only the inline rename, which the platform server persists.
+		return (
+			<div className="relative flex h-full min-w-0 flex-1 items-center">
+				<div className="flex h-full min-w-0 flex-1 items-stretch gap-0.5">
+					<div
+						role="tablist"
+						aria-label="Open sessions"
+						className="flex min-w-0 shrink items-stretch gap-0.5 overflow-x-auto"
+					>
+						<div
+							role="tab"
+							aria-selected
+							data-platform-session-tab
+							className="my-1 flex h-7 min-w-0 shrink items-center gap-1.5 rounded-md bg-pi-surface-raised px-2.5 text-xs text-pi-text"
+						>
+							<span className="min-w-0 truncate">{sessionName?.trim() || "Platform session"}</span>
+							{isStreaming && (
+								<span
+									className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-pi-accent"
+									aria-label="streaming"
+								/>
+							)}
+							<span className="shrink-0 rounded-sm bg-pi-surface-overlay px-1 font-mono text-4xs uppercase tracking-[0.14em] text-pi-text-faint">
+								platform
+							</span>
+							{onRename && (
+								<button
+									type="button"
+									onClick={onRename}
+									className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-pi-text-faint transition-smooth hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:outline-none"
+									aria-label="Rename session"
+									title="Rename session"
+									data-no-drag
+								>
+									<Pencil className="h-3 w-3" />
+								</button>
+							)}
+						</div>
+					</div>
+					<button
+						type="button"
+						onClick={() => void startNew()}
+						className="my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-pi-text-muted hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						aria-label="New session"
+						title="New platform session"
+					>
+						<Plus className="h-3.5 w-3.5" />
+					</button>
+				</div>
+			</div>
+		);
+	}
+
 	if (tabs.length === 0) return null;
 
 	return (
 		<div className="relative flex h-full min-w-0 flex-1 items-center" aria-busy={busy}>
 			<div className="flex h-full min-w-0 flex-1 items-stretch gap-0.5">
-				<div role="tablist" aria-label="Open sessions" className="flex min-w-0 flex-1 items-stretch gap-0.5 overflow-x-auto">
+				<div role="tablist" aria-label="Open sessions" className="flex min-w-0 shrink items-stretch gap-0.5 overflow-x-auto">
 					{tabs.map((tab) => {
 						const active = tab.path === activePath;
 						const busyTab = active && isStreaming;
@@ -191,6 +260,18 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 						);
 					})}
 				</div>
+				{/* New session sits right after the last tab, not at the far end of
+				    the titlebar; the live-count chip follows it. */}
+				<button
+					type="button"
+					onClick={() => void startNew()}
+					disabled={busy}
+					className="my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-pi-text-muted hover-paint hover:bg-pi-surface-raised hover:text-pi-text disabled:cursor-default disabled:opacity-40 focus-visible:shadow-focus focus-visible:outline-none"
+					aria-label="New session"
+					title="New session"
+				>
+					<Plus className="h-3.5 w-3.5" />
+				</button>
 				{bgRuntimeCount > 0 && (
 					<span
 						className="my-1 flex h-7 shrink-0 items-center rounded-md px-2 font-mono text-3xs text-pi-text-faint"
@@ -199,15 +280,6 @@ export function SessionTabs({ onOpenMenu }: { onOpenMenu?: (element: HTMLElement
 						{bgRuntimeCount} live
 					</span>
 				)}
-				<button
-					type="button"
-					onClick={() => void startNew()}
-					disabled={busy}
-					className="my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text disabled:cursor-default disabled:opacity-40 focus-visible:shadow-focus focus-visible:outline-none"
-					aria-label="New session"
-				>
-					<Plus className="h-3.5 w-3.5" />
-				</button>
 			</div>
 			{pending && (
 				<div className="absolute inset-x-0 -bottom-px h-0.5 overflow-hidden" aria-hidden>

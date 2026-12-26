@@ -1,9 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, ChevronRight, ChevronsUpDown, GitBranch, Plus, Settings, X } from "lucide-react";
+import {
+	Bell,
+	CalendarClock,
+	ChevronsUpDown,
+	Ellipsis,
+	GitBranch,
+	Globe,
+	GraduationCap,
+	House,
+	MessageSquare,
+	PhoneCall,
+	Plus,
+	Settings,
+} from "lucide-react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { initDesktopAnalytics } from "./lib/analytics";
+import { openSessionFile } from "./lib/open-session";
 import { toggleHud } from "./lib/hud";
 import * as rpc from "./lib/rpc";
 import { processAgentEvent, mergeUserEchoes } from "./lib/agent-event-pipeline";
@@ -11,6 +25,7 @@ import { useVoiceCallStore, voiceCall } from "./lib/voice-call";
 import { ESCAPE_PRIORITY, isTopEscapeLayer } from "./lib/escape-layers";
 import { hydrateLinkTarget } from "./stores/browser-store";
 import { abortRun } from "./lib/session-abort";
+import { hydratePlatformTranscript, platformSessionId, usePlatformChatEnabled } from "./lib/platform-chat";
 import { triggerHaptic } from "./lib/haptics";
 import { rafCoalesce } from "./lib/raf-coalesce";
 import { applyKeepAwake, keepAwakeWanted, useKeepAwakeStore } from "./lib/keep-awake";
@@ -24,7 +39,7 @@ import { useSessionStore, type QuestionUiRequest } from "./stores/session-store"
 import { loadCliSettings, persistCliSettings, useSettingsStore, type Skin, type Theme } from "./stores/settings-store";
 import { useWorkspaceStore } from "./stores/workspace-store";
 import { type LeftSidebarSection } from "./stores/ui-store";
-import { clampSize, ResizeHandle } from "./components/ide/ResizeHandle";
+import { clampSize, ResizeHandle } from "./components/ui/ResizeHandle";
 import { useSessionTreeStore } from "./stores/session-tree-store";
 // Bind the desktop browser's event channel at startup: the agent's openPanel
 // event must arrive even while the panel is closed, and browser-store is
@@ -32,7 +47,7 @@ import { useSessionTreeStore } from "./stores/session-tree-store";
 import "./stores/browser-store";
 import { useTabsStore } from "./stores/tabs-store";
 import { useStatsStore, type SessionStats } from "./stores/stats-store";
-import { useUiStore } from "./stores/ui-store";
+import { type RightSidebarTab, useUiStore } from "./stores/ui-store";
 import { useWidgetStore } from "./stores/widget-store";
 import { useUpdateStore } from "./stores/update-store";
 import { toast } from "./stores/toast-store";
@@ -40,27 +55,26 @@ import { applyNamedTheme, normalizeSkin, SKIN_LIST } from "./lib/themes";
 import { useGlobalKeybindings } from "./hooks/useGlobalKeybindings";
 import { useClosedTabsStore } from "./stores/closed-tabs-store";
 import { useUpdateCheck } from "./hooks/useUpdateCheck";
-import { assetPath } from "./lib/asset-path";
 import { Loader } from "./components/ui/Loader";
 import { Tip } from "./components/ui/Tip";
-import { ChangelogModal } from "./components/ChangelogModal";
+import { ChangelogPage } from "./components/ChangelogPage";
 import { ChatBackdrop } from "./components/ChatBackdrop";
 import { CommandCenter } from "./components/CommandCenter";
-import { IdeWorkspace } from "./components/ide/IdeWorkspace";
 import { CommandPalette, type CommandItem } from "./components/CommandPalette";
 import { Composer } from "./components/Composer";
 import { FindBar } from "./components/FindBar";
 import { HomeDashboard } from "./components/HomeDashboard";
 import { MessageList } from "./components/MessageList";
-import { MemoryModal } from "./components/MemoryModal";
-import { ModelPicker } from "./components/ModelPicker";
+import { MemoryPage } from "./components/MemoryPage";
+import { ModelDropdown } from "./components/ModelDropdown";
 import { REPLAY_ONBOARDING_EVENT, isFirstRunSetupComplete, isOnboardingComplete } from "./lib/onboarding";
-import { OnboardingModal } from "./components/OnboardingModal";
+import { OnboardingFlow } from "./components/OnboardingFlow";
 import { FirstRunSetup } from "./components/FirstRunSetup";
 import { GuidedTour } from "./components/GuidedTour";
 import { useTourStore } from "./stores/tour-store";
-import { ProjectPicker } from "./components/ProjectPicker";
+import { ProjectSwitcher } from "./components/ProjectSwitcher";
 import { RightSidebar } from "./components/RightSidebar";
+import { useModeView } from "./extensions";
 import { SettingsPanel } from "./components/SettingsPanel";
 import { listNavItems } from "./lib/settings-schema";
 import { TodoPanel } from "./components/TodoPanel";
@@ -69,18 +83,19 @@ import { TaskPanel } from "./components/TaskPanel";
 import { SessionActions } from "./components/Toolbar";
 import { Capabilities } from "./components/Capabilities";
 import { SessionList } from "./components/SessionList";
-import { SessionPicker } from "./components/SessionPicker";
+import { SessionsPage } from "./components/SessionsPage";
 import { SessionTree } from "./components/SessionTree";
 import { SidebarProjects } from "./components/SidebarProjects";
 import { StatusBar } from "./components/StatusBar";
 import { Butterbar } from "./components/Butterbar";
 import { Titlebar } from "./components/Titlebar";
-import { SubagentPanel } from "./components/SubagentPanel";
-import { TeammateViewer } from "./components/TeammateViewer";
+import { ExtensionRailSlot, ExtensionSessionHeaderSlot } from "./extensions";
+import { TeamsPage } from "./components/TeamsPage";
 import { Toaster } from "./components/Toaster";
 import { ConfirmHost } from "./components/ui/ConfirmDialog";
-import { UpdateModal } from "./components/UpdateModal";
-import { ApprovalModal } from "./components/panels/ApprovalModal";
+import { UpdateBanner } from "./components/UpdateBanner";
+import { ApprovalPrompt } from "./components/panels/ApprovalPrompt";
+import { TrustPage } from "./components/TrustPage";
 import { ApprovalCardStack } from "./components/ApprovalCardStack";
 import { ConnectingOverlay } from "./components/ConnectingOverlay";
 import { DependencySetup } from "./components/DependencySetup";
@@ -89,6 +104,7 @@ import { notice } from "./stores/notice-store";
 import { useShallow } from "zustand/react/shallow";
 import { HISTORY_PAGE_SIZE } from "./lib/history";
 import { setCachedSessionMessages } from "./lib/session-cache";
+import { startNewSession } from "./lib/new-session";
 
 const FALLBACK_CWD = "";
 
@@ -96,12 +112,17 @@ export default function App() {
 	const [showProjectPicker, setShowProjectPicker] = useState(false);
 	const [showResume, setShowResume] = useState(false);
 	const [showModelPicker, setShowModelPicker] = useState(false);
-	/** Viewport rect of the model pill when the picker opens (null = top-center). */
+	/** Viewport rect of the trigger (composer pill, Home chip) the dropdown anchors to. */
 	const [modelPickerAnchor, setModelPickerAnchor] = useState<DOMRect | null>(null);
 	const openModelPicker = useCallback(() => {
+		// Clicking the trigger again toggles the dropdown closed.
+		if (showModelPicker) {
+			setShowModelPicker(false);
+			return;
+		}
 		setModelPickerAnchor(document.querySelector("[data-model-trigger]")?.getBoundingClientRect() ?? null);
 		setShowModelPicker(true);
-	}, []);
+	}, [showModelPicker]);
 	const [showSettings, setShowSettings] = useState(false);
 	const [capabilitiesOpen, setCapabilitiesOpen] = useState(false);
 	const [showFindBar, setShowFindBar] = useState(false);
@@ -109,7 +130,6 @@ export default function App() {
 	const [showCommandCenter, setShowCommandCenter] = useState(false);
 	const [settingsNavId, setSettingsNavId] = useState<string | null>(null);
 	const [showHome, setShowHome] = useState(false);
-	const [showSubagents, setShowSubagents] = useState(false);
 	const [showTeams, setShowTeams] = useState(false);
 	// Session-scoped question dialogs (Phase 2): a question asked by a
 	// background session is parked under its session file and promoted when
@@ -119,7 +139,6 @@ export default function App() {
 	// can read and resolve it (hermes-style inline card, not a modal).
 	const parkedQuestionsRef = useRef<Map<string, QuestionUiRequest>>(new Map());
 	const shownQuestionSessionRef = useRef<string | null | undefined>(undefined);
-	const [showHotkeys, setShowHotkeys] = useState(false);
 	const [showChangelog, setShowChangelog] = useState(false);
 	const [showMemory, setShowMemory] = useState(false);
 	const [showOnboarding, setShowOnboarding] = useState(() => !isOnboardingComplete());
@@ -299,7 +318,7 @@ export default function App() {
 		let dispose: (() => void) | undefined;
 		void listen<string>("tray-action", (event) => {
 			if (event.payload === "new-session") {
-				void rpc.sendCommand({ type: "new_session" });
+				void startNewSession();
 			} else if (event.payload === "toggle-hud") {
 				void toggleHud();
 			}
@@ -377,6 +396,17 @@ export default function App() {
 	const setInterfaceMode = useUiStore((state) => state.setInterfaceMode);
 	const simple = interfaceMode === "simple";
 	const ideMode = interfaceMode === "ide";
+	const IdeWorkspaceView = useModeView<{ readonly projectPath: string; readonly cwd?: string }>("ide");
+
+	// Entering IDE mode leaves the chat-only surfaces (Home, Capabilities,
+	// Settings); otherwise the titlebar says "Back to agent chat" while Home
+	// is still on screen.
+	useEffect(() => {
+		if (!ideMode) return;
+		setShowHome(false);
+		setCapabilitiesOpen(false);
+		setShowSettings(false);
+	}, [ideMode]);
 	// IDE mode wants the full editor layout: collapse the chat sidebar while
 	// active (the rail is still there; the user can re-open anytime).
 	useEffect(() => {
@@ -791,7 +821,7 @@ export default function App() {
 		rpc.onMenuAction((action) => {
 			switch (action) {
 				case "new_session":
-					void rpc.sendCommand({ type: "new_session" });
+					void startNewSession();
 					break;
 				case "compact":
 					void rpc.sendCommand({ type: "compact" });
@@ -810,13 +840,13 @@ export default function App() {
 					setShowResume(true);
 					break;
 				case "subagents":
-					setShowSubagents(true);
+					setRightSidebarTab("tasks");
 					break;
 				case "teams":
 					setShowTeams(true);
 					break;
 				case "hotkeys":
-					setShowHotkeys(true);
+					openSettingsSection("keybindings");
 					break;
 				case "changelog":
 					setShowChangelog(true);
@@ -920,9 +950,9 @@ export default function App() {
 			if (typeof detail?.path === "string" && detail.path) switchProjectRef.current(detail.path);
 		};
 		const onOpenResume = () => setShowResume(true);
-		const onOpenSubagents = () => setShowSubagents(true);
+		const onOpenSubagents = () => setRightSidebarTab("tasks");
 		const onOpenTeams = () => setShowTeams(true);
-		const onShowHotkeys = () => setShowHotkeys(true);
+		const onShowHotkeys = () => openSettingsSection("keybindings");
 		const onShowChangelog = () => setShowChangelog(true);
 		const onReload = async () => {
 			try {
@@ -934,6 +964,42 @@ export default function App() {
 		};
 		const onQuit = () => {
 			void getCurrentWindow().close();
+		};
+		const onOpenSessionEvent = (event: Event) => {
+			const path = (event as CustomEvent<{ readonly path?: unknown }>).detail?.path;
+			if (typeof path === "string" && path !== "") void openSessionFile(path);
+		};
+		const onSetInterfaceMode = (event: Event) => {
+			const mode = (event as CustomEvent<{ readonly mode?: unknown }>).detail?.mode;
+			if (mode === "simple" || mode === "advanced" || mode === "ide") {
+				useUiStore.getState().setInterfaceMode(mode);
+			}
+		};
+		const onSetRightSidebarOpen = (event: Event) => {
+			const open = (event as CustomEvent<{ readonly open?: unknown }>).detail?.open;
+			if (typeof open === "boolean") useUiStore.getState().setRightSidebarOpen(open);
+		};
+		const onSetRightSidebarTab = (event: Event) => {
+			const tab = (event as CustomEvent<{ readonly tab?: unknown }>).detail?.tab;
+			const tabs: readonly RightSidebarTab[] = [
+				"review",
+				"files",
+				"tasks",
+				"projects",
+				"office",
+				"cron",
+				"activity",
+				"browser",
+				"voice",
+				"learn",
+				"widgets",
+				"documents",
+				"canvases",
+				"share",
+			];
+			if (typeof tab === "string" && (tabs as readonly string[]).includes(tab)) {
+				useUiStore.getState().setRightSidebarTab(tab as RightSidebarTab);
+			}
 		};
 
 		const onCloseOverlay = () => {
@@ -950,6 +1016,10 @@ export default function App() {
 		window.addEventListener("a-coder:open-account", onOpenAccount);
 		window.addEventListener("a-coder:open-model-picker", onOpenModel);
 		window.addEventListener("a-coder:open-session-picker", onOpenSession);
+		window.addEventListener("a-coder:open-session", onOpenSessionEvent);
+		window.addEventListener("a-coder:set-interface-mode", onSetInterfaceMode);
+		window.addEventListener("a-coder:set-right-sidebar-open", onSetRightSidebarOpen);
+		window.addEventListener("a-coder:set-right-sidebar-tab", onSetRightSidebarTab);
 		window.addEventListener("a-coder:switch-project", onSwitchProject as EventListener);
 		window.addEventListener("a-coder:open-resume", onOpenResume);
 		window.addEventListener("a-coder:open-subagents", onOpenSubagents);
@@ -969,6 +1039,10 @@ export default function App() {
 			window.removeEventListener("a-coder:open-account", onOpenAccount);
 			window.removeEventListener("a-coder:open-model-picker", onOpenModel);
 			window.removeEventListener("a-coder:open-session-picker", onOpenSession);
+			window.removeEventListener("a-coder:open-session", onOpenSessionEvent);
+			window.removeEventListener("a-coder:set-interface-mode", onSetInterfaceMode);
+			window.removeEventListener("a-coder:set-right-sidebar-open", onSetRightSidebarOpen);
+			window.removeEventListener("a-coder:set-right-sidebar-tab", onSetRightSidebarTab);
 		window.removeEventListener("a-coder:switch-project", onSwitchProject as EventListener);
 		window.removeEventListener("a-coder:open-resume", onOpenResume);
 			window.removeEventListener("a-coder:open-subagents", onOpenSubagents);
@@ -1144,6 +1218,20 @@ export default function App() {
 	);
 	switchProjectRef.current = switchProject;
 
+	// Platform chat mode: when the local pref is on, hydrate the conversation from the session worker's
+	// transcript whenever the engine session changes (or the flag is toggled on). The engine keeps its own
+	// history; platform chat uses the worker's JSONL until the flag is off (and the next session switch).
+	const platformChatEnabledPref = usePlatformChatEnabled();
+	const sessionStatus = useSessionStore((s) => s.status);
+	const sessionIdForHydration = useSessionStore((s) => s.sessionId);
+	useEffect(() => {
+		if (!platformChatEnabledPref || sessionStatus !== "connected") return;
+		void hydratePlatformTranscript(platformSessionId()).catch((error: unknown) => {
+			console.warn("platform transcript hydration failed", error);
+		});
+		// sessionIdForHydration/sessionFile drive re-hydration on engine session switches.
+	}, [platformChatEnabledPref, sessionStatus, sessionIdForHydration, sessionFile]);
+
 	// Keep the session tab strip in sync with the active session: ensure a tab
 	// exists whenever the engine reports a session file (connect, resume, new
 	// session, fork), and relabel it only once the name is authoritative for
@@ -1169,11 +1257,14 @@ export default function App() {
 	// switching conversations across projects is a session switch, and the
 	// session's own cwd is the truth for "where does this session run".
 	useEffect(() => {
+		// In platform chat mode the workspace selector owns the project path (platform workspaces/cwds);
+		// don't snap it back to the legacy engine session's cwd.
+		if (platformChatEnabledPref) return;
 		const dir = cwd?.replace(/\/+$/, "");
 		if (dir && !samePath(dir, projectPath)) {
 			setProjectPath(dir);
 		}
-	}, [cwd, projectPath, setProjectPath]);
+	}, [cwd, projectPath, setProjectPath, platformChatEnabledPref]);
 
 	// A session the user switches to is no longer "finished while away".
 	useEffect(() => {
@@ -1228,7 +1319,7 @@ export default function App() {
 	// Build the command palette items from current app state.
 	const commandItems = useMemo<CommandItem[]>(
 		() => [
-			{ id: "new-session", label: "New session", keybinding: "⌘N", group: "session", action: () => void rpc.sendCommand({ type: "new_session" }) },
+			{ id: "new-session", label: "New session", keybinding: "⌘N", group: "session", action: () => void startNewSession() },
 			{ id: "abort", label: "Abort current turn", keybinding: "⌘.", group: "session", action: () => void rpc.sendCommand({ type: "abort" }) },
 			{ id: "compact", label: "Compact context", group: "session", action: () => void rpc.sendCommand({ type: "compact" }) },
 			{ id: "resume", label: "Resume another session", keybinding: "⇧⌘O", group: "session", action: () => setShowResume(true) },
@@ -1284,10 +1375,10 @@ export default function App() {
 					action: () => chooseSkin(item.name),
 				})),
 			},
-			{ id: "hotkeys", label: "Show keyboard shortcuts", group: "settings", action: () => setShowHotkeys(true) },
+			{ id: "hotkeys", label: "Show keyboard shortcuts", group: "settings", action: () => openSettingsSection("keybindings") },
 			{ id: "changelog", label: "Show changelog", group: "settings", action: () => setShowChangelog(true) },
 			{ id: "check-updates", label: "Check for updates", group: "settings", action: () => window.dispatchEvent(new CustomEvent("a-coder:check-updates")) },
-			{ id: "subagents", label: "View sub-agents", group: "tools", action: () => setShowSubagents(true) },
+			{ id: "subagents", label: "View running tasks", group: "tools", action: () => setRightSidebarTab("tasks") },
 			{ id: "teams", label: "View teams", group: "tools", action: () => setShowTeams(true) },
 			{ id: "memory", label: "View memory", group: "tools", action: () => setShowMemory(true) },
 			{
@@ -1382,15 +1473,6 @@ export default function App() {
 		return sessions;
 	}, []);
 
-	// Projects list for the Home Dashboard.
-	const recentProjects = useWorkspaceStore((s) => s.recentProjects);
-	const homeProjects = useMemo(() => {
-		return recentProjects.map((path) => ({
-			path,
-			name: path.split("/").pop() || path,
-		}));
-	}, [recentProjects]);
-
 	// Sessions for the Home Dashboard (GroupableSession[]).
 	const homeSessions = useMemo(() => {
 		return sessionList.map((s) => ({
@@ -1463,12 +1545,25 @@ export default function App() {
 		);
 	}
 
+	if (showOnboarding) {
+		return (
+			<OnboardingFlow
+				onComplete={(path) => {
+					if (path) setProjectPath(path);
+					setShowOnboarding(false);
+					if (!isFirstRunSetupComplete()) setShowFirstRunSetup(true);
+				}}
+			/>
+		);
+	}
+
 	return (
 		<div className="flex h-full w-full flex-col overflow-hidden bg-pi-bg text-pi-text">
 			{/* ================== Startup loading screen ================== */}
 			{!showOnboarding && <ConnectingOverlay pickerOpen={showProjectPicker} />}
 			{/* ================== Custom titlebar (identity + tabs + actions) ================== */}
 			<Titlebar
+				onOpenCommandPalette={() => setShowCommandPalette(true)}
 				onShowMemory={() => setShowMemory(true)}
 				onToggleBrowser={() => {
 					if (rightSidebarOpen && rightSidebarTab === "browser") {
@@ -1486,9 +1581,11 @@ export default function App() {
 				{/* ================== Left sidebar: rail + section drawer ================== */}
 				<SidebarRail
 					activeSection={leftSidebarOpen ? leftSidebarSection : null}
-					simple={simple}
-					onOpenPicker={() => setShowProjectPicker(true)}
-					onOpenSettings={() => setShowSettings(true)}
+					onOpenSettings={() => {
+						setShowHome(false);
+						setCapabilitiesOpen(false);
+						setShowSettings(true);
+					}}
 					onToggleSection={jumpToSidebarSection}
 					needsBackgroundInput={needsBackgroundInput}
 					hasBackgroundFinished={hasBackgroundFinished}
@@ -1496,7 +1593,30 @@ export default function App() {
 					backgroundFinishedCount={backgroundFinishedCount}
 					onFocusBackground={focusBackgroundSession}
 					capabilitiesOpen={capabilitiesOpen}
-					onOpenCapabilities={() => setCapabilitiesOpen((open) => !open)}
+					onOpenCapabilities={() => {
+						setShowHome(false);
+						setShowSettings(false);
+						setCapabilitiesOpen((open) => !open);
+					}}
+					onOpenHome={() => {
+						setCapabilitiesOpen(false);
+						setShowSettings(false);
+						if (interfaceMode === "ide") setInterfaceMode("advanced");
+						setShowHome(true);
+					}}
+					homeActive={showHome}
+					onOpenScheduled={() => {
+						setShowHome(false);
+						setCapabilitiesOpen(false);
+						setRightSidebarTab("cron");
+						setRightSidebarOpen(true);
+					}}
+					onOpenPanel={(tab) => {
+						setShowHome(false);
+						setCapabilitiesOpen(false);
+						setRightSidebarTab(tab);
+						setRightSidebarOpen(true);
+					}}
 				/>
 				{leftSidebarOpen && (
 					<>
@@ -1506,11 +1626,29 @@ export default function App() {
 						>
 							<SidebarContent
 								section={leftSidebarSection}
+								projectPath={projectPath}
 								projectName={projectName}
+								homeActive={showHome}
+								onOpenHome={() => {
+									setCapabilitiesOpen(false);
+									setShowSettings(false);
+									if (interfaceMode === "ide") setInterfaceMode("advanced");
+									setShowHome(true);
+								}}
+								onCloseHome={() => setShowHome(false)}
+								onOpenScheduled={() => {
+									setShowHome(false);
+									setCapabilitiesOpen(false);
+									setRightSidebarTab("cron");
+									setRightSidebarOpen(true);
+								}}
 								onPickProject={(path) => void switchProject(path)}
 								onOpenPicker={() => setShowProjectPicker(true)}
-								onOpenSettings={() => setShowSettings(true)}
-								onCollapse={() => setLeftSidebarOpen(false)}
+								onOpenSettings={() => {
+									setShowHome(false);
+									setCapabilitiesOpen(false);
+									setShowSettings(true);
+								}}
 							/>
 						</aside>
 						<ResizeHandle
@@ -1525,14 +1663,124 @@ export default function App() {
 
 				{/* ================== Main column ================== */}
 				<main className="flex min-w-0 flex-1 flex-col overflow-hidden">
-					{capabilitiesOpen ? (
+					{availableUpdate &&
+						(updateStatus === "available" ||
+							updateStatus === "downloading" ||
+							updateStatus === "ready-to-relaunch" ||
+							updateStatus === "error") && (
+							<UpdateBanner
+								update={availableUpdate}
+								onDismiss={() => dismissUpdate(availableUpdate.version)}
+							/>
+						)}
+					{trustPrompt ? (
+						<TrustPage
+							cwd={trustPrompt}
+							onAccept={() => void handleTrustAccept()}
+							onDeny={() => void handleTrustDeny()}
+						/>
+					) : showFirstRunSetup && engineReady && !showOnboarding ? (
+						<FirstRunSetup
+							onClose={() => {
+								setShowFirstRunSetup(false);
+								useTourStore.getState().startForNewUser();
+							}}
+							onOpenSettings={() => {
+								setShowFirstRunSetup(false);
+								setShowSettings(true);
+							}}
+						/>
+					) : capabilitiesOpen ? (
 						<Capabilities
 							cwd={projectPath}
 							onClose={() => setCapabilitiesOpen(false)}
 						/>
+					) : showMemory ? (
+						<MemoryPage onClose={() => setShowMemory(false)} />
+					) : showChangelog ? (
+						<ChangelogPage onClose={() => setShowChangelog(false)} />
+					) : showResume ? (
+						<SessionsPage
+							onClose={() => setShowResume(false)}
+							onResume={(sessionPath) => {
+								setShowResume(false);
+								pushCurrentToClosedTabs();
+								void performSessionSwitch(sessionPath);
+							}}
+						/>
+					) : showTeams ? (
+						<TeamsPage onClose={() => setShowTeams(false)} />
+					) : showCommandCenter ? (
+						<CommandCenter
+							open={showCommandCenter}
+							onClose={() => setShowCommandCenter(false)}
+							sessions={sessionList}
+							stats={usageStats}
+						/>
+					) : showHome ? (
+						<>
+							<HomeDashboard
+								open={showHome}
+								onClose={() => setShowHome(false)}
+								sessions={homeSessions}
+								projectName={projectName}
+								projectPath={projectPath}
+								onOpenSession={async (sessionId) => {
+									setShowHome(false);
+									pushCurrentToClosedTabs();
+									await performSessionSwitch(sessionId);
+								}}
+								onOpenProject={(path) => {
+									setShowHome(false);
+									void switchProject(path);
+								}}
+								onNewSession={() => {
+									setShowHome(false);
+									void startNewSession().catch(() => {});
+								}}
+								onOpenApprovals={() => {
+									setShowHome(false);
+									setRightSidebarTab("activity");
+									setRightSidebarOpen(true);
+								}}
+								onOpenScheduled={() => {
+									setShowHome(false);
+									setRightSidebarTab("cron");
+									setRightSidebarOpen(true);
+								}}
+								onOpenIde={() => {
+									setShowHome(false);
+									setInterfaceMode("ide");
+								}}
+								onOpenProjectPicker={() => {
+									setShowHome(false);
+									setShowProjectPicker(true);
+								}}
+								onOpenAllSessions={() => {
+									setShowHome(false);
+									setShowResume(true);
+								}}
+								onOpenModelPicker={openModelPicker}
+								onStartTask={(text) => {
+									setShowHome(false);
+									requestAnimationFrame(() => {
+										window.dispatchEvent(
+											new CustomEvent("a-coder:set-editor-text", { detail: { text } }),
+										);
+									});
+								}}
+							/>
+							<StatusBar projectPath={projectPath} onReconnect={handleReconnect} />
+						</>
 					) : ideMode ? (
 						projectPath ? (
-							<IdeWorkspace projectPath={projectPath} cwd={cwd ?? undefined} />
+							IdeWorkspaceView ? (
+								<IdeWorkspaceView projectPath={projectPath} cwd={cwd ?? undefined} />
+							) : (
+								<div className="flex flex-1 items-center justify-center text-sm text-pi-text-muted">
+									The IDE workspace plugin is not loaded.
+								</div>
+							)
 						) : (
 							<div className="flex flex-1 items-center justify-center text-sm text-pi-text-muted">
 								Open a project (⌘K → Open project) to use the IDE workspace.
@@ -1540,7 +1788,6 @@ export default function App() {
 						)
 					) : showSettings ? (
 						<SettingsPanel
-							variant="page"
 							onClose={() => {
 								setShowSettings(false);
 								setSettingsNavId(null);
@@ -1552,10 +1799,17 @@ export default function App() {
 						<>
 					<ChatContainer>
 						<ChatBackdrop />
+						<ExtensionSessionHeaderSlot session={sessionFile ?? projectPath ?? ""} />
 						<MessageList />
 						<TodoPanel />
 						<TaskPanel />
 						<RuntimePanel />
+						{modalRequest && (
+							<ApprovalPrompt
+								request={modalRequest}
+								onResolve={(response) => resolveUiRequest(modalRequest.id, response)}
+							/>
+						)}
 						{permissionRequests.length > 0 &&
 							(!approvalInlineMounted || permissionRequests.length > 1) && (
 								<ApprovalCardStack requests={permissionRequests} />
@@ -1580,108 +1834,30 @@ export default function App() {
 			<Toaster />
 			<ConfirmHost />
 
-			{/* ================== Modals ================== */}
-			{showOnboarding && (
-				<OnboardingModal
-					onComplete={(path) => {
-						if (path) setProjectPath(path);
-						setShowOnboarding(false);
-						if (!isFirstRunSetupComplete()) setShowFirstRunSetup(true);
-					}}
-				/>
-			)}
-
-			{showFirstRunSetup && !showOnboarding && engineReady && !trustPrompt && (
-				<FirstRunSetup
-					onClose={() => {
-						setShowFirstRunSetup(false);
-						useTourStore.getState().startForNewUser();
-					}}
-					onOpenSettings={() => setShowSettings(true)}
-				/>
-			)}
-
-			{showResume && (
-				<SessionPicker
-					onClose={() => setShowResume(false)}
-					onResume={async (sessionPath) => {
-						setShowResume(false);
-						pushCurrentToClosedTabs();
-						// The switch helper adopts the engine identity and shows the
-						// pending state everywhere; the event path still refreshes the
-						// transcript/tree once session_start lands.
-						await performSessionSwitch(sessionPath);
-					}}
-				/>
-			)}
-
 			{showProjectPicker && (
-				<ProjectPicker
-						onClose={() => setShowProjectPicker(false)}
-						onSelect={(path) => {
-							setShowProjectPicker(false);
-							void switchProject(path);
-						}}
+				<ProjectSwitcher
+					onClose={() => setShowProjectPicker(false)}
+					onSelect={(path) => {
+						setShowProjectPicker(false);
+						void switchProject(path);
+					}}
 				/>
 			)}
 
 			{showModelPicker && (
-				<ModelPicker
+				<ModelDropdown
 					anchor={modelPickerAnchor}
 					onClose={() => setShowModelPicker(false)}
-					onSelect={(m) => void handleSelectModel(m)}
+					onSelect={(m) => {
+						setShowModelPicker(false);
+						void handleSelectModel(m);
+					}}
 				/>
 			)}
 
 			{/* Guided tour: above everything while active, so it can spotlight
-			    modals it drove open. */}
+			    the surfaces it drove open. */}
 			<GuidedTour />
-
-			{showMemory && (
-				<MemoryModal open={showMemory} onClose={() => setShowMemory(false)} />
-			)}
-
-			{modalRequest && (
-				<ApprovalModal
-					request={modalRequest}
-					onResolve={(response) => resolveUiRequest(modalRequest.id, response)}
-				/>
-			)}
-
-			<SubagentPanel open={showSubagents} onClose={() => setShowSubagents(false)} />
-			<TeammateViewer open={showTeams} onClose={() => setShowTeams(false)} />
-			{trustPrompt && (
-				<TrustModal
-					cwd={trustPrompt}
-					onAccept={handleTrustAccept}
-					onDeny={handleTrustDeny}
-					onClose={() => setTrustPrompt(null)}
-				/>
-			)}
-
-			{showHotkeys && (
-				<SimpleModal title="Keyboard shortcuts" onClose={() => setShowHotkeys(false)}>
-					<div className="space-y-2 text-xs text-pi-text-secondary">
-						<div className="flex justify-between"><span>New session</span><kbd className="font-mono">⌘N</kbd></div>
-						<div className="flex justify-between"><span>Abort</span><kbd className="font-mono">⌘.</kbd></div>
-						<div className="flex justify-between"><span>Settings</span><kbd className="font-mono">⌘,</kbd></div>
-						<div className="flex justify-between"><span>Model picker</span><kbd className="font-mono">⌘P</kbd></div>
-						<div className="flex justify-between"><span>Slash commands</span><kbd className="font-mono">/</kbd></div>
-					</div>
-				</SimpleModal>
-			)}
-
-			{showChangelog && (
-				<ChangelogModal open={showChangelog} onClose={() => setShowChangelog(false)} />
-			)}
-
-			{/* ================== Update modal ================== */}
-			{availableUpdate && (updateStatus === "available" || updateStatus === "downloading" || updateStatus === "ready-to-relaunch" || updateStatus === "error") && (
-				<UpdateModal
-					update={availableUpdate}
-					onDismiss={() => dismissUpdate(availableUpdate.version)}
-				/>
-			)}
 
 			{/* ================== Find bar (⌘F) ================== */}
 			<FindBar open={showFindBar} onClose={() => setShowFindBar(false)} />
@@ -1694,34 +1870,6 @@ export default function App() {
 				onDismiss={restoreTheme}
 			/>
 
-			{/* ================== Command center (⇧⌘C) ================== */}
-			<CommandCenter
-				open={showCommandCenter}
-				onClose={() => setShowCommandCenter(false)}
-				sessions={sessionList}
-				stats={usageStats}
-			/>
-
-			{/* ================== Home dashboard (⇧⌘H) ================== */}
-			<HomeDashboard
-				open={showHome}
-				onClose={() => setShowHome(false)}
-				sessions={homeSessions}
-				projects={homeProjects}
-				onOpenSession={async (sessionId) => {
-					setShowHome(false);
-					pushCurrentToClosedTabs();
-					await performSessionSwitch(sessionId);
-				}}
-				onOpenProject={(path) => {
-					setShowHome(false);
-					void switchProject(path);
-				}}
-				onNewSession={() => {
-					setShowHome(false);
-					void rpc.sendCommand({ type: "new" }).catch(() => {});
-				}}
-			/>
 		</div>
 	);
 }
@@ -1729,99 +1877,110 @@ export default function App() {
 
 interface SidebarContentProps {
 	section: "sessions" | "projects";
+	projectPath: string | null;
 	projectName: string;
+	homeActive: boolean;
+	onOpenHome: () => void;
+	onCloseHome: () => void;
+	onOpenScheduled: () => void;
 	onPickProject: (path: string) => void;
 	onOpenPicker: () => void;
 	onOpenSettings: () => void;
-	onCollapse?: () => void;
 }
 
+/** The left drawer is the map: Home / Sessions / Scheduled up top, recents and
+ *  projects in the middle, and the working-directory switcher pinned at the
+ *  bottom with its branch and permission mode. */
 function SidebarContent({
 	section,
+	projectPath,
 	projectName,
+	homeActive,
+	onOpenHome,
+	onCloseHome,
+	onOpenScheduled,
 	onPickProject,
 	onOpenPicker,
 	onOpenSettings,
-	onCollapse,
 }: SidebarContentProps) {
 	const simple = useUiStore((state) => state.interfaceMode === "simple");
+	const recentProjectCount = useWorkspaceStore((state) => state.recentProjects.length);
 	const [showTree, setShowTree] = useState(false);
+	const projectsRef = useRef<HTMLDivElement | null>(null);
+
+	// Rail "Projects" opens the drawer on the projects list.
+	useEffect(() => {
+		if (section === "projects") {
+			projectsRef.current?.scrollIntoView({ block: "start" });
+		}
+	}, [section]);
 
 	return (
 		<>
-			{/* Workspace masthead: eyebrow, project, collapse. The app identity
-			    already lives in the titlebar, so the drawer opens on the thing the
-			    drawer is about. */}
-			<div className="flex items-start gap-2 border-b border-pi-border px-4 pb-3 pt-3.5">
-				<button
-					onClick={onOpenPicker}
-					className="group min-w-0 flex-1 text-left focus-visible:outline-none"
-				>
-					<p className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
-						Workspace
-					</p>
-					<div className="mt-1 flex items-baseline gap-1.5">
-						<span className="truncate font-serif text-[17px] leading-tight tracking-tight text-pi-text">
-							{projectName}
-						</span>
-						<ChevronsUpDown className="h-3 w-3 shrink-0 translate-y-px text-pi-text-faint transition-colors group-hover:text-pi-text-muted" />
-					</div>
-				</button>
-				{onCollapse && (
-					<button
-						onClick={onCollapse}
-						className="mt-0.5 flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-pi-md text-pi-text-faint transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
-						aria-label="Collapse sidebar"
-					>
-						<ChevronRight className="h-3.5 w-3.5" />
-					</button>
-				)}
-			</div>
+			<nav className="flex flex-col gap-px border-b border-pi-border p-2" aria-label="Workspace">
+				<SidebarNavItem
+					icon={House}
+					label="Home"
+					active={homeActive}
+					onClick={onOpenHome}
+				/>
+				<SidebarNavItem
+					icon={MessageSquare}
+					label="Sessions"
+					active={!homeActive}
+					onClick={() => {
+						if (homeActive) onCloseHome();
+					}}
+				/>
+				<SidebarNavItem icon={CalendarClock} label="Scheduled" onClick={onOpenScheduled} />
+			</nav>
+			<ExtensionRailSlot slot="header" root={projectPath ?? ""} />
 
-			{section === "sessions" ? (
-				<>
-					<div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 py-3">
-						<SessionList />
-						{!simple && showTree && (
-							<div className="mt-2 border-t border-pi-border/60 pt-2">
-								<SessionTree />
-							</div>
-						)}
+			<div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-2 py-2">
+				<SessionList />
+				{!simple && showTree && (
+					<div className="mt-2 border-t border-pi-border/60 pt-2">
+						<SessionTree />
 					</div>
-					{!simple && (
-						<div className="border-t border-pi-border/60 px-2 py-1.5">
-							<div className="flex items-center gap-1">
-								<span className="pl-1 font-mono text-3xs uppercase tracking-[0.16em] text-pi-text-faint">
-									Session
-								</span>
-								<div className="ml-auto flex items-center gap-0.5">
-									<SessionActions />
-									<Tip content={showTree ? "Hide session tree" : "Show session tree"} placement="control">
-										<button
-											onClick={() => setShowTree((value) => !value)}
-											aria-expanded={showTree}
-											aria-label={showTree ? "Hide session tree" : "Show session tree"}
-											className={`flex h-6 w-6 items-center justify-center rounded-pi-sm transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
-												showTree
-													? "bg-pi-surface-raised text-pi-text"
-													: "text-pi-text-faint hover:bg-pi-text/[0.07] hover:text-pi-text"
-											}`}
-										>
-											<GitBranch className="h-3.5 w-3.5" />
-										</button>
-									</Tip>
-								</div>
-							</div>
+				)}
+				{!simple && (
+					<div className="mt-3 flex items-center gap-1 rounded-pi-md border border-pi-border/60 bg-pi-bg/40 px-2 py-1">
+						<span className="font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
+							Session
+						</span>
+						<div className="ml-auto flex items-center gap-0.5">
+							<SessionActions />
+							<Tip content={showTree ? "Hide session tree" : "Show session tree"} placement="control">
+								<button
+									onClick={() => setShowTree((value) => !value)}
+									aria-expanded={showTree}
+									aria-label={showTree ? "Hide session tree" : "Show session tree"}
+									className={`flex h-6 w-6 items-center justify-center rounded-pi-sm transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+										showTree
+											? "bg-pi-surface-raised text-pi-text"
+											: "text-pi-text-faint hover:bg-pi-surface-raised hover:text-pi-text"
+									}`}
+								>
+									<GitBranch className="h-3.5 w-3.5" />
+								</button>
+							</Tip>
 						</div>
-					)}
-				</>
-			) : (
-				<div className="flex min-h-0 flex-1 flex-col overflow-auto px-2 py-3">
-					<div className="mb-1 flex items-center justify-between px-2.5">
-						<span className="text-3xs font-semibold uppercase tracking-[0.08em] text-pi-text-faint">Projects</span>
+					</div>
+				)}
+
+				<div ref={projectsRef} className="mt-4 border-t border-pi-border/60 pt-2.5">
+					<div className="mb-1 flex items-center justify-between px-2">
+						<span className="flex items-center gap-1.5 font-mono text-4xs uppercase tracking-[0.18em] text-pi-text-faint">
+							Projects
+							{recentProjectCount > 0 && (
+								<span className="tabular-nums tracking-normal text-pi-text-muted">
+									{recentProjectCount}
+								</span>
+							)}
+						</span>
 						<button
 							onClick={onOpenPicker}
-							className="flex h-5 items-center gap-1 rounded px-1 text-3xs text-pi-text-muted transition-hover hover:text-pi-text"
+							className="flex h-5 items-center gap-1 rounded-pi-sm px-1.5 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 						>
 							<Plus className="h-3 w-3" />
 							New
@@ -1829,12 +1988,14 @@ function SidebarContent({
 					</div>
 					<SidebarProjects onSelect={onPickProject} onAdd={onOpenPicker} />
 				</div>
-			)}
+				<ExtensionRailSlot slot="body" root={projectPath ?? ""} />
+			</div>
 
-			{/* Footer */}
+			{/* Footer: working-directory switcher pinned bottom-left. */}
 			<div className="border-t border-pi-border p-2">
+				<ProjectSwitcherCard projectPath={projectPath} projectName={projectName} onClick={onOpenPicker} />
 				<button
-					className="flex w-full items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-xs text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex w-full items-center gap-2.5 rounded-pi-md px-2.5 py-2 text-left text-xs text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 					onClick={onOpenSettings}
 				>
 					<Settings className="h-3.5 w-3.5 transition-smooth" />
@@ -1846,11 +2007,111 @@ function SidebarContent({
 	);
 }
 
+function SidebarNavItem({
+	icon: Icon,
+	label,
+	active = false,
+	onClick,
+}: {
+	icon: typeof House;
+	label: string;
+	active?: boolean;
+	onClick: () => void;
+}) {
+	return (
+		<button
+			type="button"
+			onClick={onClick}
+			aria-current={active ? "page" : undefined}
+			className={`flex w-full items-center gap-2.5 rounded-pi-md px-2.5 py-1.5 text-left text-xs transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
+				active
+					? "bg-pi-surface-raised text-pi-text shadow-[inset_0_0_0_1px_var(--pi-border)]"
+					: "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"
+			}`}
+		>
+			<Icon className={`h-3.5 w-3.5 ${active ? "text-pi-accent" : "text-pi-text-muted"}`} />
+			{label}
+		</button>
+	);
+}
+
+const PERMISSION_CHIP: Record<string, { label: string; tone: string }> = {
+	ask: {
+		label: "ask",
+		tone: "bg-pi-warning/10 text-pi-warning shadow-[inset_0_0_0_1px_var(--pi-border)]",
+	},
+	allow: { label: "allow", tone: "bg-pi-success/10 text-pi-success shadow-[inset_0_0_0_1px_var(--pi-border)]" },
+	auto: { label: "auto", tone: "bg-pi-accent-soft text-pi-accent shadow-[inset_0_0_0_1px_var(--pi-border)]" },
+	"read-only": { label: "read-only", tone: "bg-pi-surface-raised text-pi-text-muted shadow-[inset_0_0_0_1px_var(--pi-border)]" },
+};
+
+/** Bottom-left working-directory card: workspace name, git branch, permission mode. */
+function ProjectSwitcherCard({
+	projectPath,
+	projectName,
+	onClick,
+}: {
+	projectPath: string | null;
+	projectName: string;
+	onClick: () => void;
+}) {
+	const [branch, setBranch] = useState<string | null>(null);
+	const permissionMode = useSessionStore((s) => s.permissionMode);
+	const chip = PERMISSION_CHIP[permissionMode] ?? PERMISSION_CHIP.ask;
+
+	useEffect(() => {
+		if (!projectPath) {
+			setBranch(null);
+			return;
+		}
+		let cancelled = false;
+		const load = () => {
+			void rpc
+				.gitStatus(projectPath)
+				.then((status) => {
+					if (!cancelled) setBranch(status.branch?.name ?? null);
+				})
+				.catch(() => {
+					if (!cancelled) setBranch(null);
+				});
+		};
+		load();
+		window.addEventListener("a-coder:agent-files-changed", load);
+		window.addEventListener("focus", load);
+		return () => {
+			cancelled = true;
+			window.removeEventListener("a-coder:agent-files-changed", load);
+			window.removeEventListener("focus", load);
+		};
+	}, [projectPath]);
+
+	return (
+		<button
+			type="button"
+			onClick={onClick}
+			title="Switch working folder"
+			data-project-switcher=""
+			aria-haspopup="dialog"
+			className="mb-1 flex w-full flex-col gap-1.5 rounded-pi-lg border border-pi-border bg-pi-bg px-2.5 py-2 text-left transition-hover hover:border-pi-border-strong focus-visible:shadow-focus focus-visible:outline-none"
+		>
+			<span className="flex min-w-0 items-center gap-1.5">
+				<ChevronsUpDown className="h-3 w-3 shrink-0 text-pi-text-faint" />
+				<span className="truncate font-serif text-sm leading-tight tracking-tight text-pi-text">
+					{projectName}
+				</span>
+			</span>
+			<span className="flex min-w-0 items-center gap-1.5 font-mono text-4xs text-pi-text-muted">
+				<GitBranch className="h-2.5 w-2.5 shrink-0" />
+				<span className="min-w-0 truncate">{branch ?? "no branch"}</span>
+				<span className={`ml-auto shrink-0 rounded-pi-sm px-1.5 py-0.5 ${chip.tone}`}>{chip.label}</span>
+			</span>
+		</button>
+	);
+}
+
 interface SidebarRailProps {
 	/** The open drawer's section; null while the drawer is closed. */
 	activeSection: "sessions" | "projects" | null;
-	simple: boolean;
-	onOpenPicker: () => void;
 	onOpenSettings: () => void;
 	onToggleSection: (section: "sessions" | "projects") => void;
 	/** A background session is blocked on a permission prompt / dialog. */
@@ -1862,8 +2123,13 @@ interface SidebarRailProps {
 	onFocusBackground: () => void;
 	capabilitiesOpen: boolean;
 	onOpenCapabilities: () => void;
+	onOpenHome: () => void;
+	homeActive: boolean;
+	onOpenScheduled: () => void;
+	onOpenPanel: (tab: "office" | "learn" | "browser" | "voice") => void;
 }
 
+/** 40px icon rail: Home, Sessions, Scheduled, More — then attention + Settings. */
 function SidebarRail({
 	activeSection,
 	onOpenSettings,
@@ -1875,96 +2141,132 @@ function SidebarRail({
 	onFocusBackground,
 	capabilitiesOpen,
 	onOpenCapabilities,
+	onOpenHome,
+	homeActive,
+	onOpenScheduled,
+	onOpenPanel,
 }: SidebarRailProps) {
+	const [moreOpen, setMoreOpen] = useState(false);
+
+	const moreItems: Array<{ label: string; icon: typeof House; onClick: () => void; active?: boolean }> = [
+		{ label: "Office", icon: House, onClick: () => onOpenPanel("office") },
+		{ label: "Learning", icon: GraduationCap, onClick: () => onOpenPanel("learn") },
+		{ label: "Browser", icon: Globe, onClick: () => onOpenPanel("browser") },
+		{ label: "Voice", icon: PhoneCall, onClick: () => onOpenPanel("voice") },
+		{ label: "Capabilities", icon: Settings, onClick: onOpenCapabilities, active: capabilitiesOpen },
+	];
+
 	return (
 		<aside
 			data-tour-id="tour-left-rail"
-			className="flex w-6 shrink-0 flex-col items-center gap-3 border-r border-pi-border bg-pi-surface/80 py-2"
+			className="relative flex w-10 shrink-0 flex-col items-center gap-1.5 border-r border-pi-border bg-pi-surface/80 py-2.5"
 		>
-			<button
-				onClick={() => onToggleSection("sessions")}
-				className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-md transition-hover hover:brightness-110 focus-visible:shadow-focus focus-visible:outline-none"
-				aria-label="Toggle sidebar"
-				title="Toggle sidebar"
-			>
-				<img
-					src={assetPath("app-icon.png")}
-					alt=""
-					aria-hidden
-					className="h-4 w-4 rounded-[3px]"
-					draggable={false}
-				/>
-			</button>
-			<RailLabel
+			<RailIconButton
+				icon={House}
+				label="Home"
+				active={homeActive}
+				onClick={onOpenHome}
+			/>
+			<RailIconButton
+				icon={MessageSquare}
 				label="Sessions"
-				onClick={() => onToggleSection("sessions")}
-				active={activeSection === "sessions"}
+				active={activeSection === "sessions" && !homeActive}
 				badge={needsBackgroundInputCount + backgroundFinishedCount}
 				badgeTone={needsBackgroundInputCount > 0 ? "warning" : "success"}
+				onClick={() => onToggleSection("sessions")}
 			/>
-			<RailLabel
-				label="Projects"
-				onClick={() => onToggleSection("projects")}
-				active={activeSection === "projects"}
+			<RailIconButton
+				icon={CalendarClock}
+				label="Scheduled"
+				onClick={onOpenScheduled}
 			/>
-			<RailLabel
-				label="Capabilities"
-				onClick={onOpenCapabilities}
-				active={capabilitiesOpen}
+			<RailIconButton
+				icon={Ellipsis}
+				label="More"
+				active={moreOpen}
+				onClick={() => setMoreOpen((open) => !open)}
 			/>
+			{moreOpen && (
+				<>
+					<button
+						type="button"
+						aria-label="Close menu"
+						tabIndex={-1}
+						className="fixed inset-0 z-popover cursor-default"
+						onClick={() => setMoreOpen(false)}
+					/>
+					<div
+						role="menu"
+						aria-label="More surfaces"
+						className="absolute left-full top-24 z-popover ml-1 w-44 rounded-pi-lg border border-pi-border bg-pi-surface-overlay p-1 shadow-overlay"
+					>
+						{moreItems.map(({ label, icon: Icon, onClick, active }) => (
+							<button
+								key={label}
+								type="button"
+								role="menuitem"
+								onClick={() => {
+									setMoreOpen(false);
+									onClick();
+								}}
+								className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover focus-visible:outline-none ${
+									active
+										? "bg-pi-accent-soft text-pi-accent"
+										: "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"
+								}`}
+							>
+								<Icon className="h-3 w-3" />
+								{label}
+							</button>
+						))}
+					</div>
+				</>
+			)}
+
 			<div className="flex-1" />
 			<BackgroundAttentionOrb
 				needsInput={needsBackgroundInput}
 				finished={hasBackgroundFinished}
 				onClick={onFocusBackground}
 			/>
-			<RailLabel label="Settings" onClick={onOpenSettings} />
+			<RailIconButton icon={Settings} label="Settings" onClick={onOpenSettings} />
 		</aside>
 	);
 }
 
-/** Vertical section label: the rail is 24px wide, so the words are set in a
- *  rotated run (bottom-to-top) like a book spine. Active sections brighten and
- *  take an accent hairline on the inner edge; a badge dot marks background
- *  sessions that need attention. */
-function RailLabel({
+function RailIconButton({
+	icon: Icon,
 	label,
-	onClick,
 	active = false,
 	badge = 0,
 	badgeTone = "success",
+	onClick,
 }: {
+	icon: typeof House;
 	label: string;
-	onClick: () => void;
 	active?: boolean;
 	badge?: number;
 	badgeTone?: "warning" | "success";
+	onClick: () => void;
 }) {
 	const accessibilityLabel = badge > 0 ? `${label} (${badge} need attention)` : label;
 	return (
 		<button
+			type="button"
 			onClick={onClick}
 			aria-label={accessibilityLabel}
-			className={`group relative flex w-6 shrink-0 cursor-pointer items-center justify-center rounded-md py-2 transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
-				active ? "text-pi-text" : "text-pi-text-faint hover:text-pi-text-muted"
+			title={label}
+			className={`relative flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-pi-md transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
+				active
+					? "bg-pi-surface-raised text-pi-text shadow-[inset_0_0_0_1px_var(--pi-border)]"
+					: "text-pi-text-muted hover:bg-pi-surface-raised hover:text-pi-text"
 			}`}
 		>
-			<span
-				className="whitespace-nowrap text-[9px] font-semibold uppercase tracking-[0.16em]"
-				style={{ writingMode: "vertical-rl", transform: "rotate(180deg)" }}
-			>
-				{label}
-			</span>
-			{active && (
-				<span
-					aria-hidden
-					className="absolute inset-y-1.5 left-0 w-0.5 rounded-full bg-pi-accent"
-				/>
-			)}
+			<Icon className="h-4 w-4" />
 			{badge > 0 && (
 				<span
 					aria-hidden
-					className={`absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full ${
+					className={`absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full ${
 						badgeTone === "warning" ? "bg-pi-warning" : "bg-pi-success"
 					}`}
 				/>
@@ -2138,88 +2440,6 @@ function ChatContainer({ children }: { children: React.ReactNode }) {
 			}}
 		>
 			{children}
-		</div>
-	);
-}
-
-function TrustModal({
-	cwd,
-	onAccept,
-	onDeny,
-	onClose,
-}: {
-	cwd: string;
-	onAccept: () => void;
-	onDeny: () => void;
-	onClose: () => void;
-}) {
-	return (
-		<div
-			className="fixed inset-0 z-modal flex items-center justify-center bg-black/60 p-4"
-			onClick={onClose}
-		>
-			<div
-				className="flex w-full max-w-md flex-col overflow-hidden rounded-xl bg-pi-surface-overlay shadow-overlay"
-				onClick={(e) => e.stopPropagation()}
-			>
-				<div className="border-b border-pi-border px-4 py-3">
-					<h2 className="text-[13px] font-semibold tracking-tight text-pi-text">Trust project?</h2>
-				</div>
-				<div className="px-4 py-4 text-xs text-pi-text-secondary">
-					<p>
-						Allow A-Coder to load settings, resources, and extensions for this project?
-					</p>
-					<p className="mt-2 font-mono text-2xs text-pi-text-muted">{cwd}</p>
-				</div>
-				<div className="flex items-center justify-end gap-2 border-t border-pi-border px-4 py-3">
-					<button
-						onClick={onDeny}
-						className="rounded-lg px-3 py-2 text-xs font-medium text-pi-text-secondary transition-hover hover:bg-pi-error-soft hover:text-pi-error"
-					>
-						Don't trust
-					</button>
-					<button
-						onClick={onAccept}
-						className="rounded-lg bg-pi-accent px-3 py-2 text-xs font-medium text-pi-accent-foreground transition-hover hover:bg-pi-accent-hover"
-					>
-						Trust project
-					</button>
-				</div>
-			</div>
-		</div>
-	);
-}
-
-function SimpleModal({
-	title,
-	onClose,
-	children,
-}: {
-	title: string;
-	onClose: () => void;
-	children: React.ReactNode;
-}) {
-	return (
-		<div
-			className="fixed inset-0 z-modal flex items-center justify-center bg-black/60 p-4"
-			onClick={onClose}
-		>
-			<div
-				className="flex w-full max-w-md flex-col overflow-hidden rounded-xl bg-pi-surface-overlay shadow-overlay"
-				onClick={(e) => e.stopPropagation()}
-			>
-				<div className="flex items-center justify-between border-b border-pi-border px-4 py-3">
-					<h2 className="text-[13px] font-semibold tracking-tight text-pi-text">{title}</h2>
-					<button
-						onClick={onClose}
-						className="rounded p-1 text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
-						aria-label="Close"
-					>
-						<X className="h-4 w-4" />
-					</button>
-				</div>
-				<div className="px-4 py-4">{children}</div>
-			</div>
 		</div>
 	);
 }

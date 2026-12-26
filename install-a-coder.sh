@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ============================================================================
-# install-a-coder.sh — One-shot installer for A-Coder CLI
+# install-a-coder.sh — One-shot installer for A-Coder
 # Copyright (c) The A-Tech Corporation PTY LTD
 # Usage:  curl -sSf https://raw.githubusercontent.com/<org>/<repo>/main/install-a-coder.sh | bash
 #         or   wget -qO- https://.../install-a-coder.sh | bash
@@ -19,12 +19,12 @@ usage() {
   cat <<EOF
 Usage: $(basename "$0") [OPTIONS] [VERSION]
 
-Install A-Coder CLI globally from the unified GitHub Release.
+Install A-Coder globally from the unified GitHub Release.
 
 The release ships self-contained archives (pi-<platform>-<arch>.tar.gz /
 .zip) that bundle the binary alongside its runtime assets (themes, native
 modules). This script extracts the whole tree into a lib directory and links
-an \`a-coder-cli\` command onto your PATH.
+an \`a-coder\` command onto your PATH.
 
 Options:
   --dir <path>    Install to a custom directory (default: ~/.a-coder/cli)
@@ -115,15 +115,15 @@ if [[ -z "$INSTALL_DIR" ]]; then
   INSTALL_DIR="$HOME/.a-coder/cli"
 fi
 
-LIB_DIR="$INSTALL_DIR/lib/a-coder-cli"
+LIB_DIR="$INSTALL_DIR/lib/a-coder"
 BIN_DIR="$INSTALL_DIR/bin"
-COMMAND="$BIN_DIR/a-coder-cli"
+COMMAND="$BIN_DIR/a-coder"
 
 # Legacy single-product layout (pre product nesting): ~/.a-coder/{lib,bin}.
 # When present we keep a shim there pointing at the new binary so existing
 # PATH entries keep working, and clean the stale tree once the new one lands.
 LEGACY_ACODER_DIR="$HOME/.a-coder"
-LEGACY_LIB_DIR="$LEGACY_ACODER_DIR/lib/a-coder-cli"
+LEGACY_LIB_DIR="$LEGACY_ACODER_DIR/lib/a-coder"
 LEGACY_BIN_DIR="$LEGACY_ACODER_DIR/bin"
 
 mkdir -p "$INSTALL_DIR" "$LIB_DIR" "$BIN_DIR"
@@ -138,9 +138,9 @@ if [[ -e "$LIB_DIR/bin" || -e "$COMMAND" ]] && [[ "$FORCE" == "false" ]]; then
   installed_tag="$(cat "$INSTALL_DIR/VERSION" 2>/dev/null | tr -d '[:space:]')"
   latest_tag="$(resolve_tag "$VERSION")"
   if [[ -n "$latest_tag" && "$installed_tag" != "$latest_tag" ]]; then
-    echo "A-Coder CLI $installed_tag installed; updating to $latest_tag ..."
+    echo "A-Coder $installed_tag installed; updating to $latest_tag ..."
   else
-    echo "A-Coder CLI already installed in $INSTALL_DIR (${installed_tag:-unknown})."
+    echo "A-Coder already installed in $INSTALL_DIR (${installed_tag:-unknown})."
     echo "Re-run with --force to reinstall the CLI."
     CLI_ALREADY_UP_TO_DATE=true
   fi
@@ -158,7 +158,7 @@ install_from_release() {
   asset="pi-${PLATFORM}-${ARCH}.${archive_ext}"
   local url="https://github.com/${REPO}/releases/download/${tag}/${asset}"
 
-  echo "Installing A-Coder CLI ${tag} for ${PLATFORM}/${ARCH} ..."
+  echo "Installing A-Coder ${tag} for ${PLATFORM}/${ARCH} ..."
   echo "  $url"
 
   local tmp_archive="$INSTALL_DIR/${asset}"
@@ -216,9 +216,9 @@ install_from_release() {
   rm -f "$COMMAND" "$COMMAND.exe" "$COMMAND.cmd"
   if [[ "$PLATFORM" == "windows" ]]; then
     # A .cmd shim avoids duplicating the large binary and preserves argv.
-    printf '@"%%~dp0..\\lib\\a-coder-cli\\pi.exe" %%*\r\n' > "$COMMAND.cmd"
+    printf '@"%%~dp0..\\lib\\a-coder\\pi.exe" %%*\r\n' > "$COMMAND.cmd"
   else
-    ln -s "../lib/a-coder-cli/pi" "$COMMAND"
+    ln -s "../lib/a-coder/pi" "$COMMAND"
   fi
 
   echo "Downloaded and installed ${tag}."
@@ -337,7 +337,7 @@ install_from_npm() {
   fi
   echo "Falling back to npm: npm install -g $pkg"
   npm install -g "$pkg"
-  # npm puts the `a-coder-cli` bin on the global PATH itself.
+  # npm puts the `a-coder` bin on the global PATH itself.
 }
 
 # --- attempt install ---------------------------------------------------------
@@ -346,7 +346,7 @@ if [[ "$CLI_ALREADY_UP_TO_DATE" == "false" ]]; then
     echo "GitHub release archive unavailable; falling back to npm..." >&2
     install_from_npm || {
       echo "" >&2
-      echo "ERROR: Could not install A-Coder CLI." >&2
+      echo "ERROR: Could not install A-Coder." >&2
       echo "Try: npm install -g @earendil-works/pi-coding-agent@${VERSION#v}" >&2
       exit 1
     }
@@ -361,11 +361,11 @@ if [[ "$CLI_ALREADY_UP_TO_DATE" == "false" ]]; then
   # binary, then drop the old lib tree (best-effort — a running process may
   # still hold it open; that's fine on macOS/Linux and harmless on Windows).
   if [[ -d "$LEGACY_BIN_DIR" && "$LEGACY_BIN_DIR" != "$BIN_DIR" ]]; then
-    rm -f "$LEGACY_BIN_DIR/a-coder-cli" "$LEGACY_BIN_DIR/a-coder-cli.cmd"
+    rm -f "$LEGACY_BIN_DIR/a-coder" "$LEGACY_BIN_DIR/a-coder.cmd"
     if [[ "$PLATFORM" == "windows" ]]; then
-      printf '@"%%~dp0..\\cli\\lib\\a-coder-cli\\pi.exe" %%*\r\n' > "$LEGACY_BIN_DIR/a-coder-cli.cmd"
+      printf '@"%%~dp0..\\cli\\lib\\a-coder\\pi.exe" %%*\r\n' > "$LEGACY_BIN_DIR/a-coder.cmd"
     else
-      ln -s "../cli/lib/a-coder-cli/pi" "$LEGACY_BIN_DIR/a-coder-cli"
+      ln -s "../cli/lib/a-coder/pi" "$LEGACY_BIN_DIR/a-coder"
     fi
   fi
   if [[ -d "$LEGACY_LIB_DIR" && "$LEGACY_LIB_DIR" != "$LIB_DIR" ]]; then
@@ -375,8 +375,8 @@ if [[ "$CLI_ALREADY_UP_TO_DATE" == "false" ]]; then
   # --- shell completions hook (bash / zsh) -------------------------------------
   if [[ -x "$COMMAND" || -f "$COMMAND.cmd" ]]; then
     mkdir -p "$INSTALL_DIR/etc"
-    "$COMMAND" --generate-completion bash > "$INSTALL_DIR/etc/a-coder-cli.sh" 2>/dev/null || true
-    "$COMMAND" --generate-completion zsh > "$INSTALL_DIR/etc/a-coder-cli.zsh" 2>/dev/null || true
+    "$COMMAND" --generate-completion bash > "$INSTALL_DIR/etc/a-coder.sh" 2>/dev/null || true
+    "$COMMAND" --generate-completion zsh > "$INSTALL_DIR/etc/a-coder.zsh" 2>/dev/null || true
   fi
 
   # --- summary -----------------------------------------------------------------
@@ -384,7 +384,7 @@ if [[ "$CLI_ALREADY_UP_TO_DATE" == "false" ]]; then
 
   echo ""
   echo "=================================================="
-  echo "A-Coder CLI installed successfully!"
+  echo "A-Coder installed successfully!"
   echo ""
   echo "  Command:    $COMMAND"
   echo "  Runtime:    $LIB_DIR"
@@ -394,7 +394,7 @@ if [[ "$CLI_ALREADY_UP_TO_DATE" == "false" ]]; then
   if [[ "$QUIET" == "false" ]]; then
     echo "To start:"
     echo "  export PATH=\"$BIN_DIR:\$PATH\""
-    echo "  a-coder-cli"
+    echo "  a-coder"
     echo ""
     echo "Add this to your shell config (~/.bashrc, ~/.zshrc):"
     echo "  export PATH=\"$BIN_DIR:\$PATH\""
@@ -411,7 +411,7 @@ if [[ "$NO_DESKTOP" == "false" ]]; then
   if [[ "$PLATFORM" == "darwin" ]]; then
     echo "A-Coder Desktop installed to /Applications/ — launch with Spotlight."
   elif [[ "$PLATFORM" == "linux" ]]; then
-    echo "A-Coder Desktop installed — find it in your app menu, or run 'a-coder-cli --desktop'."
+    echo "A-Coder Desktop installed — find it in your app menu, or run 'a-coder --desktop'."
   fi
   echo "=================================================="
 fi

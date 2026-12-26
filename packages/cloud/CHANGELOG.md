@@ -1,8 +1,10 @@
 # Changelog
 
+## [Unreleased]
+
 All notable changes to Open-PC's A-Coder Cloud control plane are documented here.
 
-## [Unreleased]
+## [0.81.0] - 2026-12-26
 
 ### Added
 

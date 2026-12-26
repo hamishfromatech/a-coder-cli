@@ -28,7 +28,6 @@ import { applyHistoryPage, HISTORY_PAGE_SIZE } from "./history";
 import { applyBackgroundSessionEvent } from "./background-session-events";
 import { dropBackgroundSubscription, syncBackgroundSubscriptions } from "./background-sessions";
 import { samePath } from "./path-compare";
-import { readLearnDetails } from "../components/tool-renderers/learn-card-helpers.ts";
 import {
 	absoluteArtifactPath,
 	artifactPathFromToolCall,
@@ -51,6 +50,7 @@ import { useTabsStore } from "../stores/tabs-store";
 import { useSessionTreeStore } from "../stores/session-tree-store";
 import { useOfficeStore } from "../stores/office-store";
 import { useCronStore } from "../stores/cron-store";
+import { useProjectsStore } from "../stores/projects-store";
 import { useActivityStore } from "../stores/activity-store";
 import { useSessionTranscriptsStore } from "../stores/session-transcripts-store";
 import { useToolProgressStore } from "../stores/tool-progress-store";
@@ -387,12 +387,17 @@ function maybeRevealArtifact(message: { role: string; toolCallId?: unknown; isEr
  */
 function maybeRevealLesson(message: { role: string; details?: unknown }): void {
 	if (message.role !== "toolResult") return;
-	const lesson = readLearnDetails(message.details);
-	if (lesson?.kind !== "lesson" || !lesson.filePath) return;
-	if (lesson.lessonId === lastRevealedLessonId) return;
-	lastRevealedLessonId = lesson.lessonId;
+	const details = message.details;
+	if (details === null || typeof details !== "object" || Array.isArray(details)) return;
+	const record = details as { readonly kind?: unknown; readonly lessonId?: unknown; readonly filePath?: unknown };
+	if (record.kind !== "lesson" || typeof record.filePath !== "string") return;
+	if (typeof record.lessonId === "string") {
+		if (record.lessonId === lastRevealedLessonId) return;
+		lastRevealedLessonId = record.lessonId;
+	}
 	// `setSelectedLessonPath` also opens the sidebar and switches to the Learn tab.
-	useUiStore.getState().setSelectedLessonPath(lesson.filePath);
+	useUiStore.getState().setSelectedLessonPath(record.filePath);
+	window.dispatchEvent(new CustomEvent("a-coder:select-lesson", { detail: { path: record.filePath } }));
 }
 
 /** When the agent reaches for a desktop-browser tool and the right rail
@@ -674,6 +679,19 @@ export function processAgentEvent(event: rpc.RpcEvent, deps: AgentEventDeps): vo
 				(event as import("./rpc").CronUpdateEvent).jobs,
 			);
 			break;
+		case "project_update": {
+			// Durable projects changed (created, updated, parked, answered, stopped, removed).
+			const store = useProjectsStore.getState();
+			store.applyProjects((event as import("./rpc").ProjectUpdateEvent).projects);
+			if (useProjectsStore.getState().selectedId) void useProjectsStore.getState().refreshDetail();
+			break;
+		}
+		case "project_activity": {
+			// Transcript snapshot of the attached durable project.
+			const activity = event as import("./rpc").ProjectActivityEvent;
+			useProjectsStore.getState().applyActivity(activity.projectId, activity.entries);
+			break;
+		}
 		case "cron_run": {
 			// A scheduled-task run started or finished — feed the inbox.
 			const cronRun = (event as import("./rpc").CronRunEvent).run;

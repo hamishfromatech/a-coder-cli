@@ -6,16 +6,24 @@ import { resolvePath } from "../utils/paths.ts";
 import { AgentSession } from "./agent-session.ts";
 import { formatNoModelsAvailableMessage } from "./auth-guidance.ts";
 import { AuthStorage } from "./auth-storage.ts";
+import { AuthStorageCredentialStore } from "./auth-storage-credential-store.ts";
 import { DEFAULT_THINKING_LEVEL } from "./defaults.ts";
 import type { ExtensionRunner, LoadExtensionsResult, SessionStartEvent, ToolDefinition } from "./extensions/index.ts";
 import { convertToLlm } from "./messages.ts";
 import { ModelRegistry } from "./model-registry.ts";
 import { findInitialModel } from "./model-resolver.ts";
+import { ModelRuntime } from "./model-runtime.ts";
 import { mergeProviderAttributionHeaders } from "./provider-attribution.ts";
 import type { ResourceLoader } from "./resource-loader.ts";
 import { DefaultResourceLoader } from "./resource-loader.ts";
 import { getDefaultSessionDir, SessionManager } from "./session-manager.ts";
-import { DEFAULT_TOOL_NAMES, SettingsManager } from "./settings-manager.ts";
+import {
+	applyToolModifiers,
+	DEFAULT_TOOL_NAMES,
+	getToolListError,
+	isToolModifier,
+	SettingsManager,
+} from "./settings-manager.ts";
 import type { AgentSurface } from "./system-prompt.ts";
 import { time } from "./timings.ts";
 import {
@@ -44,6 +52,8 @@ export interface CreateAgentSessionOptions {
 	authStorage?: AuthStorage;
 	/** Model registry. Default: ModelRegistry.create(authStorage, agentDir/models.json) */
 	modelRegistry?: ModelRegistry;
+	/** Model runtime. Default: created from the auth storage and models.json. */
+	modelRuntime?: ModelRuntime;
 
 	/** Model to use. Default: from settings, else first available */
 	model?: Model<any>;
@@ -63,7 +73,7 @@ export interface CreateAgentSessionOptions {
 	/**
 	 * Optional allowlist of tool names.
 	 *
-	 * When omitted, a-coder-cli enables the default built-in tools (read, bash, edit, write)
+	 * When omitted, a-coder enables the default built-in tools (read, bash, edit, write)
 	 * and leaves extension/custom tools enabled unless `noTools` changes that default.
 	 * When provided, only the listed tool names are enabled.
 	 */
@@ -176,6 +186,13 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 	const modelsPath = options.agentDir ? join(agentDir, "models.json") : undefined;
 	const authStorage = options.authStorage ?? AuthStorage.create(authPath);
 	const modelRegistry = options.modelRegistry ?? ModelRegistry.create(authStorage, modelsPath);
+	const modelRuntime =
+		options.modelRuntime ??
+		(await ModelRuntime.create({
+			credentials: new AuthStorageCredentialStore(authStorage),
+			modelsPath: modelsPath ?? undefined,
+		}));
+	modelRegistry.setModelRuntime?.(modelRuntime);
 
 	const settingsManager = options.settingsManager ?? SettingsManager.create(cwd, agentDir);
 	const sessionManager = options.sessionManager ?? SessionManager.create(cwd, getDefaultSessionDir(cwd, agentDir));
@@ -252,15 +269,25 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		...(DEFAULT_TOOL_NAMES as readonly ToolName[]),
 		...(settingsManager.getComputerUseEnabled() ? (["computer"] as ToolName[]) : []),
 	];
-	const configuredDefaultTools =
-		options.tools === undefined && options.noTools === undefined ? settingsManager.getDefaultTools() : undefined;
-	const requestedToolNames = options.tools ?? configuredDefaultTools;
-	const allowedToolNames = options.tools ?? (options.noTools === "all" ? [] : undefined);
+	const toolListError = options.tools ? getToolListError(options.tools) : undefined;
+	if (toolListError) throw new Error(`Invalid tools option: ${toolListError}`);
+	const defaultToolNames: string[] = options.noTools
+		? []
+		: (settingsManager.getDefaultTools() ?? defaultActiveToolNames);
+	// A `tools` list of only `+name`/`-name` entries changes the default selection instead of
+	// replacing it, like the `defaultTools` setting.
+	const toolModifiers = options.tools?.some(isToolModifier) ? options.tools : undefined;
+	const requestedToolNames = toolModifiers ? applyToolModifiers(defaultToolNames, toolModifiers) : options.tools;
+	const allowedToolNames = toolModifiers
+		? options.noTools === "all"
+			? requestedToolNames
+			: undefined
+		: (options.tools ?? (options.noTools === "all" ? [] : undefined));
 	const excludedToolNames = options.excludeTools;
 	const excludedToolNameSet = excludedToolNames ? new Set(excludedToolNames) : undefined;
-	const initialActiveToolNames: string[] = (
-		requestedToolNames ? [...requestedToolNames] : options.noTools ? [] : defaultActiveToolNames
-	).filter((name) => !excludedToolNameSet?.has(name));
+	const initialActiveToolNames: string[] = (requestedToolNames ?? defaultToolNames).filter(
+		(name) => !excludedToolNameSet?.has(name),
+	);
 
 	let agent: Agent;
 
@@ -312,11 +339,6 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		},
 		convertToLlm: convertToLlmWithBlockImages,
 		streamFn: async (model, context, options) => {
-			const auth = await modelRegistry.getApiKeyAndHeaders(model);
-			if (!auth.ok) {
-				throw new Error(auth.error);
-			}
-			const env = auth.env || options?.env ? { ...(auth.env ?? {}), ...(options?.env ?? {}) } : undefined;
 			const providerRetrySettings = settingsManager.getProviderRetrySettings();
 			const httpIdleTimeoutMs = settingsManager.getHttpIdleTimeoutMs();
 			// SDKs treat timeout=0 as 0ms (immediate timeout), not "no timeout".
@@ -325,14 +347,38 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 			const timeoutMs = options?.timeoutMs ?? providerRetrySettings.timeoutMs ?? effectiveTimeoutMs;
 			const websocketConnectTimeoutMs =
 				options?.websocketConnectTimeoutMs ?? settingsManager.getWebSocketConnectTimeoutMs();
-			return streamSimple(model, context, {
+			const requestOptions = {
 				...options,
-				apiKey: auth.apiKey,
-				env,
 				timeoutMs,
 				websocketConnectTimeoutMs,
 				maxRetries: options?.maxRetries ?? providerRetrySettings.maxRetries,
 				maxRetryDelayMs: options?.maxRetryDelayMs ?? providerRetrySettings.maxRetryDelayMs,
+			};
+			// Route through the model runtime when it knows the provider: it resolves auth
+			// (including OAuth refresh) and applies configured/extension provider headers.
+			if (modelRuntime.getProvider(model.provider)) {
+				return modelRuntime.streamSimple(model, context, {
+					...requestOptions,
+					// Attribution defaults sit below the provider/auth headers and the request's own headers.
+					transformHeaders: (headers) =>
+						mergeProviderAttributionHeaders(
+							model,
+							settingsManager,
+							options?.sessionId,
+							headers,
+							options?.headers,
+						) ?? {},
+				});
+			}
+			const auth = await modelRegistry.getApiKeyAndHeaders(model);
+			if (!auth.ok) {
+				throw new Error(auth.error);
+			}
+			const env = auth.env || options?.env ? { ...(auth.env ?? {}), ...(options?.env ?? {}) } : undefined;
+			return streamSimple(model, context, {
+				...requestOptions,
+				apiKey: auth.apiKey,
+				env,
 				headers: mergeProviderAttributionHeaders(
 					model,
 					settingsManager,
@@ -397,8 +443,11 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 		resourceLoader,
 		customTools: options.customTools,
 		modelRegistry,
+		modelRuntime,
 		surface: options.surface,
 		initialActiveToolNames,
+		usesDefaultTools: (options.tools === undefined || toolModifiers !== undefined) && !options.noTools,
+		defaultToolModifiers: toolModifiers,
 		allowedToolNames,
 		excludedToolNames,
 		extensionRunnerRef,

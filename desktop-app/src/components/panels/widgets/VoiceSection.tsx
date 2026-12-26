@@ -14,6 +14,7 @@ import { Button } from "../../ui/Button";
 import { IconButton } from "../../ui/Button";
 import { Input } from "../../ui/Input";
 import { Switch } from "../../ui/Switch";
+import { platformRequest } from "../../../lib/platform-server";
 import * as rpc from "../../../lib/rpc";
 import { toast } from "../../../stores/toast-store";
 
@@ -277,6 +278,56 @@ export function VoiceSection() {
 	const s = useSettingsStore();
 	const [testing, setTesting] = useState(false);
 	const [testStatus, setTestStatus] = useState<{ kind: "idle" | "ok" | "error"; message?: string }>({ kind: "idle" });
+
+	// The Voice plugin starts calls through the platform server (speech providers and session turns), so mirror the voice
+	// settings edited here into its server-side copy. Best effort: without a platform server the shell keeps its own.
+	const voiceSttBaseUrl = s.voiceSttBaseUrl;
+	const voiceSttApiKey = s.voiceSttApiKey;
+	const voiceSttModel = s.voiceSttModel;
+	const voiceTtsBaseUrl = s.voiceTtsBaseUrl;
+	const voiceTtsApiKey = s.voiceTtsApiKey;
+	const voiceTtsModel = s.voiceTtsModel;
+	const voiceTtsVoice = s.voiceTtsVoice;
+	const voiceCallSilenceMs = s.voiceCallSilenceMs;
+	const voiceCallMaxUtteranceMs = s.voiceCallMaxUtteranceMs;
+	const voiceBargeIn = s.voiceBargeIn;
+	const voiceMicSensitivity = s.voiceMicSensitivity;
+	const voiceSpeechMode = s.voiceSpeechMode;
+	const voiceMaxSpokenChars = s.voiceMaxSpokenChars;
+	const voiceCallCues = s.voiceCallCues;
+	useEffect(() => {
+		void platformRequest("PUT", "/api/voice/settings", {
+			voiceSttBaseUrl,
+			voiceSttApiKey,
+			voiceSttModel,
+			voiceTtsBaseUrl,
+			voiceTtsApiKey,
+			voiceTtsModel,
+			voiceTtsVoice,
+			voiceCallSilenceMs,
+			voiceCallMaxUtteranceMs,
+			voiceBargeIn,
+			voiceMicSensitivity,
+			voiceSpeechMode,
+			voiceMaxSpokenChars,
+			voiceCallCues,
+		}).catch(() => undefined);
+	}, [
+		voiceSttBaseUrl,
+		voiceSttApiKey,
+		voiceSttModel,
+		voiceTtsBaseUrl,
+		voiceTtsApiKey,
+		voiceTtsModel,
+		voiceTtsVoice,
+		voiceCallSilenceMs,
+		voiceCallMaxUtteranceMs,
+		voiceBargeIn,
+		voiceMicSensitivity,
+		voiceSpeechMode,
+		voiceMaxSpokenChars,
+		voiceCallCues,
+	]);
 
 	const settings: VoiceSettings = {
 		voiceSttBaseUrl: s.voiceSttBaseUrl,

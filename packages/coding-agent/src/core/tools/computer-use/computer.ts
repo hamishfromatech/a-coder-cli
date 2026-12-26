@@ -1665,7 +1665,7 @@ export function createComputerToolDefinition(): ToolDefinition<typeof computerSc
 					error: error instanceof Error ? error.message : String(error),
 					...(install ? { install } : {}),
 					hint: install
-						? "Not installed yet. Run the commands in 'install.commands' on this machine (they place the binary in 'install.binDir', which a-coder-cli checks automatically), or point A_CODER_CUA_DRIVER_CMD at the binary. Once connected, action='doctor' reports health and TCC grants."
+						? "Not installed yet. Run the commands in 'install.commands' on this machine (they place the binary in 'install.binDir', which a-coder checks automatically), or point A_CODER_CUA_DRIVER_CMD at the binary. Once connected, action='doctor' reports health and TCC grants."
 						: "If the driver is installed, check the computerUse setting and the A_CODER_CUA_DRIVER_CMD path; once the driver connects, action='doctor' reports its health and TCC grants.",
 				});
 			}

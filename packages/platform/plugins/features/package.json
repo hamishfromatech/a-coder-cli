@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/features",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder fork feature migration catalogue and optional feature switches."
+}

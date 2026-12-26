@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Check, Copy, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import * as rpc from "../lib/rpc";
+import { startNewSession } from "../lib/new-session";
 import { useRuntimeStatusStore } from "../stores/runtime-status-store";
 import { useSessionStore } from "../stores/session-store";
 import { useTabsStore } from "../stores/tabs-store";
@@ -23,6 +24,20 @@ import {
 	writeSessionListPrefs,
 } from "../lib/session-list-prefs";
 import { Tip } from "./ui/Tip";
+import {
+	newPlatformSession,
+	openPlatformSession,
+	platformSessionId,
+	platformWorkspace,
+	usePlatformChatEnabled,
+} from "../lib/platform-chat";
+import { usePlatformSessionStore } from "../stores/platform-session-store";
+import {
+	platformDeleteSession,
+	platformRenameSession,
+	platformSessions,
+	type PlatformSessionSummary,
+} from "../lib/platform-server";
 
 /** Sessions shown before the list is capped (the full history lives behind the
  *  ⌘P picker). */
@@ -84,6 +99,22 @@ function sessionTitle(s: rpc.RpcSessionInfo): string {
 		return "Untitled session";
 	}
 	return preview.length > 60 ? `${preview.slice(0, 60)}…` : preview;
+}
+
+function platformSessionToInfo(session: PlatformSessionSummary): rpc.RpcSessionInfo {
+	return {
+		path: session.sessionFile,
+		id: session.id,
+		cwd: session.cwd,
+		name: session.name,
+		created: session.createdAt,
+		modified: new Date(session.updatedAt).toISOString(),
+		messageCount: session.messageCount,
+		firstMessage: session.name,
+		...(session.workspaceId === undefined ? {} : { workspaceId: session.workspaceId }),
+		...(session.workspaceName === undefined ? {} : { workspaceName: session.workspaceName }),
+		...(session.readAt !== undefined && (session.answeredAt ?? 0) > session.readAt ? { unread: true } : {}),
+	};
 }
 
 function cwdLeaf(cwd: string): string {
@@ -197,13 +228,33 @@ export function SessionList() {
 	const listRef = useRef<HTMLDivElement | null>(null);
 	const sessionFile = useSessionStore((s) => s.sessionFile);
 	const isStreaming = useSessionStore((s) => s.isStreaming);
-	const activePath = useTabsStore((s) => s.activePath);
+	const engineActivePath = useTabsStore((s) => s.activePath);
 	const workspaceCurrent = useWorkspaceStore((s) => s.current);
+	const platformMode = usePlatformChatEnabled();
+	// Reactive: any surface that opens a platform session (rail, platform server
+	// panel, project switcher) moves the rail's active row with it.
+	const platformActiveId = usePlatformSessionStore((s) => s.activeId);
+	const [filterWorkspace, setFilterWorkspace] = useState<boolean>(() => {
+		try {
+			return localStorage.getItem("a-coder-platform-session-filter") !== "all";
+		} catch {
+			return true;
+		}
+	});
+	const activeWorkspace = platformMode ? platformWorkspace() : null;
+	const activePath = platformMode
+		? (sessions.find((s) => s.id === (platformActiveId ?? platformSessionId()))?.path ?? null)
+		: engineActivePath;
 
 	const refetch = async () => {
 		try {
-			const res = await rpc.listSessions(50);
-			setSessions(res.sessions ?? []);
+			if (platformMode) {
+				const rows = await platformSessions();
+				setSessions(rows.map(platformSessionToInfo));
+			} else {
+				const res = await rpc.listSessions(50);
+				setSessions(res.sessions ?? []);
+			}
 		} catch {
 			/* engine restarting or unreachable — keep the stale list */
 		} finally {
@@ -217,7 +268,7 @@ export function SessionList() {
 	// status tick.
 	useEffect(() => {
 		void refetch();
-	}, [sessionFile, workspaceCurrent]);
+	}, [sessionFile, workspaceCurrent, platformMode]);
 
 	useEffect(() => {
 		const onFocus = () => void refetch();
@@ -268,7 +319,25 @@ export function SessionList() {
 		};
 	}, [menu]);
 
-	const visible = useMemo(() => sessions.filter((s) => !isInternalSession(s)), [sessions]);
+	useEffect(() => {
+		try {
+			localStorage.setItem("a-coder-platform-session-filter", filterWorkspace ? "workspace" : "all");
+		} catch {
+			// storage unavailable
+		}
+	}, [filterWorkspace]);
+
+	const visible = useMemo(
+		() =>
+			sessions
+				.filter((s) => !isInternalSession(s))
+				.filter((s) => {
+					if (!platformMode || !filterWorkspace || activeWorkspace === null) return true;
+					if (s.workspaceId !== undefined) return s.workspaceId === activeWorkspace.id;
+					return Boolean(activeWorkspace.cwd) && s.cwd === activeWorkspace.cwd;
+				}),
+		[sessions, platformMode, filterWorkspace, activeWorkspace?.id, activeWorkspace?.cwd],
+	);
 
 	const filtered = useMemo(() => {
 		const q = query.trim().toLowerCase();
@@ -295,17 +364,42 @@ export function SessionList() {
 
 	const switchTo = useCallback(
 		async (path: string) => {
-			if (path === activePath || useSwitchStore.getState().pending) return;
 			const session = sessions.find((entry) => entry.path === path);
+			if (platformMode) {
+				if (!session || session.path === activePath) return;
+				try {
+					const workspace =
+						session.workspaceId !== undefined
+							? {
+									id: session.workspaceId,
+									name: session.workspaceName ?? session.workspaceId,
+									...(session.cwd ? { cwd: session.cwd } : {}),
+								}
+							: undefined;
+					await (workspace !== undefined
+						? openPlatformSession(session.id, sessionTitle(session), workspace)
+						: openPlatformSession(session.id, sessionTitle(session)));
+				} catch (e) {
+					toast.error("Failed to open platform session", e instanceof Error ? e.message : String(e));
+				}
+				return;
+			}
+			if (path === activePath || useSwitchStore.getState().pending) return;
 			await performSessionSwitch(path, { name: session ? sessionTitle(session) : null });
 		},
-		[activePath, sessions],
+		[activePath, sessions, platformMode],
 	);
 
 	const startNew = async () => {
 		try {
 			triggerHaptic("selection");
-			await rpc.sendCommand({ type: "new_session" });
+			if (platformMode) {
+				await newPlatformSession();
+				// The prepared session is only in the list after a refetch.
+				void refetch();
+				return;
+			}
+			await startNewSession();
 		} catch (e) {
 			toast.error("Failed to start new session", e instanceof Error ? e.message : String(e));
 		}
@@ -321,7 +415,13 @@ export function SessionList() {
 		setEditingPath(null);
 		if (!trimmed) return;
 		try {
-			await rpc.sendCommand({ type: "rename_session", sessionPath: path, name: trimmed });
+			if (platformMode) {
+				const session = sessions.find((entry) => entry.path === path);
+				if (!session) return;
+				await platformRenameSession(session.id, trimmed);
+			} else {
+				await rpc.sendCommand({ type: "rename_session", sessionPath: path, name: trimmed });
+			}
 			await refetch();
 		} catch (e) {
 			toast.error("Failed to rename session", e instanceof Error ? e.message : String(e));
@@ -330,11 +430,20 @@ export function SessionList() {
 
 	const deleteSession = async (path: string) => {
 		try {
-			await rpc.sendCommand({ type: "delete_session", sessionPath: path });
+			if (platformMode) {
+				const session = sessions.find((entry) => entry.path === path);
+				if (!session) return;
+				await platformDeleteSession(session.id);
+			} else {
+				await rpc.sendCommand({ type: "delete_session", sessionPath: path });
+			}
 			setMenu(null);
 			setPins((current) => current.filter((p) => p !== path));
 			await refetch();
-			toast.success("Session deleted", "Moved to the sessions trash folder.");
+			toast.success(
+				"Session deleted",
+				platformMode ? "The session JSONL file was removed." : "Moved to the sessions trash folder.",
+			);
 		} catch (e) {
 			toast.error("Failed to delete session", e instanceof Error ? e.message : String(e));
 		}
@@ -405,6 +514,20 @@ export function SessionList() {
 						{visible.length}
 					</span>
 				</div>
+				{platformMode && activeWorkspace !== null && (
+					<div className="mb-1.5 flex items-center justify-between gap-2 px-1 text-3xs text-pi-text-faint">
+						<span className="truncate font-mono uppercase tracking-[0.14em]" title={activeWorkspace.cwd}>
+							Workspace · {activeWorkspace.name}
+						</span>
+						<button
+							type="button"
+							onClick={() => setFilterWorkspace((value) => !value)}
+							className="shrink-0 rounded px-1 py-0.5 font-medium text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						>
+							{filterWorkspace ? "Show all" : "This workspace"}
+						</button>
+					</div>
+				)}
 				<div className="flex items-center gap-1.5">
 					<div className="flex h-8 min-w-0 flex-1 items-center gap-1.5 rounded-pi-md border border-pi-border/70 bg-pi-bg/35 px-2 transition-colors focus-within:border-pi-border-strong">
 						<Search className="h-3.5 w-3.5 shrink-0 text-pi-text-faint" aria-hidden />
@@ -462,7 +585,7 @@ export function SessionList() {
 						<button
 							type="button"
 							onClick={() => void startNew()}
-							className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pi-md bg-pi-accent text-pi-bg transition-hover hover:brightness-105 focus-visible:shadow-focus focus-visible:outline-none"
+							className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pi-md bg-pi-accent text-pi-accent-foreground hover-paint hover:bg-pi-accent-hover focus-visible:shadow-focus focus-visible:outline-none"
 							aria-label="New session"
 						>
 							<Plus className="h-4 w-4" />
@@ -516,10 +639,11 @@ export function SessionList() {
 									<SessionRow
 										key={s.path}
 										session={s}
-										current={s.path === sessionFile}
+										current={s.path === (platformMode ? activePath : sessionFile)}
 										workspaceLeaf={workspaceCurrent ? cwdLeaf(workspaceCurrent) : ""}
 										pending={pendingPath === s.path}
 										streaming={s.path === activePath && isStreaming}
+										unread={s.unread === true}
 										pinned={pins.includes(s.path)}
 										editing={editingPath === s.path}
 										density={prefs.density}
@@ -591,7 +715,9 @@ export function SessionList() {
 						setMenu(null);
 						void confirm({
 							title: "Delete session?",
-							message: `${sessionTitle(menuSession)} is moved to the sessions trash folder — you can restore the file from there.`,
+							message: platformMode
+								? `${sessionTitle(menuSession)} will be permanently deleted from the platform server.`
+								: `${sessionTitle(menuSession)} is moved to the sessions trash folder — you can restore the file from there.`,
 							confirmLabel: "Delete",
 							danger: true,
 							onConfirm: () => deleteSession(menuSession.path),
@@ -610,6 +736,7 @@ interface SessionRowProps {
 	workspaceLeaf: string;
 	pending: boolean;
 	streaming: boolean;
+	unread: boolean;
 	pinned: boolean;
 	editing: boolean;
 	density: SessionListPrefs["density"];
@@ -633,6 +760,7 @@ function SessionRow({
 	workspaceLeaf,
 	pending,
 	streaming,
+	unread,
 	pinned,
 	editing,
 	density,
@@ -738,7 +866,7 @@ function SessionRow({
 			className={`group relative flex w-full cursor-pointer items-start gap-2.5 rounded-pi-md border pl-2.5 pr-2 text-left transition-colors focus-visible:shadow-focus focus-visible:outline-none ${
 				current
 					? "border-pi-border/70 bg-pi-surface-raised/65"
-					: "border-transparent hover:border-pi-border/40 hover:bg-pi-surface-raised/35"
+					: "border-transparent hover:border-pi-border hover:bg-pi-surface-raised/60"
 			} ${density === "compact" ? "py-1.5" : density === "comfortable" ? "py-2" : "py-2.5"} ${
 				pending ? "opacity-60" : ""
 			} ${dragging ? "opacity-40" : ""}`}
@@ -776,6 +904,9 @@ function SessionRow({
 						>
 							{title}
 						</span>
+					)}
+					{unread && (
+						<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-accent" aria-label="unread" data-session-unread />
 					)}
 					{pinned && <Pin className="h-2.5 w-2.5 shrink-0 text-pi-accent/80" aria-label="pinned" />}
 					{streaming && (

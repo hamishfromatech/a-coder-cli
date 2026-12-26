@@ -6,10 +6,20 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 
 const packages = [
+	{ directory: "packages/schema", name: "@earendil-works/pi-schema" },
+	{ directory: "packages/telemetry", name: "@earendil-works/pi-telemetry" },
 	{ directory: "packages/ai", name: "@earendil-works/pi-ai" },
 	{ directory: "packages/tui", name: "@earendil-works/pi-tui" },
 	{ directory: "packages/agent", name: "@earendil-works/pi-agent-core" },
+	{ directory: "packages/chord", name: "@earendil-works/chord" },
+	{ directory: "packages/cloud", name: "@earendil-works/pi-cloud" },
+	{ directory: "packages/codemode", name: "@earendil-works/pi-codemode" },
+	{ directory: "packages/durable", name: "@earendil-works/pi-durable" },
+	{ directory: "packages/env", name: "@earendil-works/pi-env" },
+	{ directory: "packages/mcp", name: "@earendil-works/pi-mcp" },
+	{ directory: "packages/platform", name: "@earendil-works/a-coder-platform" },
 	{ directory: "packages/coding-agent", name: "@earendil-works/pi-coding-agent" },
+	{ directory: "packages/orchestrator", name: "@earendil-works/pi-orchestrator" },
 ];
 
 function printUsage() {
@@ -99,7 +109,7 @@ function isInsidePath(child, parent) {
 
 function prepareOutputDirectory(options, repoRoot) {
 	if (!options.outDir) {
-		return mkdtempSync(join(tmpdir(), "a-coder-cli-local-release-"));
+		return mkdtempSync(join(tmpdir(), "a-coder-local-release-"));
 	}
 
 	const outDir = resolve(options.outDir);
@@ -156,16 +166,16 @@ function buildBunBinaryRelease(targetDirectory, archiveDirectory) {
 function createPiShim(installDirectory) {
 	const binDirectory = join(installDirectory, "node_modules", ".bin");
 	if (process.platform === "win32") {
-		if (existsSync(join(binDirectory, "a-coder-cli.cmd"))) {
-			writeFileSync(join(installDirectory, "a-coder-cli.cmd"), '@ECHO off\r\n"%~dp0node_modules\\.bin\\a-coder-cli.cmd" %*\r\n');
-			writeFileSync(join(installDirectory, "a-coder-cli.ps1"), '& "$PSScriptRoot/node_modules/.bin/a-coder-cli.ps1" @args\n');
+		if (existsSync(join(binDirectory, "a-coder.cmd"))) {
+			writeFileSync(join(installDirectory, "a-coder.cmd"), '@ECHO off\r\n"%~dp0node_modules\\.bin\\a-coder.cmd" %*\r\n');
+			writeFileSync(join(installDirectory, "a-coder.ps1"), '& "$PSScriptRoot/node_modules/.bin/a-coder.ps1" @args\n');
 			return;
 		}
-		writeFileSync(join(installDirectory, "a-coder-cli.cmd"), '@ECHO off\r\n"%~dp0node_modules\\.bin\\a-coder-cli.exe" %*\r\n');
-		writeFileSync(join(installDirectory, "a-coder-cli.ps1"), '& "$PSScriptRoot/node_modules/.bin/a-coder-cli.exe" @args\n');
+		writeFileSync(join(installDirectory, "a-coder.cmd"), '@ECHO off\r\n"%~dp0node_modules\\.bin\\a-coder.exe" %*\r\n');
+		writeFileSync(join(installDirectory, "a-coder.ps1"), '& "$PSScriptRoot/node_modules/.bin/a-coder.exe" @args\n');
 		return;
 	}
-	symlinkSync(join("node_modules", ".bin", "a-coder-cli"), join(installDirectory, "a-coder-cli"));
+	symlinkSync(join("node_modules", ".bin", "a-coder"), join(installDirectory, "a-coder"));
 }
 
 function packPackage(pkg, tarballDirectory) {
@@ -204,7 +214,8 @@ if (!options.skipCheck) {
 }
 
 for (const pkg of packages) {
-	run("npm", ["run", "clean"], { cwd: pkg.directory });
+	const packageJson = readPackageJson(pkg.directory);
+	if (packageJson.scripts?.clean) run("npm", ["run", "clean"], { cwd: pkg.directory });
 	run("npm", ["run", "build"], { cwd: pkg.directory });
 }
 
@@ -254,17 +265,17 @@ if (!options.skipInstall) {
 	console.log(`  ${binaryDirectory}`);
 	console.log(`  ${join(outDir, `pi-${binaryPlatform}.${String(binaryPlatform).startsWith("windows-") ? "zip" : "tar.gz"}`)}`);
 	console.log("\nRun the local Bun binary release from outside the repository:");
-	console.log(`  ${join(binaryDirectory, String(binaryPlatform).startsWith("windows-") ? "a-coder-cli.exe" : "a-coder-cli")} --help`);
+	console.log(`  ${join(binaryDirectory, String(binaryPlatform).startsWith("windows-") ? "a-coder.exe" : "a-coder")} --help`);
 
 	console.log("\nIsolated npm install:");
 	console.log(`  ${nodeInstallDirectory}`);
 	console.log("\nRun the locally packed npm CLI from outside the repository:");
-	console.log(`  ${join(nodeInstallDirectory, process.platform === "win32" ? "a-coder-cli.cmd" : "a-coder-cli")} --help`);
+	console.log(`  ${join(nodeInstallDirectory, process.platform === "win32" ? "a-coder.cmd" : "a-coder")} --help`);
 
 	if (!options.skipBunInstall) {
 		console.log("\nIsolated Bun package install:");
 		console.log(`  ${bunInstallDirectory}`);
 		console.log("\nRun the locally packed Bun package CLI from outside the repository:");
-		console.log(`  ${join(bunInstallDirectory, process.platform === "win32" ? "a-coder-cli.cmd" : "a-coder-cli")} --help`);
+		console.log(`  ${join(bunInstallDirectory, process.platform === "win32" ? "a-coder.cmd" : "a-coder")} --help`);
 	}
 }

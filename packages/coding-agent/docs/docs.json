@@ -54,6 +54,14 @@
 				{
 					"title": "Compaction",
 					"path": "compaction.md"
+				},
+				{
+					"title": "Codemode",
+					"path": "codemode.md"
+				},
+				{
+					"title": "Virtual Models",
+					"path": "virtual-models.md"
 				}
 			]
 		},

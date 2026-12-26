@@ -2,7 +2,8 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { type PiMessagesOptions, stream, streamSimple } from "../src/api/pi-messages.ts";
-import type { Api, AssistantMessageEvent, Context, Model, StopReason } from "../src/types.ts";
+import type { Api, AssistantMessageEvent, Model, StopReason, TranscriptContext } from "../src/types.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 type RecordedRequest = {
 	url: string;
@@ -80,9 +81,9 @@ function createModel(baseUrl: string): Model<"pi-messages"> {
 	};
 }
 
-const context: Context = {
+const context: TranscriptContext = normalizeContext({
 	messages: [{ role: "user", content: "Hello", timestamp: Date.now() }],
-};
+});
 
 const usage = {
 	input: 10,

@@ -69,14 +69,14 @@ type UpdateTarget = { type: "all" } | { type: "self" } | { type: "extensions"; s
 // ============================================================================
 // Managed installations (install-a-coder.sh layout)
 //
-// Installer-managed installations live in <root>/lib/a-coder-cli with a
+// Installer-managed installations live in <root>/lib/a-coder with a
 // <root>/VERSION marker written by the installer. `update --self` stages the
 // GitHub release archive for the current platform, verifies its SHA256 against
 // the release's SHA256SUMS, smoke-tests the staged binary, and only then swaps
 // it into place, leaving the current release intact if any step fails.
 // ============================================================================
 
-const MANAGED_RELEASE_DIR_NAME = "a-coder-cli";
+const MANAGED_RELEASE_DIR_NAME = "a-coder";
 const MANAGED_VERSION_MARKER = "VERSION";
 const MANAGED_STAGING_DIR = "staging";
 const MANAGED_UPDATE_LOCK_DIR = "update";
@@ -633,7 +633,7 @@ function parsePackageCommand(args: string[]): PackageCommandOptions | undefined 
 			}
 			updateTarget = { type: "extensions", source: extensionFlagSource };
 		} else if (source) {
-			const sourceIsSelf = source === "self" || source === "pi" || source === "a-coder-cli";
+			const sourceIsSelf = source === "self" || source === "pi" || source === "a-coder";
 			if (sourceIsSelf) {
 				updateTarget = extensionsFlag ? { type: "all" } : { type: "self" };
 			} else {
@@ -692,7 +692,7 @@ function printSelfUpdateUnavailable(
 	const entrypoint = process.argv[1];
 	if (entrypoint) {
 		console.error("");
-		console.error(`Location of a-coder-cli executable: ${entrypoint}`);
+		console.error(`Location of a-coder executable: ${entrypoint}`);
 	}
 }
 

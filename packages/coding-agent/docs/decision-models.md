@@ -2,7 +2,7 @@
 
 Decision models answer typed questions — they do not chat, reason in prose, or generate text. One non-autoregressive scoring pass turns a `state` (text or JSON) plus 1–64 named questions into answers with probabilities: `choice` (pick among described options), `noul` (bare true/false), and `score` (an index on an ordered legend). They are very fast (~150–270 ms typically) and nearly free to run, which makes them the right tool for offloading judgments the agent or the product needs constantly.
 
-a-coder-cli uses them in four places:
+a-coder uses them in four places:
 
 1. The `decide` tool — the agent can route a judgment through a decision model instead of burning a full LLM call.
 2. The auto-mode permission classifier — when a decision model is available, ambiguous tool calls are gated on `verdict` (allow/block), `risk` (ordinal), and `reversible` (noul). The static-policy heuristics stay first in line; the decision model replaces the LLM classifier only for calls the static rules neither allow nor deny.

@@ -1,5 +1,5 @@
 /**
- * `a-coder-cli mcp` — headless OAuth management for MCP servers.
+ * `a-coder mcp` — headless OAuth management for MCP servers.
  *
  * The desktop app can run the same flow through its Connect button and the RPC
  * surface exposes `mcp_oauth_start`; this command is the terminal equivalent
@@ -14,11 +14,11 @@ import { SettingsManager } from "../core/settings-manager.ts";
 import { openBrowser } from "../utils/open-browser.ts";
 
 function printUsage(): void {
-	console.log(`Use \`a-coder-cli mcp\` with one of:
+	console.log(`Use \`a-coder mcp\` with one of:
 
-  a-coder-cli mcp status                 List OAuth-enabled MCP servers
-  a-coder-cli mcp login <server>         Open the browser and complete OAuth
-  a-coder-cli mcp logout <server>        Remove stored OAuth credentials
+  a-coder mcp status                 List OAuth-enabled MCP servers
+  a-coder mcp login <server>         Open the browser and complete OAuth
+  a-coder mcp logout <server>        Remove stored OAuth credentials
 
 The server must be enabled in settings.json and use an HTTP/SSE transport with
 "oauth": true.`);
@@ -78,7 +78,7 @@ export async function handleMcpCommand(args: string[]): Promise<boolean> {
 
 	const name = rest[0]?.trim();
 	if (!name) {
-		console.error(`Usage: a-coder-cli mcp ${subcommand} <server>`);
+		console.error(`Usage: a-coder mcp ${subcommand} <server>`);
 		process.exitCode = 1;
 		return true;
 	}

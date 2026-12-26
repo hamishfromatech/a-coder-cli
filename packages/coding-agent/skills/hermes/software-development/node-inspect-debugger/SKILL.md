@@ -12,7 +12,7 @@ metadata:
 ---
 
 > Ported from [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous Research).
-> In a-coder-cli: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;
+> In a-coder: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;
 > `search_files` is `bash` (`rg`); `delegate_task` is `spawn_subagent` (one call per subagent);
 > `computer_use` is `computer`; `browser_exec` is `browser_run_script`; `browser_vision` is
 > `browser_screenshot`; `cronjob` is `schedule_task`. `web_search`, `web_extract`,
@@ -182,7 +182,7 @@ mkdir -p ~/.a-coder/cli/agent/cache/scratch/cdp-tools && cd ~/.a-coder/cli/agent
 NODE_PATH=~/.a-coder/cli/agent/cache/scratch/cdp-tools/node_modules node ~/.a-coder/cli/agent/cache/scratch/cdp-debug.js
 ```
 
-## Debugging the a-coder-cli TUI
+## Debugging the a-coder TUI
 
 The TUI is built Ink + tsx. Two common scenarios:
 
@@ -213,7 +213,7 @@ The TUI spawns Node from the Python CLI. Easiest path:
 
 ```bash
 # 1. Launch TUI
-a-coder-cli &
+a-coder &
 TUI_PID=$(pgrep -f 'ui-tui/dist/entry' | head -1)
 
 # 2. Enable inspector on that Node PID

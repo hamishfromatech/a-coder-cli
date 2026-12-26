@@ -1,11 +1,16 @@
 import {
+	Clock3,
 	CornerDownLeft,
 	Loader2,
+	MessageSquare,
 	Mic,
 	Paperclip,
 	PhoneCall,
+	Send,
 	Square,
 	UploadCloud,
+	X,
+	Zap,
 } from "lucide-react";
 import { toast } from "../stores/toast-store";
 import { useSettingsStore } from "../stores/settings-store";
@@ -29,6 +34,13 @@ import { useVoiceCallStore, voiceCall } from "../lib/voice-call";
 import * as rpc from "../lib/rpc";
 import { triggerHaptic } from "../lib/haptics";
 import { abortRun } from "../lib/session-abort";
+import {
+	platformChatEnabled,
+	platformChatDeliver,
+	platformChatPrompt,
+	PlatformChatError,
+} from "../lib/platform-chat";
+import { platformUnavailable } from "../lib/platform-server";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import {
@@ -37,9 +49,11 @@ import {
 	attachmentFromPath,
 	buildAttachmentPrompt,
 	FILE_ATTACHMENT_MIME,
+	MAX_COMPOSER_ATTACHMENTS,
 	pathKindHint,
 	preparingAttachment,
 	releaseAttachmentBlob,
+	reviewCommentAttachment,
 	type ComposerAttachment,
 } from "../lib/composer-attachments";
 import { evictThumbnail } from "../lib/composer-thumbnails";
@@ -53,6 +67,7 @@ import {
 import { CommandPalette } from "./panels/CommandPalette";
 import { QueuePanel } from "./QueuePanel";
 import { ExtensionWidgets } from "./ExtensionWidgets";
+import { ExtensionComposerSlot } from "../extensions";
 import { Autocomplete } from "./Autocomplete";
 import { AttachmentChip } from "./AttachmentChip";
 import { ComposerBreadcrumb } from "./ComposerBreadcrumb";
@@ -66,6 +81,16 @@ export function Composer() {
 	const [focused, setFocused] = useState(false);
 	const [paletteHighlight, setPaletteHighlight] = useState(0);
 	const [attachments, setAttachments] = useState<ComposerAttachment[]>([]);
+	/** What Enter does while a turn is running: steer it, queue a follow-up, or send a plain prompt. */
+	const [delivery, setDelivery] = useState<"send" | "steer" | "queue">(() => {
+		try {
+			const stored = localStorage.getItem("a-coder-composer-delivery");
+			if (stored === "send" || stored === "steer" || stored === "queue") return stored;
+		} catch {
+			// storage unavailable — default below
+		}
+		return "steer";
+	});
 	const [attachBusy, setAttachBusy] = useState(false);
 	const [dragActive, setDragActive] = useState(false);
 	const [cursor, setCursor] = useState(0);
@@ -103,6 +128,13 @@ export function Composer() {
 	);
 	const connected = status === "connected";
 	const canSend = (text.trim().length > 0 || attachments.length > 0) && connected;
+
+	/** The platform adapter toasts its own turn/deliver failures (and restores the transcript), so
+	 *  only engine errors are reported here — otherwise one failed send stacks two toasts. */
+	const reportSendError = (title: string, error: unknown) => {
+		if (error instanceof PlatformChatError) return;
+		toast.error(title, error instanceof Error ? error.message : String(error));
+	};
 
 	const setAttachmentState = useCallback((next: ComposerAttachment[]) => {
 		attachmentsRef.current = next;
@@ -366,6 +398,24 @@ export function Composer() {
 	}, []);
 
 	// ---- Send / abort ----
+	/**
+	 * Send a prompt through platform chat when it is the active pipeline. If the
+	 * platform server turns out to be unreachable (the connection store flips to
+	 * disconnected), fall through to the legacy engine RPC for this send.
+	 */
+	const promptThroughPipeline = async (message: string, images?: Parameters<typeof rpc.prompt>[1]) => {
+		if (platformChatEnabled()) {
+			try {
+				await platformChatPrompt(message, images);
+				return;
+			} catch (error) {
+				if (!platformUnavailable(error)) throw error;
+			}
+		}
+		setIsStreaming(true);
+		await rpc.prompt(message, images);
+	};
+
 	const handleSend = async () => {
 		if ((!text.trim() && attachments.length === 0) || !connected) return;
 		const trimmed = text.trim();
@@ -404,11 +454,9 @@ export function Composer() {
 			// Image payloads are read here, at send time, and released with the
 			// prompt (see buildAttachmentPrompt).
 			const payload = await buildAttachmentPrompt(text, pending);
-			setIsStreaming(true);
-			await rpc.prompt(
-				payload.text || "Please review the attached file(s).",
-				payload.images.length > 0 ? payload.images : undefined,
-			);
+			const message = payload.text || "Please review the attached file(s).";
+			const images = payload.images.length > 0 ? payload.images : undefined;
+			await promptThroughPipeline(message, images);
 			for (const attachment of pending) {
 				evictThumbnail(attachment.id);
 				releaseAttachmentBlob(attachment.id);
@@ -417,7 +465,7 @@ export function Composer() {
 			setIsStreaming(false);
 			setText(trimmed);
 			setAttachmentState(pending);
-			toast.error("Failed to send message", e instanceof Error ? e.message : String(e));
+			reportSendError("Failed to send message", e);
 		}
 	};
 
@@ -464,11 +512,9 @@ export function Composer() {
 				triggerHaptic("submit");
 				try {
 					const payload = await buildAttachmentPrompt(transcribed, pending);
-					setIsStreaming(true);
-					await rpc.prompt(
-						payload.text || transcribed,
-						payload.images.length > 0 ? payload.images : undefined,
-					);
+					const message = payload.text || transcribed;
+					const images = payload.images.length > 0 ? payload.images : undefined;
+					await promptThroughPipeline(message, images);
 					for (const attachment of pending) {
 						evictThumbnail(attachment.id);
 						releaseAttachmentBlob(attachment.id);
@@ -476,7 +522,7 @@ export function Composer() {
 				} catch (e) {
 					setIsStreaming(false);
 					setAttachmentState(pending);
-					toast.error("Failed to send message", e instanceof Error ? e.message : String(e));
+					reportSendError("Failed to send message", e);
 				}
 			} else {
 				setText((prev) => (prev ? `${prev} ${transcribed}` : transcribed));
@@ -562,27 +608,9 @@ export function Composer() {
 		if (e.key === "Enter" && !e.shiftKey) {
 			e.preventDefault();
 			if (isStreaming) {
-				if (!text.trim() && attachmentsRef.current.length === 0) return;
-				const pending = attachmentsRef.current;
-				setText("");
-				setAttachmentState([]);
-				triggerHaptic("submit");
-				void (async () => {
-					try {
-						const payload = await buildAttachmentPrompt(text, pending);
-						await rpc.steer(
-							payload.text || "Please review the attached file(s).",
-							payload.images.length > 0 ? payload.images : undefined,
-						);
-						for (const attachment of pending) {
-							evictThumbnail(attachment.id);
-							releaseAttachmentBlob(attachment.id);
-						}
-					} catch (e) {
-						setAttachmentState(pending);
-						toast.error("Failed to steer", e instanceof Error ? e.message : String(e));
-					}
-				})();
+				void sendWhileStreaming(
+					delivery === "queue" ? "followUp" : delivery === "send" ? "prompt" : "steer",
+				);
 			} else {
 				void handleSend();
 			}
@@ -737,6 +765,97 @@ export function Composer() {
 			.catch((e) => toast.error("Could not reveal file", e instanceof Error ? e.message : String(e)));
 	};
 
+	// ---- Review comments: attach a line comment as a composer card ----
+	useEffect(() => {
+		const handler = (event: Event) => {
+			const detail = (event as CustomEvent<{ path?: string; line?: number; body?: string }>).detail;
+			if (!detail || typeof detail.path !== "string" || typeof detail.body !== "string") return;
+			const line = typeof detail.line === "number" ? detail.line : 0;
+			const body = detail.body.trim();
+			if (!body) return;
+			const existing = attachmentsRef.current;
+			if (
+				existing.some(
+					(item) =>
+						item.kind === "comment" &&
+						item.comment?.path === detail.path &&
+						item.comment?.line === line &&
+						item.comment?.body === body,
+				)
+			) {
+				return;
+			}
+			const candidate = reviewCommentAttachment({ path: detail.path, line, body });
+			const error = attachmentBudgetError(
+				existing.filter((item) => item.status !== "failed"),
+				candidate,
+			);
+			if (error) {
+				toast.warning("Comment not attached", error);
+				return;
+			}
+			if (existing.length >= MAX_COMPOSER_ATTACHMENTS) {
+				toast.warning("Comment not attached", `At most ${MAX_COMPOSER_ATTACHMENTS} attachments are allowed per message.`);
+				return;
+			}
+			setAttachmentState([...existing, candidate]);
+			requestAnimationFrame(() => textareaRef.current?.focus());
+		};
+		window.addEventListener("a-coder:attach-review-comment", handler);
+		return () => window.removeEventListener("a-coder:attach-review-comment", handler);
+	}, [setAttachmentState]);
+
+	// ---- Delivery mode persistence ----
+	useEffect(() => {
+		try {
+			localStorage.setItem("a-coder-composer-delivery", delivery);
+		} catch {
+			// storage unavailable — mode simply does not persist
+		}
+	}, [delivery]);
+
+	// ---- Sending while a turn is running ----
+	const sendWhileStreaming = async (kind: "steer" | "followUp" | "prompt") => {
+		if ((!text.trim() && attachmentsRef.current.length === 0) || !connected) return;
+		const pending = attachmentsRef.current;
+		const outgoing = text;
+		setText("");
+		setAttachmentState([]);
+		triggerHaptic("submit");
+		try {
+			const payload = await buildAttachmentPrompt(outgoing, pending);
+			const message = payload.text || "Please review the attached file(s).";
+			const images = payload.images.length > 0 ? payload.images : undefined;
+			if (platformChatEnabled()) {
+				// Platform sessions inject or queue mid-session through the deliver API; a plain prompt while
+				// streaming keeps the serial-turn behaviour.
+				try {
+					if (kind === "steer") await platformChatDeliver(message, "steer", images);
+					else if (kind === "followUp") await platformChatDeliver(message, "followUp", images);
+					else await platformChatPrompt(message, images);
+				} catch (error) {
+					if (!platformUnavailable(error)) throw error;
+					// Server unreachable: this send falls back to the legacy engine mid-run commands.
+					if (kind === "steer") await rpc.steer(message, images);
+					else if (kind === "followUp") await rpc.followUp(message, images);
+					else await rpc.prompt(message, images);
+				}
+			} else if (kind === "steer") await rpc.steer(message, images);
+			else if (kind === "followUp") await rpc.followUp(message, images);
+			else await rpc.prompt(message, images);
+			for (const attachment of pending) {
+				evictThumbnail(attachment.id);
+				releaseAttachmentBlob(attachment.id);
+			}
+		} catch (e) {
+			setAttachmentState(pending);
+			reportSendError(
+				kind === "steer" ? "Failed to steer" : kind === "followUp" ? "Failed to queue" : "Failed to send message",
+				e,
+			);
+		}
+	};
+
 	// ---- Double-escape ----
 	useEffect(() => {
 		let lastEsc = 0;
@@ -796,7 +915,41 @@ export function Composer() {
 						: "border-pi-border/70 shadow-card hover:shadow-card-hover"
 				}`}
 			>
-				<div className="relative flex-1">
+				<div className="relative min-w-0 flex-1">
+					{attachments.some((attachment) => attachment.kind === "comment") && (
+						<div className="flex flex-col gap-1.5 px-1 pb-1 pt-1.5">
+							{attachments
+								.filter((attachment) => attachment.kind === "comment" && attachment.comment)
+								.map((attachment) => {
+									const comment = attachment.comment!;
+									return (
+										<div
+											key={attachment.id}
+											className="flex items-start gap-2 rounded-pi-lg border border-pi-border bg-pi-accent-soft px-2.5 py-1.5"
+										>
+											<MessageSquare className="mt-0.5 h-3 w-3 shrink-0 text-pi-accent" />
+											<div className="min-w-0 flex-1">
+												<div className="truncate font-mono text-3xs text-pi-text-secondary">
+													{comment.path} <span className="text-pi-accent">:{comment.line}</span>
+												</div>
+												<div className="mt-0.5 whitespace-pre-wrap text-2xs leading-snug text-pi-text">
+													{comment.body}
+												</div>
+											</div>
+											<button
+												type="button"
+												onClick={() => removeAttachment(attachment.id)}
+												className="mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded text-pi-text-faint transition-hover hover:text-pi-text"
+												aria-label="Remove comment"
+												title="Remove comment"
+											>
+												<X className="h-3 w-3" />
+											</button>
+										</div>
+									);
+								})}
+						</div>
+					)}
 					<CommandPalette
 						open={!!slashMatch}
 						query={slashMatch?.query ?? ""}
@@ -879,6 +1032,42 @@ export function Composer() {
 						)}
 					</>
 				)}
+				<ExtensionComposerSlot slot="controls" session={sessionFile ?? undefined} text={text} />
+				<div
+					className="flex shrink-0 items-center gap-px rounded-pi-md border border-pi-border bg-pi-surface p-0.5"
+					role="group"
+					aria-label="How Enter delivers while a turn is running"
+				>
+					{(
+						[
+							{ id: "send", label: "Send", icon: Send, title: "Send — Enter sends a new prompt" },
+							{ id: "steer", label: "Steer", icon: Zap, title: "Steer — Enter steers the running reply" },
+							{ id: "queue", label: "Queue", icon: Clock3, title: "Queue — Enter queues a follow-up message" },
+						] as const
+					).map(({ id, label, icon: Icon, title }) => {
+						const active = delivery === id;
+						return (
+							<button
+								key={id}
+								type="button"
+								title={title}
+								aria-label={label}
+								aria-pressed={active}
+								onClick={() => {
+									triggerHaptic("selection");
+									setDelivery(id);
+								}}
+								className={`flex h-6 w-6 items-center justify-center rounded-pi-sm hover-paint focus-visible:shadow-focus focus-visible:outline-none ${
+									active
+										? "bg-pi-accent-soft text-pi-accent shadow-[inset_0_0_0_1px_var(--pi-border-strong)]"
+										: "text-pi-text-muted hover:bg-pi-surface-raised hover:text-pi-text"
+								}`}
+							>
+								<Icon className="h-3 w-3" />
+							</button>
+						);
+					})}
+				</div>
 				{isStreaming || abortRequested ? (
 					<Tip content={abortRequested ? "Stopping" : "Stop the turn"} placement="control">
 						<Button
@@ -903,21 +1092,24 @@ export function Composer() {
 				)}
 			</div>
 
-			{/* Attachments: specimen labels, not bubbles. */}
-			{attachments.length > 0 && (
+			{/* Attachments: specimen labels, not bubbles. Comment cards ride
+			    inside the composer; files stay as labels below it. */}
+			{attachments.some((attachment) => attachment.kind !== "comment") && (
 				<div role="list" className="flex flex-wrap gap-2 px-1 pt-2">
-					{attachments.map((attachment) => (
-						<div key={attachment.id} role="listitem" className="max-w-56">
-							<AttachmentChip
-								attachment={attachment}
-								onRemove={(item) => removeAttachment(item.id)}
-								onReveal={revealAttachment}
-								removeButtonRef={(node) => {
-									if (node) chipRemoveRefs.current.set(attachment.id, node);
-								}}
-							/>
-						</div>
-					))}
+					{attachments
+						.filter((attachment) => attachment.kind !== "comment")
+						.map((attachment) => (
+							<div key={attachment.id} role="listitem" className="max-w-56">
+								<AttachmentChip
+									attachment={attachment}
+									onRemove={(item) => removeAttachment(item.id)}
+									onReveal={revealAttachment}
+									removeButtonRef={(node) => {
+										if (node) chipRemoveRefs.current.set(attachment.id, node);
+									}}
+								/>
+							</div>
+						))}
 				</div>
 			)}
 
@@ -925,12 +1117,21 @@ export function Composer() {
 			<div className="flex items-center justify-between gap-3 px-2 pt-1.5 text-3xs text-pi-text-faint">
 				<div className="flex min-w-0 items-center gap-2">
 					<ComposerPills />
+					<ExtensionComposerSlot slot="footer" session={sessionFile ?? undefined} text={text} />
 					<div className="hidden min-w-0 items-center gap-3 md:flex">
 						<span className="flex items-center gap-1">
 							<kbd className="rounded-pi-sm border border-pi-border bg-pi-surface px-1 font-mono text-4xs text-pi-text-muted">
 								↵
 							</kbd>
-							{slashMatch ? "select command" : isStreaming ? "steer" : "send"}
+							{slashMatch
+							? "select command"
+							: isStreaming
+								? delivery === "queue"
+									? "queue"
+									: delivery === "send"
+										? "send"
+										: "steer"
+								: "send"}
 						</span>
 						<span className="flex items-center gap-1">
 							<kbd className="rounded-pi-sm border border-pi-border bg-pi-surface px-1 font-mono text-4xs text-pi-text-muted">
@@ -953,6 +1154,7 @@ export function Composer() {
 				</span>
 			</div>
 		</div>
+			<ExtensionComposerSlot slot="below" session={sessionFile ?? undefined} text={text} />
 			<ExtensionWidgets placement="belowEditor" />
 		</div>
 	);

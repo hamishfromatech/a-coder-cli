@@ -2,7 +2,6 @@ import { createProvider, type Provider } from "../models.ts";
 import type {
 	AssistantMessage,
 	AssistantMessageEventStream,
-	Context,
 	DeferredCancelOptions,
 	DeferredFetchOptions,
 	DeferredHandle,
@@ -16,11 +15,12 @@ import type {
 	ThinkingContent,
 	ToolCall,
 	ToolResultMessage,
+	TranscriptContext,
 	Usage,
 } from "../types.ts";
 import { createAssistantMessageEventStream } from "../utils/event-stream.ts";
-
 import { ToolCallArgumentsStream } from "../utils/streaming-json.ts";
+import { getCurrentSystemPrompt, getCurrentTools } from "../utils/transcript.ts";
 
 const DEFAULT_API = "faux";
 const DEFAULT_PROVIDER = "faux";
@@ -44,6 +44,7 @@ export interface FauxModelDefinition {
 	name?: string;
 	reasoning?: boolean;
 	input?: ("text" | "image")[];
+	inputLimits?: Model<string>["inputLimits"];
 	cost?: { input: number; output: number; cacheRead: number; cacheWrite: number };
 	contextWindow?: number;
 	maxTokens?: number;
@@ -107,7 +108,7 @@ export interface FauxProviderState {
 }
 
 export type FauxResponseFactory = (
-	context: Context,
+	context: TranscriptContext,
 	options: SimpleStreamOptions | undefined,
 	state: FauxProviderState,
 	model: Model<string>,
@@ -208,16 +209,19 @@ function messageToText(message: Message): string {
 	return toolResultToText(message);
 }
 
-function serializeContext(context: Context): string {
+function serializeContext(context: TranscriptContext): string {
 	const parts: string[] = [];
-	if (context.systemPrompt) {
-		parts.push(`system:${context.systemPrompt}`);
+	const systemPrompt = getCurrentSystemPrompt(context.messages);
+	if (systemPrompt) {
+		parts.push(`system:${systemPrompt}`);
 	}
 	for (const message of context.messages) {
+		if (message.role === "system") continue;
 		parts.push(`${message.role}:${messageToText(message)}`);
 	}
-	if (context.tools?.length) {
-		parts.push(`tools:${JSON.stringify(context.tools)}`);
+	const tools = getCurrentTools(context.messages);
+	if (tools.length) {
+		parts.push(`tools:${JSON.stringify(tools)}`);
 	}
 	return parts.join("\n\n");
 }
@@ -233,7 +237,7 @@ function commonPrefixLength(a: string, b: string): number {
 
 function withUsageEstimate(
 	message: AssistantMessage,
-	context: Context,
+	context: TranscriptContext,
 	options: StreamOptions | undefined,
 	promptCache: Map<string, string>,
 ): AssistantMessage {
@@ -458,7 +462,7 @@ export function createFauxCore(options: RegisterFauxProviderOptions) {
 		{
 			handle: DeferredHandle;
 			step: FauxResponseStep;
-			context: Context;
+			context: TranscriptContext;
 			options: SimpleStreamOptions | undefined;
 			model: Model<string>;
 			pendingFetches: number;
@@ -488,6 +492,7 @@ export function createFauxCore(options: RegisterFauxProviderOptions) {
 		baseUrl: DEFAULT_BASE_URL,
 		reasoning: definition.reasoning ?? false,
 		input: definition.input ?? ["text", "image"],
+		inputLimits: definition.inputLimits,
 		cost: definition.cost ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 		contextWindow: definition.contextWindow ?? 128000,
 		maxTokens: definition.maxTokens ?? 16384,
@@ -495,7 +500,7 @@ export function createFauxCore(options: RegisterFauxProviderOptions) {
 
 	const resolveResponse = async (
 		step: FauxResponseStep,
-		context: Context,
+		context: TranscriptContext,
 		streamOptions: SimpleStreamOptions | undefined,
 		requestModel: Model<string>,
 	): Promise<AssistantMessage> => {

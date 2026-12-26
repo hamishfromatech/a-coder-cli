@@ -125,7 +125,7 @@ The wizard always shows the health & safety confirmation before any model
 is invoked. Headless 'bench run' is for hosts that show their own warning
 (the desktop settings panel does).
 
-Bench artifacts live under bench/ in an a-coder-cli checkout:
+Bench artifacts live under bench/ in an a-coder checkout:
   bench/tasks/     task definitions (repo snapshot + hidden grader each)
   bench/runs/      per-run sandboxes and raw event streams
   bench/results.jsonl + bench/leaderboard.md`,
@@ -831,7 +831,7 @@ export async function handleBenchCommand(args: string[]): Promise<boolean> {
 	if (!ensured) {
 		console.error(
 			chalk.red("A-Coder Bench tasks not found.") +
-				" Run from an a-coder-cli repository checkout that has bench/tasks/.",
+				" Run from an a-coder repository checkout that has bench/tasks/.",
 		);
 		return true;
 	}

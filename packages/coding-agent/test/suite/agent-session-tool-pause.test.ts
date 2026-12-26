@@ -46,7 +46,7 @@ describe("AgentSession tool-pause auto-continue", () => {
 		await harness.session.prompt("run the tool");
 
 		const messages = harness.session.messages;
-		expect(messages.map((message) => message.role)).toEqual([
+		expect(messages.filter((message) => message.role !== "system").map((message) => message.role)).toEqual([
 			"user",
 			"assistant",
 			"toolResult",

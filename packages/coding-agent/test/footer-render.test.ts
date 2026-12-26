@@ -8,7 +8,7 @@ import { initTheme } from "../src/modes/interactive/theme/theme.ts";
 initTheme("dark", false);
 
 function makeFooter(options: { cwd?: string; sessionName?: string } = {}): FooterComponent {
-	const cwd = options.cwd ?? `${process.env.HOME ?? "/Users/tester"}/projects/a-coder-cli`;
+	const cwd = options.cwd ?? `${process.env.HOME ?? "/Users/tester"}/projects/a-coder`;
 	const session = {
 		state: {
 			model: { id: "claude-sonnet-4-5", provider: "anthropic", contextWindow: 200_000, reasoning: true },

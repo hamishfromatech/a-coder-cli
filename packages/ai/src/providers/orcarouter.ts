@@ -136,6 +136,7 @@ export function orcaRouterProvider(): Provider<"openai-completions"> {
 		fetchModels: async (context) => {
 			const resolved = await auth.apiKey.resolve({
 				ctx: defaultProviderAuthContext(),
+				credential: context.credential?.type === "api_key" ? context.credential : undefined,
 				signal: context.signal,
 			});
 			const apiKey = resolved?.auth.apiKey;

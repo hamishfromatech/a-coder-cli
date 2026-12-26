@@ -22,7 +22,7 @@ permissions on disk are fine; the kernel is refusing the app.
    **Full Disk Access** instead — that covers every folder.
 3. Quit and reopen the app. Grants apply to new processes.
 
-`a-coder-cli doctor` reports the working directory and each guarded folder as
+`a-coder doctor` reports the working directory and each guarded folder as
 `ok` or `blocked`, so you can confirm the fix without guessing:
 
 ```

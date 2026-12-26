@@ -19,11 +19,18 @@ import { HudShell } from "./components/hud/HudShell";
 import { isHudWindow } from "./lib/hud";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { HapticsProvider } from "./components/HapticsProvider";
+import { ExtensionProvider, WebFacetsBridge } from "./extensions";
 import { useSettingsStore } from "./stores/settings-store";
 import { applyNamedTheme } from "./lib/themes";
 import { primeAudio } from "./lib/completion-sound";
 import { applyChatTextScale, useChatTextStore } from "./stores/chat-text-store";
+import { getMonacoWorker } from "./lib/monaco-workers";
 import "./index.css";
+import "@xterm/xterm/css/xterm.css";
+import "@monaco-editor-root/min/vs/editor/editor.main.css";
+
+// Plugin web facets resolve Monaco workers through this host factory.
+(globalThis as { [key: symbol]: unknown })[Symbol.for("acoder.monaco.get-worker")] = getMonacoWorker;
 
 // Apply the persisted chat typography scale before first paint of the transcript.
 applyChatTextScale(useChatTextStore.getState().scale);
@@ -68,7 +75,10 @@ if (hudWindow) {
 		<React.StrictMode>
 			<ErrorBoundary label="app">
 				<HapticsProvider>
-					<App />
+					<ExtensionProvider>
+						<WebFacetsBridge />
+						<App />
+					</ExtensionProvider>
 				</HapticsProvider>
 			</ErrorBoundary>
 		</React.StrictMode>,

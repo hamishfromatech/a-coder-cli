@@ -2,11 +2,11 @@
 
 <p align="center">
   <a href="https://github.com/hamishfromatech/a-coder-cli">
-    <img alt="a-coder-cli logo" src="../website/assets/logo-trans.png" width="128">
+    <img alt="a-coder logo" src="../website/assets/logo-trans.png" width="128">
   </a>
 </p>
 
-A cross-platform desktop wrapper around the `a-coder-cli` engine, built with Tauri (Rust + React). Provides a friendly graphical interface for the a-coder-cli coding agent, making it accessible to users who prefer a GUI over the terminal.
+A cross-platform desktop wrapper around the `a-coder` engine, built with Tauri (Rust + React). Provides a friendly graphical interface for the a-coder coding agent, making it accessible to users who prefer a GUI over the terminal.
 
 ## Features
 
@@ -29,7 +29,7 @@ A cross-platform desktop wrapper around the `a-coder-cli` engine, built with Tau
 
 ### Getting Started
 
-1. **Install a-coder-cli globally** — The desktop app requires `a-coder-cli` installed and available on your `PATH`
+1. **Install a-coder globally** — The desktop app requires `a-coder` installed and available on your `PATH`
 2. **Launch the app** — Open A-Coder Desktop from your applications
 3. **Select a project** — Choose a directory to work in, or use the current working directory
 4. **Authenticate** — Set your API key via environment variable, or use `/login` to authenticate with your subscription
@@ -83,7 +83,7 @@ Custom providers configured in `~/.a-coder/cli/agent/models.json` sync automatic
 **Prerequisites:**
 
 - Node.js >= 22.19.0
-- `a-coder-cli` globally installed and on `PATH`
+- `a-coder` globally installed and on `PATH`
 
 ### Download
 
@@ -113,16 +113,16 @@ npm --prefix desktop-app run tauri:dev
 
 **Solution:** Update the desktop app to a version whose engine is built with bun 1.3.8 (the last version without the regression), then click **Retry** — the CLI bootstrap re-downloads the engine matching the desktop version. Windows Server VMs may also need the hypervisor's CPU expose flags (e.g. Hyper-V `Set-VMProcessor -ExposeVirtualizationExtensions $true`).
 
-### "a-coder-cli not found" on startup
+### "a-coder not found" on startup
 
-**Problem:** The app fails to launch because it cannot find `a-coder-cli`.
+**Problem:** The app fails to launch because it cannot find `a-coder`.
 
 **Solution:**
-1. Install `a-coder-cli` globally — either the one-line install script from the repo README or `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`
-2. Ensure it's on your `PATH`: run `a-coder-cli --version` in a terminal
+1. Install `a-coder` globally — either the one-line install script from the repo README or `npm install -g --ignore-scripts @earendil-works/pi-coding-agent`
+2. Ensure it's on your `PATH`: run `a-coder --version` in a terminal
 3. Restart the desktop app
 
-If using a version manager (nvm, fnm, mise), ensure the Node.js installation with `a-coder-cli` is active in your shell profile.
+If using a version manager (nvm, fnm, mise), ensure the Node.js installation with `a-coder` is active in your shell profile.
 
 ### Session history not loading
 
@@ -161,7 +161,7 @@ If using a version manager (nvm, fnm, mise), ensure the Node.js installation wit
 **Solution:**
 - Long sessions accumulate history; use `/compact` to summarize older messages
 - Close unused project windows
-- Check for runaway processes: the desktop app spawns `a-coder-cli --mode rpc` as a child process
+- Check for runaway processes: the desktop app spawns `a-coder --mode rpc` as a child process
 
 ## Platform Notes
 
@@ -191,7 +191,7 @@ If using a version manager (nvm, fnm, mise), ensure the Node.js installation wit
 
 **WSL:**
 - Running the Windows app with projects in WSL paths (`\\wsl$\...`) works but may have performance overhead
-- Recommend installing `a-coder-cli` inside WSL and using the Linux build
+- Recommend installing `a-coder` inside WSL and using the Linux build
 
 ### Linux
 
@@ -207,7 +207,7 @@ If using a version manager (nvm, fnm, mise), ensure the Node.js installation wit
 
 ### Architecture
 
-- **Engine:** `a-coder-cli --mode rpc` spawned as a child process
+- **Engine:** `a-coder --mode rpc` spawned as a child process
 - **Backend:** Rust Tauri app manages the process, JSONL framing, request correlation, and event forwarding
 - **Frontend:** React + Vite + Tailwind CSS renders the chat, tools, model/session chrome, and settings
 
@@ -215,7 +215,7 @@ If using a version manager (nvm, fnm, mise), ensure the Node.js installation wit
 
 - Node.js >= 22.19.0
 - Rust toolchain (latest stable)
-- `a-coder-cli` globally installed (resolves from `PATH`)
+- `a-coder` globally installed (resolves from `PATH`)
 
 ### Development Commands
 
@@ -324,5 +324,5 @@ MIT
 
 ## See Also
 
-- **a-coder-cli** — The underlying CLI engine (`packages/coding-agent`)
+- **a-coder** — The underlying CLI engine (`packages/coding-agent`)
 - **Tauri** — Cross-platform desktop framework (https://tauri.app)

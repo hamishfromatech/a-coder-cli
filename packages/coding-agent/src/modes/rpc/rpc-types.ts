@@ -26,6 +26,7 @@ import type {
 	CronSnapshot,
 	CronVariable,
 } from "../../core/cron/types.ts";
+import type { DurableEnvSpec } from "../../core/durable/env.ts";
 import type { InProcessSubAgentRecord } from "../../core/extensions/types.ts";
 import type { LearnLessonSummary, LearnProgress } from "../../core/learn/types.ts";
 import type { McpAppCatalogEntry } from "../../core/mcp/builtin-app-servers.ts";
@@ -42,6 +43,14 @@ import type {
 	OfficeSearchHit,
 	OfficeSnapshot,
 } from "../../core/office/types.ts";
+import type { ProjectSummary, ProjectTranscriptEntry } from "../../core/project/summary.ts";
+import type {
+	ProjectBudgetTier,
+	ProjectFitAssessment,
+	ProjectPendingRequest,
+	ProjectStatus,
+	ProjectUsage,
+} from "../../core/project/types.ts";
 import type { SessionEntry, SessionTreeNode } from "../../core/session-manager.ts";
 import type {
 	AutoContinueSettings,
@@ -111,7 +120,15 @@ export type RpcCommand =
 	| { id?: string; type: "kill_subagent"; subagentId: string }
 	| { id?: string; type: "rerun_subagent"; subagentId: string }
 	| { id?: string; type: "remove_subagent"; subagentId: string }
-	| { id?: string; type: "new_session"; parentSession?: string; cwd?: string }
+	| {
+			id?: string;
+			type: "new_session";
+			parentSession?: string;
+			cwd?: string;
+			/** Model to start the session with (skips default-model discovery). */
+			provider?: string;
+			modelId?: string;
+	  }
 	| { id?: string; type: "clear_conversation" }
 
 	// State
@@ -366,6 +383,37 @@ export type RpcCommand =
 	| { id?: string; type: "cron_restore_revision"; jobId: string; revisionId: string }
 
 	// Commands (available for invocation via prompt)
+	// Durable projects
+	| { id?: string; type: "project_list" }
+	| { id?: string; type: "project_get"; projectId: string; limit?: number }
+	| { id?: string; type: "project_subscribe"; projectId: string }
+	| { id?: string; type: "project_unsubscribe"; projectId: string }
+	| { id?: string; type: "project_fit"; goal: string; plan?: string; planFile?: string }
+	| {
+			id?: string;
+			type: "project_start";
+			goal: string;
+			plan?: string;
+			planFile?: string;
+			cwd?: string;
+			provider?: string;
+			modelId?: string;
+			thinkingLevel?: ThinkingLevel;
+			worktree?: boolean;
+			env?: "local" | "daemon" | "ssh";
+			sshHost?: string;
+			sshUser?: string;
+			sshPort?: number;
+			sshCwd?: string;
+			tools?: string[];
+			budgetTier?: ProjectBudgetTier;
+			run?: boolean;
+			maxRounds?: number;
+	  }
+	| { id?: string; type: "project_run"; projectId: string; prompt?: string; maxRounds?: number }
+	| { id?: string; type: "project_answer"; projectId: string; key: string; allow?: boolean; text?: string }
+	| { id?: string; type: "project_stop"; projectId: string }
+	| { id?: string; type: "project_remove"; projectId: string }
 	| { id?: string; type: "get_commands" };
 
 /** Coworker create/update payload (id set = update). */
@@ -939,6 +987,54 @@ export type RpcResponse =
 	| { id?: string; type: "response"; command: "cron_revisions"; success: true; data: { revisions: CronJobRevision[] } }
 	| { id?: string; type: "response"; command: "cron_restore_revision"; success: true; data: { job: CronJob } }
 
+	// Durable projects
+	| { id?: string; type: "response"; command: "project_list"; success: true; data: { projects: ProjectSummary[] } }
+	| {
+			id?: string;
+			type: "response";
+			command: "project_get";
+			success: true;
+			data: { project: ProjectSummary; entries: ProjectTranscriptEntry[] };
+	  }
+	| { id?: string; type: "response"; command: "project_subscribe"; success: true }
+	| { id?: string; type: "response"; command: "project_unsubscribe"; success: true }
+	| {
+			id?: string;
+			type: "response";
+			command: "project_fit";
+			success: true;
+			data: { fit: ProjectFitAssessment };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "project_start";
+			success: true;
+			data: { project: ProjectSummary; fit: ProjectFitAssessment };
+	  }
+	| { id?: string; type: "response"; command: "project_run"; success: true; data: ProjectRunSummary }
+	| {
+			id?: string;
+			type: "response";
+			command: "project_answer";
+			success: true;
+			data: { resolved: boolean };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "project_stop";
+			success: true;
+			data: { stopped: boolean };
+	  }
+	| {
+			id?: string;
+			type: "response";
+			command: "project_remove";
+			success: true;
+			data: { removed: boolean };
+	  }
+
 	// Agent modes
 	| {
 			id?: string;
@@ -1330,6 +1426,29 @@ export interface RpcCronRunEvent {
 	run: CronRun;
 }
 
+/** Result of one `project_run` call. */
+export interface ProjectRunSummary {
+	status: ProjectStatus;
+	summary?: string;
+	rounds: number;
+	finished: boolean;
+	usage: ProjectUsage;
+	pending: ProjectPendingRequest[];
+}
+
+/** Durable projects changed (created, updated, parked, answered, stopped, removed). */
+export interface RpcProjectUpdateEvent {
+	type: "project_update";
+	projects: ProjectSummary[];
+}
+
+/** Transcript snapshot of a subscribed durable project. */
+export interface RpcProjectActivityEvent {
+	type: "project_activity";
+	projectId: string;
+	entries: ProjectTranscriptEntry[];
+}
+
 /** Cron job create payload. */
 export interface CronRpcJobInput {
 	name: string;
@@ -1342,13 +1461,23 @@ export interface CronRpcJobInput {
 	catchUpPolicy?: CronCatchUpPolicy;
 	variables?: CronVariable[];
 	isolated?: boolean;
+	/** Where the job's tools execute (durable runs): local, the local pi-env daemon, or SSH. */
+	env?: DurableEnvSpec;
 }
 
 /** Cron job update patch. */
 export type CronRpcJobPatch = Partial<
 	Pick<
 		CronJob,
-		"name" | "prompt" | "schedule" | "enabled" | "concurrencyPolicy" | "catchUpPolicy" | "variables" | "isolated"
+		| "name"
+		| "prompt"
+		| "schedule"
+		| "enabled"
+		| "concurrencyPolicy"
+		| "catchUpPolicy"
+		| "variables"
+		| "isolated"
+		| "env"
 	>
 >;
 

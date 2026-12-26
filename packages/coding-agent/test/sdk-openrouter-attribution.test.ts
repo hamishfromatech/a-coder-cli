@@ -98,21 +98,18 @@ describe("createAgentSession provider attribution headers", () => {
 		const authStorage = AuthStorage.create(join(agentDir, "auth.json"));
 		authStorage.setRuntimeApiKey(model.provider, "test-api-key");
 		const modelRegistry = ModelRegistry.create(authStorage, join(agentDir, "models.json"));
-		const registeredProviders = ["capture-provider"];
 		let capturedOptions: SimpleStreamOptions | undefined;
 
-		modelRegistry.registerProvider("capture-provider", {
-			api: "openai-completions",
+		// Register the capture stub on the model's own provider so the model runtime composes it
+		// (the runtime prefers the provider's streamSimple over the legacy global api override).
+		modelRegistry.registerProvider(model.provider, {
+			api: model.api,
 			streamSimple: (_model, _context, providerOptions) => {
 				capturedOptions = providerOptions;
 				return createDoneStream();
 			},
+			...(options.providerHeaders ? { headers: options.providerHeaders } : {}),
 		});
-
-		if (options.providerHeaders) {
-			modelRegistry.registerProvider(model.provider, { headers: options.providerHeaders });
-			registeredProviders.push(model.provider);
-		}
 
 		const sessionManager = SessionManager.inMemory(cwd);
 		if (options.sessionId) {
@@ -130,7 +127,7 @@ describe("createAgentSession provider attribution headers", () => {
 		});
 
 		try {
-			await session.agent.streamFn(
+			const stream = await session.agent.streamFn(
 				model,
 				{ messages: [] },
 				{
@@ -138,12 +135,11 @@ describe("createAgentSession provider attribution headers", () => {
 					...(options.requestHeaders ? { headers: options.requestHeaders } : {}),
 				},
 			);
+			await stream.result();
 			return capturedOptions?.headers;
 		} finally {
 			session.dispose();
-			for (const provider of registeredProviders.reverse()) {
-				modelRegistry.unregisterProvider(provider);
-			}
+			modelRegistry.unregisterProvider(model.provider);
 		}
 	}
 
@@ -151,7 +147,7 @@ describe("createAgentSession provider attribution headers", () => {
 		const headers = await captureHeaders(createModel("openrouter", "https://openrouter.ai/api/v1"));
 
 		expect(headers?.["HTTP-Referer"]).toBe("https://a-coder-cli.dev");
-		expect(headers?.["X-OpenRouter-Title"]).toBe("a-coder-cli");
+		expect(headers?.["X-OpenRouter-Title"]).toBe("a-coder");
 		expect(headers?.["X-OpenRouter-Categories"]).toBe("cli-agent");
 	});
 
@@ -169,7 +165,7 @@ describe("createAgentSession provider attribution headers", () => {
 		const headers = await captureHeaders(createModel("custom-openrouter", "https://openrouter.ai/api/v1"));
 
 		expect(headers?.["HTTP-Referer"]).toBe("https://a-coder-cli.dev");
-		expect(headers?.["X-OpenRouter-Title"]).toBe("a-coder-cli");
+		expect(headers?.["X-OpenRouter-Title"]).toBe("a-coder");
 		expect(headers?.["X-OpenRouter-Categories"]).toBe("cli-agent");
 	});
 
@@ -177,7 +173,7 @@ describe("createAgentSession provider attribution headers", () => {
 		const headers = await captureHeaders(createModel("custom-openrouter", "not-a-url-openrouter.ai"));
 
 		expect(headers?.["HTTP-Referer"]).toBe("https://a-coder-cli.dev");
-		expect(headers?.["X-OpenRouter-Title"]).toBe("a-coder-cli");
+		expect(headers?.["X-OpenRouter-Title"]).toBe("a-coder");
 		expect(headers?.["X-OpenRouter-Categories"]).toBe("cli-agent");
 	});
 
@@ -201,19 +197,19 @@ describe("createAgentSession provider attribution headers", () => {
 		const headers = await captureHeaders(createModel("vercel-ai-gateway", "https://ai-gateway.vercel.sh/v1"));
 
 		expect(headers?.["http-referer"]).toBe("https://a-coder-cli.dev");
-		expect(headers?.["x-title"]).toBe("a-coder-cli");
+		expect(headers?.["x-title"]).toBe("a-coder");
 	});
 
 	it("adds default attribution headers for direct NVIDIA NIM endpoints", async () => {
 		const headers = await captureHeaders(createModel("custom-nim", "https://integrate.api.nvidia.com/v1"));
 
-		expect(headers?.["X-BILLING-INVOKE-ORIGIN"]).toBe("a-coder-cli");
+		expect(headers?.["X-BILLING-INVOKE-ORIGIN"]).toBe("a-coder");
 	});
 
 	it("adds default attribution headers for the NVIDIA provider", async () => {
 		const headers = await captureHeaders(createModel("nvidia", "https://example.test/v1"));
 
-		expect(headers?.["X-BILLING-INVOKE-ORIGIN"]).toBe("a-coder-cli");
+		expect(headers?.["X-BILLING-INVOKE-ORIGIN"]).toBe("a-coder");
 	});
 
 	it("does not add NVIDIA NIM attribution headers when telemetry is disabled", async () => {
@@ -260,7 +256,7 @@ describe("createAgentSession provider attribution headers", () => {
 		});
 
 		expect(headers?.["x-opencode-session"]).toBe("opencode-session");
-		expect(headers?.["x-opencode-client"]).toBe("a-coder-cli");
+		expect(headers?.["x-opencode-client"]).toBe("a-coder");
 	});
 
 	it("lets configured OpenCode headers override the defaults", async () => {

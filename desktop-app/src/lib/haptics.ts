@@ -159,3 +159,11 @@ export function previewHaptic(intent: HapticIntent = "streamDone") {
 
 	void registeredTrigger(config.pattern, config.options)?.catch(() => undefined);
 }
+// Plugin web facets trigger haptics through the shared window event; route them through the registered trigger.
+if (typeof window !== "undefined") {
+	window.addEventListener("a-coder:haptic", (event) => {
+		const intent = (event as CustomEvent<{ readonly intent?: unknown }>).detail?.intent;
+		if (typeof intent !== "string") return;
+		triggerHaptic(intent as HapticIntent);
+	});
+}

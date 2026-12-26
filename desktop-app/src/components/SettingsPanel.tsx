@@ -23,7 +23,6 @@ import {
 	Settings as SettingsIcon,
 	Shield,
 	Sliders,
-	Smartphone,
 	Sparkles,
 	User,
 	Wrench,
@@ -31,6 +30,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useModalA11y } from "../hooks/useModalA11y";
+import { usePreferenceSections } from "../extensions";
 import { triggerHaptic } from "../lib/haptics";
 import {
 	loadCliSettings,
@@ -85,14 +85,14 @@ import { BenchRunnerSection } from "./panels/widgets/BenchRunnerSection";
 import { VoiceSection } from "./panels/widgets/VoiceSection";
 import { FimModelPicker } from "./panels/widgets/FimModelPicker";
 import { IdeEditorSection } from "./panels/widgets/IdeEditorSection";
-import { MobileAccessSection } from "./panels/widgets/MobileAccessSection";
+import { PlatformServerSection } from "./panels/widgets/PlatformServerSection";
 import { UpdatesSection } from "./panels/widgets/UpdatesSection";
 import { CompletionSoundPicker } from "./panels/widgets/CompletionSoundPicker";
+import { ChatBackdropPicker } from "./panels/widgets/ChatBackdropPicker";
 import { replayOnboarding } from "../lib/onboarding";
 import { Switch } from "./ui/Switch";
 import { Button, IconButton } from "./ui/Button";
 import { Input, Textarea, Select } from "./ui/Input";
-import { ModalBackdrop, ModalPanel } from "./ui/Modal";
 
 // ============================================================================
 // Nav configuration
@@ -110,7 +110,6 @@ const NAV_ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
 	office: Building2,
 	browser: Globe,
 	voice: Mic,
-	mobile: Smartphone,
 	privacy: Shield,
 	"tools-and-permissions": Sliders,
 	"external-tools": Puzzle,
@@ -630,6 +629,8 @@ function renderCustom(
 			return <BenchRunnerSection />;
 		case "completionSound":
 			return <CompletionSoundPicker />;
+		case "chatBackdrop":
+			return <ChatBackdropPicker />;
 		case "onboardingTour":
 			return <Button variant="secondary" size="md" onClick={() => replayOnboarding()}>Start guided tour</Button>;
 		case "dependencyCheck":
@@ -1272,18 +1273,15 @@ export function SettingsPanel({
 	onClose,
 	initialNavId,
 	cwd,
-	variant = "modal",
 }: {
 	onClose: () => void;
 	initialNavId?: string;
 	cwd?: string;
-	/** `page` renders Settings as a durable destination in the main column
-	 *  (rail + nav + panel); `modal` keeps the overlay for in-context jumps. */
-	variant?: "modal" | "page";
 }) {
-	const isPage = variant === "page";
+	const isPage = true;
 	const projectCwd = cwd?.trim() || undefined;
 	const projectAvailable = Boolean(projectCwd);
+	const preferenceSections = usePreferenceSections();
 	const [scope, setScope] = useState<Scope>("global");
 	const [activeNavId, setActiveNavId] = useState<string>(() => {
 		if (typeof window !== "undefined" && window.location.hash) {
@@ -1330,6 +1328,10 @@ export function SettingsPanel({
 	const navGroups = useMemo(() => listNavGroups(), []);
 	const sections = useMemo(() => sectionsForNavId(activeNavId), [activeNavId]);
 	const section = sections[0];
+	const activePreferenceSection = preferenceSections.find(
+		({ value }) => `ext:${value.name}` === activeNavId,
+	)?.value;
+	const ActivePreferenceComponent = activePreferenceSection?.component;
 	// Merged pages (Models, Integrations) render several sections; the first
 	// provides the page heading, later ones get sub-headings in the body.
 	const isMergedPage = sections.length > 1;
@@ -1559,12 +1561,14 @@ export function SettingsPanel({
 
 	const headerTitle = searching
 		? "Search results"
-		: (section?.label ?? "Settings");
+		: (section?.label ?? activePreferenceSection?.title ?? "Settings");
 	const headerDescription = searching
 		? search.trim().length < 2
 			? "Type at least two characters to search every settings page."
 			: `${searchCount} matching setting${searchCount === 1 ? "" : "s"} across every page.`
-		: section?.description;
+		: activePreferenceSection !== undefined && section === undefined
+			? "Added by an extension."
+			: section?.description;
 
 	const inner = (
 		<>
@@ -1655,6 +1659,39 @@ export function SettingsPanel({
 									</div>
 								</div>
 							))}
+						{preferenceSections.length > 0 && (
+							<div>
+								<div className="mb-1 mt-4 border-t border-pi-border/60 pt-3 font-mono text-3xs uppercase tracking-[0.18em] text-pi-text-faint">
+									Extensions
+								</div>
+								<div>
+									{preferenceSections.map(({ value }) => {
+										const Icon = (value.icon ?? SettingsIcon) as React.ComponentType<{ className?: string }>;
+										const id = `ext:${value.name}`;
+										const active = activeNavId === id;
+										return (
+											<button
+												key={value.name}
+												type="button"
+												onClick={() => selectNav(id)}
+												aria-current={active ? "page" : undefined}
+												className={`relative flex w-full items-center gap-2 py-1.5 pl-2 pr-1 text-left transition-colors focus-visible:outline-none hover:bg-pi-surface/40 ${
+													active ? "text-pi-text" : "text-pi-text-muted hover:text-pi-text"
+												}`}
+											>
+												{active && (
+													<span className="absolute inset-y-1 left-0 w-px bg-pi-accent" />
+												)}
+												<Icon className={`h-3.5 w-3.5 shrink-0 ${active ? "text-pi-text" : "text-pi-text-faint"}`} />
+												<span className={`truncate text-xs ${active ? "font-medium" : ""}`}>
+													{value.title}
+												</span>
+											</button>
+										);
+									})}
+								</div>
+							</div>
+						)}
 						</div>
 					</nav>
 
@@ -1741,7 +1778,7 @@ export function SettingsPanel({
 						{/* Body */}
 						<div
 							ref={bodyRef}
-							className="flex-1 space-y-6 overflow-auto p-6"
+							className="flex-1 space-y-6 overflow-auto p-6 pb-12"
 						>
 							{!cliSettingsLoaded ? (
 								<div className="flex h-full items-center justify-center text-xs text-pi-text-muted">
@@ -1757,6 +1794,8 @@ export function SettingsPanel({
 										searchInputRef.current?.focus();
 									}}
 								/>
+							) : ActivePreferenceComponent !== undefined ? (
+								<ActivePreferenceComponent piece={[]} />
 							) : (
 								<>
 									{sections.map((s, index) => (
@@ -1787,8 +1826,8 @@ export function SettingsPanel({
 												<KeybindingsSection />
 																			) : s.id === "voice" ? (
 												<VoiceSection />
-											) : s.id === "mobile" ? (
-												<MobileAccessSection />
+											) : s.id === "platform" ? (
+												<PlatformServerSection />
 											) : s.id === "updates" ? (
 												<UpdatesSection />
 											) : s.id === "bench" ? (
@@ -1870,28 +1909,14 @@ export function SettingsPanel({
 		</>
 	);
 
-	if (isPage) {
-		return (
-			<div
-				ref={modalRef}
-				data-tour-id="tour-settings-panel"
-				className="flex min-h-0 flex-1 flex-col overflow-hidden bg-pi-bg"
-			>
-				{inner}
-			</div>
-		);
-	}
-
 	return (
-		<ModalBackdrop ref={modalRef} aria-label="Settings" onClick={onClose}>
-			<ModalPanel
-				data-tour-id="tour-settings-panel"
-				className="max-w-[min(1080px,calc(100vw-3rem))] bg-pi-surface"
-				onClick={(e) => e.stopPropagation()}
-			>
-				{inner}
-			</ModalPanel>
-		</ModalBackdrop>
+		<div
+			ref={modalRef}
+			data-tour-id="tour-settings-panel"
+			className="flex min-h-0 flex-1 flex-col overflow-hidden bg-pi-bg"
+		>
+			{inner}
+		</div>
 	);
 }
 

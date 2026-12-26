@@ -1,3 +1,4 @@
+import { globSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
@@ -5,6 +6,8 @@ export const workspaceSourcePaths = {
 	chordIndex: fileURLToPath(new URL("./packages/chord/src/index.ts", import.meta.url)),
 	chordContext: fileURLToPath(new URL("./packages/chord/src/context/index.ts", import.meta.url)),
 	chordDelta: fileURLToPath(new URL("./packages/chord/src/delta/index.ts", import.meta.url)),
+	chordJson: fileURLToPath(new URL("./packages/chord/src/json.ts", import.meta.url)),
+	chordWatch: fileURLToPath(new URL("./packages/chord/src/watch.ts", import.meta.url)),
 	chordBundler: fileURLToPath(new URL("./packages/chord/src/bundler.ts", import.meta.url)),
 	chordNode: fileURLToPath(new URL("./packages/chord/src/node.ts", import.meta.url)),
 	telemetryIndex: fileURLToPath(new URL("./packages/telemetry/src/index.ts", import.meta.url)),
@@ -24,12 +27,28 @@ export const workspaceSourcePaths = {
 	tuiIndex: fileURLToPath(new URL("./packages/tui/src/index.ts", import.meta.url)),
 } as const;
 
+/**
+ * The test files under `root` matching `include` that need a fresh module graph: those that mock modules
+ * (`vi.mock`, `vi.doMock`), whose mocks a worker shared by several files (`isolate: false`) would keep for the files
+ * after them, and those that say so in a line `// vitest: isolated (<why>)`.
+ */
+export function isolatedTestFiles(root: string, include: readonly string[]): string[] {
+	return globSync([...include], { cwd: root, exclude: (file) => file.includes("node_modules") }).filter((file) =>
+		/\bvi\.(?:mock|doMock)\(|^\/\/ vitest: isolated\b/m.test(readFileSync(`${root}/${file}`, "utf8")),
+	);
+}
+
+/** The setup file that resets the process between test files sharing a worker (`vitest.shared-setup.ts`). */
+export const SHARED_WORKER_SETUP = fileURLToPath(new URL("./vitest.shared-setup.ts", import.meta.url));
+
 export default defineConfig({
 	resolve: {
 		alias: [
 			{ find: /^@earendil-works\/chord$/, replacement: workspaceSourcePaths.chordIndex },
 			{ find: /^@earendil-works\/chord\/context$/, replacement: workspaceSourcePaths.chordContext },
 			{ find: /^@earendil-works\/chord\/delta$/, replacement: workspaceSourcePaths.chordDelta },
+			{ find: /^@earendil-works\/chord\/json$/, replacement: workspaceSourcePaths.chordJson },
+			{ find: /^@earendil-works\/chord\/watch$/, replacement: workspaceSourcePaths.chordWatch },
 			{ find: /^@earendil-works\/chord\/bundler$/, replacement: workspaceSourcePaths.chordBundler },
 			{ find: /^@earendil-works\/chord\/node$/, replacement: workspaceSourcePaths.chordNode },
 			{ find: /^@earendil-works\/pi-telemetry$/, replacement: workspaceSourcePaths.telemetryIndex },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { OfficeCoworker, OfficeHuddlePayload, OfficeSnapshot } from "./rpc";
-import { searchOffice, sortCoworkers, sortOfficeRooms } from "./office-search";
+import type { OfficeCoworker, OfficeHuddlePayload, OfficeSnapshot } from "../../../packages/platform/plugins/office/types.ts";
+import { searchOffice, sortCoworkers, sortOfficeRooms } from "../../../packages/platform/plugins/office/office-search.ts";
 
 const coworker = (id: string, name: string): OfficeCoworker => ({
 	id,

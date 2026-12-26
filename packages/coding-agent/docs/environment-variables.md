@@ -2,7 +2,7 @@
 
 A-Coder uses environment variables in three ways:
 
-- Variables such as `A_CODER_CLI_OFFLINE` configure the A-Coder CLI process.
+- Variables such as `A_CODER_CLI_OFFLINE` configure the A-Coder process.
 - A-Coder sets `A_CODER_CLI_CODING_AGENT` so child processes can detect that they run inside A-Coder.
 - Commands run by the LLM-callable bash tool receive `A_CODER_*` variables describing the current session.
 
@@ -14,13 +14,13 @@ The CLI and RPC entry points set `A_CODER_CLI_CODING_AGENT=true`. Child processe
 
 ## Custom Update Command
 
-`A_CODER_SELF_UPDATE_COMMAND` (the upstream-compatible `PI_SELF_UPDATE_COMMAND` is also read) makes `a-coder-cli update` run your command instead of the built-in update path. Use it when a wrapper or another package manager owns the install, such as mise, Nix, or a pnpm shim. The value is split on whitespace; use `{packageName}`, `{version}`, and `{installSpec}` to interpolate the release.
+`A_CODER_SELF_UPDATE_COMMAND` (the upstream-compatible `PI_SELF_UPDATE_COMMAND` is also read) makes `a-coder update` run your command instead of the built-in update path. Use it when a wrapper or another package manager owns the install, such as mise, Nix, or a pnpm shim. The value is split on whitespace; use `{packageName}`, `{version}`, and `{installSpec}` to interpolate the release.
 
 ```sh
 export A_CODER_SELF_UPDATE_COMMAND="mise use -g npm:{packageName}@{version}"
 ```
 
-After the command exits successfully, A-Coder checks the version that `a-coder-cli --version` reports and warns when it is not the release it asked for.
+After the command exits successfully, A-Coder checks the version that `a-coder --version` reports and warns when it is not the release it asked for.
 
 ## Bash Tool Session Environment
 
@@ -88,7 +88,7 @@ These variables are read by A-Coder itself:
 | `A_CODER_CLI_PACKAGE_DIR` | Override the package directory, useful for Nix/Guix store paths |
 | `A_CODER_CLI_OFFLINE` | Disable startup network operations, including update checks, package updates, and install/update telemetry and analytics |
 | `A_CODER_CLI_SKIP_VERSION_CHECK` | Disable the GitHub releases latest-version request |
-| `A_CODER_LATEST_VERSION_URL` | Override the URL queried for the latest a-coder-cli release |
+| `A_CODER_LATEST_VERSION_URL` | Override the URL queried for the latest a-coder release |
 | `A_CODER_CLI_TELEMETRY` | Override install/update telemetry and provider attribution headers: `1`/`true`/`yes` or `0`/`false`/`no` |
 | `A_CODER_CLI_ANALYTICS` | Force the opt-in PostHog usage analytics on (`1`) or off (`0`); requires a `trackingId` to enable |
 | `A_CODER_CLI_SHARE_VIEWER_URL` | Override the base URL used by `/share` |
@@ -99,7 +99,7 @@ These variables are read by A-Coder itself:
 | `A_CODER_DESKTOP_BINARY` | Custom A-Coder Desktop binary launched by `--desktop` |
 | `A_CODER_DESKTOP_DEV` | Set to `1` to launch the desktop app via a monorepo `tauri:dev` checkout |
 | `PI_HYPERLINKS` / `PI_IMAGE_PROTOCOL` / `PI_TRUE_COLOR` | Terminal-capability overrides from the pi-tui library: OSC 8 hyperlinks (`1`/`0`), inline images (`kitty`/`iterm2`/`none`), truecolor (`1`/`0`) |
-| `AI_AGENT` | Set to `a-coder-cli` by the CLI and RPC entry points so child tooling can attribute itself; set it yourself when embedding via the SDK |
+| `AI_AGENT` | Set to `a-coder` by the CLI and RPC entry points so child tooling can attribute itself; set it yourself when embedding via the SDK |
 | `VISUAL`, `EDITOR` | External editor fallback when `externalEditor` is unset |
 | `HTTP_PROXY`, `HTTPS_PROXY` | Proxy outbound HTTP requests (see the `httpProxy` setting for pi-managed clients) |
 

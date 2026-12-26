@@ -328,7 +328,7 @@ export function BenchRunnerSection() {
 					label="Bench directory"
 					value={s.benchDir}
 					onChange={s.setBenchDir}
-					placeholder={workspace ? `${workspace}/bench` : "/path/to/a-coder-cli/bench"}
+					placeholder={workspace ? `${workspace}/bench` : "/path/to/a-coder/bench"}
 					hint="Leave empty to use the open project's bench/ folder."
 				/>
 				<Button variant="secondary" className="w-fit" disabled={running} onClick={() => void loadTasks()}>

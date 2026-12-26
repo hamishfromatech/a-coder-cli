@@ -3,7 +3,7 @@ import { InMemoryCredentialStore } from "./auth/credential-store.ts";
 import { type AuthResolutionOverrides, ModelsError, resolveProviderAuth } from "./auth/resolve.ts";
 import type { AuthContext, AuthResult, CredentialStore, ProviderAuth } from "./auth/types.ts";
 import type { CreateModelsOptions } from "./models.ts";
-import type { AssistantImages, ImagesApi, ImagesContext, ImagesModel, ImagesOptions, ProviderImages } from "./types.ts";
+import type { AssistantImages, ImageApi, ImageModel, ImagesContext, ImagesOptions, ProviderImages } from "./types.ts";
 
 /**
  * An image-generation provider: the image-side counterpart of `Provider`.
@@ -15,7 +15,7 @@ export interface ImagesProvider {
 
 	/**
 	 * Required: at least one of `apiKey`/`oauth`. Same semantics as chat
-	 * providers; `ImagesModels.getAuth()` returns undefined when the provider
+	 * providers; `ImageModels.getAuth()` returns undefined when the provider
 	 * is unconfigured.
 	 */
 	readonly auth: ProviderAuth;
@@ -23,10 +23,10 @@ export interface ImagesProvider {
 	/**
 	 * Current known models, sync. Static providers return their catalog;
 	 * dynamic providers return the list as of the last `refreshModels()`
-	 * (empty before the first). Must not throw; `ImagesModels` treats a
+	 * (empty before the first). Must not throw; `ImageModels` treats a
 	 * throwing implementation as having no models.
 	 */
-	getModels(): readonly ImagesModel<ImagesApi>[];
+	getModels(): readonly ImageModel<ImageApi>[];
 
 	/**
 	 * Dynamic providers only: fetch and update the model list. May reject
@@ -36,7 +36,7 @@ export interface ImagesProvider {
 	refreshModels?(): Promise<void>;
 
 	generateImages(
-		model: ImagesModel<ImagesApi>,
+		model: ImageModel<ImageApi>,
 		context: ImagesContext,
 		options?: ImagesOptions,
 	): Promise<AssistantImages>;
@@ -46,7 +46,7 @@ export interface ImagesProvider {
  * Runtime collection of image-generation providers plus auth application and
  * generation convenience: the image-side counterpart of `Models`.
  */
-export interface ImagesModels {
+export interface ImageModels {
 	getProviders(): readonly ImagesProvider[];
 	getProvider(id: string): ImagesProvider | undefined;
 
@@ -54,10 +54,10 @@ export interface ImagesModels {
 	 * Sync read of last-known models from one provider or all providers.
 	 * Best-effort: a provider whose `getModels()` throws yields no models.
 	 */
-	getModels(provider?: string): readonly ImagesModel<ImagesApi>[];
+	getModels(provider?: string): readonly ImageModel<ImageApi>[];
 
 	/** Sync runtime model lookup against last-known lists. */
-	getModel(provider: string, id: string): ImagesModel<ImagesApi> | undefined;
+	getModel(provider: string, id: string): ImageModel<ImageApi> | undefined;
 
 	/**
 	 * Ask dynamic providers to re-fetch their model lists. With a provider id,
@@ -73,7 +73,7 @@ export interface ImagesModels {
 	 * `ModelsError` ("oauth"/"auth") on real failures.
 	 */
 	getAuth(providerId: string, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
-	getAuth(model: ImagesModel<ImagesApi>, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
+	getAuth(model: ImageModel<ImageApi>, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
 
 	/**
 	 * Generate images through the owning provider with auth resolved and
@@ -81,20 +81,20 @@ export interface ImagesModels {
 	 * returned as an `AssistantImages` with `stopReason: "error"`.
 	 */
 	generateImages(
-		model: ImagesModel<ImagesApi>,
+		model: ImageModel<ImageApi>,
 		context: ImagesContext,
 		options?: ImagesOptions,
 	): Promise<AssistantImages>;
 }
 
-export interface MutableImagesModels extends ImagesModels {
+export interface MutableImageModels extends ImageModels {
 	/** Upsert/replace by provider.id. Provider ids are unique. */
 	setProvider(provider: ImagesProvider): void;
 	deleteProvider(id: string): void;
 	clearProviders(): void;
 }
 
-class ImagesModelsImpl implements MutableImagesModels {
+class ImageModelsImpl implements MutableImageModels {
 	private providers = new Map<string, ImagesProvider>();
 	private credentials: CredentialStore;
 	private authContext: AuthContext;
@@ -124,7 +124,7 @@ class ImagesModelsImpl implements MutableImagesModels {
 		return this.providers.get(id);
 	}
 
-	getModels(provider?: string): readonly ImagesModel<ImagesApi>[] {
+	getModels(provider?: string): readonly ImageModel<ImageApi>[] {
 		if (provider !== undefined) {
 			const entry = this.providers.get(provider);
 			if (!entry) return [];
@@ -135,7 +135,7 @@ class ImagesModelsImpl implements MutableImagesModels {
 			}
 		}
 
-		const models: ImagesModel<ImagesApi>[] = [];
+		const models: ImageModel<ImageApi>[] = [];
 		for (const entry of this.providers.values()) {
 			try {
 				models.push(...entry.getModels());
@@ -146,7 +146,7 @@ class ImagesModelsImpl implements MutableImagesModels {
 		return models;
 	}
 
-	getModel(provider: string, id: string): ImagesModel<ImagesApi> | undefined {
+	getModel(provider: string, id: string): ImageModel<ImageApi> | undefined {
 		return this.getModels(provider).find((model) => model.id === id);
 	}
 
@@ -169,9 +169,9 @@ class ImagesModelsImpl implements MutableImagesModels {
 	}
 
 	getAuth(providerId: string, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
-	getAuth(model: ImagesModel<ImagesApi>, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
+	getAuth(model: ImageModel<ImageApi>, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
 	async getAuth(
-		providerOrModel: string | ImagesModel<ImagesApi>,
+		providerOrModel: string | ImageModel<ImageApi>,
 		overrides?: AuthResolutionOverrides,
 	): Promise<AuthResult | undefined> {
 		const providerId = typeof providerOrModel === "string" ? providerOrModel : providerOrModel.provider;
@@ -181,7 +181,7 @@ class ImagesModelsImpl implements MutableImagesModels {
 	}
 
 	async generateImages(
-		model: ImagesModel<ImagesApi>,
+		model: ImageModel<ImageApi>,
 		context: ImagesContext,
 		options?: ImagesOptions,
 	): Promise<AssistantImages> {
@@ -224,8 +224,8 @@ class ImagesModelsImpl implements MutableImagesModels {
 	}
 }
 
-export function createImagesModels(options?: CreateModelsOptions): MutableImagesModels {
-	return new ImagesModelsImpl(options);
+export function createImageModels(options?: CreateModelsOptions): MutableImageModels {
+	return new ImageModelsImpl(options);
 }
 
 export interface CreateImagesProviderOptions {
@@ -235,15 +235,15 @@ export interface CreateImagesProviderOptions {
 	/** Required — every provider has auth semantics, even ambient/keyless ones. */
 	auth: ProviderAuth;
 	/** Initial model list (empty for purely dynamic providers). */
-	models: readonly ImagesModel<ImagesApi>[];
+	models: readonly ImageModel<ImageApi>[];
 	/**
 	 * Dynamic providers: fetch the current list. Stored on success; concurrent
 	 * calls share one in-flight fetch. May reject: the stored list then stays
 	 * at its last-known state, the rejection propagates to the caller of
 	 * `refreshModels()` (wrapped as ModelsError "model_source" by
-	 * `ImagesModels.refresh(provider)`), and a later call retries.
+	 * `ImageModels.refresh(provider)`), and a later call retries.
 	 */
-	refreshModels?: () => Promise<readonly ImagesModel<ImagesApi>[]>;
+	refreshModels?: () => Promise<readonly ImageModel<ImageApi>[]>;
 	api: ProviderImages;
 }
 

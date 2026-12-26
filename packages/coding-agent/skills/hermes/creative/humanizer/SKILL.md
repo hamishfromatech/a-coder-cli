@@ -14,7 +14,7 @@ metadata:
 ---
 
 > Ported from [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous Research).
-> In a-coder-cli: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;
+> In a-coder: `terminal` is `bash`; `read_file`/`write_file`/`patch` are `read`/`write`/`edit`;
 > `search_files` is `bash` (`rg`); `delegate_task` is `spawn_subagent` (one call per subagent);
 > `computer_use` is `computer`; `browser_exec` is `browser_run_script`; `browser_vision` is
 > `browser_screenshot`; `cronjob` is `schedule_task`. `web_search`, `web_extract`,
@@ -36,9 +36,9 @@ Load this skill whenever the user asks to:
 - match their voice in writing they're producing
 - review text for AI tells before publishing
 
-Also apply this skill to **your own** output when writing user-facing prose such as release notes, PR descriptions, docs, and summaries. a-coder-cli's baseline voice already strips most of these, but a focused pass catches what slips through.
+Also apply this skill to **your own** output when writing user-facing prose such as release notes, PR descriptions, docs, and summaries. a-coder's baseline voice already strips most of these, but a focused pass catches what slips through.
 
-## How to use it in a-coder-cli
+## How to use it in a-coder
 
 The text usually arrives one of three ways:
 1. **Inline.** The user pastes the text into the message. Work on it in place and reply with the rewrite.

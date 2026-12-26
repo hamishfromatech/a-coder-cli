@@ -1,10 +1,10 @@
 # Terminal Setup
 
-a-coder-cli uses the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) for reliable modifier key detection. Most modern terminals support this protocol, but some require configuration.
+a-coder uses the [Kitty keyboard protocol](https://sw.kovidgoyal.net/kitty/keyboard-protocol/) for reliable modifier key detection. Most modern terminals support this protocol, but some require configuration.
 
 ## Capability Overrides
 
-a-coder-cli auto-detects OSC 8 hyperlinks, inline image protocols, and truecolor. If detection fails behind a terminal proxy or multiplexer, use these advanced overrides:
+a-coder auto-detects OSC 8 hyperlinks, inline image protocols, and truecolor. If detection fails behind a terminal proxy or multiplexer, use these advanced overrides:
 
 | Capability | Environment variable (pi-tui) | JSON setting |
 |------------|-------------------------------|--------------|
@@ -23,9 +23,9 @@ Work out of the box.
 
 Terminal.app has no inline graphics protocol, so tool-result images use an ANSI half-block pixel preview (up to 12 rows) instead of Kitty or iTerm2 graphics. No configuration is needed.
 
-Pi enables enhanced key reporting when available. If Terminal.app still sends plain Return for `Shift+Enter`, a-coder-cli uses a local macOS modifier fallback to treat that Return as `Shift+Enter`.
+Pi enables enhanced key reporting when available. If Terminal.app still sends plain Return for `Shift+Enter`, a-coder uses a local macOS modifier fallback to treat that Return as `Shift+Enter`.
 
-This fallback only works when a-coder-cli runs on the same Mac as Terminal.app. It cannot detect the local keyboard over remote SSH.
+This fallback only works when a-coder runs on the same Mac as Terminal.app. It cannot detect the local keyboard over remote SSH.
 
 ## Ghostty
 
@@ -41,11 +41,11 @@ Older Claude Code versions may have added this Ghostty mapping:
 keybind = shift+enter=text:\n
 ```
 
-That mapping sends a raw linefeed byte. Inside a-coder-cli, that is indistinguishable from `Ctrl+J`, so tmux and a-coder-cli no longer see a real `shift+enter` key event.
+That mapping sends a raw linefeed byte. Inside a-coder, that is indistinguishable from `Ctrl+J`, so tmux and a-coder no longer see a real `shift+enter` key event.
 
 If Claude Code 2.x or newer is the only reason you added that mapping, you can remove it, unless you want to use Claude Code in tmux, where it still requires that Ghostty mapping.
 
-Pi binds `Ctrl+J` as a default newline alias, so `Shift+Enter` keeps working in tmux via that remap without extra a-coder-cli configuration.
+Pi binds `Ctrl+J` as a default newline alias, so `Shift+Enter` keeps working in tmux via that remap without extra a-coder configuration.
 
 ## WezTerm
 
@@ -58,7 +58,7 @@ config.enable_kitty_keyboard = true
 return config
 ```
 
-On macOS, WezTerm binds `Option+Enter` to fullscreen by default. To use `Option+Enter` for a-coder-cli follow-up queueing, add this key override:
+On macOS, WezTerm binds `Option+Enter` to fullscreen by default. To use `Option+Enter` for a-coder follow-up queueing, add this key override:
 
 ```lua
 local wezterm = require 'wezterm'
@@ -75,11 +75,11 @@ return config
 
 If you already have a `config.keys` table, add the entry to it.
 
-On WSL, WezTerm may require a visible hardware cursor for IME candidate window positioning. If CJK IME candidates do not follow the text cursor, set `A_CODER_CLI_HARDWARE_CURSOR=1` before running a-coder-cli or set `showHardwareCursor` to `true` in settings.
+On WSL, WezTerm may require a visible hardware cursor for IME candidate window positioning. If CJK IME candidates do not follow the text cursor, set `A_CODER_CLI_HARDWARE_CURSOR=1` before running a-coder or set `showHardwareCursor` to `true` in settings.
 
 ## Alacritty
 
-Alacritty usually works out of the box for `Shift+Enter`. On macOS, `Option+Enter` may arrive as plain `Enter`. To use `Option+Enter` for a-coder-cli follow-up queueing, add to `~/.config/alacritty/alacritty.toml`:
+Alacritty usually works out of the box for `Shift+Enter`. On macOS, `Option+Enter` may arrive as plain `Enter`. To use `Option+Enter` for a-coder follow-up queueing, add to `~/.config/alacritty/alacritty.toml`:
 
 ```toml
 [[keyboard.bindings]]
@@ -114,7 +114,7 @@ Add to `keybindings.json`:
 
 ## Windows Terminal
 
-Add to `settings.json` (Ctrl+Shift+, or Settings → Open JSON file) to forward the modified Enter keys a-coder-cli uses:
+Add to `settings.json` (Ctrl+Shift+, or Settings → Open JSON file) to forward the modified Enter keys a-coder uses:
 
 ```json
 {
@@ -132,8 +132,8 @@ Add to `settings.json` (Ctrl+Shift+, or Settings → Open JSON file) to forward 
 ```
 
 - `Shift+Enter` inserts a new line.
-- Windows Terminal binds `Alt+Enter` to fullscreen by default. That prevents a-coder-cli from receiving `Alt+Enter` for follow-up queueing.
-- Remapping `Alt+Enter` to `sendInput` forwards the real key chord to a-coder-cli instead.
+- Windows Terminal binds `Alt+Enter` to fullscreen by default. That prevents a-coder from receiving `Alt+Enter` for follow-up queueing.
+- Remapping `Alt+Enter` to `sendInput` forwards the real key chord to a-coder instead.
 
 If you already have an `actions` array, add the objects to it. If the old fullscreen behavior persists, fully close and reopen Windows Terminal.
 

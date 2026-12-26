@@ -5,17 +5,24 @@
  * The desktop installer ships one `engine.tar.gz` inside `$RESOURCE/`. Keeping
  * the engine in an archive (instead of a tree of nested executables) keeps the
  * macOS bundle notarizable; on first launch the app extracts it into
- * `~/.a-coder/cli/lib/a-coder-cli` and runs the local copy. That copy is
+ * `~/.a-coder/cli/lib/a-coder` and runs the local copy. That copy is
  * writable, so npx/npm caches and MCP servers behave normally.
  *
  * Usage:
  *   node scripts/stage-desktop-engine.mjs [--platform darwin] [--arch arm64]
  *     [--artifact-dir <dir>] [--source <dir>] [--dest <file>]
- *     [--no-download] [--require]
+ *     [--daemon <built pi-env daemon binary>] [--no-download] [--require]
+ *
+ * `--daemon` stages the pi-env execution daemon for the target platform inside
+ * the engine (`bin/pi-env-<platform>-<arch>/pi-env[.exe]`), where
+ * `@earendil-works/pi-env` looks for it next to the compiled `pi` executable.
+ * Durable project runs with `--env daemon` and SSH environments need it; the
+ * desktop build compiles it for each installer's Rust target first.
  */
 import { execFileSync } from "node:child_process";
 import {
 	chmodSync,
+	copyFileSync,
 	cpSync,
 	existsSync,
 	mkdirSync,
@@ -50,6 +57,7 @@ const dest = resolve(arg("--dest", join(bundleDir, "engine.tar.gz")));
 const versionFile = join(bundleDir, "engine.version");
 const artifactDir = arg("--artifact-dir");
 const explicitSource = arg("--source");
+const daemonSource = arg("--daemon");
 const allowDownload = !process.argv.includes("--no-download");
 const required = process.argv.includes("--require");
 const asset = `pi-${platform}-${arch}.${platform === "windows" ? "zip" : "tar.gz"}`;
@@ -155,12 +163,36 @@ function signEngineBinary(engineDir) {
 	}
 }
 
+function stageEnvDaemon(engineDir) {
+	const name = `pi-env-${platform}-${arch}`;
+	const file = platform === "windows" ? "pi-env.exe" : "pi-env";
+	const staged = join(engineDir, "bin", name, file);
+	mkdirSync(resolve(staged, ".."), { recursive: true });
+	copyFileSync(daemonSource, staged);
+	if (platform !== "windows") chmodSync(staged, 0o755);
+	// macOS arm64 refuses unsigned executables; linker signing is ad-hoc already, make it explicit.
+	if (platform === "darwin") {
+		try {
+			execFileSync("codesign", ["--force", "--sign", "-", staged], { stdio: "pipe" });
+		} catch (error) {
+			fail(`codesign failed for ${staged}: ${error instanceof Error ? error.message : String(error)}`);
+		}
+	}
+	log(`staged pi-env daemon -> bin/${name}/${file}`);
+}
+
 function createEngineArchive(source, target) {
 	const temp = mkdtempSync(join(tmpdir(), "a-coder-engine-pack-"));
 	try {
 		const packaged = join(temp, "pi");
 		cpSync(source, packaged, { recursive: true, verbatimSymlinks: true });
 		installNodeWrappers(packaged);
+		if (daemonSource) {
+			if (!existsSync(daemonSource)) fail(`pi-env daemon not found at ${daemonSource}`);
+			stageEnvDaemon(packaged);
+		} else {
+			log("no pi-env daemon staged (--daemon not given); daemon/ssh project envs unavailable in this engine");
+		}
 		signEngineBinary(packaged);
 		const version = engineVersion(packaged) ?? desktopVersion;
 		writeFileSync(join(packaged, "ENGINE_VERSION"), `${version}\n`);
@@ -197,7 +229,7 @@ async function fromArtifactDir(dir) {
 
 function fromLocalInstall() {
 	const candidates = [
-		join(homedir(), ".a-coder", "cli", "lib", "a-coder-cli"),
+		join(homedir(), ".a-coder", "cli", "lib", "a-coder"),
 		join(root, "packages", "coding-agent", "binaries", `${platform}-${arch}`),
 	];
 	for (const candidate of candidates) {
@@ -246,6 +278,7 @@ async function main() {
 	if (
 		!explicitSource &&
 		!artifactDir &&
+		!daemonSource &&
 		existsSync(dest) &&
 		existsSync(versionFile) &&
 		readFileSync(versionFile, "utf8").trim() === desktopVersion
@@ -254,6 +287,9 @@ async function main() {
 		return;
 	}
 
+	if (daemonSource && !existsSync(resolve(daemonSource))) {
+		fail(`pi-env daemon not found at ${daemonSource}`);
+	}
 	let source;
 	let tempRoot;
 	if (explicitSource) {

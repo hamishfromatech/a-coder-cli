@@ -1,7 +1,7 @@
 /**
  * SOP (Standard Operating Procedure) support for skills.
  *
- * Ports the Strands agent-sop conventions into a-coder-cli's skill system. An
+ * Ports the Strands agent-sop conventions into a-coder's skill system. An
  * SOP is a `.sop.md` skill file — a parameterized, constraint-based workflow
  * the agent executes step by step (see docs/sops.md):
  *

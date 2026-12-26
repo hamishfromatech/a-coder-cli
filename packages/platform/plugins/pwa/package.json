@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/pwa",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder installable PWA shell served over /chord/pwa with manifest and service worker."
+}

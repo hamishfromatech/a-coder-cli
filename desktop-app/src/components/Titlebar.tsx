@@ -6,26 +6,28 @@ import {
 	Code2,
 	Copy,
 	FileDown,
-	FileText,
 	GitBranch,
 	PanelLeft,
 	PanelRight,
 	Pencil,
-	PictureInPicture2,
 	Pin,
 	PinOff,
+	Search,
 	Trash2,
 } from "lucide-react";
 import { useUiStore } from "../stores/ui-store";
+import { ExtensionTitleBarSlot } from "../extensions";
+import { ReachStatusChip } from "./reach/ReachStatusChip";
 import { useSessionStore } from "../stores/session-store";
 import * as rpc from "../lib/rpc";
+import { startNewSession } from "../lib/new-session";
+import { renameActiveSession } from "../lib/rename-session";
 import { isMacOS } from "../lib/platform";
 import { triggerHaptic } from "../lib/haptics";
 import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../lib/escape-layers";
 import { WindowControls } from "./WindowControls";
 import { SessionTabs } from "./SessionTabs";
 import { Toolbar } from "./Toolbar";
-import { openHud } from "../lib/hud";
 import { readPinnedSessions, togglePin } from "../lib/session-pins";
 import { confirm } from "../stores/confirm-store";
 import { toast } from "../stores/toast-store";
@@ -34,9 +36,15 @@ export interface TitlebarProps {
 	onShowMemory: () => void;
 	onToggleBrowser: () => void;
 	browserOpen: boolean;
+	onOpenCommandPalette: () => void;
 }
 
-export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: TitlebarProps) {
+export function Titlebar({
+	onShowMemory,
+	onToggleBrowser,
+	browserOpen,
+	onOpenCommandPalette,
+}: TitlebarProps) {
 	const [editingName, setEditingName] = useState(false);
 	const [nameDraft, setNameDraft] = useState("");
 	const [titleMenu, setTitleMenu] = useState<{ top: number; left: number } | null>(null);
@@ -55,15 +63,12 @@ export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: Titleba
 		rightSidebarOpen,
 		toggleLeftSidebar,
 		toggleRightSidebar,
-		setRightSidebarTab,
-		rightSidebarTab,
 		interfaceMode,
 		setInterfaceMode,
 	} = useUiStore();
 	const simple = interfaceMode === "simple";
 	const ideMode = interfaceMode === "ide";
 	const sessionName = useSessionStore((s) => s.sessionName);
-	const setSessionName = useSessionStore((s) => s.setSessionName);
 	const sessionFile = useSessionStore((s) => s.sessionFile);
 
 	useEffect(() => {
@@ -161,7 +166,7 @@ export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: Titleba
 				try {
 					// The engine refuses to delete the active session. Start a fresh
 					// one first, then remove the old file.
-					await rpc.sendCommand({ type: "new_session" });
+					await startNewSession();
 					await rpc.sendCommand({ type: "delete_session", sessionPath: sessionFile });
 					toast.success("Session deleted", "Moved to the sessions trash folder.");
 				} catch (e) {
@@ -175,10 +180,10 @@ export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: Titleba
 		setEditingName(false);
 		if (!trimmed || trimmed === sessionName) return;
 		try {
-			await rpc.setSessionName(trimmed);
-			setSessionName(trimmed);
+			// Platform chat owns the session file: its server has to take the rename.
+			await renameActiveSession(trimmed);
 		} catch (e) {
-			console.error(e);
+			toast.error("Failed to rename session", e instanceof Error ? e.message : String(e));
 		}
 	};
 
@@ -214,6 +219,7 @@ export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: Titleba
 				>
 					<PanelLeft className="h-3.5 w-3.5 transition-smooth" />
 				</SidebarToggle>
+				<ExtensionTitleBarSlot slot="start" session={sessionFile ?? undefined} />
 			</div>
 
 			{/* Brand, then the open-session tabs. One row carries the identity, the
@@ -245,7 +251,7 @@ export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: Titleba
 
 			{/* Open-session tabs fill the middle of the bar. */}
 			<div className="mx-2 flex h-full min-w-0 flex-1 items-center">
-				<SessionTabs onOpenMenu={openTitleMenu} />
+				<SessionTabs onOpenMenu={openTitleMenu} onRename={beginEditName} />
 			</div>
 
 			{/* Right slot: right sidebar controls. Simple mode rests them out of
@@ -253,7 +259,22 @@ export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: Titleba
 			{/* IDE workspace toggle: one click into the editor surface (visible
 			    in every interface mode; the palette and rail stay secondary). */}
 			<div className="flex h-full shrink-0 items-center gap-0.5 pl-1">
-				<Toolbar compact onShowMemory={onShowMemory} onToggleBrowser={onToggleBrowser} browserOpen={browserOpen} />
+				<ExtensionTitleBarSlot slot="end" session={sessionFile ?? undefined} />
+				<ReachStatusChip />
+				{!simple && (
+					<button
+						type="button"
+						onClick={onOpenCommandPalette}
+						title="Jump to a session, file, or command (⌘K)"
+						className="mr-1.5 flex h-6 items-center gap-1.5 rounded-pi-md border border-pi-border bg-pi-bg px-2 text-3xs text-pi-text-muted transition-hover hover:border-pi-border-strong hover:text-pi-text-secondary focus-visible:shadow-focus focus-visible:outline-none"
+					>
+						<Search className="h-3 w-3" aria-hidden />
+						<span>Jump to…</span>
+						<kbd className="rounded-pi-xs border border-pi-border px-1 font-mono text-4xs text-pi-text-faint">
+							⌘K
+						</kbd>
+					</button>
+				)}
 				<button
 					onClick={() => {
 						triggerHaptic("selection");
@@ -267,53 +288,19 @@ export function Titlebar({ onShowMemory, onToggleBrowser, browserOpen }: Titleba
 				>
 					<Code2 className="h-3.5 w-3.5 transition-smooth" />
 				</button>
-			</div>
-			{!simple && (
-				<div className="flex h-full shrink-0 items-center gap-0.5 px-1.5">
-					{(
-						[
-							{ tab: "files", label: "Files", icon: FileText },
-							{ tab: "git", label: "Git changes", icon: GitBranch },
-						] as const
-					).map(({ tab, label, icon: Icon }) => (
-						<button
-							key={tab}
-							onClick={() => {
-								triggerHaptic("selection");
-								if (rightSidebarTab === tab && rightSidebarOpen) {
-									toggleRightSidebar();
-								} else {
-									setRightSidebarTab(tab);
-								}
-							}}
-							className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-pi-md text-pi-text-muted transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
-								rightSidebarOpen && rightSidebarTab === tab
-									? "bg-pi-accent-soft text-pi-accent"
-									: "hover:bg-pi-surface-raised hover:text-pi-text"
-							}`}
-							aria-label={label}
-						>
-							<Icon className="h-3.5 w-3.5 transition-smooth" />
-						</button>
-					))}
-
+				{!simple && (
 					<SidebarToggle
 						onClick={toggleRightSidebar}
 						active={rightSidebarOpen}
-						label="Toggle right sidebar"
+						label={rightSidebarOpen ? "Hide right sidebar" : "Show right sidebar"}
 					>
 						<PanelRight className="h-3.5 w-3.5 transition-smooth" />
 					</SidebarToggle>
-
-					<SidebarToggle
-						onClick={() => void openHud()}
-						active={false}
-						label="Open HUD floating chat"
-					>
-						<PictureInPicture2 className="h-3.5 w-3.5 transition-smooth" />
-					</SidebarToggle>
-				</div>
-			)}
+				)}
+				{/* One overflow menu owns every occasional action (memory, compact,
+				    copy/clone/fork/export, browser, floating chat, interface mode). */}
+				<Toolbar compact onShowMemory={onShowMemory} onToggleBrowser={onToggleBrowser} browserOpen={browserOpen} />
+			</div>
 
 			{/* Window controls: flush at the top-right edge (non-macOS). */}
 			{!isMacOS && <WindowControls />}
@@ -369,10 +356,10 @@ function TitleMenuItem({
 			type="button"
 			role="menuitem"
 			onClick={onClick}
-			className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover focus-visible:bg-pi-text/[0.07] focus-visible:outline-none ${
+			className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs hover-paint focus-visible:bg-pi-surface-raised focus-visible:outline-none ${
 				danger
 					? "text-pi-text-muted hover:bg-pi-error-soft hover:text-pi-error"
-					: "text-pi-text hover:bg-pi-text/[0.07] hover:shadow-[inset_2px_0_0_var(--pi-accent)]"
+					: "text-pi-text hover:bg-pi-surface-raised hover:shadow-[inset_2px_0_0_var(--pi-accent)]"
 			}`}
 		>
 			<Icon className="h-3 w-3 shrink-0" />

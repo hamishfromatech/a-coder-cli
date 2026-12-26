@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/things",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder things layer: workspaces, things, roles and ticks stored in Chord tables."
+}

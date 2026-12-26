@@ -378,7 +378,7 @@ async function runOAuthFlow(server: McpServerConfig, onEvent: (event: McpOAuthFl
 		},
 	});
 	const pending = callback.wait(provider.expectedState);
-	const client = new Client({ name: "a-coder-cli-mcp-oauth", version: VERSION }, {});
+	const client = new Client({ name: "a-coder-mcp-oauth", version: VERSION }, {});
 	const transport =
 		server.transport === "sse"
 			? new SSEClientTransport(new URL(server.commandOrUrl), { authProvider: provider })

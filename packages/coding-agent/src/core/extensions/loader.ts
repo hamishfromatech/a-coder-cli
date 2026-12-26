@@ -29,6 +29,7 @@ import type { ExecOptions } from "../exec.ts";
 import { execCommand } from "../exec.ts";
 import { createSyntheticSourceInfo } from "../source-info.ts";
 import { time } from "../timings.ts";
+import type { VirtualModelDefinition } from "../virtual-models.ts";
 import type {
 	EntryRenderer,
 	Extension,
@@ -38,6 +39,7 @@ import type {
 	LoadExtensionsResult,
 	MarkdownTransformer,
 	MessageRenderer,
+	PendingNamespace,
 	ProviderConfig,
 	RegisteredCommand,
 	ToolDefinition,
@@ -178,6 +180,7 @@ export function createExtensionRuntime(): ExtensionRuntime {
 		setLabel: notInitialized,
 		getActiveTools: notInitialized,
 		getAllTools: notInitialized,
+		getSettings: notInitialized,
 		setActiveTools: notInitialized,
 		// registerTool() is valid during extension load; refresh is only needed post-bind.
 		refreshTools: () => {},
@@ -186,7 +189,10 @@ export function createExtensionRuntime(): ExtensionRuntime {
 		getThinkingLevel: notInitialized,
 		setThinkingLevel: notInitialized,
 		flagValues: new Map(),
+		pendingNamespaces: new Map(),
 		pendingProviderRegistrations: [],
+		pendingVirtualModelRegistrations: [],
+		createContext: notInitialized,
 		assertActive,
 		invalidate: (message) => {
 			state.staleMessage ??=
@@ -200,6 +206,15 @@ export function createExtensionRuntime(): ExtensionRuntime {
 		},
 		unregisterProvider: (name) => {
 			runtime.pendingProviderRegistrations = runtime.pendingProviderRegistrations.filter((r) => r.name !== name);
+		},
+		// Pre-bind: queue virtual models so bindCore() can register them on the model runtime.
+		registerVirtualModel: (definition, extensionPath = "<unknown>") => {
+			runtime.pendingVirtualModelRegistrations.push({ definition, extensionPath });
+		},
+		unregisterVirtualModel: (provider, id) => {
+			runtime.pendingVirtualModelRegistrations = runtime.pendingVirtualModelRegistrations.filter(
+				(entry) => !(entry.definition.provider === provider && entry.definition.id === id),
+			);
 		},
 	};
 
@@ -335,6 +350,32 @@ function createExtensionAPI(
 			return runtime.getAllTools();
 		},
 
+		registerPendingNamespace(namespace, ready) {
+			const entry: PendingNamespace = { namespace, ready: Promise.resolve(ready).then(() => undefined) };
+			runtime.pendingNamespaces.set(namespace.name, entry);
+			// Drop the declaration once its tools arrived (or it failed), so only pending ones are listed.
+			entry.ready.then(
+				() => {
+					if (runtime.pendingNamespaces.get(namespace.name) === entry)
+						runtime.pendingNamespaces.delete(namespace.name);
+				},
+				() => {
+					if (runtime.pendingNamespaces.get(namespace.name) === entry)
+						runtime.pendingNamespaces.delete(namespace.name);
+				},
+			);
+		},
+
+		getPendingNamespaces() {
+			runtime.assertActive();
+			return [...runtime.pendingNamespaces.values()];
+		},
+
+		getSettings() {
+			runtime.assertActive();
+			return runtime.getSettings();
+		},
+
 		setActiveTools(toolNames: string[]): void {
 			runtime.assertActive();
 			runtime.setActiveTools(toolNames);
@@ -368,6 +409,23 @@ function createExtensionAPI(
 		unregisterProvider(name: string) {
 			runtime.assertActive();
 			runtime.unregisterProvider(name, extension.path);
+		},
+
+		registerVirtualModel(model) {
+			runtime.assertActive();
+			// Routing runs after the runner binds, so the context is created per request. The state
+			// comes from the session branch that this router wrote.
+			const definition = {
+				...model,
+				route: (request: unknown) =>
+					model.route(request as Parameters<typeof model.route>[0], runtime.createContext()),
+			} as VirtualModelDefinition<any>;
+			runtime.registerVirtualModel(definition, extension.path);
+		},
+
+		unregisterVirtualModel(provider: string, id: string) {
+			runtime.assertActive();
+			runtime.unregisterVirtualModel(provider, id);
 		},
 
 		events: eventBus,

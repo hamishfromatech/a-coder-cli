@@ -58,7 +58,7 @@ export function KeybindingsSection() {
 				<p className="mt-0.5 text-2xs leading-relaxed text-pi-text-muted">
 					Edit keyboard shortcuts stored in{" "}
 					<code className="font-mono text-pi-text">~/.a-coder/cli/agent/keybindings.json</code>.
-					Changes take effect the next time you start a-coder-cli in a new session.
+					Changes take effect the next time you start a-coder in a new session.
 				</p>
 			</div>
 
@@ -113,7 +113,7 @@ export function KeybindingsSection() {
 				</pre>
 				<p className="mt-1">
 					Use the JSON editor above to add, remove, or change shortcuts.
-					Restart a-coder-cli to pick up changes.
+					Restart a-coder to pick up changes.
 				</p>
 			</div>
 		</div>

@@ -6,6 +6,11 @@ vi.mock("@tauri-apps/plugin-dialog", () => ({
 	save: vi.fn(),
 }));
 
+vi.mock("@tauri-apps/api/event", () => ({
+	listen: vi.fn().mockResolvedValue(() => {}),
+	once: vi.fn().mockResolvedValue(() => {}),
+}));
+
 // Mock window.dispatchEvent
 const originalDispatchEvent = window.dispatchEvent;
 window.dispatchEvent = vi.fn((event: Event) => {

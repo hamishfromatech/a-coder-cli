@@ -15,6 +15,7 @@ import { type Static, Type } from "typebox";
 import { CronScheduleParseError, deriveScheduleName, parseNaturalSchedule } from "../cron/schedule-parser.ts";
 import type { CronJobInput, CronToolService } from "../cron/service.ts";
 import type { CronJob, CronJobRevision, CronSchedule, CronVariable } from "../cron/types.ts";
+import type { DurableEnvSpec } from "../durable/env.ts";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
 import { describeSchedule } from "../office/errands.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
@@ -73,6 +74,34 @@ const SCHEDULE_SCHEMA = Type.Union(
 	{ description: "Structured schedule. Use this when you already know the exact schedule." },
 );
 
+const EXECUTION_ENV_SCHEMA = Type.Union(
+	[
+		Type.Object({ kind: Type.Literal("local") }, { additionalProperties: false }),
+		Type.Object({ kind: Type.Literal("daemon"), cwd: Type.Optional(Type.String()) }, { additionalProperties: false }),
+		Type.Object(
+			{
+				kind: Type.Literal("ssh"),
+				ssh: Type.Object(
+					{
+						host: Type.String({ description: "SSH host or ssh config alias." }),
+						user: Type.Optional(Type.String()),
+						port: Type.Optional(Type.Number({ minimum: 1, maximum: 65535 })),
+						remoteCwd: Type.Optional(
+							Type.String({ description: "Remote working directory (defaults to the project cwd)." }),
+						),
+					},
+					{ additionalProperties: false },
+				),
+			},
+			{ additionalProperties: false },
+		),
+	],
+	{
+		description:
+			"Where the job's tools execute for durable runs: local (default), the local pi-env daemon, or SSH remote host.",
+	},
+);
+
 const scheduleTaskSchema = Type.Object(
 	{
 		action: StringEnum(
@@ -128,6 +157,7 @@ const scheduleTaskSchema = Type.Object(
 					"Run each fire in an isolated background subagent (default true). Set false to run a normal live-session turn.",
 			}),
 		),
+		env: Type.Optional(EXECUTION_ENV_SCHEMA),
 	},
 	{ additionalProperties: false },
 );
@@ -170,6 +200,9 @@ function formatJob(job: CronJob): string {
 			? `variables: ${job.variables.map((variable) => variable.name).join(", ")}`
 			: undefined,
 		job.isolated === false ? "execution: live session" : "execution: isolated subagent",
+		job.env && job.env.kind !== "local"
+			? `env: ${job.env.kind}${job.env.kind === "ssh" ? ` ${job.env.ssh.host}` : ""}`
+			: undefined,
 		job.lastStatus === "error" || job.lastStatus === "timeout"
 			? `last: ${job.lastStatus}${job.lastError ? ` (${job.lastError.slice(0, 120)})` : ""}`
 			: undefined,
@@ -261,6 +294,7 @@ export function createScheduleTaskToolDefinition(
 					...(params.catchUpPolicy ? { catchUpPolicy: params.catchUpPolicy } : {}),
 					...(variables ? { variables } : {}),
 					...(params.isolated !== undefined ? { isolated: params.isolated } : {}),
+					...(params.env ? { env: params.env as DurableEnvSpec } : {}),
 				};
 				const job = await service.create(input);
 				return textResult(
@@ -282,6 +316,7 @@ export function createScheduleTaskToolDefinition(
 						| "catchUpPolicy"
 						| "variables"
 						| "isolated"
+						| "env"
 					>
 				> = {};
 				if (params.name !== undefined) patch.name = params.name.trim();
@@ -294,6 +329,7 @@ export function createScheduleTaskToolDefinition(
 				if (params.catchUpPolicy !== undefined) patch.catchUpPolicy = params.catchUpPolicy;
 				if (params.variables !== undefined) patch.variables = variablesToInput(params.variables);
 				if (params.isolated !== undefined) patch.isolated = params.isolated;
+				if (params.env !== undefined) patch.env = params.env as DurableEnvSpec;
 				const updated = await service.update(job.id, patch);
 				return textResult(
 					`Updated scheduled task "${targetLabel(updated)}" [${updated.id}].\nSchedule: ${describeSchedule(updated.schedule)}\nNext run: ${formatNextRun(updated)}`,

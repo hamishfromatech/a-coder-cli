@@ -4,9 +4,8 @@
  */
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Loader2, Settings, Sparkles } from "lucide-react";
+import { Loader2, Settings } from "lucide-react";
 import type { Api, Model } from "@earendil-works/pi-ai";
-import { ModalBackdrop, ModalPanel } from "./ui/Modal";
 import { Button } from "./ui/Button";
 import * as rpc from "../lib/rpc";
 import { useSessionStore } from "../stores/session-store";
@@ -108,21 +107,24 @@ export function FirstRunSetup({
 	};
 
 	return (
-		<ModalBackdrop onClick={() => finish(false)}>
-			<ModalPanel className="w-full max-w-lg" onClick={(event) => event.stopPropagation()}>
-				<div className="flex flex-col items-center border-b border-pi-border px-6 py-6">
-					<div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-pi-accent to-pi-accent-hover text-white shadow-lg">
-						<Sparkles className="h-5 w-5" />
-					</div>
-					<h2 className="mt-3 text-lg font-semibold tracking-tight text-pi-text">One last step</h2>
-					<p className="mt-1.5 text-center text-[13px] leading-relaxed text-pi-text-secondary">
-						Pick a model and start your first turn. You can change both later.
-					</p>
-				</div>
+		<div
+			aria-label="First-run setup"
+			className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-pi-bg px-8 py-10 text-pi-text"
+		>
+			<div className="mx-auto w-full max-w-lg">
+				<div className="pi-eyebrow text-pi-text-faint">Setup · model &amp; first turn</div>
+				<h1 className="mt-2.5 font-serif text-[34px] leading-none tracking-tight text-pi-text">
+					One last step.
+				</h1>
+				<p className="mt-3 text-xs leading-relaxed text-pi-text-muted">
+					Pick a model and start your first turn. You can change both later.
+				</p>
 
-				<div className="space-y-4 px-5 py-4">
+				<div className="mt-7 space-y-4">
 					{error && (
-						<div className="rounded-md bg-pi-surface-raised p-2 text-2xs text-pi-error">{error}</div>
+						<div className="rounded-pi-md bg-pi-error-soft px-3 py-2 text-2xs text-pi-error">
+							{error}
+						</div>
 					)}
 					{models === null && (
 						<div className="flex items-center gap-2 text-2xs text-pi-text-muted">
@@ -131,17 +133,20 @@ export function FirstRunSetup({
 						</div>
 					)}
 					{models !== null && providers.length === 0 && (
-						<div className="space-y-2 rounded-lg border border-dashed border-pi-border p-3 text-2xs text-pi-text-muted">
-							No providers are signed in yet. Add a provider key or sign in, then come back.
+						<div className="flex flex-wrap items-center justify-between gap-3 rounded-pi-lg bg-pi-surface-raised px-3.5 py-3 text-2xs leading-relaxed text-pi-text-muted shadow-ring">
+							<span className="min-w-0 flex-1">
+								No providers are signed in yet. Add a provider key or sign in, then come
+								back.
+							</span>
 							<Button variant="secondary" size="xs" icon={Settings} onClick={onOpenSettings}>
 								Configure providers
 							</Button>
 						</div>
 					)}
 					{providers.length > 0 && (
-						<div className="grid grid-cols-2 gap-2">
-							<label className="space-y-1">
-								<span className="block text-2xs font-semibold uppercase tracking-wide text-pi-text-muted">
+						<div className="grid gap-4 sm:grid-cols-2">
+							<label className="space-y-1.5">
+								<span className="block font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
 									Provider
 								</span>
 								<select
@@ -152,7 +157,7 @@ export function FirstRunSetup({
 										const first = providers.find((entry) => entry.id === next)?.models[0];
 										setModelId(first?.id ?? "");
 									}}
-									className="h-8 w-full rounded-md border border-pi-border bg-pi-surface px-2 text-xs text-pi-text focus:border-pi-accent focus:outline-none"
+									className="h-8 w-full rounded-pi-md bg-pi-surface-raised px-2.5 text-xs text-pi-text shadow-ring transition-smooth focus:shadow-focus focus:outline-none"
 								>
 									{providers.map((entry) => (
 										<option key={entry.id} value={entry.id}>
@@ -161,14 +166,14 @@ export function FirstRunSetup({
 									))}
 								</select>
 							</label>
-							<label className="space-y-1">
-								<span className="block text-2xs font-semibold uppercase tracking-wide text-pi-text-muted">
+							<label className="space-y-1.5">
+								<span className="block font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
 									Model
 								</span>
 								<select
 									value={modelId}
 									onChange={(event) => setModelId(event.target.value)}
-									className="h-8 w-full rounded-md border border-pi-border bg-pi-surface px-2 text-xs text-pi-text focus:border-pi-accent focus:outline-none"
+									className="h-8 w-full rounded-pi-md bg-pi-surface-raised px-2.5 text-xs text-pi-text shadow-ring transition-smooth focus:shadow-focus focus:outline-none"
 								>
 									{selectedProvider?.models.map((entry) => (
 										<option key={entry.id} value={entry.id}>
@@ -180,20 +185,20 @@ export function FirstRunSetup({
 						</div>
 					)}
 
-					<label className="block space-y-1">
-						<span className="block text-2xs font-semibold uppercase tracking-wide text-pi-text-muted">
+					<label className="block space-y-1.5">
+						<span className="block font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
 							First prompt
 						</span>
 						<textarea
 							value={prompt}
 							onChange={(event) => setPrompt(event.target.value)}
 							rows={3}
-							className="w-full resize-y rounded-md bg-pi-surface-raised px-2.5 py-1.5 text-xs text-pi-text shadow-ring transition-smooth placeholder:text-pi-text-faint focus:shadow-focus focus:outline-none"
+							className="w-full resize-y rounded-pi-md bg-pi-surface-raised px-3 py-2 text-xs leading-relaxed text-pi-text shadow-ring transition-smooth placeholder:text-pi-text-faint focus:shadow-focus focus:outline-none"
 						/>
 					</label>
 				</div>
 
-				<div className="flex items-center justify-between border-t border-pi-border px-5 py-3">
+				<div className="mt-8 flex flex-wrap items-center justify-between gap-3 border-t border-pi-border pt-4">
 					<div className="flex items-center gap-1">
 						<Button variant="ghost" size="sm" onClick={() => finish(false)}>
 							Just open the app
@@ -212,7 +217,7 @@ export function FirstRunSetup({
 						Start with this prompt
 					</Button>
 				</div>
-			</ModalPanel>
-		</ModalBackdrop>
+			</div>
+		</div>
 	);
 }

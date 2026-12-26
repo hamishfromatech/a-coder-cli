@@ -2,12 +2,24 @@
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-26
+
 ### Added
+
+- `AgentLoopTurnUpdate.messages` (transcript prompt follow-ups): `prepareNextTurn` may return messages that the loop appends to the transcript before the next provider request, emitting the normal `message_start`/`message_end` lifecycle and running tool-declaration reconciliation on them together with queued steering messages.
+
+- **Transcript prompt follow-ups (stage 2).** `Agent.createContextSnapshot()` no longer passes a separate `systemPrompt` (the prompt is the transcript's leading system message; `state.systemPrompt` remains the read-only/replay view), and the legacy `AgentContext.systemPrompt` override for direct loop callers now applies before `transformContext` so context transforms and forced prompts are not overwritten by a stale snapshot prompt.
+
+- **Transcript prompt and tool declarations (upstream v1.x, first stage).** The leading system message of the transcript now carries the prompt and `toolsAdded` declarations: `Agent` seeds it from `initialState.systemPrompt`/`tools`, `state.systemPrompt` reads the replayed prompt from the transcript (the setter updates the leading message's content, keeping its sections and declarations), and before each request the agent loop declares tool loadout changes as `toolsAdded`/`toolsRemoved` system messages (`declareToolChanges`). Requests are built from the transcript (`normalizeContext({ messages })`), `convertToLlm` passes system messages through, and a legacy `AgentContext.systemPrompt` still overrides the replayed prompt for direct loop callers. `Agent.continue()` treats a transcript of only system messages as empty.
+
+- Tool-call pipeline exports for nested calls (upstream v1.x): `runToolCall`/`RunToolCallOptions`/`ToolCallHooks` run one call through argument preparation, validation, `beforeToolCall`, execution and `afterToolCall` with no events; `AgentLoopConfig.missingToolError`/`Agent.missingToolError` customize the unknown-tool error text; `AgentTool.outputSchema`, `AgentToolResult.structuredContent`/`isError`, `AfterToolCallResult.structuredContent`/`usage` and `BeforeToolCallResult.terminate` are carried through results; tool execution results and `tool_execution_end` events carry `durationMs`, and failed executes report `isError` from the result.
 
 - Length-truncated assistant messages can no longer smuggle tool calls (upstream #6285): tool calls parsed from a message whose generation was cut off by the output cap are failed with a structured error instead of executing partially-declared arguments; a test pins the behavior.
 - Proxy and adapter streams initialize with `stopReason: "pending"` (upstream #7151) and surface a stream that ends without any terminal event as an error (upstream #8997) — neither masquerades as a clean "stop" anymore.
 - Output-cap recovery ladder in the agent loop: when a tool-less turn ends with `stopReason: "length"` and the output saturated the model's `maxTokens` cap, the truncated output is committed and a bounded continuation prompt ("Resume directly — no apology, no recap …", max 3 per run) is injected so long answers are not silently cut off. Clamped request caps (output below the model cap) remain handled upstream by overflow/compaction recovery.
 - Safety cap on the agent loop's assistant turns per run (`AgentLoopConfig.maxToolTurns`, default 200, overridable via `A_CODER_CLI_MAX_TOOL_TURNS` / `PI_MAX_TOOL_TURNS`): a model stuck calling tools forever now ends the run after the current tool batch instead of looping indefinitely.
+
+- `finishTurn` turn-boundary hook (upstream v1.x): `AgentLoopConfig.finishTurn`/`Agent.finishTurn` with `AgentTurnContext`/`AgentTurnDecision`/`FinishTurn`. Called before `turn_end`; `action: "end"` stops the run and `action: "continue"` forces one more provider request.
 
 ### Fixed
 

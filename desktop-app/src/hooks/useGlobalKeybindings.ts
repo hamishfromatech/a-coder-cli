@@ -3,7 +3,7 @@ import { useEffect } from "react";
 import { backgroundRunningBash } from "../lib/bash-background";
 import { useSessionStore } from "../stores/session-store";
 
-/** Global shortcuts that mirror a-coder-cli keybindings. */
+/** Global shortcuts that mirror a-coder keybindings. */
 export function useGlobalKeybindings(): void {
 	useEffect(() => {
 		const handler = (e: KeyboardEvent) => {

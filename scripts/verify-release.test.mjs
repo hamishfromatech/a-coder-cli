@@ -9,6 +9,7 @@ import {
 	evaluateTagNaming,
 	evaluateTagPushed,
 	highestCliReleaseTag,
+	parseReleaseSection,
 	parseUnreleased,
 	RELEASE_BRANCH,
 	validateLatestManifest,
@@ -141,6 +142,25 @@ test("parseUnreleased counts only entries inside the Unreleased section", () => 
 
 test("parseUnreleased reports a missing section", () => {
 	assert.deepEqual(parseUnreleased("# Changelog\n\n## [0.80.190]\n\n- done"), { present: false, entries: 0 });
+});
+
+test("parseReleaseSection accepts a dated release heading", () => {
+	const markdown = [
+		"# Changelog",
+		"",
+		"## [0.81.0] - 2026-12-26",
+		"",
+		"### Added",
+		"",
+		"- one",
+		"- two",
+		"",
+		"## [0.80.190] - 2026-10-31",
+		"",
+		"- old",
+	].join("\n");
+	assert.deepEqual(parseReleaseSection(markdown, "0.81.0"), { present: true, entries: 2 });
+	assert.deepEqual(parseReleaseSection(markdown, "0.82.0"), { present: false, entries: 0 });
 });
 
 test("changedSourcePackages maps source changes and ignores metadata", () => {

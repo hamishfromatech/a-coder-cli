@@ -14,12 +14,12 @@ import { buildLeaderboard } from "../packages/coding-agent/src/bench/report-core
 function main(): void {
 	const benchDir = findBenchDir();
 	if (!benchDir) {
-		console.error("no bench/tasks found - run from an a-coder-cli repository checkout");
+		console.error("no bench/tasks found - run from an a-coder repository checkout");
 		process.exit(1);
 	}
 	const results = loadResults(benchDir);
 	if (results.length === 0) {
-		console.error("no results yet - run bench/runner.ts or `a-coder-cli bench` first");
+		console.error("no results yet - run bench/runner.ts or `a-coder bench` first");
 		process.exit(1);
 	}
 	const md = buildLeaderboard(results);

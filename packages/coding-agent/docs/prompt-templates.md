@@ -1,4 +1,4 @@
-> a-coder-cli can create prompt templates. Ask it to build one for your workflow.
+> a-coder can create prompt templates. Ask it to build one for your workflow.
 
 # Prompt Templates
 
@@ -6,7 +6,7 @@ Prompt templates are Markdown snippets that expand into full prompts. Type `/nam
 
 ## Locations
 
-a-coder-cli loads prompt templates from:
+a-coder loads prompt templates from:
 
 - Global: `~/.a-coder/cli/agent/prompts/*.md`
 - Project: `.a-coder-cli/prompts/*.md` (only after the project is trusted)

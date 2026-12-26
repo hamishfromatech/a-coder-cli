@@ -39,8 +39,8 @@ export class SubagentManager {
 		if (fs.existsSync(builtin)) {
 			return builtin;
 		}
-		// Otherwise assume `a-coder-cli` is on PATH.
-		return "a-coder-cli";
+		// Otherwise assume `a-coder` is on PATH.
+		return "a-coder";
 	}
 
 	private load(): void {
@@ -101,7 +101,7 @@ export class SubagentManager {
 			args.push("--model", config.model ?? this.defaultModel!);
 		}
 
-		const isBinary = this.cliPath === "a-coder-cli" || !this.cliPath.endsWith(".js");
+		const isBinary = this.cliPath === "a-coder" || !this.cliPath.endsWith(".js");
 		const command = isBinary ? this.cliPath : "node";
 		const commandArgs = isBinary ? args : [this.cliPath, ...args];
 

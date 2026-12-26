@@ -1,5 +1,5 @@
 // ============================================================================
-// Settings types for a-coder-cli — full mirror of the cli's Settings interface
+// Settings types for a-coder — full mirror of the cli's Settings interface
 // (packages/coding-agent/src/core/settings-manager.ts).
 // ============================================================================
 

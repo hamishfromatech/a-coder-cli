@@ -1,8 +1,8 @@
 /**
- * ACP (Agent Communication Protocol) types for a-coder-cli's server.
+ * ACP (Agent Communication Protocol) types for a-coder's server.
  *
  * Based on the i-am-bee/acp open standard — the same standard the A-Coder IDE
- * implements as a client (see IDE's acpServiceTypes.ts). a-coder-cli exposes
+ * implements as a client (see IDE's acpServiceTypes.ts). a-coder exposes
  * itself as an ACP server so the IDE can discover and call it as a tool with
  * zero IDE changes.
  *

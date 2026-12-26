@@ -30,7 +30,7 @@ export function defaultAcpConfigPath(): string {
 }
 
 export interface EnsureAcpConfigEntryOptions {
-	/** The server name to register (e.g. "a-coder-cli"). */
+	/** The server name to register (e.g. "a-coder"). */
 	name: string;
 	/** The server URL (e.g. http://127.0.0.1:54321). */
 	url: string;

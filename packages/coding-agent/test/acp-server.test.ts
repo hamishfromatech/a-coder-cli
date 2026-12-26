@@ -80,13 +80,13 @@ describe("ACP server", () => {
 	});
 
 	it("accepts the IDE's simplified shape (agent, no mode)", async () => {
-		const handle = await startAcpServer({ runner: mockRunner([{ name: "a-coder-cli" }]), port: 0 });
+		const handle = await startAcpServer({ runner: mockRunner([{ name: "a-coder" }]), port: 0 });
 		try {
 			const { status, body } = await fetchJson(`${handle.url}/runs`, {
 				method: "POST",
 				headers: { "Content-Type": "application/json" },
 				body: JSON.stringify({
-					agent: "a-coder-cli",
+					agent: "a-coder",
 					input: [{ parts: [{ content: "do thing", content_type: "text/plain" }] }],
 				}),
 			});

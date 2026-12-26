@@ -119,14 +119,14 @@ export function FindBar({ open, onClose }: FindBarProps) {
 
 	return createPortal(
 		<div
-			className="pointer-events-auto fixed right-4 top-[calc(var(--titlebar-height,34px)+0.5rem)] z-[var(--z-top)] flex items-center gap-2 rounded-lg border border-[var(--pi-border)] bg-[var(--pi-surface-overlay)] px-2 py-1.5 shadow-md"
+			className="pi-card-overlay pointer-events-auto fixed right-4 top-[calc(var(--titlebar-height,34px)+0.5rem)] z-[var(--z-top)] w-auto flex-row items-center gap-1.5 px-2.5 py-1.5"
 			role="search"
 		>
 			<input
 				ref={inputRef}
 				aria-label="Find in page"
 				autoComplete="off"
-				className="h-6 w-40 bg-transparent text-xs text-[var(--pi-text)] outline-none placeholder:text-[var(--pi-text-muted)]"
+				className="h-6 w-40 bg-transparent text-xs text-pi-text outline-none placeholder:text-pi-text-faint"
 				onChange={(e) => setQuery(e.target.value)}
 				onKeyDown={handleKeyDown}
 				placeholder="Find in page"
@@ -135,7 +135,7 @@ export function FindBar({ open, onClose }: FindBarProps) {
 				value={query}
 			/>
 			{matchCount > 0 && (
-				<span aria-live="polite" className="min-w-[3rem] text-center text-[0.6875rem] text-[var(--pi-text-muted)]">
+				<span aria-live="polite" className="min-w-[3rem] text-center font-mono text-3xs pi-tabular text-pi-text-muted">
 					{matchOrdinal} / {matchCount}
 				</span>
 			)}

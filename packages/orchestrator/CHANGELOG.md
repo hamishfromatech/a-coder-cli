@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-26
+
 ### Fixed
 
 - Fixed the orchestrator's RPC child spawn failing with ERR_PACKAGE_PATH_NOT_EXPORTED: `require.resolve("@earendil-works/pi-coding-agent/rpc-entry")` cannot resolve an exports subpath that only exposes the `import` condition. Resolution now goes through `import.meta.resolve`.

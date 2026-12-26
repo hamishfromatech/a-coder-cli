@@ -183,7 +183,7 @@ function main() {
 			dryRun: true,
 		});
 		run("git", ["push", "origin", "HEAD"], { dryRun: true });
-		run("git", ["tag", "-a", tag, "-m", `A-Coder CLI ${version}`], { dryRun: true });
+		run("git", ["tag", "-a", tag, "-m", `A-Coder ${version}`], { dryRun: true });
 		run("git", ["push", "origin", `refs/tags/${tag}`], { dryRun: true });
 		printChecklist(tag);
 		return 0;
@@ -222,7 +222,7 @@ function main() {
 	run("git", ["push", "origin", "HEAD"], { step: currentStep });
 	assertTagUnused(tag, options);
 	currentStep = `create tag ${tag}`;
-	run("git", ["tag", "-a", tag, "-m", `A-Coder CLI ${bumped}`], { step: currentStep });
+	run("git", ["tag", "-a", tag, "-m", `A-Coder ${bumped}`], { step: currentStep });
 	currentStep = `push tag ${tag}`;
 	run("git", ["push", "origin", `refs/tags/${tag}`], { step: currentStep });
 	printChecklist(tag);

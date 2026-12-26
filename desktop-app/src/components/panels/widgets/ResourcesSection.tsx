@@ -171,6 +171,16 @@ function filterGroups(
 		.filter((group) => group.subgroups.length > 0);
 }
 
+/** Curated pi packages offered as one-click installs in the skill-pack section. */
+const RECOMMENDED_PACKAGES = [
+	{
+		name: "modern-web-guidance",
+		source: "npm:modern-web-guidance@1.0.5",
+		description:
+			"Google Chrome's modern web best-practices skills for HTML, CSS and client-side JavaScript.",
+	},
+] as const;
+
 export function ResourcesSection({ search }: { search?: string }) {
 	const cwd = useSessionStore((s) => s.cwd);
 	const query = search?.trim().toLowerCase() ?? "";
@@ -249,6 +259,21 @@ export function ResourcesSection({ search }: { search?: string }) {
 			setWorking(null);
 		}
 	};
+
+	const handleQuickInstall = async (source: string) => {
+		setWorking(`install:${source}`);
+		try {
+			await rpc.installPackage(source, false, cwd ?? undefined);
+			await Promise.all([load(), refreshSettings()]);
+		} catch (e) {
+			setError((e as Error).message);
+		} finally {
+			setWorking(null);
+		}
+	};
+
+	const isSourceInstalled = (name: string, source: string) =>
+		packages.some((pkg) => pkg.source === source || new RegExp(`^npm:${name}(@|$)`).test(pkg.source));
 
 	const handleRemove = async (source: string, local: boolean) => {
 		setWorking(`remove:${source}`);
@@ -379,6 +404,61 @@ export function ResourcesSection({ search }: { search?: string }) {
 					))}
 				</div>
 			</section>
+
+			{/* ---- Recommended pi packages --------------------------------------- */}
+			{(query.length === 0 ||
+				RECOMMENDED_PACKAGES.some(
+					(pkg) => pkg.name.includes(query) || pkg.description.toLowerCase().includes(query),
+				)) && (
+				<section className="rounded-lg bg-pi-surface-raised p-4 shadow-ring">
+					<h3 className="mb-1 text-xs font-semibold text-pi-text">Recommended pi packages</h3>
+					<p className="mb-3 text-2xs leading-relaxed text-pi-text-muted">
+						Curated packages from{" "}
+						<a
+							href="https://pi.dev/packages"
+							target="_blank"
+							rel="noreferrer noopener"
+							className="text-pi-accent hover:underline"
+						>
+							pi.dev/packages
+						</a>
+						, pinned to exact versions.
+					</p>
+					<div className="space-y-2">
+						{RECOMMENDED_PACKAGES.filter(
+							(pkg) =>
+								query.length === 0 ||
+								pkg.name.includes(query) ||
+								pkg.description.toLowerCase().includes(query),
+						).map((pkg) => {
+							const installed = isSourceInstalled(pkg.name, pkg.source);
+							const busy = working === `install:${pkg.source}`;
+							return (
+								<div
+									key={pkg.name}
+									className="flex items-start justify-between gap-3 rounded-md bg-pi-bg px-3 py-2"
+								>
+									<div className="min-w-0">
+										<div className="truncate text-xs font-medium text-pi-text">{pkg.name}</div>
+										<div className="mt-0.5 text-3xs leading-relaxed text-pi-text-muted">
+											{pkg.description}
+										</div>
+									</div>
+									<button
+										type="button"
+										onClick={() => void handleQuickInstall(pkg.source)}
+										disabled={installed || busy}
+										className="inline-flex h-6 shrink-0 items-center gap-1 rounded-md bg-pi-accent px-2 text-3xs font-medium text-pi-accent-foreground transition-hover active-press hover:bg-pi-accent-hover disabled:opacity-50"
+									>
+										<Plus className="h-3 w-3" />
+										{installed ? "Installed" : busy ? "Adding…" : "Add"}
+									</button>
+								</div>
+							);
+						})}
+					</div>
+				</section>
+			)}
 
 			{/* ---- Add a skill pack --------------------------------------------- */}
 			<section className="rounded-lg bg-pi-surface-raised p-4 shadow-ring">

@@ -5,13 +5,26 @@
 import {
 	type AnthropicMessagesCompat,
 	type Api,
+	type AssistantImages,
 	type AssistantMessageEventStream,
+	type AuthOperationOptions,
 	builtinProviders,
+	type ClassifierApi,
+	type ClassifierContext,
+	type ClassifierModel,
+	type ClassifierResult,
 	type Context,
 	createAssistantMessageEventStream,
 	getModels,
 	getProviders,
+	type ImageApi,
+	type ImageModel,
+	type ImagesContext,
 	type Model,
+	type ModelsClassifierOptions,
+	type ModelsImagesOptions,
+	type ModelType,
+	type ModelTypeMap,
 	type OAuthProviderInterface,
 	type OpenAICompletionsCompat,
 	type OpenAIResponsesCompat,
@@ -19,6 +32,7 @@ import {
 	resetApiProviders,
 	type SimpleStreamOptions,
 	streamSimple,
+	type TranscriptContext,
 } from "@earendil-works/pi-ai/compat";
 import { registerOAuthProvider, resetOAuthProviders } from "@earendil-works/pi-ai/oauth";
 import { fetchAmaaraModels } from "@earendil-works/pi-ai/providers/amaara";
@@ -48,8 +62,12 @@ import {
 	resolveLocalProviderBaseUrl,
 	withLocalProviderEnv,
 } from "./local-providers.ts";
+import type { ModelRuntime } from "./model-runtime.ts";
+import type {
+	ExtensionOAuthConfig,
+	ProviderConfigInput as ModelRuntimeProviderConfigInput,
+} from "./provider-composer.ts";
 import { BUILT_IN_PROVIDER_DISPLAY_NAMES } from "./provider-display-names.ts";
-
 import {
 	clearConfigValueCache,
 	getConfigValueEnvVarNames,
@@ -59,6 +77,7 @@ import {
 	resolveConfigValueUncached,
 	resolveHeadersOrThrow,
 } from "./resolve-config-value.ts";
+import type { VirtualModelDefinition } from "./virtual-models.ts";
 
 // Schema for OpenRouter routing preferences
 const PercentileCutoffsSchema = Type.Object({
@@ -430,6 +449,28 @@ export class ModelRegistry {
 	private providerRequestConfigs: Map<string, ProviderRequestConfig> = new Map();
 	private modelRequestHeaders: Map<string, Record<string, string>> = new Map();
 	private registeredProviders: Map<string, ProviderConfigInput> = new Map();
+	/** Model runtime that mirrors extension provider registrations when attached. */
+	private modelRuntime: ModelRuntime | undefined;
+	/** Pending runtime refresh triggered by registry reloads. */
+	private modelRuntimeRefresh: Promise<void> = Promise.resolve();
+	/** Providers whose dynamic catalogs are fetched at refresh time (local servers, live model lists). */
+	private static readonly DYNAMIC_MODEL_PROVIDERS = [
+		"ollama-cloud",
+		"amaara",
+		"openadapter",
+		"openrouter",
+		"inception",
+		"lm-studio",
+		"llama-cpp",
+		"unsloth",
+		"vllm",
+		"sglang",
+		"ollama",
+	] as const;
+	/** Last runtime dynamic refresh outcome, mirroring the per-provider fetch caches of the built-in path. */
+	private runtimeDynamicRefresh: { at: number; ok: boolean } | undefined;
+	private static readonly RUNTIME_DYNAMIC_REFRESH_MS = 2 * 60 * 1000;
+	private static readonly RUNTIME_DYNAMIC_FAILURE_RETRY_MS = 15 * 1000;
 	private loadError: string | undefined = undefined;
 	readonly authStorage: AuthStorage;
 	private modelsJsonPath: string | undefined;
@@ -578,6 +619,22 @@ export class ModelRegistry {
 		// Reloading models.json can change baseUrl/model ids, so stale
 		// /api/show lookups no longer apply.
 		this.contextWindowCache.clear();
+		void this.syncModelRuntime();
+	}
+
+	/**
+	 * Ask the attached runtime to rebuild providers and refresh its auth snapshot. The runtime
+	 * answers availability reads when the session uses it, so it must follow registry reloads
+	 * (models.json edits, login/logout).
+	 */
+	private syncModelRuntime(): Promise<void> {
+		const runtime = this.modelRuntime;
+		if (!runtime) return Promise.resolve();
+		this.modelRuntimeRefresh = runtime
+			.refresh({ allowNetwork: false })
+			.then(() => undefined)
+			.catch(() => undefined);
+		return this.modelRuntimeRefresh;
 	}
 
 	/**
@@ -910,6 +967,8 @@ export class ModelRegistry {
 	 * @returns An error message if a forced refresh failed, otherwise undefined.
 	 */
 	async refreshDynamicModels(force = false): Promise<string | undefined> {
+		const runtime = this.modelRuntime;
+		if (runtime) return await this.refreshDynamicModelsFromRuntime(runtime, force);
 		// Providers are independent. Run them together so one slow endpoint does
 		// not add to every other provider's latency, and bound each request so a
 		// black-holed host (or an MCP-heavy startup) cannot hang `--list-models`.
@@ -927,7 +986,59 @@ export class ModelRegistry {
 			this.refreshOllamaModels(force),
 		]);
 		const errors = results.filter((error): error is string => typeof error === "string" && error.length > 0);
+		// Keep the runtime's availability snapshot in step with the refreshed catalog and auth.
+		await this.syncModelRuntime();
 		return errors.length > 0 ? errors.join("; ") : undefined;
+	}
+
+	/**
+	 * Unified dynamic discovery: when a runtime is attached, its providers' `refreshModels`
+	 * (local servers and live `/v1/models` endpoints) are the only fetch path. The registry then
+	 * adopts the runtime's refreshed catalog so its own consumers see the discovered models.
+	 */
+	private async refreshDynamicModelsFromRuntime(runtime: ModelRuntime, force: boolean): Promise<string | undefined> {
+		if (!force && this.runtimeDynamicRefresh) {
+			const window = this.runtimeDynamicRefresh.ok
+				? ModelRegistry.RUNTIME_DYNAMIC_REFRESH_MS
+				: ModelRegistry.RUNTIME_DYNAMIC_FAILURE_RETRY_MS;
+			if (Date.now() - this.runtimeDynamicRefresh.at < window) return undefined;
+		}
+		// Only providers with configured auth are fetched, as on the built-in path: an unconfigured
+		// local server or a keyless provider the user never set up is not probed on startup.
+		const providers = ModelRegistry.DYNAMIC_MODEL_PROVIDERS.filter((providerId) =>
+			this.hasConfiguredAuthForProvider(providerId),
+		);
+		let result: { aborted: boolean; errors: ReadonlyMap<string, Error> };
+		try {
+			// Bound the whole fetch pass like the registry's own per-provider timeout so an
+			// unreachable local server cannot stall startup.
+			result = await runtime.refresh({
+				allowNetwork: providers.length > 0,
+				force,
+				providers,
+				signal: AbortSignal.timeout(ModelRegistry.DYNAMIC_MODEL_REFRESH_TIMEOUT_MS),
+			});
+		} catch (error) {
+			return error instanceof Error ? error.message : String(error);
+		}
+		if (result.aborted) {
+			// The timeout cut the network pass short; rebuild the availability snapshot without network.
+			try {
+				await runtime.refresh({ allowNetwork: false, providers });
+			} catch {
+				// Best effort: the snapshot refreshes on the next pass.
+			}
+		}
+		this.adoptRuntimeCatalog(runtime);
+		const errors = [...result.errors.entries()].map(([providerId, error]) => `${providerId}: ${error.message}`);
+		this.runtimeDynamicRefresh = { at: Date.now(), ok: errors.length === 0 };
+		return errors.length > 0 ? errors.join("; ") : undefined;
+	}
+
+	/** Replace the registry catalog with the runtime's refreshed catalog (built-in + models.json + discovered). */
+	private adoptRuntimeCatalog(runtime: ModelRuntime): void {
+		const models = [...runtime.getModels()];
+		if (models.length > 0) this.models = models;
 	}
 
 	/**
@@ -1755,6 +1866,112 @@ export class ModelRegistry {
 	}
 
 	/**
+	 * Attach the model runtime that mirrors extension provider registrations, and
+	 * replay providers registered before the runtime existed.
+	 */
+	/** Every known model of a type (chat, image, classifier), optionally for one provider. */
+	getModelsOfType<TType extends ModelType>(type: TType, provider?: string): readonly ModelTypeMap[TType][] {
+		const runtime = this.modelRuntime;
+		if (runtime) return runtime.getModelsOfType(type, provider);
+		if (type !== "chat") return [];
+		const models = (provider
+			? this.getAll().filter((model) => model.provider === provider)
+			: this.getAll()) as unknown as readonly ModelTypeMap[TType][];
+		return models;
+	}
+
+	/** Models of a type whose provider has working credentials. */
+	getAvailableOfType<TType extends ModelType>(
+		type: TType,
+		provider?: string,
+		options?: AuthOperationOptions,
+	): Promise<readonly ModelTypeMap[TType][]> {
+		const runtime = this.modelRuntime;
+		if (runtime) return runtime.getAvailableOfType(type, provider, options);
+		if (type !== "chat") return Promise.resolve([]);
+		const available = provider
+			? this.getAvailable().filter((model) => model.provider === provider)
+			: this.getAvailable();
+		return Promise.resolve(available as unknown as readonly ModelTypeMap[TType][]);
+	}
+
+	getModelOfType<TType extends ModelType>(
+		type: TType,
+		provider: string,
+		modelId: string,
+	): ModelTypeMap[TType] | undefined {
+		const runtime = this.modelRuntime;
+		if (runtime) return runtime.getModelOfType(type, provider, modelId);
+		if (type !== "chat") return undefined;
+		return this.find(provider, modelId) as unknown as ModelTypeMap[TType] | undefined;
+	}
+
+	/** Classify structured state with request-time authentication. Never rejects. */
+	classify(
+		model: ClassifierModel<ClassifierApi>,
+		context: ClassifierContext,
+		options?: ModelsClassifierOptions,
+	): Promise<ClassifierResult> {
+		const runtime = this.modelRuntime;
+		if (!runtime) {
+			return Promise.resolve({
+				stopReason: "error",
+				errorMessage: "Model runtime is not configured for classification",
+			} as ClassifierResult);
+		}
+		return runtime.classify(model, context, options);
+	}
+
+	/** Generate images with request-time authentication. Never rejects. */
+	generateImages(
+		model: ImageModel<ImageApi>,
+		context: ImagesContext,
+		options?: ModelsImagesOptions,
+	): Promise<AssistantImages> {
+		const runtime = this.modelRuntime;
+		if (!runtime) {
+			return Promise.resolve({
+				output: [],
+				stopReason: "error",
+				errorMessage: "Model runtime is not configured for image generation",
+			} as unknown as AssistantImages);
+		}
+		return runtime.generateImages(model, context, options);
+	}
+
+	/** Register a virtual model on the model runtime (no-op without a runtime). */
+	registerVirtualModel(definition: VirtualModelDefinition<any>): void {
+		const runtime = this.modelRuntime;
+		if (!runtime) throw new Error("Model runtime is not configured");
+		runtime.registerVirtualModel(definition);
+		this.adoptRuntimeCatalog(runtime);
+	}
+
+	/** Remove a virtual model from the model runtime. */
+	unregisterVirtualModel(provider: string, id: string): void {
+		const runtime = this.modelRuntime;
+		if (!runtime) throw new Error("Model runtime is not configured");
+		runtime.unregisterVirtualModel(provider, id);
+		this.adoptRuntimeCatalog(runtime);
+	}
+
+	setModelRuntime(runtime: ModelRuntime): void {
+		this.modelRuntime = runtime;
+		for (const [providerName, config] of this.registeredProviders) {
+			this.registerProviderOnRuntime(providerName, config);
+		}
+	}
+
+	private registerProviderOnRuntime(providerName: string, config: ProviderConfigInput): void {
+		if (!this.modelRuntime) return;
+		try {
+			this.modelRuntime.registerProvider(providerName, toModelRuntimeProviderConfig(config));
+		} catch {
+			// The registry stays authoritative for legacy custom providers the runtime cannot compose.
+		}
+	}
+
+	/**
 	 * Register a provider dynamically (from extensions).
 	 *
 	 * If provider has models: replaces all existing models for this provider.
@@ -1765,6 +1982,7 @@ export class ModelRegistry {
 		this.validateProviderConfig(providerName, config);
 		this.applyProviderConfig(providerName, config);
 		this.upsertRegisteredProvider(providerName, config);
+		this.registerProviderOnRuntime(providerName, config);
 	}
 
 	/**
@@ -1779,6 +1997,11 @@ export class ModelRegistry {
 	unregisterProvider(providerName: string): void {
 		if (!this.registeredProviders.has(providerName)) return;
 		this.registeredProviders.delete(providerName);
+		try {
+			this.modelRuntime?.unregisterProvider(providerName);
+		} catch {
+			// Mirroring is best-effort; the registry is the source of truth for legacy providers.
+		}
 		this.refresh();
 	}
 
@@ -1905,7 +2128,11 @@ export interface ProviderConfigInput {
 	baseUrl?: string;
 	apiKey?: string;
 	api?: Api;
-	streamSimple?: (model: Model<Api>, context: Context, options?: SimpleStreamOptions) => AssistantMessageEventStream;
+	streamSimple?: (
+		model: Model<Api>,
+		context: TranscriptContext,
+		options?: SimpleStreamOptions,
+	) => AssistantMessageEventStream;
 	headers?: Record<string, string>;
 	authHeader?: boolean;
 	samplingParams?: Record<string, unknown>;
@@ -1926,4 +2153,60 @@ export interface ProviderConfigInput {
 		compat?: Model<Api>["compat"];
 		samplingParams?: Record<string, unknown>;
 	}>;
+}
+
+/**
+ * Adapt a legacy `registerProvider` config to the model runtime's provider config.
+ *
+ * The registry's config predates the runtime's chat/image/classifier model union and its
+ * async-only OAuth hooks, so the overlap is mapped and OAuth hooks are wrapped.
+ */
+export function toModelRuntimeProviderConfig(config: ProviderConfigInput): ModelRuntimeProviderConfigInput {
+	return {
+		...(config.name === undefined ? {} : { name: config.name }),
+		...(config.baseUrl === undefined ? {} : { baseUrl: config.baseUrl }),
+		...(config.apiKey === undefined ? {} : { apiKey: config.apiKey }),
+		...(config.api === undefined ? {} : { api: config.api }),
+		...(config.streamSimple ? { streamSimple: config.streamSimple } : {}),
+		...(config.headers === undefined ? {} : { headers: config.headers }),
+		...(config.authHeader === undefined ? {} : { authHeader: config.authHeader }),
+		...(config.oauth ? { oauth: toRuntimeOAuthConfig(config.oauth) } : {}),
+		...(config.models
+			? {
+					models: config.models.map((model) => ({
+						type: "chat" as const,
+						id: model.id,
+						name: model.name,
+						...(model.api === undefined ? {} : { api: model.api }),
+						...(model.baseUrl === undefined ? {} : { baseUrl: model.baseUrl }),
+						reasoning: model.reasoning,
+						...(model.thinkingLevelMap === undefined ? {} : { thinkingLevelMap: model.thinkingLevelMap }),
+						input: model.input,
+						cost: model.cost,
+						contextWindow: model.contextWindow,
+						maxTokens: model.maxTokens,
+						...(model.headers === undefined ? {} : { headers: model.headers }),
+						...(model.compat === undefined ? {} : { compat: model.compat }),
+						...(mergeSamplingParams(config.samplingParams, model.samplingParams) === undefined
+							? {}
+							: { samplingParams: mergeSamplingParams(config.samplingParams, model.samplingParams) }),
+					})),
+				}
+			: {}),
+	};
+}
+
+function toRuntimeOAuthConfig(oauth: Omit<OAuthProviderInterface, "id">): ExtensionOAuthConfig {
+	return {
+		name: oauth.name,
+		...(oauth.isSubscription === undefined ? {} : { isSubscription: oauth.isSubscription }),
+		login: async (callbacks) => await oauth.login(callbacks),
+		refreshToken: async (credentials) => await oauth.refreshToken(credentials),
+		getApiKey: (credentials) => oauth.getApiKey(credentials) as string,
+		...(oauth.modifyModels
+			? {
+					modifyModels: (models, credentials) => oauth.modifyModels!(models, credentials) as Model<Api>[],
+				}
+			: {}),
+	};
 }

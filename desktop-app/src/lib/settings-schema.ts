@@ -63,7 +63,7 @@ export interface CliSettingsFieldSpec {
 	/** Number-only: step */
 	step?: number;
 	/** Custom-widget name; the desktop keeps this union in sync with renderCustom(). */
-	widget?: "theme" | "thinking" | "models" | "defaultModel" | "subagents" | "cronModel" | "mcpServers" | "permissionPolicies" | "packages" | "resources" | "completionSound" | "benchRunner" | "onboardingTour" | "computerUse" | "browserSettings" | "chatTextSize" | "interfaceMode" | "keepAwake" | "autoContinue" | "llamaCpp" | "dependencyCheck" | "fimModel" | "ideEditor";
+	widget?: "theme" | "thinking" | "models" | "defaultModel" | "subagents" | "cronModel" | "mcpServers" | "permissionPolicies" | "packages" | "resources" | "completionSound" | "benchRunner" | "onboardingTour" | "computerUse" | "browserSettings" | "chatTextSize" | "interfaceMode" | "chatBackdrop" | "keepAwake" | "autoContinue" | "llamaCpp" | "dependencyCheck" | "fimModel" | "ideEditor";
 	/** If true, change is also pushed to the engine at runtime (not just persisted) */
 	runtimeSync?:
 		| "thinkingLevel"
@@ -96,7 +96,7 @@ export type SettingsSectionId =
 	| "resources"
 	| "keybindings"
 	| "voice"
-	| "mobile"
+	| "platform"
 	| "updates"
 	| "bench"
 	| "advanced";
@@ -393,6 +393,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 				hint: "A chime and an optional trackpad tap when a turn starts and finishes.",
 				kind: "custom",
 				widget: "completionSound",
+			},
+			{
+				path: "chatBackdrop",
+				label: "Chat backdrop",
+				hint: "The wallpaper image behind the conversation — on/off and opacity.",
+				kind: "custom",
+				widget: "chatBackdrop",
 			},
 			{
 				path: "terminal.showImages",
@@ -912,14 +919,14 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 		description: "Speech-to-text and text-to-speech endpoints (OpenAI-compatible).",
 	},
 
-	// ---- Mobile access ----------------------------------------------------
-	// No static fields — the Mobile section is a custom widget that owns the
-	// bridge lifecycle (start/stop `a-coder-cli serve`) and the pairing QR.
+	// ---- Updates ----------------------------------------------------------
+	// No fields — the Updates section is a custom widget (current version +
+	// manual check; found updates hand off to the app's UpdateModal flow).
 	{
-		id: "mobile",
-		navId: "mobile",
-		label: "Mobile access",
-		description: "Pair the A-Coder mobile app to this workspace over the local network.",
+		id: "platform",
+		navId: "platform",
+		label: "Platform server",
+		description: "Connect to the local A-Coder platform server: health, workspaces, apply status and a session worker smoke test.",
 	},
 
 	// ---- Updates ----------------------------------------------------------
@@ -1037,11 +1044,11 @@ const NAV_GROUPS: { label: string; ids: string[] }[] = [
 	},
 	{
 		label: "Workspace",
-		ids: ["look-and-feel", "chat-behaviour", "ide", "office", "browser", "voice", "mobile"],
+		ids: ["look-and-feel", "chat-behaviour", "ide", "office", "browser", "voice"],
 	},
 	{
 		label: "System",
-		ids: ["privacy", "keybindings", "bench", "updates", "advanced"],
+		ids: ["privacy", "keybindings", "bench", "updates", "platform", "advanced"],
 	},
 ];
 

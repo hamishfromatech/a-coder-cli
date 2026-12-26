@@ -62,7 +62,7 @@ describe("version checks", () => {
 			"https://api.github.com/repos/hamishfromatech/a-coder-cli/releases/latest",
 			expect.objectContaining({
 				headers: expect.objectContaining({
-					"User-Agent": expect.stringMatching(/^a-coder-cli\/1\.2\.3 /),
+					"User-Agent": expect.stringMatching(/^a-coder\/1\.2\.3 /),
 					accept: "application/vnd.github+json",
 				}),
 			}),

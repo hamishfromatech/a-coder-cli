@@ -1,6 +1,6 @@
 # Windows Setup
 
-a-coder-cli requires a bash shell on Windows. Checked locations (in order):
+a-coder requires a bash shell on Windows. Checked locations (in order):
 
 1. Custom path from `~/.a-coder/cli/agent/settings.json`
 2. Git Bash (`C:\Program Files\Git\bin\bash.exe`)

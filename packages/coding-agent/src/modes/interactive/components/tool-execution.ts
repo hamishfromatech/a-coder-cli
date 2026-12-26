@@ -23,6 +23,7 @@ import { convertToPng } from "../../../utils/image-convert.ts";
 import { theme } from "../theme/theme.ts";
 import { isBlinkVisible, subscribeBlink } from "./blink-clock.ts";
 import { BlockImage } from "./block-image.ts";
+import { keyHint, keyText } from "./keybinding-hints.ts";
 
 type ToolBackground = "toolPendingBg" | "toolSuccessBg" | "toolErrorBg";
 
@@ -69,6 +70,7 @@ export class ToolExecutionComponent extends Container {
 		content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
 		isError: boolean;
 		details?: any;
+		durationMs?: number;
 	};
 	private convertedImages: Map<number, { data: string; mimeType: string }> = new Map();
 	private hideComponent = false;
@@ -172,6 +174,10 @@ export class ToolExecutionComponent extends Container {
 			expanded: this.expanded,
 			showImages: this.showImages,
 			isError: this.result?.isError ?? false,
+			durationMs: this.result?.durationMs,
+			outputPad: 1,
+			keyText,
+			keyHint,
 		};
 	}
 
@@ -256,6 +262,7 @@ export class ToolExecutionComponent extends Container {
 			content: Array<{ type: string; text?: string; data?: string; mimeType?: string }>;
 			details?: any;
 			isError: boolean;
+			durationMs?: number;
 		},
 		isPartial = false,
 	): void {

@@ -9,7 +9,7 @@ let history: FileHistory;
 
 beforeEach(async () => {
 	dir = await mkdtemp(join(tmpdir(), "pi-file-history-"));
-	// Override the backup root so tests never touch ~/.a-coder-cli.
+	// Override the backup root so tests never touch ~/.a-coder.
 	process.env.A_CODER_CLI_FILE_HISTORY_DIR = join(dir, "backups");
 	history = new FileHistory();
 	history.configure(dir, "test-session");

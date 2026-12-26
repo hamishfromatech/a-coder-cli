@@ -1,9 +1,9 @@
 import "./providers/images/register-builtins.ts";
 
 import { getImagesApiProvider } from "./images-api-registry.ts";
-import type { AssistantImages, ImagesApi, ImagesContext, ImagesModel, ProviderImagesOptions } from "./types.ts";
+import type { AssistantImages, ImageApi, ImageModel, ImagesContext, ProviderImagesOptions } from "./types.ts";
 
-function resolveImagesApiProvider(api: ImagesApi) {
+function resolveImageApiProvider(api: ImageApi) {
 	const provider = getImagesApiProvider(api);
 	if (!provider) {
 		throw new Error(`No API provider registered for api: ${api}`);
@@ -11,11 +11,11 @@ function resolveImagesApiProvider(api: ImagesApi) {
 	return provider;
 }
 
-export async function generateImages<TApi extends ImagesApi>(
-	model: ImagesModel<TApi>,
+export async function generateImages<TApi extends ImageApi>(
+	model: ImageModel<TApi>,
 	context: ImagesContext,
 	options?: ProviderImagesOptions,
 ): Promise<AssistantImages> {
-	const provider = resolveImagesApiProvider(model.api);
+	const provider = resolveImageApiProvider(model.api);
 	return provider.generateImages(model, context, options);
 }

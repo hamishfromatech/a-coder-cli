@@ -33,6 +33,9 @@
 - Put issue-specific regressions under `packages/coding-agent/test/suite/regressions/` named `<issue-number>-<short-slug>.test.ts`.
 - For ad-hoc scripts, `write` them to a temp file (e.g. `/tmp`), run, edit if needed, remove when done. Don't embed multi-line scripts in `bash` commands.
 - Never commit unless the user asks.
+- `npm run build` in `packages/ai` compiles from the committed model catalog (`src/providers/data/*.json`) and never re-fetches upstream. Refresh the catalog only explicitly (`npm --prefix packages/ai run generate-models`, or a release via `scripts/release.mjs`), review the diff, and commit it — unreviewed regeneration makes check/test see live upstream state and silently dirties git.
+- Fresh checkouts: after root `npm ci`, just run `npm run check` — it self-bootstraps `virtual-office-ui`'s pinned deps on first use (`scripts/bootstrap-virtual-office-ui.mjs`). That folder is intentionally NOT an npm workspace: CI installs it standalone (several workflows do), and running `npm ci` inside a workspace member destructively prunes the root tree, so don't "fix" it by adding workspaces.
+- tsx-based commands (e.g. `generate-models`) can fail under the Paperclip harness `$TMPDIR` with `Error: listen EINVAL: invalid argument .../tsx-501/*.pipe`. Not a repo bug: export `TMPDIR=/private/tmp/<dir>` and re-run.
 
 ## Dependency and Install Security
 
@@ -47,6 +50,8 @@
 **`main` is upstream-only. Never commit, push, tag, or release on `main`.** It exists so we can fetch upstream `earendil-works/pi` and see what to port into our CLI and desktop app; a local commit there destroys the ability to fast-forward and makes the next upstream sync a merge conflict. Every change to this fork — human, agent, or script — lands on `feat/desktop-unified-release`, and every `v*` tag is cut from that branch. Branches other than these two are fine for work in progress (the Paperclip agents use them), but they merge into `feat/desktop-unified-release` and never into `main`.
 
 If a change would touch `main`, stop and raise it instead.
+
+**Check branch sync before broad changes or release work.** Branches other than `feat/desktop-unified-release` are working branches, not release bases. Before starting a large migration/refactor, and again before integrating or releasing, run `git fetch origin`, compare the working branch against `origin/feat/desktop-unified-release` (`git merge-base` + `git rev-list --left-right --count`), and flag any meaningful behind/diverged state to the user immediately. Do not spend a large effort on a branch based on an older release commit; merge/rebase the latest `feat/desktop-unified-release` first or get explicit confirmation. Every working branch must be synced with the latest release branch before it lands there.
 
 Multiple pi sessions may be running in this cwd at the same time, each modifying different files. Git operations that touch unstaged, staged, or untracked files outside your own changes will stomp on other sessions' work. Follow these rules:
 
@@ -152,7 +157,7 @@ The script runs, in order and fail-fast:
 5. `git commit -m "chore: version bump to <version>"`
 6. `node scripts/verify-release.mjs pre-tag --version <version> --approval "<approval>"`
 7. `git push origin HEAD`
-8. `git tag -a v<version> -m "A-Coder CLI <version>"`
+8. `git tag -a v<version> -m "A-Coder <version>"`
 9. `git push origin refs/tags/v<version>`
 
 The pre-tag verify runs after the bump is committed (so the clean-tree gate sees a clean checkout) and before anything is pushed.
@@ -209,12 +214,12 @@ Use this for proper releases with changelog management. Requires a clean working
 
 3. **Run the release script**:
    ```bash
-   PI_ALLOW_LOCKFILE_CHANGE=1 npm_config_min_release_age=0 npm run release:patch    # fixes + additions
-   PI_ALLOW_LOCKFILE_CHANGE=1 npm_config_min_release_age=0 npm run release:minor    # breaking changes
+   PI_ALLOW_LOCKFILE_CHANGE=1 npm_config_min_release_age=0 npm run release:patch -- --approval "<board approval reference>"    # fixes + additions
+   PI_ALLOW_LOCKFILE_CHANGE=1 npm_config_min_release_age=0 npm run release:minor -- --approval "<board approval reference>"    # breaking changes
    ```
    Use `npm_config_min_release_age=0` only for the release command. The repo's normal npm age gate can otherwise block the release lockfile refresh when the current workspace package version was published recently. Review any lockfile or shrinkwrap diffs the release creates before push.
 
-   The release script bumps all package versions, updates changelogs (`[Unreleased]` → `[version] - date`), regenerates release artifacts, runs `npm run check`, commits `Release vX.Y.Z`, tags `vX.Y.Z`, adds fresh `## [Unreleased]` changelog sections, commits `Add [Unreleased] section for next cycle`, then pushes `feat/desktop-unified-release` and the tag. It refuses to run on `main`. Do not rerun the release script after a tag was pushed.
+   The release script bumps all package versions, updates changelogs (`[Unreleased]` → `[version] - date`, including `desktop-app/src/CHANGELOG.md`), regenerates release artifacts, runs `npm run check`, commits `Release vX.Y.Z`, runs `scripts/verify-release.mjs pre-tag` with the board approval reference, tags `vX.Y.Z`, adds fresh `## [Unreleased]` changelog sections, commits `Add [Unreleased] section for next cycle`, then pushes `feat/desktop-unified-release` and the tag. It refuses to run on `main` or without `--approval`. Do not rerun the release script after a tag was pushed.
 
 ### Desktop-only release
 
@@ -228,7 +233,7 @@ Pushing a `desktop-v*` tag (e.g. `desktop-v0.80.30`) triggers `desktop-build.yml
 - **Install locally** to verify the release:
    ```bash
    curl -sSf https://raw.githubusercontent.com/hamishfromatech/pi-mono/feat/desktop-unified-release/install-a-coder.sh | bash
-   a-coder-cli --version
+   a-coder --version
    ```
 
 ## User Override

@@ -23,7 +23,7 @@ describe("thinking keyword escalation", () => {
 		const { session } = await createAgentSession({
 			cwd: tempDir,
 			agentDir: join(tempDir, "agent"),
-			model: getModel("anthropic", "claude-sonnet-4-5")!, // reasoning: true, no xhigh mapping
+			model: getModel("anthropic", "claude-sonnet-4-6")!, // reasoning: true, no xhigh mapping
 			settingsManager,
 			sessionManager,
 		});

@@ -267,7 +267,7 @@ describe("a written artifact opens the Files pane", () => {
 		useSessionStore.getState().setCwd(CWD);
 		useUiStore.getState().setSelectedArtifactPath(null);
 		useUiStore.getState().setRightSidebarOpen(false);
-		useUiStore.getState().setRightSidebarTab("git");
+		useUiStore.getState().setRightSidebarTab("review");
 	});
 
 	it("previews a page the agent wrote, relative to the workspace", () => {

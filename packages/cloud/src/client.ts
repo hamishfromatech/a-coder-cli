@@ -21,7 +21,7 @@ export function startServeDetached(): void {
 	let args: string[];
 	if (isBunBinary) {
 		// Compiled binary: re-exec ourselves with the `cloud serve` subcommand.
-		command = join(dirname(process.execPath), process.platform === "win32" ? "a-coder-cli.exe" : "a-coder-cli");
+		command = join(dirname(process.execPath), process.platform === "win32" ? "a-coder.exe" : "a-coder");
 		args = ["cloud", "serve"];
 	} else {
 		command = process.execPath;

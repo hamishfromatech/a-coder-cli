@@ -1,10 +1,10 @@
 # JSON Event Stream Mode
 
 ```bash
-a-coder-cli --mode json "Your prompt"
+a-coder --mode json "Your prompt"
 ```
 
-Outputs all session events as JSON lines to stdout. Useful for integrating a-coder-cli into other tools or custom UIs.
+Outputs all session events as JSON lines to stdout. Useful for integrating a-coder into other tools or custom UIs.
 
 ## Event Types
 
@@ -79,5 +79,5 @@ Followed by events as they occur:
 ## Example
 
 ```bash
-a-coder-cli --mode json "List files" 2>/dev/null | jq -c 'select(.type == "message_end")'
+a-coder --mode json "List files" 2>/dev/null | jq -c 'select(.type == "message_end")'
 ```

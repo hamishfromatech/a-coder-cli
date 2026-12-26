@@ -24,8 +24,9 @@ import { useSettingsStore } from "../stores/settings-store";
  */
 export function ChatBackdrop() {
 	const enabled = useSettingsStore((state) => state.chatBackdrop);
+	const opacity = useSettingsStore((state) => state.chatBackdropOpacity);
 
-	if (!enabled) {
+	if (!enabled || opacity <= 0) {
 		return null;
 	}
 
@@ -36,6 +37,7 @@ export function ChatBackdrop() {
 			style={
 				{
 					"--chat-backdrop-image": `url(${assetPath("ds-assets/filler-bg0.jpg")})`,
+					"--chat-backdrop-opacity": String(opacity),
 				} as CSSProperties
 			}
 		/>

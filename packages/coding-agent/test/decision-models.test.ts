@@ -5,6 +5,7 @@ import {
 	buildDecisionClassifierQuestions,
 	type ClassifierVerdict,
 	classifyToolCallWithDecisionModel,
+	decidePermissionGate,
 } from "../src/core/permission-classifier.ts";
 
 function fakeProvider(id: string, modelId: string, answers: DecisionResult["answers"]): DecisionsProvider {
@@ -110,12 +111,134 @@ describe("auto-mode decision-model classifier", () => {
 		if (!outcome.ok) expect(outcome.error).toContain("server absent");
 	});
 
-	it("builds the verdict, risk, and reversibility question set", () => {
+	it("builds the verdict, risk, reversibility, scope, and plan-match question set", () => {
 		const questions = buildDecisionClassifierQuestions();
 		expect(questions.verdict.type).toBe("choice");
 		expect(questions.risk.type).toBe("score");
 		expect(questions.reversible.type).toBe("noul");
-		expect(Object.keys(questions.verdict.criteria ?? {})).toEqual(["allow", "block"]);
+		expect(questions.scope.type).toBe("choice");
+		expect(questions.matches_plan.type).toBe("noul");
+		expect(Object.keys(questions.verdict.criteria ?? {})).toEqual(["allow", "allow_session", "prompt", "deny"]);
+		expect(Object.keys(questions.scope.criteria ?? {})).toEqual(["project", "outside_project", "network", "system"]);
+	});
+
+	it("maps allow_session to an action only for low-risk, reversible, plan-matching calls", () => {
+		const safe = decidePermissionGate({
+			choice: "allow_session",
+			probabilities: { allow_session: 0.85, allow: 0.1, prompt: 0.04, deny: 0.01 },
+			risk: 0,
+			reversible: 0.95,
+			scope: "project",
+			matchesPlan: 0.9,
+		});
+		expect(safe).toMatchObject({ action: "allow_session", shouldBlock: false });
+
+		expect(
+			decidePermissionGate({
+				choice: "allow_session",
+				probabilities: { allow_session: 0.8 },
+				risk: 2,
+				reversible: 0.9,
+				matchesPlan: 0.9,
+			}),
+		).toMatchObject({ action: "prompt", shouldBlock: true });
+
+		expect(
+			decidePermissionGate({
+				choice: "allow_session",
+				probabilities: { allow_session: 0.8 },
+				risk: 0,
+				reversible: 0.9,
+				matchesPlan: 0.2,
+			}),
+		).toMatchObject({ action: "prompt", shouldBlock: true });
+	});
+
+	it("maps confident deny to deny and explicit prompt to prompt", () => {
+		expect(
+			decidePermissionGate({
+				choice: "deny",
+				probabilities: { deny: 0.9, allow: 0.05, prompt: 0.04, allow_session: 0.01 },
+				risk: 3,
+				reversible: 0.1,
+				scope: "system",
+			}),
+		).toMatchObject({ action: "deny", shouldBlock: true });
+		expect(
+			decidePermissionGate({
+				choice: "prompt",
+				probabilities: { prompt: 0.7, allow: 0.2, deny: 0.05, allow_session: 0.05 },
+				risk: 1,
+				reversible: 0.8,
+			}),
+		).toMatchObject({ action: "prompt", shouldBlock: true });
+		// A low-confidence deny on a harmless, reversible call falls back to allow.
+		expect(
+			decidePermissionGate({
+				choice: "deny",
+				probabilities: { deny: 0.3, allow: 0.6, prompt: 0.1 },
+				risk: 0,
+				reversible: 0.9,
+			}),
+		).toMatchObject({ action: "allow", shouldBlock: false });
+	});
+
+	it("passes goal, plan, scope, and plan match through the decision state and verdict", async () => {
+		let seenState = "";
+		const models = createDecisionsModels();
+		models.setProvider({
+			...fakeProvider("fake", "fake-model", {
+				verdict: {
+					type: "choice",
+					choice: "allow_session",
+					probabilities: { allow_session: 0.9 },
+					confidence: 0.9,
+				},
+				risk: { type: "score", score: 0 },
+				reversible: { type: "noul", noul: 0.95 },
+				scope: { type: "choice", choice: "project", probabilities: { project: 0.95 } },
+				matches_plan: { type: "noul", noul: 0.88 },
+			}),
+			postDecisions: async (_model, context) => {
+				seenState = typeof context.state === "string" ? context.state : JSON.stringify(context.state);
+				return {
+					api: "systemone",
+					provider: "fake",
+					model: "fake-model",
+					servedModel: "fake-model",
+					answers: {
+						verdict: {
+							type: "choice",
+							choice: "allow_session",
+							probabilities: { allow_session: 0.9 },
+							confidence: 0.9,
+						},
+						risk: { type: "score", score: 0 },
+						reversible: { type: "noul", noul: 0.95 },
+						scope: { type: "choice", choice: "project", probabilities: { project: 0.95 } },
+						matches_plan: { type: "noul", noul: 0.88 },
+					},
+					stopReason: "stop",
+					durationMs: 8,
+					timestamp: Date.now(),
+				};
+			},
+		});
+		const outcome = await classifyToolCallWithDecisionModel(models, models.getModels()[0], {
+			toolName: "bash",
+			args: { command: "npm test" },
+			goal: "run the test suite",
+			plan: "1. run tests",
+		});
+		expect(outcome.ok).toBe(true);
+		if (outcome.ok) {
+			expect(outcome.verdict.action).toBe("allow_session");
+			expect(outcome.verdict.scope).toBe("project");
+			expect(outcome.verdict.matchesPlan).toBeCloseTo(0.88, 5);
+		}
+		const state = JSON.parse(seenState) as { goal?: string; plan?: string };
+		expect(state.goal).toBe("run the test suite");
+		expect(state.plan).toBe("1. run tests");
 	});
 
 	it("prompts on a high-risk irreversible allow verdict", async () => {

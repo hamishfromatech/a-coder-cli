@@ -1,14 +1,14 @@
 //! First-launch CLI bootstrap.
 //!
-//! When the desktop app can't find `a-coder-cli` on PATH (a fresh install with
+//! When the desktop app can't find `a-coder` on PATH (a fresh install with
 //! only the desktop app, not the CLI), this extracts the engine archive
-//! bundled in the app into `~/.a-coder/cli/lib/a-coder-cli/` and writes an
-//! `a-coder-cli` command in `~/.a-coder/cli/bin/`, mirroring
+//! bundled in the app into `~/.a-coder/cli/lib/a-coder/` and writes an
+//! `a-coder` command in `~/.a-coder/cli/bin/`, mirroring
 //! `install-a-coder.sh`. If the app has no bundled archive (a source build
 //! without one), it downloads the matching `pi-<platform>-<arch>` archive from
 //! the GitHub release instead. A shim is also kept in the legacy
 //! `~/.a-coder/bin/` (when it exists) so older PATH entries keep working. The
-//! frontend boot-failure card exposes a one-click "Install the A-Coder CLI
+//! frontend boot-failure card exposes a one-click "Install the A-Coder
 //! engine" button that calls this command and retries the connect.
 
 use std::path::{Path, PathBuf};
@@ -153,7 +153,7 @@ fn install_bundled_engine(app: &AppHandle, desktop_version: &str) -> Result<Path
 	let archive =
 		bundled_engine_archive(app).ok_or_else(|| "No bundled engine archive".to_string())?;
 	let install_dir = cli_install_dir();
-	let lib_dir = install_dir.join("lib").join("a-coder-cli");
+	let lib_dir = install_dir.join("lib").join("a-coder");
 	let bin_dir = install_dir.join("bin");
 
 	stage_and_swap_archive(&archive, &lib_dir, false)?;
@@ -237,11 +237,11 @@ fn strip_v_prefix(v: &str) -> String {
 	v.trim().strip_prefix('v').unwrap_or(v.trim()).to_string()
 }
 
-/// Create the `a-coder-cli` command shim(s) next to the installed engine.
-/// `bin_dir` gets the canonical shim (`../lib/a-coder-cli/pi`). When the
+/// Create the `a-coder` command shim(s) next to the installed engine.
+/// `bin_dir` gets the canonical shim (`../lib/a-coder/pi`). When the
 /// legacy `~/.a-coder/bin` directory exists (pre product-nesting installs put
 /// the command there and users' PATH already references it), it also gets a
-/// shim pointing at `../cli/lib/a-coder-cli/pi`.
+/// shim pointing at `../cli/lib/a-coder/pi`.
 fn write_command_shims(
 	bin_dir: &Path,
 	legacy_bin_dir: Option<&Path>,
@@ -249,21 +249,21 @@ fn write_command_shims(
 ) -> Result<(), String> {
 	std::fs::create_dir_all(bin_dir).map_err(|e| e.to_string())?;
 	let name = if platform == "windows" {
-		"a-coder-cli.cmd"
+		"a-coder.cmd"
 	} else {
-		"a-coder-cli"
+		"a-coder"
 	};
 	let command = bin_dir.join(name);
 	if platform == "windows" {
-		let rel = "@\"%~dp0..\\lib\\a-coder-cli\\pi.exe\" %*\r\n";
+		let rel = "@\"%~dp0..\\lib\\a-coder\\pi.exe\" %*\r\n";
 		std::fs::write(&command, rel).map_err(|e| e.to_string())?;
 	} else {
 		let _ = std::fs::remove_file(&command);
 		#[cfg(unix)]
 		{
 			use std::os::unix::fs::symlink;
-			symlink("../lib/a-coder-cli/pi", &command)
-				.map_err(|e| format!("Failed to symlink a-coder-cli: {}", e))?;
+			symlink("../lib/a-coder/pi", &command)
+				.map_err(|e| format!("Failed to symlink a-coder: {}", e))?;
 		}
 	}
 
@@ -272,13 +272,13 @@ fn write_command_shims(
 			let legacy = legacy_dir.join(name);
 			let _ = std::fs::remove_file(&legacy);
 			if platform == "windows" {
-				let rel = "@\"%~dp0..\\cli\\lib\\a-coder-cli\\pi.exe\" %*\r\n";
+				let rel = "@\"%~dp0..\\cli\\lib\\a-coder\\pi.exe\" %*\r\n";
 				let _ = std::fs::write(&legacy, rel);
 			} else {
 				#[cfg(unix)]
 				{
 					use std::os::unix::fs::symlink;
-					let _ = symlink("../cli/lib/a-coder-cli/pi", &legacy);
+					let _ = symlink("../cli/lib/a-coder/pi", &legacy);
 				}
 			}
 		}
@@ -286,11 +286,11 @@ fn write_command_shims(
 	Ok(())
 }
 
-/// Download + install a specific a-coder-cli release tag into `~/.a-coder/cli`.
+/// Download + install a specific a-coder release tag into `~/.a-coder/cli`.
 /// Mirrors `bootstrap_cli` but pins the tag to the desktop version.
 async fn install_cli_release(tag: &str) -> Result<PathBuf, String> {
 	let install_dir = cli_install_dir();
-	let lib_dir = install_dir.join("lib").join("a-coder-cli");
+	let lib_dir = install_dir.join("lib").join("a-coder");
 	let bin_dir = install_dir.join("bin");
 
 	let (platform, arch) = platform_arch();
@@ -306,7 +306,7 @@ async fn install_cli_release(tag: &str) -> Result<PathBuf, String> {
 	);
 
 	let tmp = std::env::temp_dir().join(format!("ac-cli-update-{}-{}", tag, asset));
-	tracing::info!("Updating a-coder-cli from {} to {}", tag, url);
+	tracing::info!("Updating a-coder from {} to {}", tag, url);
 	download(&url, &tmp).await?;
 
 	stage_and_swap_archive(&tmp, &lib_dir, archive_ext == "zip")?;
@@ -343,7 +343,7 @@ async fn install_cli_release(tag: &str) -> Result<PathBuf, String> {
 	Ok(binary)
 }
 
-/// Download + install the a-coder-cli engine into `~/.a-coder/cli` when the
+/// Download + install the a-coder engine into `~/.a-coder/cli` when the
 /// desktop app can't find it on PATH. Returns the resolved path to the `pi`
 /// binary so the frontend can immediately retry the connect with it.
 #[tauri::command]
@@ -364,7 +364,7 @@ pub async fn bootstrap_cli(app: AppHandle) -> Result<String, String> {
 	}
 
 	let install_dir = cli_install_dir();
-	let lib_dir = install_dir.join("lib").join("a-coder-cli");
+	let lib_dir = install_dir.join("lib").join("a-coder");
 	let bin_dir = install_dir.join("bin");
 
 	// Resolve the "latest" release tag via the GitHub API.
@@ -517,7 +517,7 @@ fn stage_and_swap_archive(archive: &Path, lib_dir: &Path, is_zip: bool) -> Resul
 		std::fs::rename(lib_dir, &backup_path).map_err(|e| {
 			let _ = std::fs::remove_dir_all(&staging);
 			format!(
-				"Failed to move the current install aside ({}): {}. Close running a-coder-cli sessions and retry the update.",
+				"Failed to move the current install aside ({}): {}. Close running a-coder sessions and retry the update.",
 				lib_dir.display(),
 				e
 			)
@@ -696,7 +696,7 @@ mod tests {
 		let root =
 			std::env::temp_dir().join(format!("ac-bootstrap-swap-test-{}", std::process::id()));
 		let _ = std::fs::remove_dir_all(&root);
-		let lib_dir = root.join("lib").join("a-coder-cli");
+		let lib_dir = root.join("lib").join("a-coder");
 		std::fs::create_dir_all(&lib_dir).unwrap();
 		std::fs::write(lib_dir.join("stale.txt"), b"old").unwrap();
 
@@ -727,7 +727,7 @@ mod tests {
 			.unwrap()
 			.filter_map(|e| e.ok())
 			.map(|e| e.file_name().to_string_lossy().into_owned())
-			.filter(|n| n.starts_with(".a-coder-cli."))
+			.filter(|n| n.starts_with(".a-coder."))
 			.collect();
 		assert!(residue.is_empty(), "residue: {:?}", residue);
 

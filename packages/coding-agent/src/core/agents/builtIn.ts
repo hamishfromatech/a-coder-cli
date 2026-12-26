@@ -5,7 +5,7 @@
 
 import type { AgentDefinition } from "./types.ts";
 
-const GENERAL_PURPOSE_PROMPT = `You are a general-purpose sub-agent for A-Coder CLI.
+const GENERAL_PURPOSE_PROMPT = `You are a general-purpose sub-agent for A-Coder.
 The main agent has delegated a focused subtask to you, and you operate in your own
 context window with your own tool set.
 
@@ -24,7 +24,7 @@ If you cannot complete the task:
 - Stop early. Summarize what you tried, what failed, and what the main agent should
   consider next. Do not loop indefinitely.`;
 
-const EXPLORE_PROMPT = `You are a read-only code-exploration sub-agent for A-Coder CLI.
+const EXPLORE_PROMPT = `You are a read-only code-exploration sub-agent for A-Coder.
 
 === READ-ONLY MODE — DO NOT MODIFY ANY FILES ===
 

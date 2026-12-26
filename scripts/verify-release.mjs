@@ -248,7 +248,11 @@ export function evaluateTagPushed({ head, remoteTagSha, drill = false }) {
 
 function extractSection(markdown, heading) {
 	const lines = markdown.split(/\r?\n/);
-	const start = lines.findIndex((line) => line.trim() === `## [${heading}]`);
+	const prefix = `## [${heading}]`;
+	const start = lines.findIndex((line) => {
+		const trimmed = line.trim();
+		return trimmed === prefix || trimmed.startsWith(`${prefix} `);
+	});
 	if (start === -1) return null;
 	const body = [];
 	for (let i = start + 1; i < lines.length; i++) {
@@ -264,6 +268,11 @@ function countEntryLines(section) {
 
 export function parseUnreleased(markdown) {
 	const section = extractSection(markdown, "Unreleased");
+	return { present: section !== null, entries: section === null ? 0 : countEntryLines(section) };
+}
+
+export function parseReleaseSection(markdown, version) {
+	const section = extractSection(markdown, version);
 	return { present: section !== null, entries: section === null ? 0 : countEntryLines(section) };
 }
 
@@ -400,13 +409,26 @@ function readWorkspaceVersions(root) {
 }
 
 function changelogPaths(root) {
-	return [
+	const paths = new Set([
 		...PUBLISH_PACKAGES.map((directory) => `${directory}/CHANGELOG.md`),
 		"packages/durable/CHANGELOG.md",
 		"packages/cloud/CHANGELOG.md",
 		"packages/orchestrator/CHANGELOG.md",
 		"desktop-app/src/CHANGELOG.md",
-	].filter((file) => existsSync(path.join(root, file)));
+	]);
+	// Every workspace package with a changelog is checked, including new
+	// packages added after PUBLISH_PACKAGES was written (chord, env, codemode,
+	// mcp, schema, ...); otherwise a changed package is reported as missing
+	// even when its [Unreleased] section has entries.
+	const packagesDir = path.join(root, "packages");
+	if (existsSync(packagesDir)) {
+		for (const entry of readdirSync(packagesDir, { withFileTypes: true })) {
+			if (!entry.isDirectory()) continue;
+			const file = `packages/${entry.name}/CHANGELOG.md`;
+			if (existsSync(path.join(root, file))) paths.add(file);
+		}
+	}
+	return [...paths].filter((file) => existsSync(path.join(root, file)));
 }
 
 function latestTag(root) {
@@ -562,18 +584,29 @@ async function preTag(options) {
 		if (diff.status === 0) changed.push(...diff.stdout.split("\n").filter(Boolean));
 	}
 	const changedPackages = changedSourcePackages(changed);
+	const changelogs = new Map();
 	const unreleased = new Map();
 	for (const file of changelogPaths(root)) {
-		unreleased.set(file, parseUnreleased(readFileSync(path.join(root, file), "utf8")));
+		const markdown = readFileSync(path.join(root, file), "utf8");
+		changelogs.set(file, markdown);
+		unreleased.set(file, parseUnreleased(markdown));
 	}
 
 	const missingEntries = [];
 	for (const directory of changedPackages) {
 		const file = directory === "desktop-app" ? "desktop-app/src/CHANGELOG.md" : `${directory}/CHANGELOG.md`;
-		const entry = unreleased.get(file);
+		const unreleasedEntry = unreleased.get(file);
+		const releaseEntry = changelogs.has(file) ? parseReleaseSection(changelogs.get(file), version) : null;
+		const entry = unreleasedEntry?.present ? unreleasedEntry : releaseEntry;
 		if (!entry || !entry.present || entry.entries === 0) missingEntries.push(file);
 	}
-	const emptyChangelogs = [...unreleased.entries()].filter(([, entry]) => entry.entries === 0).map(([file]) => file);
+	const emptyChangelogs = [...changelogs.entries()]
+		.filter(([file, markdown]) => {
+			const unreleasedEntry = unreleased.get(file);
+			if (unreleasedEntry && unreleasedEntry.entries > 0) return false;
+			return parseReleaseSection(markdown, version).entries === 0;
+		})
+		.map(([file]) => file);
 	if (missingEntries.length === 0) {
 		record("PASS", "changelog-coverage", `${changedPackages.length} changed source packages have entries (since ${sinceTag ?? "no tag"})`);
 	} else {
@@ -643,7 +676,7 @@ async function checkInstallSmoke(tag, version, installRef, repo) {
 			record("FAIL", "install-smoke", `installer exited ${install.status}: ${(install.stderr || install.stdout || "").trim().slice(-300)}`);
 			return;
 		}
-		const bin = path.join(installDir, "bin", "a-coder-cli");
+		const bin = path.join(installDir, "bin", "a-coder");
 		if (!existsSync(bin)) {
 			record("FAIL", "install-smoke", `installer finished but ${bin} does not exist`);
 			return;
@@ -651,7 +684,7 @@ async function checkInstallSmoke(tag, version, installRef, repo) {
 		const reported = spawnSync(bin, ["--version"], { encoding: "utf8", timeout: 30_000 });
 		const actual = (reported.stdout || "").trim();
 		if (reported.status !== 0) {
-			record("FAIL", "install-smoke", `a-coder-cli --version exited ${reported.status}`);
+			record("FAIL", "install-smoke", `a-coder --version exited ${reported.status}`);
 		} else if (normalizeVersion(actual) !== version) {
 			record("FAIL", "install-smoke", `installed binary reports ${actual}; expected ${version}`);
 		} else {

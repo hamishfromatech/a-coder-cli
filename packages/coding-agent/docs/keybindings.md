@@ -2,13 +2,13 @@
 
 All keyboard shortcuts can be customized via `~/.a-coder/cli/agent/keybindings.json`. Each action can be bound to one or more keys.
 
-The config file uses the same namespaced keybinding ids that a-coder-cli uses internally and that extension authors use in `keyHint()` and injected `keybindings` managers.
+The config file uses the same namespaced keybinding ids that a-coder uses internally and that extension authors use in `keyHint()` and injected `keybindings` managers.
 
 Run `/hotkeys` to see the active shortcuts for the main editor and application.
 
 ## Assign keybindings
 
-After editing `keybindings.json`, run `/reload` in a-coder-cli to apply the changes without restarting the session.
+After editing `keybindings.json`, run `/reload` in a-coder to apply the changes without restarting the session.
 
 Map each action identifier to one key or a list of keys:
 
@@ -137,7 +137,7 @@ In fullscreen mode, these actions control the transcript and take precedence ove
 | `app.editor.external` | `ctrl+g` | Open in external editor (`externalEditor`, `$VISUAL`, `$EDITOR`, Notepad on Windows, or `nano` elsewhere) |
 | `app.clipboard.pasteImage` | `ctrl+v` (`alt+v`, `ctrl+v` on Windows and WSL) | Paste files on macOS, images, or text from clipboard |
 
-On native Windows, `app.suspend` has no default because Windows terminals do not support Unix job control. If you assign it manually, a-coder-cli shows a status message instead of suspending. WSL uses the normal `ctrl+z` and `fg` behavior. Windows and WSL also use alternate defaults for a few actions (undo `ctrl+z`, find `ctrl+f`, follow-up `ctrl+q`) — run `/hotkeys` to see the values active in your session.
+On native Windows, `app.suspend` has no default because Windows terminals do not support Unix job control. If you assign it manually, a-coder shows a status message instead of suspending. WSL uses the normal `ctrl+z` and `fg` behavior. Windows and WSL also use alternate defaults for a few actions (undo `ctrl+z`, find `ctrl+f`, follow-up `ctrl+q`) — run `/hotkeys` to see the values active in your session.
 
 ### Sessions
 
@@ -219,7 +219,7 @@ Create `~/.a-coder/cli/agent/keybindings.json`:
 
 Each action can have a single key or an array of keys. User config overrides defaults.
 
-On native Windows, `app.suspend` has no default binding because Windows terminals do not support Unix job control. If you bind it manually, a-coder-cli shows a status message instead of suspending. In WSL, the normal Linux `ctrl+z`/`fg` behavior still applies.
+On native Windows, `app.suspend` has no default binding because Windows terminals do not support Unix job control. If you bind it manually, a-coder shows a status message instead of suspending. In WSL, the normal Linux `ctrl+z`/`fg` behavior still applies.
 
 ### Emacs Example
 

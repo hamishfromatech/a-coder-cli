@@ -13,11 +13,11 @@ mod launch;
 mod menu;
 mod macos_permissions;
 mod open_terminal;
+mod platform;
 mod power;
 mod resources;
 mod rpc;
 mod screen;
-mod serve;
 mod settings;
 mod share;
 mod state;
@@ -76,7 +76,6 @@ fn main() {
 		.plugin(tauri_plugin_process::init())
 		.manage(AppState::default())
 		.manage(bench::BenchState::default())
-		.manage(serve::ServeState::default())
 		.manage(browser::tabs::TabsState::default())
 		.manage(browser::downloads::DownloadsState::default())
 		.manage(browser::agentserver::AgentGateState::default())
@@ -126,12 +125,6 @@ fn main() {
 			bench::bench_scaffold,
 			bench::bench_start,
 			bench::bench_stop,
-			serve::serve_start,
-			serve::serve_stop,
-			serve::serve_status,
-			serve::serve_info,
-			serve::serve_devices,
-			serve::serve_remove_device,
 			voice::voice_transcribe,
 			voice::voice_synthesize,
 			voice::voice_fetch_json,
@@ -152,6 +145,7 @@ fn main() {
 			rpc_commands::send_ui_response,
 			git::git_status,
 			git::git_diff,
+			git::git_branch_diff,
 			git::git_file_content,
 			git::git_stage,
 			git::git_unstage,
@@ -184,6 +178,9 @@ fn main() {
 			open_terminal::open_terminal_docker_action,
 			open_terminal::open_terminal_docker_logs,
 			open_terminal::open_terminal_install_docker,
+			platform::platform_info,
+			platform::platform_request,
+			platform::platform_request_bytes,
 			settings::get_settings_paths,
 			settings::read_settings_file,
 			settings::write_settings_file,

@@ -882,6 +882,7 @@ export class SessionSelectorComponent extends Container implements Focusable {
 		this.mode = "rename";
 		this.renameTargetPath = sessionPath;
 		this.renameInput.setValue(currentName ?? "");
+		this.renameInput.home();
 		this.renameInput.focused = true;
 
 		const panel = new Container();

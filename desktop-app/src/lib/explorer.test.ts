@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decorationFor, fileKind, flattenVisible, isNoisyDir, parentOf, relativeToRoot, sortEntries } from "./explorer";
+import { decorationFor, fileKind, flattenVisible, isNoisyDir, parentOf, relativeToRoot, sortEntries } from "../../../packages/platform/plugins/ide/explorer.ts";
 
 const root = "/w";
 const tree = new Map<string, Array<{ path: string; name: string; is_dir: boolean }>>([

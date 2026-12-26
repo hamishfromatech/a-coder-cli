@@ -1,4 +1,4 @@
-> a-coder-cli can create themes. Ask it to build one for your setup.
+> a-coder can create themes. Ask it to build one for your setup.
 
 # Themes
 
@@ -16,7 +16,7 @@ Themes are JSON files that define colors for the TUI.
 
 ## Locations
 
-a-coder-cli loads themes from:
+a-coder loads themes from:
 
 - Built-in: `dark`, `light`
 - Global: `~/.a-coder/cli/agent/themes/*.json`
@@ -39,7 +39,7 @@ You can also select a theme via `/settings` or directly in `settings.json`:
 }
 ```
 
-On first run, a-coder-cli detects your terminal background and defaults to `dark` or `light`.
+On first run, a-coder detects your terminal background and defaults to `dark` or `light`.
 
 ## Creating a Custom Theme
 
@@ -118,7 +118,7 @@ vim ~/.a-coder/cli/agent/themes/my-theme.json
 
 3. Select the theme via `/settings`.
 
-**Hot reload:** When you edit the currently active custom theme file, a-coder-cli reloads it automatically for immediate visual feedback.
+**Hot reload:** When you edit the currently active custom theme file, a-coder reloads it automatically for immediate visual feedback.
 
 ## Theme Format
 
@@ -270,7 +270,7 @@ Four formats are supported:
 
 ### Terminal Compatibility
 
-Pi uses 24-bit RGB colors. Most modern terminals support this (iTerm2, Kitty, WezTerm, Windows Terminal, VS Code). For older terminals with only 256-color support, a-coder-cli falls back to the nearest approximation.
+Pi uses 24-bit RGB colors. Most modern terminals support this (iTerm2, Kitty, WezTerm, Windows Terminal, VS Code). For older terminals with only 256-color support, a-coder falls back to the nearest approximation.
 
 Check truecolor support:
 

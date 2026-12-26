@@ -45,6 +45,14 @@ vi.mock("../stores/toast-store", () => ({
 	},
 }));
 
+vi.mock("./platform-server", () => ({
+	platformRenameSession: vi.fn().mockResolvedValue({ renamed: true, id: "engine_session", name: "" }),
+}));
+
+import { useSessionStore } from "../stores/session-store";
+import { useSettingsStore } from "../stores/settings-store";
+import { platformChatEnabled } from "./platform-chat";
+
 const mockHelpers: CommandHelpers = {
 	openModelPicker: vi.fn(),
 	openSessionPicker: vi.fn(),
@@ -56,6 +64,8 @@ const mockHelpers: CommandHelpers = {
 describe("commandRouter", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
+		useSettingsStore.setState({ platformChat: false });
+		useSessionStore.setState({ sessionId: "engine_session", sessionName: null });
 	});
 
 	describe("findBuiltin", () => {
@@ -186,6 +196,21 @@ describe("commandRouter", () => {
 					await action.call();
 					const { setSessionName } = await import("./rpc");
 					expect(setSessionName).toHaveBeenCalledWith("Untitled");
+				}
+			});
+
+			it("renames through the platform server while platform chat is on", async () => {
+				useSettingsStore.setState({ platformChat: true });
+				expect(platformChatEnabled()).toBe(true);
+
+				const action = routeCommand("/name Platform Name", mockHelpers);
+				expect(action.kind).toBe("rpc");
+				if (action.kind === "rpc") {
+					await action.call();
+					const { setSessionName } = await import("./rpc");
+					const { platformRenameSession } = await import("./platform-server");
+					expect(platformRenameSession).toHaveBeenCalledWith("engine_session", "Platform Name");
+					expect(setSessionName).not.toHaveBeenCalled();
 				}
 			});
 		});

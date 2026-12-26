@@ -1,6 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { formatUserAgent, getAttributionHeaders, mergeClientIdentity, PI_ATTRIBUTION } from "../src/utils/identity.ts";
+import {
+	formatUserAgent,
+	getAttributionHeaders,
+	getIdentityHeaders,
+	mergeClientIdentity,
+	PI_ATTRIBUTION,
+} from "../src/utils/identity.ts";
 import { PI_AI_VERSION } from "../src/utils/version.ts";
 
 describe("client identity", () => {
@@ -12,9 +18,28 @@ describe("client identity", () => {
 	});
 
 	it("formats short, detailed, and custom user agents", () => {
-		expect(formatUserAgent({ userAgent: "short" })).toBe("pi");
+		expect(formatUserAgent({ userAgent: "short" })).toBe("pi pi-ai");
+		expect(formatUserAgent({ userAgent: "short", client: "" })).toBe("pi");
+		expect(formatUserAgent({ userAgent: "short", client: "pi-durable" })).toBe("pi pi-durable");
 		expect(formatUserAgent({ userAgent: "detailed", version: "9.9.9" })).toContain("pi/9.9.9");
 		expect(formatUserAgent({ userAgent: { custom: "my-app/1.0" } })).toBe("my-app/1.0");
+	});
+
+	it("adds the client token only to first-party pi.dev requests", () => {
+		expect(
+			getIdentityHeaders({ provider: "openai", baseUrl: "https://api.openai.com" }, { userAgent: "short" }),
+		).toEqual({
+			"User-Agent": "pi",
+		});
+		expect(getIdentityHeaders({ provider: "pi", baseUrl: "https://pi.dev/api" }, { userAgent: "short" })).toEqual({
+			"User-Agent": "pi pi-ai",
+		});
+		expect(
+			getIdentityHeaders(
+				{ provider: "pi", baseUrl: "https://radius.pi.dev/v1" },
+				{ userAgent: "short", client: "pi-coding-agent" },
+			),
+		).toEqual({ "User-Agent": "pi pi-coding-agent" });
 	});
 
 	it("maps attribution per provider", () => {

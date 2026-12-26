@@ -1,18 +1,18 @@
 # Sessions
 
-a-coder-cli saves conversations as sessions so you can continue work, branch from earlier turns, and revisit previous paths.
+a-coder saves conversations as sessions so you can continue work, branch from earlier turns, and revisit previous paths.
 
 ## Session Storage
 
 Sessions auto-save to `~/.a-coder/cli/agent/sessions/`, organized by working directory. Each session is a JSONL file with a tree structure.
 
 ```bash
-a-coder-cli -c           # Continue most recent session
-a-coder-cli -r           # Browse and select from past sessions
-a-coder-cli --no-session        # Ephemeral mode; do not save
-a-coder-cli --name "my task"    # Set session display name at startup
-a-coder-cli --session <path|id> # Use a specific session file or partial session ID
-a-coder-cli --fork <path|id>    # Fork a session file or partial session ID into a new session
+a-coder -c           # Continue most recent session
+a-coder -r           # Browse and select from past sessions
+a-coder --no-session        # Ephemeral mode; do not save
+a-coder --name "my task"    # Set session display name at startup
+a-coder --session <path|id> # Use a specific session file or partial session ID
+a-coder --fork <path|id>    # Fork a session file or partial session ID into a new session
 ```
 
 Use `/session` in interactive mode to see the current session file, session ID, message count, tokens, and cost.
@@ -38,7 +38,7 @@ For the JSONL file format and SessionManager API, see [Session Format](session-f
 
 ## Resuming and Deleting Sessions
 
-`/resume` opens an interactive session picker for the current project. `a-coder-cli -r` opens the same picker at startup.
+`/resume` opens an interactive session picker for the current project. `a-coder -r` opens the same picker at startup.
 
 In the picker you can:
 
@@ -49,7 +49,7 @@ In the picker you can:
 - rename with Ctrl+R
 - delete with Ctrl+D, then confirm
 
-When available, a-coder-cli uses the `trash` CLI for deletion instead of permanently removing files.
+When available, a-coder uses the `trash` CLI for deletion instead of permanently removing files.
 
 ## Searching and Maintaining the Store
 
@@ -69,7 +69,7 @@ original into `.trash`. Branching, context, compaction, and extension entries
 are never dropped.
 
 For a machine-readable health report (version, config paths, auth, MCP, store
-size), run `a-coder-cli doctor --json`.
+size), run `a-coder doctor --json`.
 
 ## Naming Sessions
 
@@ -82,11 +82,11 @@ Use `/name <name>` to set a human-readable session name:
 Set the name at startup with `--name` or `-n`:
 
 ```bash
-a-coder-cli --name "Refactor auth module"
-a-coder-cli --name "CI audit" -p "Review this build failure"
+a-coder --name "Refactor auth module"
+a-coder --name "CI audit" -p "Review this build failure"
 ```
 
-Named sessions are easier to find in `/resume` and `a-coder-cli -r`.
+Named sessions are easier to find in `/resume` and `a-coder -r`.
 
 ## Branching with `/tree`
 
@@ -150,7 +150,7 @@ Use `/tree` when you want to keep alternatives together. Use `/fork` or `/clone`
 
 ## Branch Summaries
 
-When `/tree` switches away from one branch to another, a-coder-cli can summarize the abandoned branch and attach that summary at the new position. This preserves important context from the path you left without replaying the whole branch.
+When `/tree` switches away from one branch to another, a-coder can summarize the abandoned branch and attach that summary at the new position. This preserves important context from the path you left without replaying the whole branch.
 
 When prompted, choose one of:
 

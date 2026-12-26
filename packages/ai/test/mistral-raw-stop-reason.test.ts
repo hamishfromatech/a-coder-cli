@@ -1,13 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { stream as streamMistral } from "../src/api/mistral-conversations.ts";
 import { getModel } from "../src/compat.ts";
-import type { Context, FetchFunction } from "../src/types.ts";
+import type { FetchFunction, TranscriptContext } from "../src/types.ts";
 import { isRetryableAssistantError } from "../src/utils/retry.ts";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
-const model = getModel("mistral", "devstral-medium-latest");
-const context: Context = {
+const model = getModel("mistral", "mistral-medium-latest");
+const context: TranscriptContext = normalizeContext({
 	messages: [{ role: "user", content: "hello", timestamp: Date.now() }],
-};
+});
 
 function createFetch(finishReason: string): FetchFunction {
 	return async () =>

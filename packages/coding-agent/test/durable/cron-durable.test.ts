@@ -3,11 +3,17 @@
  * harness through the engine registry, and the run history records it.
  */
 
-import { mkdtempSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { mkdtemp, readdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createAssistantMessageEventStream, fauxAssistantMessage, type Model } from "@earendil-works/pi-ai";
+import {
+	createAssistantMessageEventStream,
+	fauxAssistantMessage,
+	fauxToolCall,
+	type Model,
+} from "@earendil-works/pi-ai";
+import { localDaemon } from "@earendil-works/pi-env";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const originalAgentDir = process.env.A_CODER_CLI_CODING_AGENT_DIR;
@@ -36,7 +42,7 @@ function answerStream(text: string) {
 	return stream;
 }
 
-function fakeSession(cwd: string, durable: boolean) {
+function fakeSession(cwd: string, durable: boolean, streamOverride?: () => unknown) {
 	const settingsManager = {
 		getCronDurableRuns: () => durable,
 		getCronModel: () => undefined,
@@ -52,7 +58,7 @@ function fakeSession(cwd: string, durable: boolean) {
 		getProviderAuthStatus: () => ({ configured: true }),
 		refresh: () => {},
 		authStorage: { get: () => undefined },
-		streamSimple: async () => answerStream("durable ran the sweep"),
+		streamSimple: async () => (streamOverride ? streamOverride() : answerStream("durable ran the sweep")),
 	};
 	return {
 		isStreaming: false,
@@ -110,6 +116,73 @@ describe("durable scheduled runs", () => {
 		// Storage is real: the run left a JSONL checkpoint directory behind.
 		const storage = await readdir(join(process.env.A_CODER_CLI_CODING_AGENT_DIR ?? "", "durable", "cron"));
 		expect(storage.some((entry) => entry.startsWith("cron-"))).toBe(true);
+		await service.dispose();
+	});
+
+	it("validates the job environment and runs durable tools in it", async () => {
+		const daemonBinary = localDaemon();
+		if (!existsSync(daemonBinary)) return;
+		const cwd = await mkdtemp(join(tmpdir(), "cron-durable-env-"));
+		let calls = 0;
+		const session = fakeSession(cwd, true, () => {
+			calls++;
+			const message =
+				calls === 1
+					? fauxAssistantMessage(
+							[fauxToolCall("write", { path: "cron-daemon.txt", content: "via cron daemon" })],
+							{
+								stopReason: "toolUse",
+							},
+						)
+					: fauxAssistantMessage("cron daemon wrote the file");
+			const stream = createAssistantMessageEventStream();
+			queueMicrotask(() => {
+				stream.push({ type: "start", partial: message });
+				stream.push({
+					type: "done",
+					reason: calls === 1 ? "toolUse" : "stop",
+					message,
+				});
+			});
+			return stream;
+		});
+		const service = new CronService({
+			runtime: {
+				cwd,
+				session: session as never,
+				services: { agentDir: process.env.A_CODER_CLI_CODING_AGENT_DIR ?? "" },
+				createSideRuntime: vi.fn(),
+			},
+		});
+		await expect(
+			service.create({
+				name: "Bad env",
+				prompt: "x",
+				schedule: { kind: "every", minutes: 30 },
+				cwd,
+				env: { kind: "ssh", ssh: { host: "" } },
+			}),
+		).rejects.toThrow("SSH execution environment needs a host");
+
+		const job = await service.create({
+			name: "Daemon sweep",
+			prompt: "write the file",
+			schedule: { kind: "every", minutes: 30 },
+			cwd,
+			env: { kind: "daemon" },
+		});
+		expect(job.env).toEqual({ kind: "daemon" });
+		await store.updateJob(job.id, (j) => {
+			j.nextRunAt = Date.now() - 10 * 60_000;
+		});
+		const fire = (
+			service as unknown as { fireJob: (job: { id: string }, trigger: "schedule") => Promise<void> }
+		).fireJob.bind(service);
+		await fire(job, "schedule");
+
+		const runs = await service.listRuns(job.id);
+		expect(runs[0]).toMatchObject({ execution: "durable", status: "ok" });
+		expect(readFileSync(join(cwd, "cron-daemon.txt"), "utf8")).toBe("via cron daemon");
 		await service.dispose();
 	});
 

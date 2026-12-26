@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { highlightSegments } from "./search-highlight";
+import { highlightSegments } from "../../../packages/platform/plugins/ide/search-highlight.ts";
 
 describe("highlightSegments", () => {
 	it("marks every case-insensitive occurrence", () => {

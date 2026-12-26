@@ -1,6 +1,6 @@
 # easy-agent parity backlog
 
-Comparison of the 35 easy-agent build stages (`/Users/hamishfromatech/Downloads/Code/A-Coder/easy-agent`, `step/step1.js`–`step35.js`) against a-coder-cli. What is already ahead is at the bottom; this file tracks what is NOT yet on par, with effort estimates (S ≤ 1 day, M ≤ 1 week, L > 1 week).
+Comparison of the 35 easy-agent build stages (`/Users/hamishfromatech/Downloads/Code/A-Coder/easy-agent`, `step/step1.js`–`step35.js`) against a-coder. What is already ahead is at the bottom; this file tracks what is NOT yet on par, with effort estimates (S ≤ 1 day, M ≤ 1 week, L > 1 week).
 
 ## Open items
 
@@ -13,7 +13,7 @@ Comparison of the 35 easy-agent build stages (`/Users/hamishfromatech/Downloads/
 | 5 | Workspace containment (step3) | Opt-in per-call path containment guard (reject paths outside cwd) in path-utils. | S |
 
 
-## Done (a-coder-cli already ahead or on par)
+## Done (a-coder already ahead or on par)
 
 - Example `.md` agent definitions ship under `examples/agents/` (pr-reviewer, test-loop, an Explore override), with the sub-agent format documented in `docs/subagents.md`.
 

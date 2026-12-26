@@ -1,25 +1,63 @@
 {
 	"name": "@earendil-works/pi-coding-agent",
-	"version": "0.80.234",
+	"version": "0.81.0",
 	"description": "Coding agent CLI with read, bash, edit, write tools and session management",
 	"type": "module",
 	"piConfig": {
-		"name": "a-coder-cli",
+		"name": "a-coder",
 		"configDir": ".a-coder-cli",
-		"userConfigDir": ".a-coder/cli"
+		"userConfigDir": ".a-coder/cli",
+		"envPrefix": "A_CODER_CLI"
 	},
 	"bin": {
-		"a-coder-cli": "./dist/cli.js"
+		"a-coder": "./dist/cli.js"
 	},
 	"main": "./dist/index.js",
 	"types": "./dist/index.d.ts",
 	"exports": {
 		".": {
 			"types": "./dist/index.d.ts",
-			"import": "./dist/index.js"
+			"import": "./dist/index.js",
+			"default": "./dist/index.js"
 		},
 		"./rpc-entry": {
-			"import": "./dist/rpc-entry.js"
+			"import": "./dist/rpc-entry.js",
+			"default": "./dist/rpc-entry.js"
+		},
+		"./rpc-mode": {
+			"types": "./dist/modes/rpc/rpc-mode.d.ts",
+			"import": "./dist/modes/rpc/rpc-mode.js",
+			"default": "./dist/modes/rpc/rpc-mode.js"
+		},
+		"./durable": {
+			"types": "./dist/core/durable/runner.d.ts",
+			"import": "./dist/core/durable/runner.js",
+			"default": "./dist/core/durable/runner.js"
+		},
+		"./inference": {
+			"types": "./dist/core/inference/index.d.ts",
+			"import": "./dist/core/inference/index.js",
+			"default": "./dist/core/inference/index.js"
+		},
+		"./learn": {
+			"types": "./dist/core/learn/index.d.ts",
+			"import": "./dist/core/learn/index.js",
+			"default": "./dist/core/learn/index.js"
+		},
+		"./models": {
+			"types": "./dist/core/model-catalog.d.ts",
+			"import": "./dist/core/model-catalog.js",
+			"default": "./dist/core/model-catalog.js"
+		},
+		"./tasks": {
+			"types": "./dist/core/tasks/index.d.ts",
+			"import": "./dist/core/tasks/index.js",
+			"default": "./dist/core/tasks/index.js"
+		},
+		"./open-terminal": {
+			"types": "./dist/core/open-terminal/index.d.ts",
+			"import": "./dist/core/open-terminal/index.js",
+			"default": "./dist/core/open-terminal/index.js"
 		}
 	},
 	"files": [
@@ -42,10 +80,15 @@
 		"prepublishOnly": "npm run clean && npm run build && npm run shrinkwrap"
 	},
 	"dependencies": {
-		"@earendil-works/pi-agent-core": "0.80.234",
-		"@earendil-works/pi-ai": "0.80.234",
-		"@earendil-works/pi-cloud": "0.80.234",
-		"@earendil-works/pi-tui": "0.80.234",
+		"@earendil-works/a-coder-platform": "0.81.0",
+		"@earendil-works/pi-agent-core": "0.81.0",
+		"@earendil-works/pi-ai": "0.81.0",
+		"@earendil-works/pi-cloud": "0.81.0",
+		"@earendil-works/pi-codemode": "0.81.0",
+		"@earendil-works/pi-durable": "0.81.0",
+		"@earendil-works/pi-env": "0.81.0",
+		"@earendil-works/pi-schema": "0.81.0",
+		"@earendil-works/pi-tui": "0.81.0",
 		"@modelcontextprotocol/sdk": "1.32.2",
 		"@silvia-odwyer/photon-node": "0.3.4",
 		"bonjour-service": "1.4.4",

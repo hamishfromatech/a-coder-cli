@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import chalk from "chalk";
 import { CONFIG_DIR_NAME, getAgentDir } from "../config.ts";
+import { builtInExtensions } from "../extensions/index.ts";
 import { loadThemeFromPath, type Theme } from "../modes/interactive/theme/theme.ts";
 import type { ResourceDiagnostic } from "./diagnostics.ts";
 
@@ -180,6 +181,8 @@ export class DefaultResourceLoader implements ResourceLoader {
 	private additionalPromptTemplatePaths: string[];
 	private additionalThemePaths: string[];
 	private extensionFactories: ExtensionFactory[] = [];
+	/** Number of trailing entries in `extensionFactories` that are replaceable built-ins. */
+	private builtinInlineFactoryCount = 0;
 	/** Workflow scripts resolved from packages/settings (set during resolve; read by the workflow extension). */
 	private packageWorkflowPaths: string[] = [];
 	/** Caller-injected factories (SDK options) — passed through untouched on rebuild. */
@@ -415,7 +418,10 @@ export class DefaultResourceLoader implements ResourceLoader {
 				getPackageWorkflowPaths: () => this.packageWorkflowPaths,
 			}),
 			...this.injectedExtensionFactories,
+			// Built-in extensions last so the inline numbering of the existing factories is unchanged.
+			...builtInExtensions.map((extension) => extension.factory),
 		];
+		this.builtinInlineFactoryCount = builtInExtensions.length;
 	}
 
 	async reload(options?: ResourceLoaderReloadOptions): Promise<void> {
@@ -596,7 +602,39 @@ export class DefaultResourceLoader implements ResourceLoader {
 		const inlineExtensions = await this.loadExtensionFactories(extensionsResult.runtime);
 		extensionsResult.extensions.push(...inlineExtensions.extensions);
 		extensionsResult.errors.push(...inlineExtensions.errors);
+		this.omitReplacedExtensions(extensionsResult);
 		return extensionsResult;
+	}
+
+	/**
+	 * Leave out replaceable built-in extensions that register a tool, command, or flag name another
+	 * extension also registers: a third-party extension registering `codemode` replaces the built-in
+	 * codemode instead of both registering the same tool.
+	 */
+	private omitReplacedExtensions(extensionsResult: LoadExtensionsResult): void {
+		const names = (extension: Extension): string[] => [
+			...[...extension.tools.keys()].map((name) => `tool:${name}`),
+			...[...extension.commands.keys()].map((name) => `command:${name}`),
+			...[...extension.flags.keys()].map((name) => `flag:${name}`),
+		];
+		const taken = new Map(
+			extensionsResult.extensions
+				.filter((extension) => !extension.replaceable)
+				.flatMap((extension) => names(extension).map((name) => [name, extension] as const)),
+		);
+		extensionsResult.extensions = extensionsResult.extensions.filter((extension) => {
+			if (!extension.replaceable) return true;
+			const replacement = names(extension)
+				.map((name) => ({ name, extension: taken.get(name) }))
+				.find((value): value is { name: string; extension: Extension } => value.extension !== undefined);
+			if (!replacement) return true;
+			const [kind, rawName] = replacement.name.split(":", 2);
+			extensionsResult.errors.push({
+				path: extension.path,
+				error: `Extension ${replacement.extension.path} registers ${kind} "${rawName}", so the built-in extension was not loaded.`,
+			});
+			return false;
+		});
 	}
 
 	private resolveExtensionLoadPath(path: string): string {
@@ -612,6 +650,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 			const inlineExtensions = await this.loadExtensionFactories(extensionsResult.runtime);
 			extensionsResult.extensions.push(...inlineExtensions.extensions);
 			extensionsResult.errors.push(...inlineExtensions.errors);
+			this.omitReplacedExtensions(extensionsResult);
 			this.addExtensionConflictDiagnostics(extensionsResult);
 			return extensionsResult;
 		}
@@ -652,6 +691,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 			errors: [...preTrustExtensions.errors, ...remainingExtensions.errors],
 			runtime: preTrustExtensions.runtime,
 		};
+		this.omitReplacedExtensions(extensionsResult);
 		this.addExtensionConflictDiagnostics(extensionsResult);
 		return extensionsResult;
 	}
@@ -990,10 +1030,14 @@ export class DefaultResourceLoader implements ResourceLoader {
 		const extensions: Extension[] = [];
 		const errors: Array<{ path: string; error: string }> = [];
 
+		const firstBuiltin = this.extensionFactories.length - this.builtinInlineFactoryCount;
 		for (const [index, factory] of this.extensionFactories.entries()) {
 			const extensionPath = `<inline:${index + 1}>`;
 			try {
 				const extension = await loadExtensionFromFactory(factory, this.cwd, this.eventBus, runtime, extensionPath);
+				if (index >= firstBuiltin) {
+					extension.replaceable = builtInExtensions[index - firstBuiltin]?.replaceable === true;
+				}
 				extensions.push(extension);
 			} catch (error) {
 				const message = error instanceof Error ? error.message : "failed to load extension";

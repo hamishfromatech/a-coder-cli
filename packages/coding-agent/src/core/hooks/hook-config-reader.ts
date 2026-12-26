@@ -1,7 +1,7 @@
 /**
  * Hook config reader — reads Claude-Code-compatible hooks from the same
  * settings.json files the A-Coder IDE reads, so a hook config written for
- * the IDE also applies in a-coder-cli / A-Coder Desktop.
+ * the IDE also applies in a-coder / A-Coder Desktop.
  *
  * Roots searched (mirrors the IDE's hookService):
  *   global:  ~/.a-coder/settings.json, ~/.claude/settings.json

@@ -3,7 +3,7 @@
  * AcpAgentRunner interface so the ACP server can list agents and execute runs.
  *
  * Agents exposed:
- *   - "a-coder-cli" — the main agent (no subagent_type)
+ *   - "a-coder" — the main agent (no subagent_type)
  *   - one per loaded AgentDefinition (subagent types) — run via the Agent tool
  *
  * Runs are synchronous against the shared session: each POST /runs sends the
@@ -20,14 +20,14 @@ import type { AcpAgentRunner } from "./acp-server.ts";
 import type { AcpAgent, AcpRunEvent } from "./types.ts";
 
 /** The canonical name of the main (non-subagent) agent. */
-export const MAIN_AGENT_NAME = "a-coder-cli";
+export const MAIN_AGENT_NAME = "a-coder";
 
 /** Build the list of ACP agents from the agent registry + the main agent. */
 export function listAcpAgents(): AcpAgent[] {
 	const agents: AcpAgent[] = [
 		{
 			name: MAIN_AGENT_NAME,
-			description: "The a-coder-cli coding agent — full read/edit/bash tool access.",
+			description: "The a-coder coding agent — full read/edit/bash tool access.",
 			input_content_types: ["text/plain", "text/markdown"],
 			output_content_types: ["text/plain"],
 		},

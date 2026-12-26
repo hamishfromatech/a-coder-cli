@@ -1,6 +1,6 @@
 # Mobile access (desktop Settings card)
 
-Settings → **Mobile access** starts and stops the `a-coder-cli serve` bridge for
+Settings → **Mobile access** starts and stops the `a-coder serve` bridge for
 the current workspace, shows the pairing QR, and manages the paired-device
 registry. It is desktop-only UI over the existing CLI; the card never changes
 the engine protocol.
@@ -10,7 +10,7 @@ the engine protocol.
 | Area | Behaviour |
 |---|---|
 | **Bridge** | `Running` / `Starting…` / `Stopped`, actual port, endpoint, announced name, and `TLS` / `TLS · pinned` with the SHA-256 certificate pin when `serve --tls-cert/--tls-key` is active. |
-| **Start / Stop** | Spawns or stops `a-coder-cli serve --cwd <workspace>`. Stop sends `SIGTERM` first and escalates to `SIGKILL` after 3 seconds, so the bridge can stop its engine cleanly. |
+| **Start / Stop** | Spawns or stops `a-coder serve --cwd <workspace>`. Stop sends `SIGTERM` first and escalates to `SIGKILL` after 3 seconds, so the bridge can stop its engine cleanly. |
 | **Pair a phone** | QR built from the live banner (`v:1`, `kind:acoder`, host, port, TLS + pin, token, name, machine id). The manual token is masked by default; **Reveal** shows the 4×8 manual groups and **Copy** always copies the real token. |
 | **Devices** | Reads `serve/clients.json` from the bridge state directory. Each row shows name, platform, last seen, and added date; **Remove** deletes that record. The registry is polled every 5 seconds while the card is open. |
 | **Rotate token** | Confirms, stops the bridge, restarts it with `serve --rotate`, and updates the QR/token. Existing sockets are closed by the restart; the old token gets **401** on reconnect. |

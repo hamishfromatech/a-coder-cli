@@ -66,9 +66,17 @@ export interface SettingsState {
 	/** Whether the faint background image renders behind the chat surface. */
 	chatBackdrop: boolean;
 	setChatBackdrop: (enabled: boolean) => void;
+	/** Wallpaper opacity, 0..1 (0.025 = the original 2.5% faint texture). */
+	chatBackdropOpacity: number;
+	setChatBackdropOpacity: (opacity: number) => void;
 	/** Whether trackpad haptics fire for turn cues and UI gestures. */
 	hapticsEnabled: boolean;
 	setHapticsEnabled: (enabled: boolean) => void;
+
+	// ---- platform chat (local UI pref; persisted) ----
+	/** Route chat prompts through the local A-Coder platform server's session worker instead of legacy engine RPC. */
+	platformChat: boolean;
+	setPlatformChat: (enabled: boolean) => void;
 
 	// ---- Voice mode (local UI pref; persisted) ----
 	// Users supply OpenAI-compatible STT/TTS endpoints so any provider works.
@@ -221,6 +229,9 @@ export const useSettingsStore = create<SettingsState>()(
 			hapticsEnabled: true,
 			setHapticsEnabled: (hapticsEnabled) => set({ hapticsEnabled }),
 
+			platformChat: true,
+			setPlatformChat: (platformChat) => set({ platformChat }),
+
 			voiceEnabled: false,
 			setVoiceEnabled: (voiceEnabled) => set({ voiceEnabled }),
 			voiceSttBaseUrl: "",
@@ -274,6 +285,9 @@ export const useSettingsStore = create<SettingsState>()(
 
 			chatBackdrop: true,
 			setChatBackdrop: (chatBackdrop) => set({ chatBackdrop }),
+			chatBackdropOpacity: 0.025,
+			setChatBackdropOpacity: (chatBackdropOpacity) =>
+				set({ chatBackdropOpacity: Math.max(0, Math.min(1, chatBackdropOpacity)) }),
 
 			cliGlobalSettings: {},
 			cliProjectSettings: {},
@@ -290,6 +304,13 @@ export const useSettingsStore = create<SettingsState>()(
 		}),
 		{
 			name: "a-coder-desktop-settings",
+			// v1: platform chat became the default. Settings saved before v1 carried the old `false` default, so a
+			// v0 -> v1 migration turns it on once; later user choices persist as-is.
+			version: 1,
+			migrate: (persisted, version) => {
+				const state = (persisted !== null && typeof persisted === "object" ? persisted : {}) as Record<string, unknown>;
+				return (version < 1 ? { ...state, platformChat: true } : state) as never;
+			},
 			// Only persist local UI prefs — cli settings come from the cli on connect.
 			partialize: (state) => ({
 				cliPath: state.cliPath,
@@ -303,6 +324,7 @@ export const useSettingsStore = create<SettingsState>()(
 				completionSoundEnabled: state.completionSoundEnabled,
 				completionSoundVariantId: state.completionSoundVariantId,
 				hapticsEnabled: state.hapticsEnabled,
+				platformChat: state.platformChat,
 			voiceEnabled: state.voiceEnabled,
 			voiceSttBaseUrl: state.voiceSttBaseUrl,
 			voiceSttApiKey: state.voiceSttApiKey,
@@ -327,6 +349,7 @@ export const useSettingsStore = create<SettingsState>()(
 			benchConcurrency: state.benchConcurrency,
 			benchDir: state.benchDir,
 			chatBackdrop: state.chatBackdrop,
+			chatBackdropOpacity: state.chatBackdropOpacity,
 			}),
 		},
 	),
@@ -385,3 +408,10 @@ export const THINKING_LEVELS: ThinkingLevel[] = [
 	"high",
 	"xhigh",
 ];
+
+// Let plugin web facets reading persisted UI preferences through localStorage update immediately.
+if (typeof window !== "undefined") {
+	useSettingsStore.subscribe(() => {
+		window.dispatchEvent(new Event("a-coder:settings-changed"));
+	});
+}

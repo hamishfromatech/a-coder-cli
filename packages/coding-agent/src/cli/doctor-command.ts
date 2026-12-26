@@ -184,7 +184,7 @@ export function formatDoctorReport(report: DoctorReport): string {
 	const section = (title: string) => lines.push("", chalk.bold(title));
 	const row = (label: string, value: string) => lines.push(`  ${label.padEnd(14)} ${value}`);
 
-	lines.push(chalk.bold(`A-Coder CLI doctor`));
+	lines.push(chalk.bold(`A-Coder doctor`));
 
 	section("Runtime");
 	row("version", report.version);
@@ -268,12 +268,12 @@ export function formatDoctorReport(report: DoctorReport): string {
 	return lines.join("\n");
 }
 
-/** `a-coder-cli doctor [--json]` — returns false when this is not the command. */
+/** `a-coder doctor [--json]` — returns false when this is not the command. */
 export async function handleDoctorCommand(args: string[]): Promise<boolean> {
 	if (args[0] !== "doctor") return false;
 	if (args.includes("--help") || args.includes("-h")) {
 		console.log(
-			`${chalk.bold("Usage:")} a-coder-cli doctor [--json]\n\nChecks version/contract, config paths, auth, MCP, and the session store.`,
+			`${chalk.bold("Usage:")} a-coder doctor [--json]\n\nChecks version/contract, config paths, auth, MCP, and the session store.`,
 		);
 		return true;
 	}

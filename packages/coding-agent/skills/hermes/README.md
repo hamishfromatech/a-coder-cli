@@ -1,4 +1,4 @@
-# Hermes skills vendored for a-coder-cli
+# Hermes skills vendored for a-coder
 
 The built-in skills in this directory come from
 [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT, Nous
@@ -8,9 +8,9 @@ Hermes library is deliberately omitted.
 
 ## Tool mapping
 
-Hermes and a-coder-cli expose the same capabilities under different tool names:
+Hermes and a-coder expose the same capabilities under different tool names:
 
-| Hermes | a-coder-cli |
+| Hermes | a-coder |
 |---|---|
 | `terminal` | `bash` |
 | `read_file` / `write_file` / `patch` | `read` / `write` / `edit` |
@@ -22,7 +22,7 @@ Hermes and a-coder-cli expose the same capabilities under different tool names:
 | `cronjob` | `schedule_task` |
 
 `web_search`, `web_extract`, `image_generate` and `vision_analyze` have no
-built-in a-coder-cli equivalent. Use an available MCP or browser tool, or skip
+built-in a-coder equivalent. Use an available MCP or browser tool, or skip
 that step.
 
 ## Refreshing the set

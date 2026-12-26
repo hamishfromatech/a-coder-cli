@@ -66,6 +66,8 @@ export interface Args {
 	/** Unknown flags (potentially extension flags) - map of flag name to value */
 	unknownFlags: Map<string, boolean | string>;
 	diagnostics: Array<{ type: "warning" | "error"; message: string }>;
+	/** Restriction and resource flags as typed, repeated in the OSC 7577 resume command. */
+	resumeFlags: string[];
 }
 
 const VALID_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
@@ -79,15 +81,50 @@ export function isValidPermissionMode(mode: string): mode is PermissionModeArg {
 	return VALID_PERMISSION_MODES.includes(mode as PermissionModeArg);
 }
 
+const RESUME_FLAGS = new Set([
+	"--tools",
+	"-t",
+	"--exclude-tools",
+	"-xt",
+	"--no-tools",
+	"-nt",
+	"--no-builtin-tools",
+	"-nbt",
+	"--extension",
+	"-e",
+	"--no-extensions",
+	"-ne",
+	"--no-mcp",
+	"--skill",
+	"--no-skills",
+	"-ns",
+	"--prompt-template",
+	"--no-prompt-templates",
+	"-np",
+	"--theme",
+	"--no-themes",
+	"--no-context-files",
+	"-nc",
+	"--system-prompt",
+	"--append-system-prompt",
+	"--approve",
+	"-a",
+	"--no-approve",
+	"-na",
+	"--models",
+]);
+
 export function parseArgs(args: string[]): Args {
 	const result: Args = {
 		messages: [],
 		fileArgs: [],
 		unknownFlags: new Map(),
 		diagnostics: [],
+		resumeFlags: [],
 	};
 
 	for (let i = 0; i < args.length; i++) {
+		const flagStart = i;
 		const arg = args[i];
 
 		if (arg === "--help" || arg === "-h") {
@@ -266,6 +303,12 @@ export function parseArgs(args: string[]): Args {
 		} else if (!arg.startsWith("-")) {
 			result.messages.push(arg);
 		}
+
+		// As typed, with the value the branch above consumed: a terminal compares the resume command with pi's
+		// command line, so `-t read` must stay `-t read` and `./ext.ts` must stay relative (Rex does).
+		if (RESUME_FLAGS.has(arg)) {
+			result.resumeFlags.push(...args.slice(flagStart, i + 1));
+		}
 	}
 
 	return result;
@@ -301,6 +344,12 @@ ${chalk.bold("Commands:")}
   ${APP_NAME} doctor                    Diagnose version, config, auth, MCP, and the session store
   ${APP_NAME} usage [--range 24h|7d|30d] [--by-model] [--json]   Show Ollama Cloud usage and balance
   ${APP_NAME} mcp status|login|logout      Manage OAuth for HTTP/SSE MCP servers
+  ${APP_NAME} server                     Start the loopback platform server (a-coder server --help)
+  ${APP_NAME} server status|apply|stop   Inspect or control the running platform server
+  ${APP_NAME} server plugin ...          List/switch/link/install platform plugins
+  ${APP_NAME} reach status|on|off ...    Tailscale / Cloudflare Tunnel reach for the platform server
+  ${APP_NAME} things list|get|create ... Inspect or create workspaces/things on the platform server
+  ${APP_NAME} session turn|status|transcript <id>  Run a prompt turn in a session worker (or inspect its legacy JSONL transcript)
   ${APP_NAME} <command> --help          Show help for install/remove/uninstall/update/list
 
 ${chalk.bold("Options:")}

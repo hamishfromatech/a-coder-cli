@@ -1,4 +1,5 @@
 import { accessSync, constants, existsSync, readFileSync, realpathSync } from "fs";
+import { createRequire } from "module";
 import { homedir } from "os";
 import { basename, dirname, join, resolve, sep, win32 } from "path";
 import { fileURLToPath } from "url";
@@ -21,6 +22,10 @@ export const isBunBinary =
 
 /** Detect if Bun is the runtime (compiled binary or bun run) */
 export const isBunRuntime = !!process.versions.bun;
+
+/** Detect the esbuild-bundled Node.js distribution. */
+declare const PI_BUNDLED_NODE: boolean;
+export const isBundledNode = typeof PI_BUNDLED_NODE !== "undefined" && PI_BUNDLED_NODE;
 
 // =============================================================================
 // Install Method Detection
@@ -487,6 +492,9 @@ interface PackageJson {
 		/** User-scope config directory: `~/${userConfigDir}/`. Products nest under
 		 *  the shared `~/.a-coder` root, mirroring the IDE (`~/.a-coder/ide`). */
 		userConfigDir?: string;
+		/** Environment variable prefix; kept stable across product renames so existing
+		 *  shell exports and documented overrides continue to apply. */
+		envPrefix?: string;
 	};
 }
 
@@ -500,8 +508,8 @@ try {
 
 const piConfigName: string | undefined = pkg.piConfig?.name;
 export const PACKAGE_NAME: string = pkg.name || "@earendil-works/pi-coding-agent";
-export const APP_NAME: string = piConfigName || "a-coder-cli";
-export const APP_TITLE: string = piConfigName ? APP_NAME : "A-Coder CLI";
+export const APP_NAME: string = piConfigName || "a-coder";
+export const APP_TITLE: string = piConfigName ? APP_NAME : "A-Coder";
 export const CONFIG_DIR_NAME: string = pkg.piConfig?.configDir || ".a-coder-cli";
 /** User-scope config directory (`~/.a-coder/cli` for the official build). Holds
  *  agent/, teams/, tasks/, file-history/ and MEMORY.md. Project-scope dirs keep
@@ -518,9 +526,10 @@ export function getInstallerScriptUrl(name: string): string {
 	return `https://raw.githubusercontent.com/${INSTALLER_REPO}/${INSTALLER_SCRIPT_REF}/${name}`;
 }
 
-// e.g., A_CODER_CLI_CODING_AGENT_DIR or TAU_CODING_AGENT_DIR
-// (hyphens in APP_NAME become underscores so shell exports work)
-const envName = (suffix: string): string => `${APP_NAME.toUpperCase().replace(/-/g, "_")}_${suffix}`;
+// e.g., A_CODER_CLI_CODING_AGENT_DIR (explicit envPrefix keeps existing exports
+// working across the CLI rename; otherwise APP_NAME is used)
+const envPrefix = pkg.piConfig?.envPrefix ?? APP_NAME.toUpperCase().replace(/-/g, "_");
+const envName = (suffix: string): string => `${envPrefix}_${suffix}`;
 export const ENV_AGENT_DIR = envName("CODING_AGENT_DIR");
 export const ENV_SESSION_DIR = envName("CODING_AGENT_SESSION_DIR");
 export const ENV_TEAMS_DIR = envName("TEAMS_DIR");
@@ -642,4 +651,46 @@ export function getOfficeRoot(): string {
 		return expandTildePath(envDir);
 	}
 	return join(homedir(), USER_CONFIG_DIR_NAME, "office");
+}
+
+// =============================================================================
+// Codemode Worker and Sandbox Assets
+// =============================================================================
+
+let quickJSWasmPath: string | undefined;
+
+/** Absolute path to the QuickJS sandbox wasm shipped with pi-codemode. */
+export function getQuickJSWasmPath(): string {
+	quickJSWasmPath ??= createRequire(import.meta.url).resolve("quickjs-wasi/quickjs.wasm");
+	return quickJSWasmPath;
+}
+
+/** Resolve the codemode worker entry for a release runtime. */
+export function resolveCodemodeWorkerSpecifier(
+	runtime: "bun-binary" | "bundled-node" | "unbundled",
+	moduleUrl: string,
+): string | URL | undefined {
+	// Bun embeds explicit source entrypoints, but on Windows Bun 1.3 cannot map an absolute
+	// B:\~BUN URL back to one. A relative string with the original source extension works on
+	// every Bun platform.
+	if (runtime === "bun-binary") return "./src/extensions/codemode/worker.ts";
+	if (runtime === "bundled-node") return new URL("./codemode-worker.js", moduleUrl);
+	return undefined;
+}
+
+let codemodeWorkerDataUrl: URL | undefined;
+
+/**
+ * Get the codemode worker entry, or undefined to use the worker that ships next to pi-codemode.
+ * The Bun and Node release builds both pass the worker as an extra entrypoint.
+ */
+export function getCodemodeWorkerSpecifier(): string | URL | undefined {
+	const runtime = isBunBinary ? "bun-binary" : isBundledNode ? "bundled-node" : "unbundled";
+	const specifier = resolveCodemodeWorkerSpecifier(runtime, import.meta.url);
+	if (runtime !== "bundled-node" || !(specifier instanceof URL)) return specifier;
+	// Spawn workers from an in-memory copy. An update replaces or deletes the file while this
+	// process keeps running (#10439). The bundle build keeps the worker free of relative imports
+	// and import.meta, so it runs from a data: URL.
+	codemodeWorkerDataUrl ??= new URL(`data:text/javascript;base64,${readFileSync(specifier).toString("base64")}`);
+	return codemodeWorkerDataUrl;
 }

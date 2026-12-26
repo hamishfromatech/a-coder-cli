@@ -233,7 +233,7 @@ Test a pinned release into a throwaway directory:
 ```bash
 bash <(curl -sSfL https://raw.githubusercontent.com/hamishfromatech/a-coder-cli/feat/desktop-unified-release/install-a-coder.sh) \
   v0.80.191 --dir /tmp/a-coder-install-check --force --no-desktop
-/tmp/a-coder-install-check/bin/a-coder-cli --version
+/tmp/a-coder-install-check/bin/a-coder --version
 ```
 
 Expected output is exactly `0.80.191`. `--install-smoke` runs this step.

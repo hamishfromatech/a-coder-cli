@@ -500,7 +500,7 @@ function TourCard({ step, index, total, style, ref, primaryRef, onNext, onBack, 
 						ref={primaryRef}
 						type="button"
 						onClick={onNext}
-						className="cursor-pointer rounded-md bg-pi-accent px-3 py-1 text-2xs font-medium text-pi-accent-foreground transition-hover hover:brightness-110"
+						className="cursor-pointer rounded-md bg-pi-accent px-3 py-1 text-2xs font-medium text-pi-accent-foreground hover-paint hover:bg-pi-accent-hover"
 					>
 						{isLast ? "Finish" : "Next"}
 					</button>

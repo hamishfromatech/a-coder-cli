@@ -6,6 +6,7 @@ import {
 	ChevronDown,
 	Eye,
 	Hand,
+	Layers,
 	Loader2,
 	Activity,
 	Lock,
@@ -31,6 +32,7 @@ import type { PermissionMode } from "../lib/settings.types";
 import { toast } from "../stores/toast-store";
 import { backgroundRunningBash } from "../lib/bash-background";
 import { Badge, type BadgeVariant } from "./ui/Badge";
+import { PlatformServerIndicator } from "./PlatformServerIndicator";
 import { useShallow } from "zustand/react/shallow";
 import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../lib/escape-layers";
 import {
@@ -204,10 +206,10 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 					y: event.clientY,
 				});
 			}}
-			className="relative flex h-7 shrink-0 items-center justify-between gap-3 border-t border-pi-border bg-pi-surface/60 px-3 text-3xs backdrop-blur"
+			className="relative flex h-7 shrink-0 items-center gap-3 border-t border-pi-border bg-pi-surface/70 px-3 text-3xs backdrop-blur"
 		>
-			{/* Left: project + thinking + permission */}
-			<div className="flex min-w-0 items-center gap-1.5">
+			{/* Left: connection, project, then the quiet mode chips. */}
+			<div className="flex min-w-0 items-center gap-2">
 				<span
 					className={`h-1.5 w-1.5 shrink-0 rounded-full shadow-[0_0_6px_var(--pi-${status === "error" ? "error" : status === "connecting" ? "warning" : "success"})] ${status === "error" ? "bg-pi-error" : status === "connecting" ? "bg-pi-warning" : "bg-pi-success"}`}
 					aria-hidden
@@ -216,58 +218,43 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 					<button
 						type="button"
 						onClick={() => void pickProject()}
-						className="flex min-w-0 items-center gap-1 rounded-pi-sm px-0.5 text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="-ml-1 flex min-w-0 items-center gap-1 rounded-pi-sm px-1 py-0.5 text-pi-text-secondary hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 						aria-label="Change working folder"
 					>
+						<FolderOpen className="h-2.5 w-2.5 shrink-0 text-pi-text-faint" />
 						<span className="truncate font-medium">{projectName}</span>
-						<FolderOpen className="h-2.5 w-2.5 shrink-0 opacity-60" />
 					</button>
 				</Tip>
+				<PlatformServerIndicator />
 				{!simple && thinkingLevel && thinkingLevel !== "off" && !hidden.has("thinking") && (
-					<>
-						<Sep />
-						<span className="flex items-center gap-1 text-pi-text-muted">
-							<Timer className="h-3 w-3" />
-							<span className="font-medium uppercase tracking-wide text-pi-text-secondary">
-								{thinkingLevel}
-							</span>
-						</span>
-					</>
+					<span
+						className="flex shrink-0 items-center gap-1 font-mono text-4xs uppercase tracking-[0.12em] text-pi-text-faint"
+						title="Thinking level"
+					>
+						<Timer className="h-2.5 w-2.5" />
+						{thinkingLevel}
+					</span>
 				)}
 				{status === "connected" && permissionMode && !hidden.has("permission") && (
-					<>
-						<Sep />
-						<PermissionModePicker mode={permissionMode} />
-					</>
+					<PermissionModePicker mode={permissionMode} />
 				)}
-				{status === "connected" && !hidden.has("mode") && (
-					<>
-						<Sep />
-						<ModePicker />
-					</>
-				)}
+				{status === "connected" && !hidden.has("mode") && <ModePicker />}
 				{!simple && planMode && !hidden.has("plan") && (
-					<>
-						<Sep />
-						<PlanModeChip onToggle={() => void togglePlanMode()} />
-					</>
+					<PlanModeChip onToggle={() => void togglePlanMode()} />
 				)}
 				{!simple && runningAgents.length > 0 && !hidden.has("agents") && (
-					<>
-						<Sep />
-						<span
-							className="flex items-center gap-1 font-mono pi-tabular text-pi-accent"
-							title={`${runningAgents.length} background sub-agent${runningAgents.length === 1 ? "" : "s"} running: ${runningAgents.map((a) => a.teammateName ?? a.agentType).join(", ")}`}
-						>
-							<Loader className="h-4 w-4" />
-							<span className="font-medium">{runningAgents.length} agent{runningAgents.length === 1 ? "" : "s"}</span>
-						</span>
-					</>
+					<span
+						className="flex shrink-0 items-center gap-1 font-mono pi-tabular text-pi-accent"
+						title={`${runningAgents.length} background sub-agent${runningAgents.length === 1 ? "" : "s"} running: ${runningAgents.map((a) => a.teammateName ?? a.agentType).join(", ")}`}
+					>
+						<Loader className="h-3.5 w-3.5" />
+						<span className="font-medium">{runningAgents.length} agent{runningAgents.length === 1 ? "" : "s"}</span>
+					</span>
 				)}
 			</div>
 
-			{/* Middle: one quiet control. The numbers live in its sheet, so the bar
-			    stays a status line and not a dashboard. */}
+			{/* Right: one quiet stats control, then activity and connection state. */}
+			<div className="ml-auto flex shrink-0 items-center gap-2">
 			{!simple && (contextUsage || stats) && (
 				<div ref={detailsRef} className="relative flex shrink-0 items-center">
 					<button
@@ -276,7 +263,7 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 						aria-expanded={detailsOpen}
 						aria-haspopup="dialog"
 						title="Session stats"
-						className="pi-tabular flex items-center gap-1.5 rounded-pi-sm px-1.5 py-0.5 font-mono text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="pi-tabular flex items-center gap-1 rounded-pi-sm px-1.5 py-0.5 font-mono text-3xs text-pi-text-muted hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
 					>
 						<Activity className="h-3 w-3 text-pi-text-faint" />
 						{contextUsage && contextUsage.contextWindow > 0 ? (
@@ -341,8 +328,11 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 				</div>
 			)}
 
-			{/* Right: status / streaming / compacting / error */}
-			<div className="flex items-center gap-1.5">
+				{!simple && (contextUsage || stats) && (
+					<span className="text-pi-text-faint/60" aria-hidden>
+						·
+					</span>
+				)}
 				{backgroundProcesses.length > 0 && !hidden.has("processes") && (
 					<BackgroundProcessesChip
 						processes={backgroundProcesses}
@@ -395,9 +385,9 @@ aria-label="Reconnect"
 						<span className="font-medium uppercase tracking-wide">Connecting</span>
 					</div>
 				) : (
-					<div className="flex items-center gap-1.5 text-pi-text-muted">
-						<span className="font-medium uppercase tracking-wide">Ready</span>
-					</div>
+					<span className="font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
+						Ready
+					</span>
 				)}
 			</div>
 
@@ -421,7 +411,7 @@ aria-label="Reconnect"
 								role="menuitemcheckbox"
 								aria-checked={visible}
 								onClick={() => toggleItem(item.id)}
-								className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-2xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
+								className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-2xs text-pi-text-secondary hover-paint hover:bg-pi-surface-raised hover:text-pi-text"
 							>
 								<Check className={`h-3 w-3 shrink-0 ${visible ? "text-pi-accent" : "opacity-0"}`} />
 								<span className="truncate">{item.label}</span>
@@ -433,7 +423,7 @@ aria-label="Reconnect"
 						type="button"
 						role="menuitem"
 						onClick={resetItems}
-						className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
+						className="flex w-full items-center gap-2 px-2.5 py-1.5 text-left text-2xs text-pi-text-muted hover-paint hover:bg-pi-surface-raised hover:text-pi-text"
 					>
 						<span className="w-3 shrink-0" />
 						Reset status bar
@@ -557,9 +547,9 @@ function ModePicker() {
 				onClick={() => setOpen((v) => !v)}
 				aria-haspopup="listbox"
 				aria-expanded={open}
-				className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-pi-sm px-1.5 py-0.5 text-2xs font-medium transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${isLearn ? "bg-pi-accent-soft text-pi-accent" : "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"}`}
+				className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-pi-sm px-1.5 py-0.5 text-2xs font-medium hover-paint active-press focus-visible:shadow-focus focus-visible:outline-none ${isLearn ? "bg-pi-accent-soft text-pi-accent" : "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"}`}
 			>
-				<BookOpen className="h-3 w-3" />
+				<Layers className="h-3 w-3" />
 				<span>{label}</span>
 				{isLearn && variables.level && <span className="text-pi-text-muted">· {variables.level}</span>}
 				<ChevronDown className={`h-3 w-3 transition-smooth ${open ? "rotate-180" : ""}`} />
@@ -583,7 +573,7 @@ function ModePicker() {
 									className={`flex w-full items-start gap-2 px-2.5 py-2 text-left transition-hover focus-visible:shadow-focus focus-visible:outline-none ${active ? "bg-pi-surface-raised" : "hover:bg-pi-surface-raised"}`}
 								>
 									<div className={`mt-0.5 rounded-pi-sm p-1 ${active ? "bg-pi-accent-soft text-pi-accent" : "bg-pi-surface-raised text-pi-text-secondary"}`}>
-										<BookOpen className="h-3 w-3" />
+										<Layers className="h-3 w-3" />
 									</div>
 									<div className="flex-1">
 										<div className="flex items-center justify-between text-2xs">
@@ -729,9 +719,6 @@ function PermissionModePicker({ mode }: { mode: PermissionMode }) {
 	);
 }
 
-function Sep() {
-	return <span className="mx-1 h-3 w-px bg-pi-border" />;
-}
 function PlanModeChip({ onToggle }: { onToggle: () => void }) {
 	return (
 		<Tip content="Plan mode: the agent plans and you approve before it touches tools. Click to exit." placement="control">

@@ -49,15 +49,6 @@ pub fn global_settings_path() -> Result<PathBuf, String> {
 /// Bridge state directory (`agent/serve`): pairing token and device registry.
 /// Honors the same `A_CODER_CLI_CODING_AGENT_DIR` override the coding-agent
 /// reads (hyphens in the app name become underscores).
-pub fn global_serve_dir() -> Result<PathBuf, String> {
-	if let Ok(dir) = std::env::var("A_CODER_CLI_CODING_AGENT_DIR") {
-		if !dir.trim().is_empty() {
-			return Ok(PathBuf::from(dir).join("serve"));
-		}
-	}
-	Ok(agent_dir()?.join("serve"))
-}
-
 pub fn global_auth_path() -> Result<PathBuf, String> {
 	Ok(agent_dir()?.join("auth.json"))
 }
@@ -198,7 +189,7 @@ fn write_json(path: &Path, value: &Value) -> Result<(), String> {
 	let serialized = serde_json::to_string_pretty(value).map_err(|e| format!("serialize: {e}"))?;
 	std::fs::write(path, serialized).map_err(|e| format!("write {}: {e}", path.display()))?;
 
-	// a-coder-cli writes auth.json with 0600 (user read/write only). Mirror
+	// a-coder writes auth.json with 0600 (user read/write only). Mirror
 	// that when the file already had restricted perms so secrets don't leak.
 	#[cfg(unix)]
 	if _existed && path.ends_with("auth.json") {
@@ -451,7 +442,7 @@ fn map_model_entry(entry: &Value) -> Option<ProviderModelEntry> {
 		.get("input_modalities")
 		.and_then(|m| m.as_array())
 		.map(|mods| {
-			// Only text/image are valid a-coder-cli inputs; keep order stable.
+			// Only text/image are valid a-coder inputs; keep order stable.
 			let mut kinds: Vec<String> = ["text", "image"]
 				.iter()
 				.filter(|k| {

@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/review",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder Review plugin: the right-sidebar change review panel, diff parser helpers and line comments."
+}

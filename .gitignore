@@ -34,13 +34,15 @@ out.jsonl
 pi-*.html
 out.html
 packages/coding-agent/binaries/
+packages/env/bin/
+packages/env/daemon/target/
 todo.md
 plans/
 .pi/hf-sessions/
 .pi/hf-sessions-backup/
 collect.sh
 
-# Local a-coder-cli runtime config (secrets/sessions) — never commit
+# Local a-coder runtime config (secrets/sessions) — never commit
 .a-coder-cli/
 
 # A-Coder Bench run artifacts

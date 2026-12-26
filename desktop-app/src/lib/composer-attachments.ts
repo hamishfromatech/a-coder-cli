@@ -24,7 +24,14 @@ export const MAX_TEXT_FILE_BYTES = 1024 * 1024;
 export const MAX_INLINE_TEXT_CHARS = 60_000;
 export const MAX_TOTAL_INLINE_TEXT_CHARS = 120_000;
 
-export type ComposerAttachmentKind = "image" | "text" | "file";
+export type ComposerAttachmentKind = "image" | "text" | "file" | "comment";
+
+/** A line-anchored review comment travelling with the prompt as a card. */
+export interface ReviewCommentPayload {
+	path: string;
+	line: number;
+	body: string;
+}
 
 /** A chip is preparing while its size, dimensions or preview resolve. */
 export type ComposerAttachmentStatus = "preparing" | "ready" | "failed";
@@ -46,6 +53,8 @@ export interface ComposerAttachment {
 	status: ComposerAttachmentStatus;
 	/** Failure reason for a chip that could not be prepared. */
 	error?: string;
+	/** Present when `kind === "comment"`: the review comment this card carries. */
+	comment?: ReviewCommentPayload;
 }
 
 const SUPPORTED_IMAGE_MIME = new Set([
@@ -213,6 +222,18 @@ export function preparingAttachment(
 		path,
 		bytes,
 		status: "preparing",
+	};
+}
+
+/** Build a review-comment attachment card from a line comment. */
+export function reviewCommentAttachment(comment: ReviewCommentPayload): ComposerAttachment {
+	return {
+		id: mintAttachmentId(),
+		kind: "comment",
+		name: `${comment.path}:${comment.line}`,
+		bytes: 0,
+		status: "ready",
+		comment: { path: comment.path, line: comment.line, body: comment.body },
 	};
 }
 
@@ -391,6 +412,13 @@ export async function buildAttachmentPrompt(
 
 	for (const attachment of attachments) {
 		const label = attachment.path ?? attachment.name;
+		if (attachment.kind === "comment" && attachment.comment) {
+			const { path, line, body } = attachment.comment;
+			blocks.push(
+				`<review_comment path="${escapeAttribute(path)}" line="${line}">\n${body}\n</review_comment>`,
+			);
+			continue;
+		}
 		if (attachment.kind === "image") {
 			if (attachment.status === "failed") {
 				blocks.push(fileReferenceBlock(attachment, "This image could not be read."));
@@ -436,7 +464,10 @@ export function attachmentBudgetError(
 	if (existing.length >= MAX_COMPOSER_ATTACHMENTS) {
 		return `At most ${MAX_COMPOSER_ATTACHMENTS} attachments are allowed per message.`;
 	}
-	if (existing.some((item) => item.path && item.path === candidate.path)) {
+	if (
+		candidate.kind !== "comment" &&
+		existing.some((item) => item.path && item.path === candidate.path)
+	) {
 		return `"${candidate.name}" is already attached.`;
 	}
 	if (candidate.kind === "image") {
@@ -466,6 +497,9 @@ function fileKindLabel(attachment: ComposerAttachment): string {
 export function attachmentMetaLine(attachment: ComposerAttachment): string {
 	if (attachment.status === "preparing") return "preparing";
 	if (attachment.status === "failed") return "unavailable";
+	if (attachment.kind === "comment" && attachment.comment) {
+		return `line ${attachment.comment.line}`;
+	}
 	const size = formatAttachmentBytes(attachment.bytes);
 	if (attachment.kind === "image") {
 		const dimensions = formatDimensions(attachment.width, attachment.height);

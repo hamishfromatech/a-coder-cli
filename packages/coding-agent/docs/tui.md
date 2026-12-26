@@ -1,4 +1,4 @@
-> a-coder-cli can create TUI components. Ask it to build one for your use case.
+> a-coder can create TUI components. Ask it to build one for your use case.
 
 # TUI Components
 
@@ -755,7 +755,7 @@ ctx.ui.setStatus("my-ext", undefined);
 
 ### Pattern 4b: Working Indicator Customization
 
-Customize the inline working indicator shown while a-coder-cli is streaming a response.
+Customize the inline working indicator shown while a-coder is streaming a response.
 
 ```typescript
 // Static indicator

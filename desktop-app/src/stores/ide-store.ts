@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import type { GitFileChange } from "../lib/rpc";
 
 /** One open editor tab. `lastSaved` is the on-disk content when the tab was
  * last saved ("" when unread); dirty = model value !== lastSaved. */
@@ -51,6 +52,8 @@ export interface IdeState {
 	inlineCompletionsBlockedByEngine: boolean;
 	/** Consumed by the editor group; the editor clears it after revealing. */
 	pendingReveal: IdeRevealRequest | null;
+	/** Open source-control diff, rendered in the editor column (not a modal). */
+	gitDiff: { change: GitFileChange; staged: boolean } | null;
 
 	openFile: (path: string, content: string) => void;
 	closeTab: (path: string) => void;
@@ -71,6 +74,7 @@ export interface IdeState {
 	/** Drag reorder in the editor tab strip. */
 	moveTab: (path: string, beforePath: string) => void;
 	setPendingReveal: (request: IdeRevealRequest | null) => void;
+	setGitDiff: (diff: { change: GitFileChange; staged: boolean } | null) => void;
 }
 
 export const useIdeStore = create<IdeState>()(
@@ -96,6 +100,7 @@ export const useIdeStore = create<IdeState>()(
 			editorInlineCompletions: true,
 			inlineCompletionsBlockedByEngine: false,
 			pendingReveal: null,
+			gitDiff: null,
 
 			openFile: (path, content) => {
 				const openTabs = get().openTabs;
@@ -147,6 +152,7 @@ export const useIdeStore = create<IdeState>()(
 					return { openTabs };
 				}),
 			setPendingReveal: (pendingReveal) => set({ pendingReveal }),
+			setGitDiff: (gitDiff) => set({ gitDiff }),
 		}),
 		{
 			name: "a-coder-desktop-ide",
@@ -172,3 +178,46 @@ export const useIdeStore = create<IdeState>()(
 		},
 	),
 );
+// Keep the IDE plugin's local store in sync while plugin panels run inside the desktop page.
+interface IdeSyncDetail {
+	readonly source: "shell" | "plugin";
+	readonly state: Partial<IdeState>;
+}
+
+let applyingRemoteIdeState = false;
+
+function persistedIdeSnapshot(state: IdeState): Partial<IdeState> {
+	return {
+		openTabs: state.openTabs,
+		sidebarTab: state.sidebarTab,
+		sidebarWidth: state.sidebarWidth,
+		terminalOpen: state.terminalOpen,
+		terminalHeight: state.terminalHeight,
+		explorerExpanded: state.explorerExpanded,
+		editorFontSize: state.editorFontSize,
+		editorMinimap: state.editorMinimap,
+		editorWordWrap: state.editorWordWrap,
+		editorRenderWhitespace: state.editorRenderWhitespace,
+		editorAutoSave: state.editorAutoSave,
+		editorTabSize: state.editorTabSize,
+		editorInlineCompletions: state.editorInlineCompletions,
+	};
+}
+
+if (typeof window !== "undefined") {
+	useIdeStore.subscribe((state) => {
+		if (applyingRemoteIdeState) return;
+		window.dispatchEvent(
+			new CustomEvent<IdeSyncDetail>("a-coder:ide-store-changed", {
+				detail: { source: "shell", state: persistedIdeSnapshot(state) },
+			}),
+		);
+	});
+	window.addEventListener("a-coder:ide-store-changed", (event) => {
+		const detail = (event as CustomEvent<IdeSyncDetail>).detail;
+		if (detail?.source !== "plugin" || detail.state === undefined) return;
+		applyingRemoteIdeState = true;
+		useIdeStore.setState(detail.state);
+		applyingRemoteIdeState = false;
+	});
+}

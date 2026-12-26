@@ -2,12 +2,21 @@
 
 ## [Unreleased]
 
+## [0.81.0] - 2026-12-26
+
 ### Added
 
+- **Stored credentials reach dynamic model refresh.** `fetchModels` for ollama-cloud, amaara, openadapter, openrouter and orcarouter now passes the credential the models refresh resolved (`context.credential`), so live catalogs refresh in sessions with a stored key instead of only in `--list-models` / env-var setups.
+- **Session resource cleanup (upstream v1.x).** `@earendil-works/pi-ai/session-resources` exports `registerSessionResourceCleanup()` and `cleanupSessionResources()`, the hook Durable's harness calls when a session closes.
+- **First-party `User-Agent` client token (upstream v1.x).** `ClientIdentity.client` names the app in `User-Agent` for first-party (pi.dev) requests and `formatUserAgent()`; second- and third-party requests keep pi's default. Merged field by field by `mergeClientIdentity()`.
 - **Ollama Cloud usage and balance clients.** `fetchOllamaCloudUsage()` and `fetchOllamaCloudBalance()` wrap `GET /api/usage` (24h/7d/30d, optional per-model groups) and `GET /api/balance` (legacy session/weekly percentages or included-credit periods), sharing the normal `OLLAMA_API_KEY`.
 - **Amaara Cloud provider.** A new `amaara` provider uses Amaara's OpenAI-compatible chat completions endpoint (`https://monitor.atechds.com/v1`) under `AMAARA_API_KEY`. Its live `/v1/models` catalog carries context, vision and per-million-token price metadata. The gateway's Anthropic `/v1/messages` stream is flattened (no `message` envelope) and does not forward tools, so every model, including Claude-owned ids, uses chat completions; `amaara/auto` is the default.
 - **Mercury reasoning efforts.** Inception models now declare `reasoning_effort` support and map the agent's levels onto Mercury's `instant | low | medium | high` (the two smallest levels both send `instant`, since Mercury has no full "off"). Previously the setting was inert: the picker moved but the request carried no effort field.
 - **Mercury 3 in the Inception catalog.** The generated catalog now carries `mercury-3` (1,000,000-token context, 131,072 output tokens, $0.10 / $0.35 per million with $0.01 cache reads), so it appears in `/model` and the desktop picker without waiting for a live `/v1/models` refresh.
+
+- **Transcript-shaped provider boundary (upstream v1.x).** `StreamFunction` and `ProviderStreams.stream`/`streamSimple` now take the branded `TranscriptContext`; the built-in APIs read the prompt and tools from the transcript's system messages (`getCurrentSystemPrompt`, `getCurrentTools`, `resolveTranscript`, `resolveTranscriptTools`, `getDeclaredTools`) instead of `Context.systemPrompt`/`Context.tools`. `Models` and the compat `stream()`/`streamSimple()` helpers normalize a `Context` at the entry, so existing callers are unchanged.
+- **Model-type infrastructure (upstream v1.x).** `Model` gained a `BaseModel` base with `ImageModel`/`ClassifierModel`, `ModelTypeMap`/`AnyModel`/`getModelType`, and `Provider.getAllModels`/`getDefaultModelId`/`filterAllModels`. Image models generate through `Models.generateImages`/`Provider.generateImages` (`openrouter-images` registered), and llama.cpp classifier models through `Models.classify`/`Provider.classify` (HTTP `llama-server`, `llama-cpp-classify`).
+- **`JsonObject`, nested tool-call records (`NestedToolCallRecord`/`NestedToolCalls`) and `Usage.imageOutput`** types for the new transcript model.
 
 ### Fixed
 
@@ -71,8 +80,16 @@
 
 ### Changed
 
+- **Tool-argument validation now runs on `@earendil-works/pi-schema` (upstream 1.5.0, breaking).** `validateToolArguments`/`validateToolCall` compile the tool's JSON Schema once per tool object with `coerce: true` and `unresolvedRefs: "reject"`, validate a copy so tools cannot mutate the transcript, report malformed argument JSON through `argumentsError`, and format failures as `Validation failed for tool "<name>":\n  - <path>: <message>` with pi-schema coercion rules instead of the previous TypeBox compile plus AJV-style coercion. Any JSON Schema works (TypeBox, pi-schema builders, plain objects). `@earendil-works/pi-schema` is now a dependency of `@earendil-works/pi-ai`.
+
+- `ToolResultMessage` gained `nestedCalls` (bounded record of calls a tool made to other tools, for example from a codemode script) and `durationMs`.
+
+- **Model catalog refreshed from current models.dev data.** Curated provider overrides moved to the current model IDs: GitHub Copilot Claude extended-context and thinking-level overrides for Opus 4.8/5.5/5.6, Sonnet 4.6/5/5.5/5.6 and Fable 5.1/5.2; Groq's `reasoning_effort: "default"` mapping on `qwen/qwen3.8-27b`; OpenCode and OpenCode Go Kimi K3 thinking objects (`thinkingFormat: "deepseek"`, Go exposes off/high only); Moonshot Kimi K3 official USD pricing pinned on both `moonshotai` and `moonshotai-cn`; Kimi Coding K3 stays always-thinking (no `off`); Together Kimi K3 keeps its 131072 output cap; the OpenCode long-cache-retention exclusions list only the models that still exist. The OpenRouter generated entries now trust OpenRouter's per-model `supported_efforts` for DeepSeek V4 variants instead of overwriting the map.
+
 - Local Ollama models now discover their real context window at model-list refresh time (via the native /api/tags model_info.context_length, falling back to /api/show), matching Ollama Cloud, instead of hardcoding 128000 until the model is first activated.
 - Ollama Cloud vision support is now detected from `/api/show` per model (`capabilities` includes `"vision"`), not `/api/tags`. Ollama Cloud's `/api/tags` omits `capabilities`, so vision models were previously treated as text-only and images were silently dropped. The refresh now probes `/api/show` for every model (in parallel) and sets `input: ["text","image"]` when the server reports `"vision"`.
+
+- `openai-completions` no longer sends an empty `tools: []` for tool history unconditionally: the fallback is gated on the new `compat.requiresToolsWithToolHistory` (default off). Compat gained the upstream `supportsMidConvoSystemMessages`/`supportsMidConvoToolAdditions` flags, and a `Model` may carry `promptCache`/`samplingParamsByThinkingLevel`/`cost.imageOutput`.
 
 
 ### Fixed

@@ -79,16 +79,16 @@ fn is_node_script(path: &Path) -> bool {
 /// If `path` is a Windows batch shim that delegates to a release binary next
 /// to it, return the binary path so the desktop can own the process directly.
 /// Handles both shim layouts: the product-nested one
-/// (`~/.a-coder/cli/bin/a-coder-cli.cmd` -> `../lib/a-coder-cli/pi.exe`) and
-/// the legacy one (`~/.a-coder/bin/a-coder-cli.cmd` ->
-/// `../cli/lib/a-coder-cli/pi.exe`).
+/// (`~/.a-coder/cli/bin/a-coder.cmd` -> `../lib/a-coder/pi.exe`) and
+/// the legacy one (`~/.a-coder/bin/a-coder.cmd` ->
+/// `../cli/lib/a-coder/pi.exe`).
 fn resolve_windows_release_binary(path: &Path) -> Option<PathBuf> {
 	let ext = path.extension()?.to_string_lossy().to_lowercase();
 	if ext != "cmd" && ext != "bat" {
 		return None;
 	}
 	let shim_dir = path.parent()?;
-	for rel in ["../lib/a-coder-cli", "../cli/lib/a-coder-cli"] {
+	for rel in ["../lib/a-coder", "../cli/lib/a-coder"] {
 		let candidate = shim_dir
 			.join(rel)
 			.join(format!("pi{}", std::env::consts::EXE_SUFFIX));
@@ -173,12 +173,12 @@ fn build_cli_command_inner(cli_path: &Path, args: &[String]) -> Result<Command, 
 /// frontend falls back to the persisted project or the picker.
 #[tauri::command]
 pub fn get_initial_workspace() -> Option<String> {
-	// Env var (a-coder-cli --desktop), a folder the OS asked us to open, or a
+	// Env var (a-coder --desktop), a folder the OS asked us to open, or a
 	// path argument: see launch.rs.
 	crate::launch::initial()
 }
 
-/// Resolve the a-coder-cli executable from PATH, with an optional override.
+/// Resolve the a-coder executable from PATH, with an optional override.
 pub fn resolve_cli_path(override_path: Option<String>) -> Result<PathBuf, String> {
 	if let Some(path) = override_path {
 		let p = PathBuf::from(path);
@@ -192,16 +192,16 @@ pub fn resolve_cli_path(override_path: Option<String>) -> Result<PathBuf, String
 	}
 
 	// Prefer the unified-release Bun binary installed by the desktop bootstrap
-	// or the official installer. It lives at ~/.a-coder/cli/lib/a-coder-cli/pi
-	// (product-nested; older installs used ~/.a-coder/lib/a-coder-cli) and does
+	// or the official installer. It lives at ~/.a-coder/cli/lib/a-coder/pi
+	// (product-nested; older installs used ~/.a-coder/lib/a-coder) and does
 	// not depend on Node, so it is more reliable than PATH-resolved shims
-	// (e.g. the ~/.local/bin/a-coder-cli wrapper left by older installs).
+	// (e.g. the ~/.local/bin/a-coder wrapper left by older installs).
 	let suffix = std::env::consts::EXE_SUFFIX;
 	if let Some(a_coder_dir) = a_coder_install_dir() {
 		// Product-nested layout first, then the legacy flat layout.
 		let lib_dirs = [
-			a_coder_dir.join("cli").join("lib").join("a-coder-cli"),
-			a_coder_dir.join("lib").join("a-coder-cli"),
+			a_coder_dir.join("cli").join("lib").join("a-coder"),
+			a_coder_dir.join("lib").join("a-coder"),
 		];
 		for lib_dir in lib_dirs {
 			let lib_bin = lib_dir.join(format!("pi{}", suffix));
@@ -211,7 +211,7 @@ pub fn resolve_cli_path(override_path: Option<String>) -> Result<PathBuf, String
 		}
 		let shim_dirs = [a_coder_dir.join("cli").join("bin"), a_coder_dir.join("bin")];
 		for shim_dir in shim_dirs {
-			let shim_bin = shim_dir.join(format!("a-coder-cli{}", suffix));
+			let shim_bin = shim_dir.join(format!("a-coder{}", suffix));
 			if shim_bin.is_file() {
 				return Ok(shim_bin);
 			}
@@ -219,7 +219,7 @@ pub fn resolve_cli_path(override_path: Option<String>) -> Result<PathBuf, String
 	}
 
 	// Try the canonical command name first, then the npm global binary name.
-	for name in ["a-coder-cli", "pi"] {
+	for name in ["a-coder", "pi"] {
 		if let Ok(path) = which::which(name) {
 			// On Windows, `which` may find the release `.cmd` shim. Run the
 			// underlying binary directly when possible.
@@ -245,7 +245,7 @@ pub fn resolve_cli_path(override_path: Option<String>) -> Result<PathBuf, String
 	}
 
 	// Development fallback: when the desktop app is run from inside the monorepo,
-	// a-coder-cli lives at <parent-of-cwd>/packages/coding-agent/dist/cli.js.
+	// a-coder lives at <parent-of-cwd>/packages/coding-agent/dist/cli.js.
 	// This lets `npm run tauri:dev` and direct binary launches find the local
 	// CLI even when the shell PATH is not set up.
 	if let Some(sibling) = sibling_workspace_cli_path() {
@@ -261,7 +261,7 @@ pub fn resolve_cli_path(override_path: Option<String>) -> Result<PathBuf, String
 		.join(", ");
 
 	Err(format!(
-        "a-coder-cli not found in PATH. Searched: {searched}. Install it globally or set a CLI path override."
+        "a-coder not found in PATH. Searched: {searched}. Install it globally or set a CLI path override."
     ))
 }
 
@@ -345,7 +345,7 @@ fn path_separator() -> char {
 	}
 }
 
-/// Produce a list of likely directories that could contain the a-coder-cli
+/// Produce a list of likely directories that could contain the a-coder
 /// executable. This includes the current process PATH, the user's shell PATH,
 /// and common npm global install locations across macOS/Linux/Windows.
 fn candidate_bin_dirs() -> Vec<PathBuf> {
@@ -381,7 +381,7 @@ fn user_shell_path() -> Option<String> {
 	None
 }
 
-/// Look for a sibling workspace copy of a-coder-cli relative to the current
+/// Look for a sibling workspace copy of a-coder relative to the current
 /// working directory. This supports running the desktop app directly from the
 /// `desktop-app` folder in the monorepo without requiring a global install.
 fn sibling_workspace_cli_path() -> Option<PathBuf> {
@@ -433,7 +433,7 @@ fn expand_home(path: &str) -> PathBuf {
 /// Possible CLI executable names, including platform-specific extensions.
 fn cli_names() -> Vec<String> {
 	let suffix = std::env::consts::EXE_SUFFIX;
-	["a-coder-cli", "pi"]
+	["a-coder", "pi"]
 		.iter()
 		.map(|name| {
 			if suffix.is_empty() {
@@ -475,7 +475,7 @@ mod tests {
 	#[test]
 	fn test_resolve_cli_path_with_override() {
 		let dir = tempdir().expect("Failed to create temp dir");
-		let file_path = dir.path().join("a-coder-cli");
+		let file_path = dir.path().join("a-coder");
 		File::create(&file_path).expect("Failed to create file");
 
 		let result = resolve_cli_path(Some(file_path.to_string_lossy().to_string()));
@@ -525,7 +525,7 @@ mod tests {
 	fn test_resolve_cli_path_prefers_bootstrap_binary() {
 		let dir = tempdir().expect("Failed to create temp dir");
 		let home = dir.path().join("home");
-		std::fs::create_dir_all(home.join(".a-coder").join("lib").join("a-coder-cli"))
+		std::fs::create_dir_all(home.join(".a-coder").join("lib").join("a-coder"))
 			.expect("Failed to create bootstrap dirs");
 		std::fs::create_dir_all(home.join(".local").join("bin"))
 			.expect("Failed to create local/bin");
@@ -533,9 +533,9 @@ mod tests {
 		let bootstrap_bin = home
 			.join(".a-coder")
 			.join("lib")
-			.join("a-coder-cli")
+			.join("a-coder")
 			.join("pi");
-		let shim = home.join(".local").join("bin").join("a-coder-cli");
+		let shim = home.join(".local").join("bin").join("a-coder");
 		std::fs::write(&bootstrap_bin, b"").expect("Failed to write bootstrap binary");
 		std::fs::write(&shim, b"#!/bin/sh\n").expect("Failed to write shim");
 
@@ -554,13 +554,13 @@ mod tests {
 		let dir = tempdir().expect("Failed to create temp dir");
 		let home = dir.path().join("home");
 		// Both layouts present: the product-nested one must win.
-		std::fs::create_dir_all(home.join(".a-coder/cli/lib/a-coder-cli"))
+		std::fs::create_dir_all(home.join(".a-coder/cli/lib/a-coder"))
 			.expect("Failed to create nested dirs");
-		std::fs::create_dir_all(home.join(".a-coder/lib/a-coder-cli"))
+		std::fs::create_dir_all(home.join(".a-coder/lib/a-coder"))
 			.expect("Failed to create legacy dirs");
 
-		let nested_bin = home.join(".a-coder/cli/lib/a-coder-cli/pi");
-		let legacy_bin = home.join(".a-coder/lib/a-coder-cli/pi");
+		let nested_bin = home.join(".a-coder/cli/lib/a-coder/pi");
+		let legacy_bin = home.join(".a-coder/lib/a-coder/pi");
 		std::fs::write(&nested_bin, b"").expect("Failed to write nested binary");
 		std::fs::write(&legacy_bin, b"").expect("Failed to write legacy binary");
 
@@ -591,7 +591,7 @@ mod tests {
 	#[test]
 	fn test_cli_names_includes_a_coder_cli() {
 		let names = cli_names();
-		assert!(names.iter().any(|n| n.starts_with("a-coder-cli")));
+		assert!(names.iter().any(|n| n.starts_with("a-coder")));
 	}
 
 	#[test]

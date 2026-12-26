@@ -14,8 +14,8 @@ When a rule and the code disagree, fix whichever is wrong rather than forking a 
 ## Principles
 
 1. **Flat, not boxed.** No card-in-card, no divider borders inside a panel. Group with whitespace and a single hairline, never nested rounded boxes.
-2. **Borderless elevation for floating panels.** Overlays float on layered soft shadow + a `--pi-border` hairline, not thick framed boxes. In-panel structure may use token hairlines sparingly.
-3. **One primitive per concern.** One `Button`, one set of control variants, one `Modal`, one `Badge`. Migrate onto them; don't fork.
+2. **No modal dialogs.** Content destinations are pages or inline panel views, never centered dialog boxes on a dimmed backdrop. Popovers, dropdowns, the command palette, the find bar, image lightboxes and the guided tour float on layered soft shadow + a `--pi-border` hairline; they never block the rest of the app.
+3. **One primitive per concern.** One `Button`, one set of control variants, one `PageShell`, one `Badge`. Migrate onto them; don't fork.
 4. **Tokens, not literals.** Reference CSS vars (`--pi-*`, `--font-*`), never raw hex / ad-hoc rgba in components.
 5. **Style lives in the primitive.** Variants and sizes own padding, radius, color, chrome. Call sites pass a `variant`/`size`, not `className` overrides that re-specify those.
 6. **Intent before automation.** Surface useful actions and previews, but do not open panes, move focus, or navigate because a tool happened to produce something.
@@ -24,20 +24,34 @@ When a rule and the code disagree, fix whichever is wrong rather than forking a 
 ## Information Architecture
 
 - **Chat is the home surface.** The transcript and composer stay primary; tools, previews, files, and settings complement the conversation.
-- **Sidebar is workspace context.** Projects, tasks, and todos live in the left sidebar. The sidebar can be pinned (always visible) or hover-rail (collapsed until mouse nears).
-- **Right sidebar is tool context.** File tree, subagent panels, and tool-specific views appear on the right. Resizable drawer.
+- **Home is a launch surface, not a dashboard.** `HomeDashboard` renders in the main column beside the rail and sidebar: a hero composer, then only recent sessions, what waits for you, the next scheduled run, and one row of quick actions.
+- **Sidebar is the map.** The 40px left rail carries Home, Sessions, Scheduled and More (Office, Learning, Browser, Voice, Capabilities), with the attention orb and Settings pinned at the bottom. The drawer lists Home / Sessions / Scheduled, the recent sessions, the projects, and pins the working-directory switcher at bottom-left with its git branch and permission-mode chip. The sidebar can be pinned (always visible) or hover-rail (collapsed until mouse nears).
+- **Right sidebar is tool context.** A horizontal tab strip leads with **Review** (which owns git change review — there is no separate Git tab), then Files, Tasks, Projects, Web, Office, Voice, Schedule, Log, Learn. Projects is the durable-project attach/inbox surface: parked approvals and questions waiting for a person at the top, the project list with plan progress and usage, and an attached project view with its plan checklist, compact durable transcript and Run/Resume/Stop controls; the tab carries a count of parked requests. Review is the change set as a navigable surface: scope (Turn / Working), filter, Unified / Split diff, line hover `+` comments, and threads that attach to the composer as cards. Resizable drawer; Review widens itself to 472px when opened.
 - **Settings is a page; pickers are overlays.** Settings renders as a durable destination in the main
   column (`SettingsPanel variant="page"`: rail → settings nav → page header → sections) and keeps a
-  `Back to chat` action. Model picker, session picker, and onboarding stay modal overlays.
-- **Status is one control.** The status bar keeps the project, permission mode and connection state;
-  context, token, cost and message counts live behind one quiet control that opens a sheet on click.
+  `Back to chat` action. The model picker is a dropdown anchored to its trigger (composer model pill, Home chip, ⌘P, `/model`) — one shared `ModelDropdown`, never a centered modal. Reasoning effort follows Hermes' hover-options pattern: hovering a model row opens a small `Options` flyout beside the list with a `Thinking` switch and a vertical `Effort` list (Minimal / Low / Medium / High / Max), with options the model's `thinkingLevelMap` marks null disabled. Models whose catalog reports `reasoning: false` show no chevron or flyout. The chosen effort is remembered per model (re-applied when that model is picked again, including via cycle); the active row carries a star on the left and an inline effort badge + check on the right (`XHIGH ✓`), and the composer pill shows the active effort as a mono micro-caption. Session list (`SessionsPage`), Changelog, Memory, Teams and Command Center are main-column pages (`PageShell`), never overlays.
+- **Status is one control.** The 28px status bar is a single quiet line with no hairline dividers: left is the
+  connection dot, the working folder, the thinking level (mono micro-caption), permission badge, agent
+  mode (Layers icon) and plan/agent indicators; right is one mono `Context %` control that opens the
+  session stats sheet, then background processes, streaming states, and a faint mono `Ready` marker.
+  Context, token, cost and message counts never sit inline.
+- **Composer delivery is visible.** A quiet `Send / Steer / Queue` pill sits in the composer footer and
+  decides what Enter does while a turn is running (steer by default). Queued prompts surface as a thin
+  `Queued · N` stack above the composer. Review comments ride inside the composer as removable cards;
+  file attachments stay as specimen labels below it.
 - **One action, one home.** A command may have keyboard, palette, and visible affordances, but they invoke the same action and state. Do not fork behavior per entry point.
+
+Switching projects is a popover, not a dialog: `ProjectSwitcher` anchors above the bottom-left
+project card (or falls back to the bottom-left corner when opened from the palette or Home), with a
+filter field, recent projects, `Choose folder…` and Clear.
+
+The titlebar right side is kept to four controls: the `Jump to… ⌘K` pill, the IDE workspace toggle, one right-sidebar toggle, and one overflow (`⋯`) menu. Right-sidebar tabs live only in the panel's own tab strip; browser, review and files are not duplicated as titlebar icons. The overflow menu owns Memory, Compact context, Open browser panel, Floating chat, Copy/Clone/Fork/Export and the simple/advanced switch. The command palette remains the single keyboard entry point.
 
 Navigation must preserve context. A background session finishing, a tool result arriving, or a project refresh may update badges and cached data; it must not replace the foreground transcript or steal focus.
 
 ## Surfaces & Elevation
 
-Floating panels (Modal, model-picker, session-picker, onboarding, notifications) use:
+Floating popovers (model-picker, project-switcher, find bar, palette, notifications, confirm strip) use:
 
 ```
 background: var(--pi-surface-overlay)
@@ -58,7 +72,7 @@ The `.pi-card-overlay` utility class provides this. Don't add per-overlay `shado
 | `--pi-bg` | Deepest chrome — chat background |
 | `--pi-surface` | Sidebar / panels |
 | `--pi-surface-raised` | Cards, editor, in-panel surfaces |
-| `--pi-surface-overlay` | Modals / popovers |
+| `--pi-surface-overlay` | Popovers / floating strips |
 | `--pi-border` | Hairline for all bordered surfaces |
 | `--pi-border-strong` | Emphasized hairline (focus, active) |
 | `--pi-text` | Primary text |
@@ -97,15 +111,17 @@ Use the semantic classes where possible (`z-overlay`, `z-modal`, etc.) rather th
 
 | Token | Use |
 | --- | --- |
-| `--font-display` | Page titles, workspace and agent names only — editorial serif (`ui-serif` on macOS), tracked tight |
-| `--font-sans` | UI text — native system stack |
-| `--font-mono` | Code, numerals, signal text — JetBrains Mono |
+| `--font-display` | Page titles, workspace and agent names only — **Newsreader Variable** (editorial serif), tracked tight, optical sizing on |
+| `--font-sans` | UI text — **Inter Variable** (bundled, offline), kerning/ligatures on |
+| `--font-mono` | Code, numerals, signal text — **JetBrains Mono Variable** (bundled, offline) |
 | `--conversation-text-font-size` | Body text in chat (0.8125rem × chat text scale) |
 | `--conversation-tool-font-size` | Tool captions (0.6875rem × chat text scale) |
 
-Three roles, one utility each: `.pi-h1`/`.pi-h2` (display), `.pi-eyebrow` (mono, uppercase, `.14em`) for section labels and table headers, `.pi-meta` (mono, tabular) for timestamps, paths, counts and statuses. Tailwind's `font-serif` maps to `--font-display`, so a heading picks up the brand face without a new class.
+All three faces are bundled as Latin-subset variable woff2 files in `src/assets/fonts/` (OFL, see the README there) with `@font-face` declarations at the top of `src/index.css`, so every platform renders the same type system with no network fetch. Do not add remote font URLs; do not rely on system fonts as the primary face.
 
-Use `font-mono` for code blocks, inline code, and numerical stats (tabular figures). The `.pi-tabular` utility sets `font-variant-numeric: tabular-nums`.
+Three roles, one utility each: `.pi-display`/`.pi-h1`/`.pi-h2` (display), `.pi-eyebrow` (mono, uppercase, `.14em`) for section labels and table headers, `.pi-meta` (mono, tabular) for timestamps, paths, counts and statuses. Tailwind's `font-sans`/`font-mono`/`font-serif` map to the three tokens, so a heading picks up the brand face without a new class.
+
+Use `font-mono` for code blocks, inline code, and numerical stats (tabular figures). The `.pi-tabular` utility sets `font-variant-numeric: tabular-nums`; body copy uses proportional lining numerals. Never set `cv11`/`ss01` on Inter — keep default glyph shapes.
 
 ## Buttons — one component
 
@@ -115,18 +131,22 @@ Use `font-mono` for code blocks, inline code, and numerical stats (tabular figur
 
 **Sizes:** `default`, `sm`, `lg`, `icon` (square, for icon-only buttons).
 
-## Modals — one component
+## No modal dialogs — pages and inline surfaces
 
-`src/components/ui/Modal.tsx` provides the backdrop + panel. Use it for all overlays; don't create bespoke dialog implementations.
+There is no modal dialog primitive (`ui/Modal.tsx` was removed on purpose). Every destination is one of:
 
-Props:
-- `open: boolean` — controlled visibility
-- `onCloseChange: (open: boolean) => void` — close handler
-- `title?: React.ReactNode` — header title
-- `description?: React.ReactNode` — header subtitle
-- `children: React.ReactNode` — modal content
+- **Main-column page** via `src/components/ui/PageShell.tsx`: eyebrow → serif title → quiet description → optional header actions/close → flat scrollable body. Used by Settings, Capabilities, Memory, Changelog, Sessions, Teams, Command Center, Project Trust, First Run Setup and Capabilities. Onboarding is a full-screen page (`OnboardingFlow`).
+- **Inline panel view** inside the owning right-sidebar panel: Cron editor/detail/run values, Office editors/details and task-run details replace the panel's content with a header `Back` action instead of opening a dialog.
+- **Docked strip / bar** in the surface it belongs to: `UpdateBanner` under the titlebar, browser agent-ask and external-handoff permission strips above the page, dirty-file save strip in the IDE editor, inline quick-edit bar, composer approval prompt (`ApprovalPrompt`) and approval cards, and the non-modal confirm strip (`ConfirmHost`, docked above the status bar with no backdrop or focus trap).
+- **Popover / palette** anchored to a trigger: `ModelDropdown` (with hover `Options` flyout), `ProjectSwitcher`, command palette, find bar, overflow menus, context menus, image lightboxes and the guided tour. These float on `.pi-card-overlay` styling; they never dim or trap the whole window.
 
-The modal automatically applies `.pi-card-overlay` styling. Focus is trapped and Escape closes.
+Page/inline headers keep the editorial pattern: mono `.pi-eyebrow` kicker above a `font-serif` heading (`22–32px`, tight tracking), a quiet 2xs description, a hairline bottom border, flat body padding (`px-6`/`px-7` on pages, `px-3`/`px-4` inside the sidebar), and a hairline footer with right-aligned `Button` actions. No gradient icon tiles, no centered hero blocks. Keep bodies flat — `divide-y` rows or a single raised field (`.rounded-pi-lg bg-pi-surface-raised`), not stacked bordered cards.
+
+**Composer stack is a ledger.** `QueuePanel`, `TodoPanel`, `TaskPanel` and `RuntimePanel` share one grammar above the composer: a hairline top border, a mono uppercase header (`Queued · N`, `Tasks 2/5`, `Task graph`, `Agents`) with tabular counts and a live accent dot, and hairline-divided rows underneath. No rounded cards, no `backdrop-blur` boxes.
+
+**Command Center** (`CommandCenter.tsx`) renders as a main-column page: eyebrow + serif `Command center` header, a left section index with an accent tick on the active item, flat hairline lists and borderless stat rows. The Browser start page is a quiet editorial launch surface (eyebrow, serif `Where to?`, underline address field, hairline recent rows).
+
+**Running tasks** live in the right sidebar's `Tasks` tab (`TasksPanel`), not a dialog; `a-coder:open-subagents` routes there.
 
 ## Icons
 
@@ -156,15 +176,16 @@ stack of tool cards:
 
 Tool rows inside the fold use `RichToolCall variant="row"`: no rail, no per-row card.
 
-User messages keep their full-width glass bubble with a hairline border; assistant prose is
-borderless and full-width. The composer is one rounded surface with a 2px accent edge on its
+User messages are right-aligned glass bubbles that hug their content (`w-fit`, `max-w-[85%]`), with a
+16px radius and a square bottom-right corner pointing at the actions/timestamp edge; the hairline
+strengthens on hover as the action row reveals. Assistant prose stays borderless and full-width. The composer is one rounded surface with a 2px accent edge on its
 bottom edge (`.pi-accent-edge`) — quiet at rest, lit on focus.
 
 ## Animation & Motion
 
 - **Respect reduced motion.** All animations must include a `prefers-reduced-motion` fallback (see `index.css`).
-- **Fast feedback.** Hover/focus transitions: 120-150ms. Activation (press): 75ms.
-- **Entrance animations.** Modals/overlays: 150-200ms ease-out. Avoid long entrances that delay interaction.
+- **Fast feedback.** Hover/focus transitions: 120-150ms. Activation (press): 75ms. Hover paint is instant (`hover-paint`); only the return eases. Use one hover token set everywhere: raised surface (`bg-pi-surface-raised`), primary text, accent for primary buttons (`bg-pi-accent-hover`) — never `brightness-*` filters or ad-hoc `bg-pi-text/[...]` fills.
+- **Entrance animations.** Popovers/strips: 150-200ms ease-out. Avoid long entrances that delay interaction.
 - **Streaming indicators.** Use the `.pi-dot` pulse animation for loading states.
 
 ## Dark Mode
@@ -176,7 +197,7 @@ The app defaults to dark mode. Light mode is activated by adding the `.light` cl
 Before shipping a new component or panel:
 
 - [ ] Uses only CSS tokens (`--pi-*`), never raw colors
-- [ ] Uses existing primitives (Button, Modal, Badge) — or extends them, not forks
+- [ ] Uses existing primitives (Button, PageShell, Badge) — or extends them, not forks
 - [ ] Has no card-in-card (flat surfaces, single hairline)
 - [ ] Uses `variant`/`size` props, not `className` overrides for core styles
 - [ ] Respects `prefers-reduced-motion`

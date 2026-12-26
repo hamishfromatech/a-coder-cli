@@ -41,6 +41,16 @@ export interface McpDiscoveredTool {
 	name: string;
 	description?: string;
 	inputSchema: Record<string, unknown>;
+	/** MCP `outputSchema`: JSON Schema of `structuredContent` in the tool's results. */
+	outputSchema?: Record<string, unknown>;
+	/** MCP tool annotations (hints from the server, not verified). */
+	annotations?: {
+		title?: string;
+		readOnlyHint?: boolean;
+		destructiveHint?: boolean;
+		idempotentHint?: boolean;
+		openWorldHint?: boolean;
+	};
 }
 
 export interface McpResourceInfo {
@@ -122,7 +132,7 @@ export class McpClient {
 		this.client =
 			options.client ??
 			new Client(
-				{ name: `a-coder-cli-mcp-${config.name}`, version: VERSION },
+				{ name: `a-coder-mcp-${config.name}`, version: VERSION },
 				// Advertise the roots capability so servers can learn the session's
 				// workspace directory. Roots-aware servers (chrome-devtools-mcp) use
 				// it to scope their file-writing tools to the project instead of
@@ -221,6 +231,8 @@ export class McpClient {
 					name: tool.name,
 					description: tool.description,
 					inputSchema: tool.inputSchema as Record<string, unknown>,
+					...(tool.outputSchema ? { outputSchema: tool.outputSchema as Record<string, unknown> } : {}),
+					...(tool.annotations ? { annotations: { ...tool.annotations } } : {}),
 				});
 			}
 			cursor = result.nextCursor;

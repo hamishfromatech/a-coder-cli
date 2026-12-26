@@ -1,0 +1,76 @@
+{
+	"name": "@earendil-works/a-coder-platform",
+	"version": "0.81.0",
+	"description": "A-Coder platform server: Chord hosts, plugin facets, workers and the local control socket",
+	"type": "module",
+	"main": "./dist/index.js",
+	"types": "./dist/index.d.ts",
+	"bin": {
+		"a-coder-platform": "./dist/bin.js"
+	},
+	"exports": {
+		".": {
+			"source": "./src/index.ts",
+			"types": "./dist/index.d.ts",
+			"import": "./dist/index.js"
+		},
+		"./v1": {
+			"source": "./src/api/v1.ts",
+			"types": "./dist/api/v1.d.ts",
+			"import": "./dist/api/v1.js"
+		},
+		"./v1/server": {
+			"source": "./src/api/v1/server.ts",
+			"types": "./dist/api/v1/server.d.ts",
+			"import": "./dist/api/v1/server.js"
+		},
+		"./v1/worker": {
+			"source": "./src/api/v1/worker.ts",
+			"types": "./dist/api/v1/worker.d.ts",
+			"import": "./dist/api/v1/worker.js"
+		},
+		"./v1/web": {
+			"source": "./src/api/v1/web.ts",
+			"types": "./dist/api/v1/web.d.ts",
+			"import": "./dist/api/v1/web.js"
+		},
+		"./package.json": "./package.json",
+		"./cli": {
+			"source": "./src/cli.ts",
+			"types": "./dist/cli.d.ts",
+			"import": "./dist/cli.js"
+		}
+	},
+	"sideEffects": false,
+	"files": [
+		"dist",
+		"plugins",
+		"README.md",
+		"CHANGELOG.md"
+	],
+	"scripts": {
+		"clean": "node ../../scripts/package-files.mjs clean dist",
+		"build": "tsc -p tsconfig.build.json",
+		"test": "vitest --run"
+	},
+	"keywords": [
+		"a-coder",
+		"platform",
+		"plugins"
+	],
+	"license": "MIT",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/hamishfromatech/a-coder-cli.git",
+		"directory": "packages/platform"
+	},
+	"engines": {
+		"node": ">=22.19.0"
+	},
+	"dependencies": {
+		"@earendil-works/chord": "0.81.0"
+	},
+	"devDependencies": {
+		"vitest": "4.1.12"
+	}
+}

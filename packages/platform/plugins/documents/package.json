@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/documents",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder collaborative markdown documents and canvas boards: content, comments and presence."
+}

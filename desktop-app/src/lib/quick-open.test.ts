@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseFileLocation, relativeDir } from "./quick-open";
+import { parseFileLocation, relativeDir } from "../../../packages/platform/plugins/ide/quick-open.ts";
 
 describe("parseFileLocation", () => {
 	it("reads a trailing line number", () => {

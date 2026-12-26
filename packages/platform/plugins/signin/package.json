@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/signin",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder sign-in people, groups, invite/device links (hashed tokens, no cookies), pairing and role grants."
+}

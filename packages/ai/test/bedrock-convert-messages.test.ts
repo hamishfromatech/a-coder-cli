@@ -1,5 +1,6 @@
 import { Type } from "typebox";
 import { describe, expect, it, vi } from "vitest";
+import { normalizeContext } from "../src/utils/transcript.ts";
 
 const bedrockMock = vi.hoisted(() => ({
 	constructorCalls: [] as Array<Record<string, unknown>>,
@@ -47,13 +48,13 @@ vi.mock("@aws-sdk/client-bedrock-runtime", () => {
 
 import { stream as streamBedrock } from "../src/api/bedrock-converse-stream.ts";
 import { getModel } from "../src/compat.ts";
-import type { Context, Message } from "../src/types.ts";
+import type { Context, Message, Tool, TranscriptContext } from "../src/types.ts";
 
 const baseModel = getModel("amazon-bedrock", "us.anthropic.claude-sonnet-4-5-20250929-v1:0");
 
-async function capturePayload(context: Context, model = baseModel): Promise<unknown> {
+async function capturePayload(context: Context | TranscriptContext, model = baseModel): Promise<unknown> {
 	let capturedPayload: unknown;
-	const s = streamBedrock(model, context, {
+	const s = streamBedrock(model, normalizeContext(context), {
 		cacheRetention: "none",
 		signal: AbortSignal.abort(),
 		onPayload: (payload) => {
@@ -69,23 +70,30 @@ async function capturePayload(context: Context, model = baseModel): Promise<unkn
 
 describe("Bedrock constrained sampling", () => {
 	it("gates native strict tool use by model capability", async () => {
-		const context: Context = {
+		const tools: Tool[] = [
+			{
+				name: "lookup",
+				description: "Look up a value",
+				parameters: Type.Object({ value: Type.String() }),
+				constrainedSampling: { type: "json_schema", strict: "require" },
+			},
+		];
+		const context = normalizeContext({
 			messages: [{ role: "user", content: "Use the tool", timestamp: Date.now() }],
-			tools: [
-				{
-					name: "lookup",
-					description: "Look up a value",
-					parameters: Type.Object({ value: Type.String() }),
-					constrainedSampling: { type: "json_schema", strict: "require" },
-				},
-			],
-		};
+			tools,
+		});
 		const payload = await capturePayload(context);
 		const toolConfig = (payload as { toolConfig: { tools: Array<{ toolSpec: { strict?: boolean } }> } }).toolConfig;
 		expect(toolConfig.tools[0].toolSpec.strict).toBe(true);
 
-		context.tools![0].constrainedSampling = { type: "json_schema", strict: "prefer" };
-		const novaPayload = await capturePayload(context, getModel("amazon-bedrock", "amazon.nova-lite-v1:0"));
+		tools[0].constrainedSampling = { type: "json_schema", strict: "prefer" };
+		const novaPayload = await capturePayload(
+			normalizeContext({
+				messages: [{ role: "user", content: "Use the tool", timestamp: Date.now() }],
+				tools,
+			}),
+			getModel("amazon-bedrock", "amazon.nova-lite-v1:0"),
+		);
 		const novaToolConfig = (
 			novaPayload as {
 				toolConfig: { tools: Array<{ toolSpec: { strict?: boolean } }> };

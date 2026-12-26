@@ -1,10 +1,10 @@
-# A-Coder CLI Documentation
+# A-Coder Documentation
 
-A-Coder CLI is a terminal coding harness with a small core, designed to be shaped through TypeScript extensions, skills, prompt templates, themes, packages, MCP servers, and multi-agent workflows. The desktop companion (A-Coder Desktop) wraps the same engine in a native GUI.
+A-Coder is a terminal coding harness with a small core, designed to be shaped through TypeScript extensions, skills, prompt templates, themes, packages, MCP servers, and multi-agent workflows. The desktop companion (A-Coder Desktop) wraps the same engine in a native GUI.
 
 ## Quick start
 
-Install a-coder-cli (self-contained binary):
+Install a-coder (self-contained binary):
 
 ```bash
 # macOS / Linux
@@ -20,9 +20,9 @@ Or, install the npm package:
 npm install -g --ignore-scripts @earendil-works/pi-coding-agent
 ```
 
-`--ignore-scripts` disables dependency lifecycle scripts during install. a-coder-cli does not require install scripts for normal npm installs.
+`--ignore-scripts` disables dependency lifecycle scripts during install. a-coder does not require install scripts for normal npm installs.
 
-To uninstall a-coder-cli, use npm for install-script and npm installs:
+To uninstall a-coder, use npm for install-script and npm installs:
 
 ```bash
 npm uninstall -g @earendil-works/pi-coding-agent
@@ -33,10 +33,10 @@ For pnpm, Yarn, or Bun installs, use the matching global remove command: `pnpm r
 Then run it in a project directory:
 
 ```bash
-a-coder-cli
+a-coder
 ```
 
-Authenticate with `/login` for subscription providers, or set an API key such as `ANTHROPIC_API_KEY` before starting a-coder-cli.
+Authenticate with `/login` for subscription providers, or set an API key such as `ANTHROPIC_API_KEY` before starting a-coder.
 
 For the full first-run flow, see [Quickstart](quickstart.md).
 
@@ -46,11 +46,13 @@ For the full first-run flow, see [Quickstart](quickstart.md).
 - [Usage](usage.md) - interactive mode, slash commands, context files, and CLI reference.
 - [Providers](providers.md) - subscription and API-key setup for built-in providers.
 - [Security](security.md) - project trust, sandbox boundaries, and vulnerability reporting.
-- [Containerization](containerization.md) - sandbox a-coder-cli with Gondolin, Docker, or OpenShell.
+- [Containerization](containerization.md) - sandbox a-coder with Gondolin, Docker, or OpenShell.
 - [Settings](settings.md) - global and project settings.
 - [Keybindings](keybindings.md) - default shortcuts and custom keybindings.
 - [Sessions](sessions.md) - session management, branching, and tree navigation.
 - [Compaction](compaction.md) - context compaction and branch summarization.
+- [Codemode](codemode.md) - scripts that call other tools and non-LLM models (classifiers, image generation).
+- [Virtual Models](virtual-models.md) - selectable models that route each request to a physical model.
 
 ## Customization
 
@@ -66,7 +68,7 @@ For the full first-run flow, see [Quickstart](quickstart.md).
 
 ## Programmatic usage
 
-- [SDK](sdk.md) - embed a-coder-cli in Node.js applications.
+- [SDK](sdk.md) - embed a-coder in Node.js applications.
 - [RPC mode](rpc.md) - integrate over stdin/stdout JSONL.
 - [JSON event stream mode](json.md) - print mode with structured events.
 - [TUI components](tui.md) - build custom terminal UI for extensions.

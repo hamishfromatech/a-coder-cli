@@ -1,0 +1,7 @@
+{
+	"name": "@acoder/observability",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"description": "A-Coder observability plugin: diagnostics bundle export, apply/log views and opt-in telemetry."
+}
