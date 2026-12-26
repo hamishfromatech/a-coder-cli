@@ -78,7 +78,13 @@ function workspaceDirs() {
 			if (dirent.isDirectory()) dirs.add(path.join(parent, dirent.name));
 		}
 	}
-	return [...dirs].filter((dir) => existsSync(path.join(dir, "package.json")));
+	// Test-fixture workspaces (for example packages/chord/test/examples/61-tutorial)
+	// carry their own fixture versions and are never published; keep them out of
+	// the release lockstep bump.
+	return [...dirs].filter((dir) => {
+		if (!existsSync(path.join(dir, "package.json"))) return false;
+		return !path.relative(REPO_ROOT, dir).split(path.sep).includes("test");
+	});
 }
 
 function workspaceManifests() {
