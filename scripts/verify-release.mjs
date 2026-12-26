@@ -248,7 +248,11 @@ export function evaluateTagPushed({ head, remoteTagSha, drill = false }) {
 
 function extractSection(markdown, heading) {
 	const lines = markdown.split(/\r?\n/);
-	const start = lines.findIndex((line) => line.trim() === `## [${heading}]`);
+	const prefix = `## [${heading}]`;
+	const start = lines.findIndex((line) => {
+		const trimmed = line.trim();
+		return trimmed === prefix || trimmed.startsWith(`${prefix} `);
+	});
 	if (start === -1) return null;
 	const body = [];
 	for (let i = start + 1; i < lines.length; i++) {
@@ -264,6 +268,11 @@ function countEntryLines(section) {
 
 export function parseUnreleased(markdown) {
 	const section = extractSection(markdown, "Unreleased");
+	return { present: section !== null, entries: section === null ? 0 : countEntryLines(section) };
+}
+
+export function parseReleaseSection(markdown, version) {
+	const section = extractSection(markdown, version);
 	return { present: section !== null, entries: section === null ? 0 : countEntryLines(section) };
 }
 
@@ -575,18 +584,29 @@ async function preTag(options) {
 		if (diff.status === 0) changed.push(...diff.stdout.split("\n").filter(Boolean));
 	}
 	const changedPackages = changedSourcePackages(changed);
+	const changelogs = new Map();
 	const unreleased = new Map();
 	for (const file of changelogPaths(root)) {
-		unreleased.set(file, parseUnreleased(readFileSync(path.join(root, file), "utf8")));
+		const markdown = readFileSync(path.join(root, file), "utf8");
+		changelogs.set(file, markdown);
+		unreleased.set(file, parseUnreleased(markdown));
 	}
 
 	const missingEntries = [];
 	for (const directory of changedPackages) {
 		const file = directory === "desktop-app" ? "desktop-app/src/CHANGELOG.md" : `${directory}/CHANGELOG.md`;
-		const entry = unreleased.get(file);
+		const unreleasedEntry = unreleased.get(file);
+		const releaseEntry = changelogs.has(file) ? parseReleaseSection(changelogs.get(file), version) : null;
+		const entry = unreleasedEntry?.present ? unreleasedEntry : releaseEntry;
 		if (!entry || !entry.present || entry.entries === 0) missingEntries.push(file);
 	}
-	const emptyChangelogs = [...unreleased.entries()].filter(([, entry]) => entry.entries === 0).map(([file]) => file);
+	const emptyChangelogs = [...changelogs.entries()]
+		.filter(([file, markdown]) => {
+			const unreleasedEntry = unreleased.get(file);
+			if (unreleasedEntry && unreleasedEntry.entries > 0) return false;
+			return parseReleaseSection(markdown, version).entries === 0;
+		})
+		.map(([file]) => file);
 	if (missingEntries.length === 0) {
 		record("PASS", "changelog-coverage", `${changedPackages.length} changed source packages have entries (since ${sinceTag ?? "no tag"})`);
 	} else {

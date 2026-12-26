@@ -3,8 +3,8 @@
  * Release script for pi-mono
  *
  * Usage:
- *   node scripts/release.mjs <major|minor|patch>
- *   node scripts/release.mjs <x.y.z>
+ *   node scripts/release.mjs <major|minor|patch> --approval "<board approval reference>"
+ *   node scripts/release.mjs <x.y.z> --approval "<board approval reference>"
  *
  * Steps:
  * 1. Check for uncommitted changes
@@ -12,10 +12,11 @@
  * 3. Update CHANGELOG.md files: [Unreleased] -> [version] - date
  * 4. Regenerate release artifacts
  * 5. Run checks
- * 6. Commit and tag the release
- * 7. Add new [Unreleased] section to changelogs
- * 8. Commit next-cycle changelog updates
- * 9. Push the release branch and the tag to trigger CI publishing
+ * 6. Commit the release and run the pre-tag approval gate
+ * 7. Tag the release
+ * 8. Add new [Unreleased] section to changelogs
+ * 9. Commit next-cycle changelog updates
+ * 10. Push the release branch and the tag to trigger CI publishing
  *
  * Releases are cut from feat/desktop-unified-release. `main` is upstream-only
  * (see AGENTS.md § Git): the script refuses to run on it or on a detached HEAD.
@@ -27,12 +28,38 @@ import { join } from "path";
 
 import { assertReleaseBranch } from "./verify-release.mjs";
 
-const RELEASE_TARGET = process.argv[2];
 const BUMP_TYPES = new Set(["major", "minor", "patch"]);
 const SEMVER_RE = /^\d+\.\d+\.\d+$/;
 
+const argv = process.argv.slice(2);
+let RELEASE_TARGET = "";
+let APPROVAL = "";
+for (let i = 0; i < argv.length; i++) {
+	const arg = argv[i];
+	if (arg === "--approval") {
+		const value = argv[++i];
+		if (value === undefined || value.startsWith("--")) {
+			console.error("Missing value for --approval");
+			process.exit(1);
+		}
+		APPROVAL = value.trim();
+	} else if (arg.startsWith("--")) {
+		console.error(`Unknown option: ${arg}`);
+		process.exit(1);
+	} else if (RELEASE_TARGET) {
+		console.error(`Unexpected argument: ${arg}`);
+		process.exit(1);
+	} else {
+		RELEASE_TARGET = arg;
+	}
+}
+
 if (!RELEASE_TARGET || (!BUMP_TYPES.has(RELEASE_TARGET) && !SEMVER_RE.test(RELEASE_TARGET))) {
-	console.error("Usage: node scripts/release.mjs <major|minor|patch|x.y.z>");
+	console.error('Usage: node scripts/release.mjs <major|minor|patch|x.y.z> --approval "<board approval reference>"');
+	process.exit(1);
+}
+if (!APPROVAL) {
+	console.error('Missing --approval "<board approval reference>". The release gate requires it.');
 	process.exit(1);
 }
 
@@ -103,10 +130,12 @@ function bumpOrSetVersion(target) {
 
 function getChangelogs() {
 	const packagesDir = "packages";
-	const packages = readdirSync(packagesDir);
-	return packages
+	const packages = readdirSync(packagesDir)
 		.map((pkg) => join(packagesDir, pkg, "CHANGELOG.md"))
 		.filter((path) => existsSync(path));
+	const desktopChangelog = join("desktop-app", "src", "CHANGELOG.md");
+	if (existsSync(desktopChangelog)) packages.push(desktopChangelog);
+	return [...new Set(packages)].sort();
 }
 
 function updateChangelogsForRelease(version) {
@@ -194,10 +223,17 @@ console.log("Running checks...");
 run("npm run check");
 console.log();
 
-// 6. Commit and tag
-console.log("Committing and tagging...");
+// 6. Commit, verify and tag
+console.log("Committing release...");
 stageChangedFiles();
 run(`git commit -m "Release v${version}"`);
+console.log();
+
+console.log("Verifying pre-tag release gates...");
+run(`node scripts/verify-release.mjs pre-tag --version ${version} --approval ${shellQuote(APPROVAL)}`);
+console.log();
+
+console.log("Tagging release...");
 run(`git tag v${version}`);
 console.log();
 
