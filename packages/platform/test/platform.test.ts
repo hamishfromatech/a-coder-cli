@@ -52,6 +52,18 @@ describe("platform server", () => {
 		await rm(dataDir, { recursive: true, force: true });
 	}, 120_000);
 
+	it("removes server.json on close", async () => {
+		const dataDir = await tempDataDir();
+		const platform = await startPlatform({ dataDir, configDir: join(dataDir, "config"), port: 0, reach: false });
+		const infoPath = join(dataDir, "server.json");
+		const info = JSON.parse(await readFile(infoPath, "utf8")) as { pid: number; url: string };
+		expect(info.pid).toBe(process.pid);
+		expect(info.url).toBe(platform.info.url);
+		await platform.close();
+		await expect(readFile(infoPath, "utf8")).rejects.toMatchObject({ code: "ENOENT" });
+		await rm(dataDir, { recursive: true, force: true });
+	}, 120_000);
+
 	it("answers status and apply over the local control socket and stops on request", async () => {
 		const dataDir = await tempDataDir();
 		const platform = await startPlatform({ dataDir, configDir: join(dataDir, "config"), port: 0, reach: false });

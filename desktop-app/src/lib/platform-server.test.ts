@@ -90,6 +90,15 @@ describe("platform client", () => {
 		expect(response.text).toBeUndefined();
 	});
 
+	it("turns a stale loopback connection failure into an actionable offline error", async () => {
+		invokeMock.mockRejectedValueOnce(
+			new Error("platform request failed: error sending request for url (http://127.0.0.1:52362/api/widgets)"),
+		);
+		await expect(platformRequest("GET", "/api/widgets")).rejects.toThrow(
+			"Platform server is not running. Start it with `a-coder server`.",
+		);
+	});
+
 	it("unwraps workspaces and transcripts and surfaces server errors", async () => {
 		invokeMock.mockResolvedValueOnce({ status: 200, body: [{ id: "w1", kind: "project", name: "Demo" }] });
 		expect(await platformWorkspaces()).toHaveLength(1);

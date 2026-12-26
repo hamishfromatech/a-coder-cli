@@ -123,6 +123,15 @@ export async function platformInfo(): Promise<PlatformInfo> {
 	return await invoke<PlatformInfo>("platform_info");
 }
 
+/** Turn reqwest's raw connection-refused failure into an actionable offline message. */
+function normalizePlatformError(error: unknown): unknown {
+	const message = error instanceof Error ? error.message : String(error);
+	if (/error sending request for url|connection refused|connect error/i.test(message)) {
+		return new Error("Platform server is not running. Start it with `a-coder server`.");
+	}
+	return error;
+}
+
 /** Raw authenticated request to the loopback platform server (proxied by Rust). */
 export async function platformRequest<T = unknown>(
 	method: string,
@@ -142,7 +151,7 @@ export async function platformRequest<T = unknown>(
 	} catch (error) {
 		// The Rust proxy only rejects when it cannot reach or authenticate to the server.
 		reportPlatformConnection(false);
-		throw error;
+		throw normalizePlatformError(error);
 	}
 }
 
@@ -185,7 +194,7 @@ export async function platformRequestBytes(method: string, path: string): Promis
 		};
 	} catch (error) {
 		reportPlatformConnection(false);
-		throw error;
+		throw normalizePlatformError(error);
 	}
 }
 
@@ -195,6 +204,7 @@ export function platformUnavailable(error: unknown): boolean {
 	return (
 		message.includes("no platform server found") ||
 		message.includes("platform request failed") ||
+		message.includes("Platform server is not running") ||
 		message.includes("could not read owner token") ||
 		message.includes("server is not answering")
 	);

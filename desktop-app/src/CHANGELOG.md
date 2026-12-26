@@ -6,6 +6,10 @@
 
 - **Extensions marketplace.** Settings → Extensions lists built-in features (IDE, Voice, Browser, Terminal, Office, Workflows, Review, Learn, Scheduled jobs and more) alongside community extensions and Claude Code plugins, with search/filtering, enable/disable, update, rollback, remove, local/git Claude plugin installs and Claude-style marketplace sources.
 
+### Fixed
+
+- **Offline platform server errors.** A loopback connection failure from a stale `server.json` now reports `Platform server is not running. Start it with \`a-coder server\`.` instead of the raw reqwest URL error in platform panels.
+
 ## [0.81.0] - 2026-12-26
 
 ### Added

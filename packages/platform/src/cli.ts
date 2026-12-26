@@ -259,6 +259,7 @@ async function startCommand(parsed: Parsed): Promise<void> {
 	};
 	process.once("SIGINT", stop);
 	process.once("SIGTERM", stop);
+	process.once("SIGHUP", stop);
 	await platform.closed;
 }
 

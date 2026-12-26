@@ -2,6 +2,7 @@
 // built-in plugin root and session worker kind, plus a local control socket for the CLI (`status`, `apply`,
 // `stop`). The server binds loopback only; remote reach (Tailscale, Cloudflare Tunnel) is layered in front later.
 
+import { readFileSync, unlinkSync } from "node:fs";
 import {
 	appendFile,
 	lstat,
@@ -565,6 +566,30 @@ export async function startPlatform(
 	};
 	await mkdir(dataDir, { recursive: true });
 	await writeFile(info.infoPath, `${JSON.stringify(info, null, 2)}\n`, { mode: 0o600 });
+	// Remove server.json only when it still describes this process. A crash or a
+	// kill that skips close() otherwise leaves a dead port in the file, and the
+	// desktop app keeps polling it instead of reporting an offline server.
+	const removeOwnServerInfo = async (): Promise<void> => {
+		try {
+			const raw: unknown = JSON.parse(await readFile(info.infoPath, "utf8"));
+			if (raw !== null && typeof raw === "object" && (raw as { pid?: unknown }).pid === process.pid) {
+				await rm(info.infoPath, { force: true });
+			}
+		} catch {
+			// Missing, malformed or already replaced by another server: leave it alone.
+		}
+	};
+	const removeOwnServerInfoSync = (): void => {
+		try {
+			const raw: unknown = JSON.parse(readFileSync(info.infoPath, "utf8"));
+			if (raw !== null && typeof raw === "object" && (raw as { pid?: unknown }).pid === process.pid) {
+				unlinkSync(info.infoPath);
+			}
+		} catch {
+			// Best effort on process exit.
+		}
+	};
+	process.once("exit", removeOwnServerInfoSync);
 	const appendPlatformLog = async (line: string): Promise<void> => {
 		try {
 			await mkdir(join(dataDir, "logs"), { recursive: true, mode: 0o700 });
@@ -697,7 +722,7 @@ export async function startPlatform(
 		unsubscribeReach?.();
 		await control?.close();
 		if (process.platform !== "win32") await rm(socketPath, { force: true });
-		await rm(info.infoPath, { force: true });
+		await removeOwnServerInfo();
 		await reach?.close();
 		await cron?.stop();
 		setSessionAdmin(undefined);
