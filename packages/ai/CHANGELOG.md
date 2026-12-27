@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Unified release metadata stays in lockstep with the workspace version (`PI_AI_VERSION` and package manifests update together during version bumps).
+
 ## [0.81.0] - 2026-12-26
 
 ### Added
