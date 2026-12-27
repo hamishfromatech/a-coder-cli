@@ -7,17 +7,21 @@ import { useState } from "react";
 function HelloPage() {
 	const [count, setCount] = useState(0);
 	return (
-		<div className="space-y-3 p-4">
-			<h2 className="text-sm font-semibold text-pi-text">Hello from the hello plugin</h2>
-			<p className="text-2xs text-pi-text-muted">This page is rendered from the plugin's web facet.</p>
-			<button
-				type="button"
-				data-testid="hello-greet"
-				onClick={() => setCount((value) => value + 1)}
-				className="rounded border border-pi-border px-2 py-1 text-xs text-pi-text"
-			>
-				Greet ({count})
-			</button>
+		<div className="space-y-3">
+			<div className="rounded-lg border border-pi-border bg-pi-surface-raised p-4 shadow-ring">
+				<p className="text-xs font-semibold text-pi-text">Hello from the hello plugin</p>
+				<p className="mt-1 text-2xs leading-relaxed text-pi-text-muted">
+					This settings page and its greeting counter are rendered from the plugin's web facet.
+				</p>
+				<button
+					type="button"
+					data-testid="hello-greet"
+					onClick={() => setCount((value) => value + 1)}
+					className="mt-3 inline-flex h-8 items-center rounded-md bg-pi-accent px-3 text-xs font-medium text-pi-accent-foreground transition-hover hover:bg-pi-accent-hover focus-visible:shadow-focus focus-visible:outline-none"
+				>
+					Greet ({count})
+				</button>
+			</div>
 		</div>
 	);
 }

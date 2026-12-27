@@ -1567,9 +1567,19 @@ export function SettingsPanel({
 			? "Type at least two characters to search every settings page."
 			: `${searchCount} matching setting${searchCount === 1 ? "" : "s"} across every page.`
 		: activePreferenceSection !== undefined && section === undefined
-			? "Added by an extension."
+			? undefined
 			: section?.description;
 
+	const footerNote =
+		activeNavId === "advanced"
+			? "Raw edits save manually with Save raw JSON"
+			: activeNavId === "keybindings"
+				? "Keybindings save with Save keybindings"
+				: activeNavId === "updates"
+					? null
+					: activePreferenceSection !== undefined
+						? "Managed by this extension"
+						: "auto";
 	const inner = (
 		<>
 				{/* Row wrapper: ModalPanel is flex-col, the sidebar needs a row */}
@@ -1637,20 +1647,21 @@ export function SettingsPanel({
 													type="button"
 													onClick={() => selectNav(id)}
 													aria-current={active ? "page" : undefined}
-													className={`relative flex w-full items-center gap-2 py-1.5 pl-2 pr-1 text-left transition-colors focus-visible:outline-none hover:bg-pi-surface/40 ${
-														active ? "text-pi-text" : "text-pi-text-muted hover:text-pi-text"
+													className={`relative flex w-full items-center gap-2 rounded-md py-1.5 pl-2 pr-1.5 text-left transition-colors focus-visible:shadow-focus focus-visible:outline-none ${
+														active
+															? "bg-pi-surface-raised text-pi-text"
+															: "text-pi-text-muted hover:bg-pi-surface-raised/60 hover:text-pi-text"
 													}`}
 												>
 													{active && (
-														<span className="absolute inset-y-1 left-0 w-px bg-pi-accent" />
+														<span className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-pi-accent" />
 													)}
-													{!active && <span className="absolute inset-y-1 left-0 w-px bg-transparent" />}
 													<Icon
 														className={`h-3.5 w-3.5 shrink-0 ${
-															active ? "text-pi-text" : "text-pi-text-faint"
+															active ? "text-pi-accent" : "text-pi-text-faint"
 														}`}
 													/>
-													<span className={`truncate text-xs ${active ? "font-medium" : ""}`}>
+													<span className={`truncate text-xs ${active ? "font-semibold" : ""}`}>
 														{label}
 													</span>
 												</button>
@@ -1675,15 +1686,17 @@ export function SettingsPanel({
 												type="button"
 												onClick={() => selectNav(id)}
 												aria-current={active ? "page" : undefined}
-												className={`relative flex w-full items-center gap-2 py-1.5 pl-2 pr-1 text-left transition-colors focus-visible:outline-none hover:bg-pi-surface/40 ${
-													active ? "text-pi-text" : "text-pi-text-muted hover:text-pi-text"
+												className={`relative flex w-full items-center gap-2 rounded-md py-1.5 pl-2 pr-1.5 text-left transition-colors focus-visible:shadow-focus focus-visible:outline-none ${
+													active
+														? "bg-pi-surface-raised text-pi-text"
+														: "text-pi-text-muted hover:bg-pi-surface-raised/60 hover:text-pi-text"
 												}`}
 											>
 												{active && (
-													<span className="absolute inset-y-1 left-0 w-px bg-pi-accent" />
+													<span className="absolute inset-y-1 left-0 w-0.5 rounded-full bg-pi-accent" />
 												)}
-												<Icon className={`h-3.5 w-3.5 shrink-0 ${active ? "text-pi-text" : "text-pi-text-faint"}`} />
-												<span className={`truncate text-xs ${active ? "font-medium" : ""}`}>
+												<Icon className={`h-3.5 w-3.5 shrink-0 ${active ? "text-pi-accent" : "text-pi-text-faint"}`} />
+												<span className={`truncate text-xs ${active ? "font-semibold" : ""}`}>
 													{value.title}
 												</span>
 											</button>
@@ -1777,6 +1790,7 @@ export function SettingsPanel({
 
 						{/* Body */}
 						<div
+							key={`${activeNavId}:${searching ? "search" : "page"}`}
 							ref={bodyRef}
 							className="flex-1 space-y-6 overflow-auto p-6 pb-12"
 						>
@@ -1874,31 +1888,40 @@ export function SettingsPanel({
 								className="flex min-w-0 items-center gap-2 text-2xs"
 								aria-live="polite"
 							>
-								{saveState === "saving" ? (
-									<Loader2 className="h-3 w-3 shrink-0 animate-spin text-pi-text-muted" />
-								) : saveState === "saved" ? (
-									<Check className="h-3 w-3 shrink-0 text-pi-success" />
-								) : saveState === "error" ? (
-									<AlertCircle className="h-3 w-3 shrink-0 text-pi-error" />
+								{footerNote === null ? null : footerNote === "auto" ? (
+									<>
+										{saveState === "saving" ? (
+											<Loader2 className="h-3 w-3 shrink-0 animate-spin text-pi-text-muted" />
+										) : saveState === "saved" ? (
+											<Check className="h-3 w-3 shrink-0 text-pi-success" />
+										) : saveState === "error" ? (
+											<AlertCircle className="h-3 w-3 shrink-0 text-pi-error" />
+										) : (
+											<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-text-faint/60" />
+										)}
+										<span
+											className={`truncate ${
+												saveState === "error"
+													? "text-pi-error"
+													: "text-pi-text-faint"
+											}`}
+											title={saveError ?? undefined}
+										>
+											{saveState === "saving"
+												? "Saving…"
+												: saveState === "saved"
+													? "Saved just now"
+													: saveState === "error"
+														? "Couldn't save changes"
+														: "Changes save automatically"}
+										</span>
+									</>
 								) : (
-									<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-text-faint/60" />
+									<>
+										<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-text-faint/60" />
+										<span className="truncate text-pi-text-faint">{footerNote}</span>
+									</>
 								)}
-								<span
-									className={`truncate ${
-										saveState === "error"
-											? "text-pi-error"
-											: "text-pi-text-faint"
-									}`}
-									title={saveError ?? undefined}
-								>
-									{saveState === "saving"
-										? "Saving…"
-										: saveState === "saved"
-											? "Saved just now"
-											: saveState === "error"
-												? "Couldn't save changes"
-												: "Changes save automatically"}
-								</span>
 							</div>
 							<Button variant="ghost" size="md" onClick={onClose}>
 								{isPage ? "Back to chat" : "Close"}

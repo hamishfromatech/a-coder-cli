@@ -57,6 +57,33 @@ interface RowState {
 const selectClasses =
 	"cursor-pointer rounded-md border border-pi-border bg-pi-surface px-1.5 py-0.5 text-2xs text-pi-text";
 
+const INTERNAL_THING_KEYS = new Set([
+	"id",
+	"name",
+	"kind",
+	"workspace",
+	"createdAt",
+	"updatedAt",
+	"currentRevision",
+	"version",
+	"deletedAt",
+]);
+
+function formatThingDate(value: number): string {
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return "";
+	return date.toLocaleString(undefined, {
+		month: "short",
+		day: "numeric",
+		hour: "numeric",
+		minute: "2-digit",
+	});
+}
+
+function friendlyKey(key: string): string {
+	return key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+}
+
 function parseRecord(data: string): Record<string, unknown> | undefined {
 	try {
 		const parsed: unknown = JSON.parse(data);
@@ -113,14 +140,25 @@ export function thingSummary(data: string): string {
 	if (typeof record.prompt === "string" && record.prompt !== "") {
 		parts.push(record.prompt.split("\n")[0]?.slice(0, 80) ?? "");
 	}
+	if (Array.isArray(record.elements) && parts.length === 0) {
+		parts.push(
+			`${record.elements.length} element${record.elements.length === 1 ? "" : "s"}`,
+		);
+	}
 	if (parts.length === 0) {
-		return Object.entries(record)
-			.filter(
-				([, value]) => typeof value === "string" || typeof value === "number" || typeof value === "boolean",
-			)
-			.slice(0, 3)
-			.map(([key, value]) => `${key}: ${String(value)}`)
-			.join(" · ");
+		const fallback: string[] = [];
+		for (const [key, value] of Object.entries(record)) {
+			if (INTERNAL_THING_KEYS.has(key)) continue;
+			if (typeof value === "boolean") {
+				fallback.push(`${friendlyKey(key)}: ${value ? "yes" : "no"}`);
+			} else if (typeof value === "string" && value.trim() !== "") {
+				fallback.push(`${friendlyKey(key)}: ${value.trim().slice(0, 60)}`);
+			} else if (typeof value === "number" && Number.isFinite(value)) {
+				fallback.push(`${friendlyKey(key)}: ${value.toLocaleString()}`);
+			}
+			if (fallback.length === 3) break;
+		}
+		return fallback.join(" · ");
 	}
 	return parts.join(" · ");
 }
@@ -323,8 +361,8 @@ export function PlatformThingsSection({ workspaces }: { readonly workspaces: rea
 			<div className="flex items-center justify-between gap-3 border-b border-pi-border px-3.5 py-2">
 				<div className="flex min-w-0 items-center gap-2">
 					<Boxes className="h-3.5 w-3.5 shrink-0 text-pi-text-muted" />
-					<span className="text-2xs font-medium text-pi-text">Things</span>
-					<span className="font-mono text-2xs pi-tabular text-pi-text-faint">{things.length}</span>
+					<span className="text-xs font-semibold text-pi-text">Things</span>
+					<span className="rounded-full bg-pi-surface-overlay px-1.5 py-0.5 font-mono text-3xs pi-tabular text-pi-text-faint">{things.length}</span>
 				</div>
 				<div className="flex items-center gap-2">
 					{kinds.length > 0 && things.length > 0 && (
@@ -459,7 +497,7 @@ export function PlatformThingsSection({ workspaces }: { readonly workspaces: rea
 														</div>
 													)}
 													<div className="truncate font-mono text-3xs text-pi-text-faint">
-														{workspaceName} · {new Date(thing.createdAt).toLocaleString()}
+														{workspaceName} · {formatThingDate(thing.createdAt)}
 													</div>
 												</div>
 												<div className="flex shrink-0 items-center gap-1">
@@ -614,7 +652,7 @@ export function PlatformThingsSection({ workspaces }: { readonly workspaces: rea
 															{records.map((record) => (
 																<li key={record.id} className="flex items-baseline gap-2 text-2xs">
 																	<span className="shrink-0 font-mono text-3xs pi-tabular text-pi-text-faint">
-																		{new Date(record.createdAt).toLocaleString()}
+																		{formatThingDate(record.createdAt)}
 																	</span>
 																	<span className="shrink-0 text-pi-text-secondary">{record.party}</span>
 																	<span className="shrink-0 text-pi-text">{record.action}</span>

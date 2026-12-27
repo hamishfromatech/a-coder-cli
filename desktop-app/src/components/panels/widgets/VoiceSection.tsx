@@ -600,15 +600,12 @@ export function VoiceSection() {
 
 	return (
 		<section className="space-y-3">
-			<header>
-				<h2 className="text-[15px] font-semibold tracking-tight">Voice</h2>
-				<p className="mt-0.5 text-2xs text-pi-text-muted">
-					Speech-to-text runs locally with pi-voice's transcribe.cpp engine or an OpenAI-compatible{" "}
-					<code className="font-mono text-pi-text">/v1/audio/transcriptions</code> endpoint. For TTS, use on-device
-					PTTS/Phonon or your own OpenAI-compatible <code className="font-mono text-pi-text">/v1/audio/speech</code>{" "}
-					endpoint.
-				</p>
-			</header>
+			<p className="rounded-lg border border-pi-border bg-pi-surface-raised px-3.5 py-2.5 text-2xs leading-relaxed text-pi-text-muted shadow-ring">
+				Speech-to-text runs locally with pi-voice's transcribe.cpp engine or an OpenAI-compatible{" "}
+				<code className="font-mono text-pi-text">/v1/audio/transcriptions</code> endpoint. For TTS, use on-device
+				PTTS/Phonon or your own OpenAI-compatible <code className="font-mono text-pi-text">/v1/audio/speech</code>{" "}
+				endpoint.
+			</p>
 
 			{/* Master enable */}
 			<div className="flex items-center justify-between rounded-lg bg-pi-surface-raised px-4 py-3 shadow-ring">

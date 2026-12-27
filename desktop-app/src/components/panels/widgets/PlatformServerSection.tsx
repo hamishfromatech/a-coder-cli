@@ -68,6 +68,13 @@ function formatCost(value: number | undefined): string {
 	return typeof value === "number" && Number.isFinite(value) ? `$${value.toFixed(4)}` : "—";
 }
 
+function formatWhen(value: number | string | undefined): string {
+	if (value === undefined) return "";
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return "";
+	return date.toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
 const selectClasses =
 	"cursor-pointer rounded-md border border-pi-border bg-pi-surface px-1.5 py-0.5 text-2xs text-pi-text";
 
@@ -668,8 +675,8 @@ export function PlatformServerSection() {
 					<div className="overflow-hidden rounded-lg border border-pi-border bg-pi-surface-raised">
 						<div className="flex items-center justify-between gap-3 border-b border-pi-border px-3.5 py-2">
 							<div className="flex min-w-0 items-center gap-2">
-								<span className="text-2xs font-medium text-pi-text">Workspaces</span>
-								<span className="font-mono text-2xs pi-tabular text-pi-text-faint">{workspaces.length}</span>
+								<span className="text-xs font-semibold text-pi-text">Workspaces</span>
+								<span className="rounded-full bg-pi-surface-overlay px-1.5 py-0.5 font-mono text-3xs pi-tabular text-pi-text-faint">{workspaces.length}</span>
 							</div>
 							<div className="flex items-center gap-2">
 								<Button variant="ghost" size="xs" onClick={() => setShowArchived((current) => !current)}>
@@ -997,8 +1004,8 @@ export function PlatformServerSection() {
 
 					<div className="overflow-hidden rounded-lg border border-pi-border bg-pi-surface-raised">
 						<div className="flex items-center justify-between border-b border-pi-border px-3.5 py-2">
-							<span className="text-2xs font-medium text-pi-text">Sessions</span>
-							<span className="font-mono text-2xs pi-tabular text-pi-text-faint">{sessions.length}</span>
+							<span className="text-xs font-semibold text-pi-text">Sessions</span>
+							<span className="rounded-full bg-pi-surface-overlay px-1.5 py-0.5 font-mono text-3xs pi-tabular text-pi-text-faint">{sessions.length}</span>
 						</div>
 						{sessions.length === 0 ? (
 							<div className="px-3.5 py-3 text-2xs text-pi-text-muted">
@@ -1012,7 +1019,7 @@ export function PlatformServerSection() {
 										<div className="min-w-0">
 											<div className="truncate text-2xs font-medium text-pi-text">{session.name}</div>
 											<div className="truncate font-mono text-3xs text-pi-text-faint">
-												{session.messageCount} msg · {new Date(session.updatedAt).toLocaleString()}
+												{session.messageCount} msg · {formatWhen(session.updatedAt)}
 												{session.workspaceName ? ` · ${session.workspaceName}` : ""}
 												{session.cwd ? ` · ${session.cwd}` : ""}
 											</div>
@@ -1032,7 +1039,7 @@ export function PlatformServerSection() {
 
 					<div className="overflow-hidden rounded-lg border border-pi-border bg-pi-surface-raised">
 						<div className="flex items-center justify-between gap-3 border-b border-pi-border px-3.5 py-2">
-							<span className="text-2xs font-medium text-pi-text">Session</span>
+							<span className="text-xs font-semibold text-pi-text">Session</span>
 							<span className="min-w-0 truncate font-mono text-2xs text-pi-text-faint">
 								{selectedSessionId ?? "no active session"}
 							</span>
@@ -1249,7 +1256,7 @@ export function PlatformServerSection() {
 					</div>
 
 					<div className="overflow-hidden rounded-lg border border-pi-border bg-pi-surface-raised">
-						<div className="border-b border-pi-border px-3.5 py-2 text-2xs font-medium text-pi-text">
+						<div className="border-b border-pi-border px-3.5 py-2 text-xs font-semibold text-pi-text">
 							Session worker smoke test
 						</div>
 						<form

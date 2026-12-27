@@ -248,13 +248,10 @@ export function BenchRunnerSection() {
 
 	return (
 		<section className="space-y-3">
-			<header>
-				<h2 className="text-[15px] font-semibold tracking-tight">A-Coder Bench</h2>
-				<p className="mt-0.5 text-2xs text-pi-text-muted">
-					Benchmark models against this harness: each run works in an isolated copy of a task repo, is graded by a
-					hidden checker, and every outcome is recorded. Requires a checkout with <code className="font-mono">bench/tasks/</code>.
-				</p>
-			</header>
+			<p className="rounded-lg border border-pi-border bg-pi-surface-raised px-3.5 py-2.5 text-2xs leading-relaxed text-pi-text-muted shadow-ring">
+				Each run works in an isolated copy of a task repo, is graded by a hidden checker, and writes its
+				outcome locally. Requires a checkout with <code className="font-mono text-pi-text">bench/tasks/</code>.
+			</p>
 
 			<SectionCard title="Model under test" icon={<FlaskConical className="h-4 w-4 text-pi-text-muted" />}>
 				<LabeledInput
@@ -337,7 +334,7 @@ export function BenchRunnerSection() {
 				</Button>
 				{taskError && (
 					<div className="space-y-2">
-						<p className="flex items-start gap-1.5 text-2xs text-amber-400">
+						<p className="flex items-start gap-1.5 text-2xs text-pi-warning">
 							<AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
 							{taskError}
 						</p>
@@ -381,7 +378,7 @@ export function BenchRunnerSection() {
 				</SectionCard>
 			)}
 
-			<SectionCard title="Health & safety" icon={<AlertCircle className="h-4 w-4 text-amber-400" />}>
+			<SectionCard title="Health & safety" icon={<AlertCircle className="h-4 w-4 text-pi-warning" />}>
 				<ul className="list-disc space-y-1.5 pl-4 text-2xs leading-relaxed text-pi-text-muted">
 					<li>
 						The benchmark agent runs with tools in <span className="font-semibold text-pi-text">allow mode</span>: it can
@@ -440,7 +437,7 @@ export function BenchRunnerSection() {
 			</div>
 
 			{startError && (
-				<p className="flex items-start gap-2 rounded-md bg-red-500/10 px-3 py-2 text-2xs text-red-400">
+				<p className="flex items-start gap-2 rounded-md bg-pi-error-soft px-3 py-2 text-2xs text-pi-error">
 					<AlertCircle className="mt-0.5 h-3 w-3 shrink-0" />
 					{startError}
 				</p>
@@ -459,7 +456,7 @@ export function BenchRunnerSection() {
 					<CardBody className="py-2">
 						<div ref={logRef} className="max-h-64 overflow-y-auto font-mono text-2xs leading-relaxed text-pi-text-muted">
 							{lines.map((event, i) => (
-								<div key={`${event.type}-${i}`} className={event.type === "bench_stderr" ? "text-red-400/80" : undefined}>
+								<div key={`${event.type}-${i}`} className={event.type === "bench_stderr" ? "text-pi-error/80" : undefined}>
 									{renderEventLine(event)}
 								</div>
 							))}

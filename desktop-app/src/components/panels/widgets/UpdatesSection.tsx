@@ -7,10 +7,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
-import { AlertCircle, Check, Loader2, RefreshCw } from "lucide-react";
+import { AlertCircle, Check, Loader2, Package, RefreshCw } from "lucide-react";
 import { Button } from "../../ui/Button";
 import { useUpdateStore } from "../../../stores/update-store";
 import { checkForUpdate } from "../../../lib/updater";
+import desktopPackage from "../../../../package.json";
 
 const LAST_CHECKED_KEY = "a-coder-updates-last-checked";
 
@@ -71,10 +72,16 @@ export function UpdatesSection() {
 			<div className="overflow-hidden rounded-lg border border-pi-border bg-pi-surface-raised">
 				{/* Current version row */}
 				<div className="flex items-center justify-between gap-4 px-3.5 py-3">
-					<div className="min-w-0">
-						<div className="text-xs font-medium text-pi-text">Current version</div>
-						<div className="mt-0.5 text-2xs text-pi-text-muted">
-							{currentVersion ? `A-Coder Desktop v${currentVersion}` : "A-Coder Desktop"}
+					<div className="flex min-w-0 items-center gap-2.5">
+						<div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-pi-surface-overlay text-pi-text-muted">
+							<Package className="h-3.5 w-3.5" />
+						</div>
+						<div className="min-w-0">
+							<div className="text-xs font-medium text-pi-text">Current version</div>
+							<div className="mt-0.5 text-2xs text-pi-text-muted">
+								A-Coder Desktop{" "}
+								<span className="font-mono text-pi-text-secondary">v{currentVersion ?? desktopPackage.version}</span>
+							</div>
 						</div>
 					</div>
 					<Button

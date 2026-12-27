@@ -223,17 +223,12 @@ export function CustomProvidersSection() {
 	const providerIds = Object.keys(config.providers);
 
 	return (
-		<div className="space-y-5">
-			<div>
-				<h2 className="text-[15px] font-semibold tracking-tight transition-smooth hover:text-pi-text-secondary">
-					Custom AI
-				</h2>
-				<p className="mt-0.5 text-2xs leading-relaxed text-pi-text-muted">
-					Add an AI service that isn't in the built-in list — for example a local
-					model running on this computer, or a private endpoint your workplace set up.
-					After saving, choose it from the AI model panel.
-				</p>
-			</div>
+		<div className="space-y-3">
+			<p className="text-2xs leading-relaxed text-pi-text-muted">
+				Add an AI service that isn't in the built-in list — for example a local
+				model running on this computer, or a private endpoint your workplace set up.
+				After saving, choose it from the AI model panel.
+			</p>
 
 			{loadError && (
 				<div className="rounded-md bg-pi-error-soft px-3 py-2 text-2xs text-pi-error">

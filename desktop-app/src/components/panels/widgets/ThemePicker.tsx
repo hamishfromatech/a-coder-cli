@@ -48,7 +48,7 @@ export function ThemePicker() {
 			{
 				value: "system",
 				label: "Match system",
-				description: "Follow your Mac's appearance setting.",
+				description: "Follow your system's appearance setting.",
 				icon: Monitor,
 			},
 		],

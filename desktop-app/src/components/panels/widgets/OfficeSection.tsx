@@ -63,7 +63,7 @@ export function OfficeSection() {
 					<select
 						value={defaultAutonomy}
 						onChange={(event) => setDefaultAutonomy(event.target.value === "auto" ? "auto" : "supervised")}
-						className="w-full cursor-pointer rounded-md border border-pi-border bg-pi-surface px-2 py-1.5 text-xs text-pi-text"
+						className="w-full max-w-sm cursor-pointer rounded-md bg-pi-surface-raised px-2.5 py-1.5 text-xs text-pi-text shadow-ring transition-smooth focus:shadow-focus focus:outline-none"
 					>
 						<option value="supervised">Supervised — ask before risky actions</option>
 						<option value="auto">Automatic — run without prompts</option>

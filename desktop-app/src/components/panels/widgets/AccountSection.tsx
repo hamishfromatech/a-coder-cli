@@ -177,20 +177,12 @@ export function AccountSection() {
 	const groups = groupedProviders();
 
 	return (
-		<div className="space-y-5">
-			<div className="flex items-start justify-between gap-4">
-				<div>
-					<h2 className="text-[15px] font-semibold tracking-tight transition-smooth hover:text-pi-text-secondary">Providers</h2>
-					<p className="mt-0.5 text-2xs leading-relaxed text-pi-text-muted">
-						Sign in to an AI provider so the assistant can talk to it. OAuth
-						opens the provider's website; API keys stay on your machine. Some
-						providers also accept environment variables.
-					</p>
-				</div>
+		<div className="space-y-4">
+			<div className="flex justify-end">
 				<div
 					role="group"
 					aria-label="Providers layout"
-					className="mt-0.5 flex shrink-0 items-center rounded-pi-md border border-pi-border p-0.5"
+					className="flex shrink-0 items-center rounded-pi-md border border-pi-border p-0.5"
 				>
 					{(
 						[
@@ -310,7 +302,7 @@ function ProviderCard({
 	return (
 		<Card className="transition-smooth hover:shadow-card-hover">
 			<div className="flex items-start gap-3 px-4 py-3">
-				<div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-pi-accent to-pi-accent-hover font-semibold text-xs text-white active-press transition-smooth group-hover:opacity-80">
+				<div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-pi-accent to-pi-accent-hover text-xs font-semibold text-pi-accent-foreground shadow-ring active-press transition-smooth group-hover:opacity-90">
 					{provider.label
 						.replace(/\(.*?\)/g, "")
 						.trim()
@@ -764,19 +756,19 @@ function HostedModelsCard() {
 
 			<div className="relative flex flex-col gap-4 p-5">
 				<div className="flex items-center gap-2">
-					<span className="font-mono text-3xs uppercase tracking-[0.2em] text-pi-text-faint">
+					<span className="font-sans text-3xs font-semibold uppercase tracking-[0.16em] text-pi-text-muted">
 						Amaara Cloud · AU / Oceania
 					</span>
-					<span className="rounded-full border border-pi-border px-1.5 py-0.5 font-mono text-[9px] uppercase tracking-[0.14em] text-pi-text-muted">
+					<span className="rounded-full border border-pi-border px-1.5 py-0.5 font-sans text-[10px] font-semibold uppercase tracking-[0.12em] text-pi-text-muted">
 						Coming soon
 					</span>
 				</div>
 
 				<div className="max-w-[26rem]">
-					<h3 className="font-serif text-[24px] font-semibold leading-tight tracking-tight text-pi-text">
+					<h3 className="font-sans text-[24px] font-semibold leading-tight tracking-tight text-pi-text">
 						Hosted models, on Australian soil.
 					</h3>
-					<p className="mt-1 font-mono text-3xs uppercase tracking-[0.16em] text-pi-text-faint">
+					<p className="mt-1 font-sans text-3xs font-medium uppercase tracking-[0.14em] text-pi-text-faint">
 						Amaara — eternal cloud
 					</p>
 					<p className="mt-2 text-2xs leading-relaxed text-pi-text-muted">

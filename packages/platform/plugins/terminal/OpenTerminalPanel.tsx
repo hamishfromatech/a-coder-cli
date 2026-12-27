@@ -323,27 +323,26 @@ export function OpenTerminalPanel() {
   ghcr.io/open-webui/open-terminal:latest`;
 
 	return (
-		<div className="space-y-8">
-			<header className="flex items-start justify-between gap-6 border-b border-pi-border pb-5">
-				<div className="min-w-0">
-					<div className="mb-1 flex items-center gap-2">
-						<SquareTerminal className="h-4 w-4 text-pi-accent" />
-						<h2 className="font-serif text-2xl leading-none tracking-tight">Open Terminal</h2>
-						<span className="ml-1 flex items-center gap-1.5 font-mono text-3xs uppercase tracking-[0.14em] text-pi-text-faint">
+		<div className="space-y-4">
+			<div className="flex flex-wrap items-start justify-between gap-4">
+				<div className="min-w-0 flex-1">
+					<div className="mb-1.5 flex items-center gap-2">
+						<SquareTerminal className="h-3.5 w-3.5 text-pi-accent" />
+						<span className="flex items-center gap-1.5 font-sans text-3xs font-semibold uppercase tracking-[0.12em] text-pi-text-muted">
 							<StatusDot tone={connected && enabled ? "ok" : connected ? "warn" : "off"} />
-							{connected && enabled ? "connected · tools on" : connected ? "connected · tools off" : "not connected"}
+							{connected && enabled ? "Connected · tools on" : connected ? "Connected · tools off" : "Not connected"}
 						</span>
 					</div>
-					<p className="max-w-xl text-xs leading-relaxed text-pi-text-muted">
+					<p className="max-w-2xl text-2xs leading-relaxed text-pi-text-muted">
 						A self-hosted sandbox with its own terminal, files, browser and desktop. The agent reaches it
 						through the <code className="font-mono text-pi-text">sandbox_*</code> tools; the local project
 						stays on this machine.
 					</p>
 				</div>
-				<Button size="sm" variant="ghost" icon={RefreshCw} onClick={() => void refresh()} loading={busy === "refresh"}>
+				<Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => void refresh()} loading={busy === "refresh"}>
 					Refresh
 				</Button>
-			</header>
+			</div>
 
 			{(waitingForDocker || waitingForServer) && (
 				<div className="flex items-center gap-2 rounded-pi-lg border border-pi-accent/30 bg-pi-accent-soft px-4 py-3 text-xs text-pi-text">

@@ -52,57 +52,61 @@ export function ComputerUseWidget({
 
 	return (
 		<div className="cu-explainer space-y-3" data-slot="computer-use-widget">
-			{/* Animated explainer: a mock window gets numbered badges, a cursor
-			    glides to one and clicks, an approval chip taps in. Loops ~7s. */}
-			<div
-				className="relative overflow-hidden rounded-lg border border-pi-border bg-pi-surface p-3"
-				aria-hidden="true"
-			>
-				<div className="cu-scan pointer-events-none absolute inset-0" />
-				<div className="flex items-center gap-1.5 pb-2">
-					<span className="h-2 w-2 rounded-full bg-pi-border" />
-					<span className="h-2 w-2 rounded-full bg-pi-border" />
-					<span className="h-2 w-2 rounded-full bg-pi-border" />
-					<span className="ms-2 text-2xs text-pi-text-muted">frontmost window</span>
-				</div>
-				<div className="relative h-16">
-					<div className="absolute left-0 top-0 h-14 w-40 rounded-md border border-pi-border bg-pi-surface-raised" />
-					{/* Labeled targets inside the mock window */}
-					<div className="absolute left-2 top-2 flex h-4 w-32 items-center rounded bg-pi-accent-soft/60 px-1.5">
-						<span className="cu-badge cu-badge-1 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-pi-accent text-[8px] font-semibold text-pi-accent-foreground">
-							1
-						</span>
+			<div className="grid gap-4 rounded-lg border border-pi-border bg-pi-surface p-4 sm:grid-cols-[minmax(0,240px)_1fr] sm:items-center">
+				{/* Animated preview: a mock window gets labeled targets, a cursor
+				    glides to one and clicks, and an approval chip taps in. */}
+				<div
+					className="relative h-28 overflow-hidden rounded-md border border-pi-border bg-pi-bg p-2.5"
+					aria-hidden="true"
+				>
+					<div className="cu-scan pointer-events-none absolute inset-0" />
+					<div className="flex items-center gap-1.5 pb-2">
+						<span className="h-1.5 w-1.5 rounded-full bg-pi-border-strong" />
+						<span className="h-1.5 w-1.5 rounded-full bg-pi-border-strong" />
+						<span className="h-1.5 w-1.5 rounded-full bg-pi-border-strong" />
+						<span className="ms-1 truncate font-mono text-[10px] text-pi-text-faint">frontmost window</span>
 					</div>
-					<div className="absolute left-2 top-8 flex h-4 w-32 items-center rounded bg-pi-accent-soft/40 px-1.5">
-						<span className="cu-badge cu-badge-2 inline-flex h-3.5 w-3.5 items-center justify-center rounded-full bg-pi-accent text-[8px] font-semibold text-pi-accent-foreground">
-							2
-						</span>
+					<div className="space-y-1.5">
+						<div className="flex h-6 items-center gap-1.5 rounded border border-pi-border bg-pi-surface px-1.5">
+							<span className="cu-badge cu-badge-1 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-pi-accent text-[9px] font-semibold text-pi-accent-foreground">
+								1
+							</span>
+							<span className="h-1.5 w-24 rounded bg-pi-surface-overlay" />
+						</div>
+						<div className="flex h-6 items-center gap-1.5 rounded border border-pi-border bg-pi-surface px-1.5">
+							<span className="cu-badge cu-badge-2 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-pi-accent text-[9px] font-semibold text-pi-accent-foreground">
+								2
+							</span>
+							<span className="h-1.5 w-16 rounded bg-pi-surface-overlay" />
+						</div>
 					</div>
 					{/* Approval chip */}
-					<div className="cu-allow absolute right-0 top-0 rounded-md border border-pi-accent/40 bg-pi-accent-soft px-2 py-1 text-2xs font-medium text-pi-accent">
+					<div className="cu-allow absolute bottom-2 right-2 rounded-md border border-pi-accent/40 bg-pi-accent-soft px-2 py-1 text-[10px] font-medium text-pi-accent">
 						Allow click?
 					</div>
 					{/* Cursor + click ripple */}
-					<div className="cu-cursor absolute left-0 top-0 h-2 w-2 rounded-full bg-pi-text shadow-ring" />
-					<div className="cu-ripple absolute left-[54px] top-[30px] h-4 w-4 rounded-full border-2 border-pi-accent" />
+					<div className="cu-cursor pointer-events-none absolute left-0 top-0 h-2 w-2 rounded-full bg-pi-text shadow-ring" />
+					<div className="cu-ripple pointer-events-none absolute left-[54px] top-[58px] h-4 w-4 rounded-full border-2 border-pi-accent" />
 				</div>
-			</div>
 
-			{/* The three steps light up in sync with the animation phases. */}
-			<ol className="space-y-1.5">
-				{EXPLAINER_STEPS.map((step, index) => (
-					<li key={step.title} className={`cu-step cu-step-${index + 1} flex items-start gap-2`}>
-						<step.icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-pi-accent" />
-						<span className="text-2xs leading-relaxed text-pi-text-muted">
-							<span className="font-medium text-pi-text">{step.title}</span> — {step.body}
-						</span>
-					</li>
-				))}
-			</ol>
+				{/* The three steps light up in sync with the animation phases. */}
+				<ol className="space-y-2">
+					{EXPLAINER_STEPS.map((step, index) => (
+						<li key={step.title} className={`cu-step cu-step-${index + 1} flex items-start gap-2.5`}>
+							<span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-pi-surface-raised text-pi-text-muted shadow-ring">
+								<step.icon className="h-3 w-3" />
+							</span>
+							<span className="text-2xs leading-relaxed text-pi-text-muted">
+								<span className="font-medium text-pi-text">{step.title}</span> — {step.body}
+							</span>
+						</li>
+					))}
+				</ol>
+			</div>
 
 			<div className="flex items-center justify-between gap-3 border-t border-pi-border pt-2.5">
 				<div className="min-w-0">
-					<label className="text-xs font-medium text-pi-text" htmlFor="computer-use-toggle">
+					<label className="text-xs font-medium text-pi-text" htmlFor="computer-use-switch">
 						Enable computer use
 					</label>
 					<p className="mt-0.5 text-2xs leading-relaxed text-pi-text-muted">
@@ -149,7 +153,7 @@ export function ComputerUseWidget({
 			)}
 
 			<style>{`
-				.cu-explainer .cu-badge { opacity: 0; }
+				.cu-explainer .cu-badge { opacity: 0.88; }
 				.cu-badge-1 { animation: cu-badge-pop 7s ease-in-out infinite; }
 				.cu-badge-2 { animation: cu-badge-pop 7s ease-in-out 0.35s infinite; }
 				.cu-cursor { opacity: 0; animation: cu-cursor-move 7s ease-in-out infinite; }
@@ -161,15 +165,15 @@ export function ComputerUseWidget({
 				.cu-step-2 { animation: cu-step-light-2 7s ease-in-out infinite; }
 				.cu-step-3 { animation: cu-step-light-3 7s ease-in-out infinite; }
 				@keyframes cu-badge-pop {
-					0%, 6% { opacity: 0; transform: scale(0.4); }
+					0%, 6% { opacity: 0.65; transform: scale(0.92); }
 					14%, 88% { opacity: 1; transform: scale(1); }
-					96%, 100% { opacity: 0; transform: scale(0.9); }
+					96%, 100% { opacity: 0.82; transform: scale(0.96); }
 				}
 				@keyframes cu-cursor-move {
 					0%, 22% { opacity: 0; transform: translate(0, 0); }
 					30% { opacity: 1; }
-					46%, 62% { opacity: 1; transform: translate(56px, 30px); }
-					72%, 100% { opacity: 0; transform: translate(56px, 30px); }
+					46%, 62% { opacity: 1; transform: translate(56px, 58px); }
+					72%, 100% { opacity: 0; transform: translate(56px, 58px); }
 				}
 				@keyframes cu-ripple {
 					44%, 52% { opacity: 0.9; transform: scale(0.4); }

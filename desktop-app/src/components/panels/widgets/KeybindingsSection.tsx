@@ -1,6 +1,7 @@
 import { RotateCcw, Save } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import * as rpc from "../../../lib/rpc";
+import { Button } from "../../ui/Button";
 
 export function KeybindingsSection() {
 	const [value, setValue] = useState<string>("");
@@ -50,17 +51,12 @@ export function KeybindingsSection() {
 	}, [value]);
 
 	return (
-		<div className="space-y-5">
-			<div>
-				<h2 className="text-[15px] font-semibold tracking-tight transition-smooth hover:text-pi-text-secondary">
-					Keybindings
-				</h2>
-				<p className="mt-0.5 text-2xs leading-relaxed text-pi-text-muted">
-					Edit keyboard shortcuts stored in{" "}
-					<code className="font-mono text-pi-text">~/.a-coder/cli/agent/keybindings.json</code>.
-					Changes take effect the next time you start a-coder in a new session.
-				</p>
-			</div>
+		<div className="space-y-3">
+			<p className="text-2xs leading-relaxed text-pi-text-muted">
+				Stored in{" "}
+				<code className="font-mono text-pi-text">~/.a-coder/cli/agent/keybindings.json</code>.
+				Changes take effect the next time you start A-Coder in a new session.
+			</p>
 
 			{loadError && (
 				<div className="rounded-md bg-pi-error-soft px-3 py-2 text-2xs text-pi-error">
@@ -80,23 +76,12 @@ export function KeybindingsSection() {
 			</div>
 
 			<div className="flex items-center gap-2">
-				<button
-					type="button"
-					onClick={save}
-					disabled={Boolean(error)}
-					className="inline-flex h-8 items-center gap-1.5 rounded-md bg-pi-accent px-3 text-xs font-semibold text-pi-accent-foreground transition-hover active-press hover:bg-pi-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
-				>
-					<Save className="h-3.5 w-3.5" />
+				<Button variant="primary" size="sm" icon={Save} onClick={() => void save()} disabled={Boolean(error)}>
 					Save keybindings
-				</button>
-				<button
-					type="button"
-					onClick={() => void reload()}
-					className="inline-flex h-8 items-center gap-1.5 rounded-md bg-pi-surface-overlay px-3 text-xs font-medium text-pi-text transition-hover active-press hover:bg-pi-surface-raised"
-				>
-					<RotateCcw className="h-3.5 w-3.5" />
+				</Button>
+				<Button variant="secondary" size="sm" icon={RotateCcw} onClick={() => void reload()}>
 					Revert
-				</button>
+				</Button>
 				{saved && (
 					<span className="text-2xs font-medium text-pi-success">Saved</span>
 				)}

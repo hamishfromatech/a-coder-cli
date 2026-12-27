@@ -261,6 +261,9 @@ export function Titlebar({
 			<div className="flex h-full shrink-0 items-center gap-0.5 pl-1">
 				<ExtensionTitleBarSlot slot="end" session={sessionFile ?? undefined} />
 				<ReachStatusChip />
+				{/* One overflow menu owns every occasional action (memory, compact,
+				    copy/clone/fork/export, browser, floating chat, interface mode). */}
+				<Toolbar compact onShowMemory={onShowMemory} onToggleBrowser={onToggleBrowser} browserOpen={browserOpen} />
 				{!simple && (
 					<button
 						type="button"
@@ -297,9 +300,6 @@ export function Titlebar({
 						<PanelRight className="h-3.5 w-3.5 transition-smooth" />
 					</SidebarToggle>
 				)}
-				{/* One overflow menu owns every occasional action (memory, compact,
-				    copy/clone/fork/export, browser, floating chat, interface mode). */}
-				<Toolbar compact onShowMemory={onShowMemory} onToggleBrowser={onToggleBrowser} browserOpen={browserOpen} />
 			</div>
 
 			{/* Window controls: flush at the top-right edge (non-macOS). */}

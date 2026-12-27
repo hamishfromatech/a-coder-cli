@@ -5,7 +5,9 @@
 import { useEffect, useState } from "react";
 import { Check, Copy, Download, FolderOpen, RotateCcw, X } from "lucide-react";
 import * as rpc from "../../../lib/rpc";
-import { Button } from "../../ui/Button";
+import { Button, IconButton } from "../../ui/Button";
+import { Input } from "../../ui/Input";
+import { Switch } from "../../ui/Switch";
 import { useBrowserStore } from "../../../stores/browser-store";
 import browser from "../../../lib/browser";
 
@@ -89,9 +91,6 @@ export function BrowserSettingsWidget({ value, onChange }: Props) {
 		// eslint-disable-next-line react-hooks/exhaustive-deps
 	}, [prefs.agentTools]);
 
-	const inputClass =
-		"h-8 w-full min-w-0 rounded border border-pi-border bg-pi-surface-raised px-2.5 text-xs text-pi-text placeholder:text-pi-text-muted focus:outline-none focus:ring-1 focus:ring-pi-accent";
-
 	return (
 		<div className="flex flex-col gap-4 py-1">
 			<div>
@@ -101,7 +100,7 @@ export function BrowserSettingsWidget({ value, onChange }: Props) {
 					onChange={(event) => setLinkTarget(event.target.value === "desktop" ? "desktop" : "default")}
 					aria-label="Where to open URLs"
 					title="Default browser hands every link to the system; This app's browser opens them as tabs in the desktop browser panel."
-					className="h-8 w-full cursor-pointer rounded border border-pi-border bg-pi-surface-raised px-2 text-xs text-pi-text focus:outline-none focus:ring-1 focus:ring-pi-accent"
+					className="h-8 w-full cursor-pointer rounded-md bg-pi-surface-raised px-2.5 text-xs text-pi-text shadow-ring transition-smooth focus:shadow-focus focus:outline-none"
 				>
 					<option value="default">Default browser</option>
 					<option value="desktop">This app's browser</option>
@@ -115,7 +114,9 @@ export function BrowserSettingsWidget({ value, onChange }: Props) {
 			<div>
 				<div className="mb-1.5 text-xs font-medium text-pi-text">Download folder</div>
 				<div className="flex items-center gap-1.5">
-					<input
+					<Input
+						mono
+						scale="sm"
 						value={folder}
 						onChange={(event) => {
 							setFolder(event.target.value);
@@ -123,20 +124,19 @@ export function BrowserSettingsWidget({ value, onChange }: Props) {
 						}}
 						placeholder="Downloads/a-coder-downloads"
 						spellCheck={false}
-						className={inputClass}
+						aria-label="Download folder"
 					/>
 					<Button variant="secondary" size="sm" icon={FolderOpen} onClick={() => void browse()}>
 						Browse
 					</Button>
-					<button
-						type="button"
+					<IconButton
+						variant="ghost"
+						size="sm"
+						icon={RotateCcw}
 						onClick={reset}
-						className="flex h-7 w-7 cursor-pointer items-center justify-center rounded text-pi-text-faint transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 						aria-label="Reset to default download folder"
 						title="Reset to default (Downloads/a-coder-downloads)"
-					>
-						<RotateCcw className="h-3.5 w-3.5" />
-					</button>
+					/>
 				</div>
 				<p className="mt-1 text-3xs text-pi-text-muted">
 					Approved panel downloads land here; empty uses Downloads/a-coder-downloads.
@@ -144,7 +144,7 @@ export function BrowserSettingsWidget({ value, onChange }: Props) {
 			</div>
 
 			<div className="border-t border-pi-border pt-3">
-				<label className="flex cursor-pointer items-start justify-between gap-3">
+				<div className="flex items-start justify-between gap-3">
 					<span className="min-w-0">
 						<span className="block text-xs font-medium text-pi-text">Let the AI drive the browser</span>
 						<span className="mt-0.5 block text-3xs leading-4 text-pi-text-muted">
@@ -152,39 +152,40 @@ export function BrowserSettingsWidget({ value, onChange }: Props) {
 							a local-only endpoint. Pages stay sandboxed to public hosts either way.
 						</span>
 					</span>
-					<input
-						type="checkbox"
+					<Switch
 						checked={prefs.agentTools ?? true}
-						onChange={(event) => toggleAgentTools(event.target.checked)}
-						className="mt-0.5 h-4 w-4 shrink-0 cursor-pointer accent-pi-accent"
+						onChange={() => toggleAgentTools(!(prefs.agentTools ?? true))}
+						ariaLabel="Let the AI drive the browser"
 					/>
-				</label>
+				</div>
 
 				{(prefs.agentTools ?? true) && endpoint && (
-					<div className="mt-2 flex items-center gap-2 rounded border border-pi-border bg-pi-surface-raised px-2.5 py-1.5">
-						<code className="min-w-0 flex-1 truncate text-3xs text-pi-text-muted">{endpoint}</code>
-						<button
-							type="button"
-							onClick={() => {
-								void navigator.clipboard.writeText(endpoint);
-								setCopied(true);
-								setTimeout(() => setCopied(false), 1500);
-							}}
-							className="flex h-5 w-5 cursor-pointer items-center justify-center rounded text-pi-text-faint transition-hover hover:text-pi-text"
-							aria-label="Copy MCP endpoint"
-							title="Copy for the CLI's mcpServers entry"
-						>
-							{copied ? <Check className="h-3 w-3 text-pi-success" /> : <Copy className="h-3 w-3" />}
-						</button>
+					<div className="mt-2.5 rounded-md border border-pi-border bg-pi-surface-raised px-2.5 py-2">
+						<div className="flex items-center justify-between gap-2">
+							<span className="text-3xs font-semibold uppercase tracking-wider text-pi-text-faint">
+								Local MCP endpoint
+							</span>
+							<IconButton
+								variant="ghost"
+								size="sm"
+								icon={copied ? Check : Copy}
+								onClick={() => {
+									void navigator.clipboard.writeText(endpoint);
+									setCopied(true);
+									setTimeout(() => setCopied(false), 1500);
+								}}
+								aria-label="Copy MCP endpoint"
+								title="Copy for the CLI's mcpServers entry"
+							/>
+						</div>
+						<code className="mt-1 block truncate font-mono text-3xs text-pi-text-muted">{endpoint}</code>
+						<div className="mt-1.5 flex flex-wrap items-center gap-1 text-3xs text-pi-text-faint">
+							<span>Available to</span>
+							<span className="rounded bg-pi-surface-overlay px-1.5 py-0.5 text-pi-text-secondary">A-Coder Desktop</span>
+							<span className="rounded bg-pi-surface-overlay px-1.5 py-0.5 text-pi-text-secondary">platform</span>
+							<span>sessions; terminal CLI/RPC sessions skip it.</span>
+						</div>
 					</div>
-				)}
-				{(prefs.agentTools ?? true) && endpoint && (
-					<p className="mt-1 text-3xs text-pi-text-muted">
-						The entry <code>desktop-browser</code> is added to the engine's settings automatically
-						on app start with <code>surfaces: ["desktop", "platform"]</code>, so A-Coder Desktop
-						sessions get the browser tools without manual setup while terminal CLI/RPC sessions
-						filter it out. If the port ever changes, the entry is updated on the next start.
-					</p>
 				)}
 			</div>
 
