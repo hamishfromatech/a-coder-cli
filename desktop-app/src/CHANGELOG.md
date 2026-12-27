@@ -31,7 +31,7 @@
 
 ### Fixed
 
-- **Guided tour spotlight and card placement.** Spotlight panels/cutout now snap directly to each target instead of relying on width/opacity transitions (which could leave stale geometry in WKWebView and point at the wrong panel), the tour card measures its real height and uses a narrower width so it no longer covers the composer or command palette, and the right-sidebar width is clamped to the viewport (with a sane tour width) instead of clipping off-screen when a saved width exceeds the current window. IDE, settings and wrap-up steps close the sidebar, and the tour ends with it closed.
+- **Guided tour spotlight and card placement.** Spotlight panels/cutout now snap directly to each target instead of relying on width/opacity transitions (which could leave stale geometry in WKWebView and point at the wrong panel), the tour card measures its real height and uses a narrower width so it no longer covers the composer or command palette, and the right-sidebar width is clamped to the viewport (with a wider, responsive tour width so its tabs and content have room) instead of clipping off-screen when a saved width exceeds the current window. IDE, settings and wrap-up steps close the sidebar, and the tour ends with it closed.
 - **Offline platform server errors.** A loopback connection failure from a stale `server.json` now reports `Platform server is not running. Start it with \`a-coder server\`.` instead of the raw reqwest URL error in platform panels.
 - **Capabilities on the left rail.** Capabilities is now a direct left-sidebar icon next to Scheduled instead of being tucked inside the three-dot More menu.
 

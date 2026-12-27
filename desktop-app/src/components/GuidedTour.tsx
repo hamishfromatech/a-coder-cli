@@ -190,10 +190,12 @@ const TOUR_CARD_HEIGHT = 280;
 /** Open a right-sidebar panel for a tour step, recovering if a saved width collapsed it. */
 function showRightSidebar(tab: "files" | "canvases" | "cron" | "activity" | "office"): void {
 	const ui = useUiStore.getState();
-	const preferred = Math.min(360, Math.max(280, window.innerWidth - 480));
+	// Give the panel enough room to show its tabs and content during the tour
+	// (roughly 42% of the window, capped so the chat keeps a usable column).
+	const preferred = Math.min(560, Math.max(340, Math.floor(window.innerWidth * 0.42)));
 	if (
 		!Number.isFinite(ui.rightSidebarWidth) ||
-		ui.rightSidebarWidth < 280 ||
+		Math.abs(ui.rightSidebarWidth - preferred) > 40 ||
 		ui.rightSidebarWidth > preferred
 	) {
 		ui.setRightSidebarWidth(preferred);
