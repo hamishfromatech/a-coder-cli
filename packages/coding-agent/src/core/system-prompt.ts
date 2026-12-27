@@ -8,10 +8,10 @@ import { getDocsPath, getExamplesPath, getReadmePath } from "../config.ts";
 import { type AgentDefinition, formatAgentsSystemReminder } from "./agents/index.ts";
 import { formatSkillsForPrompt, type Skill } from "./skills.ts";
 
-export type AgentSurface = "cli" | "desktop" | "rpc";
+export type AgentSurface = "cli" | "desktop" | "rpc" | "platform";
 
 export interface BuildSystemPromptOptions {
-	/** Runtime surface: terminal CLI, desktop GUI, or a generic RPC client. Default: cli. */
+	/** Runtime surface: terminal CLI, desktop GUI, generic RPC client, or a platform session worker. Default: cli. */
 	surface?: AgentSurface;
 	/** Custom system prompt (replaces default). */
 	customPrompt?: string;
@@ -299,8 +299,8 @@ ${guidelines}`;
 	const mcpSection = renderMcpServers(mcpServers).trim();
 	if (mcpSection) sections.mcp_servers = mcpSection;
 
-	if (surface === "desktop") {
-		sections.desktop = formatDesktopSection().trim();
+	if (surface === "desktop" || surface === "platform") {
+		sections[surface] = formatGraphicalSessionSection(surface).trim();
 	}
 
 	for (const [name, content] of Object.entries(extraSections ?? {})) {
@@ -344,12 +344,21 @@ export function diffSystemPromptSections(
 	return Object.keys(patch).length > 0 ? patch : undefined;
 }
 
-function formatDesktopSection(): string {
+function formatGraphicalSessionSection(surface: "desktop" | "platform"): string {
+	const heading = surface === "desktop" ? "A-Coder Desktop session:" : "A-Coder platform session:";
+	const context =
+		surface === "desktop"
+			? "This session is running in A-Coder Desktop; the platform server powers its collaborative panels, plugins, PWA and session workers."
+			: "This session is running through the A-Coder platform server (shared by A-Coder Desktop and the web/PWA client). Panels and app chrome differ by client; do not assume the user can see Desktop-only surfaces or click UI on their behalf.";
+	const panels =
+		surface === "desktop"
+			? "IDE, browser, office, voice, session tabs and settings"
+			: "IDE, browser, office, voice, session tabs, settings, widgets, canvases, documents and projects";
 	return `
 
-A-Coder Desktop session:
-- This session is running in A-Coder Desktop; the platform server powers its collaborative panels, plugins, PWA and session workers.
-- IDE, browser, office, voice, session tabs and settings are app surfaces, not agent tools. Use dedicated tools when available (widget, canvas, document, project, browser/MCP, computer) instead of claiming to click the UI or editing panel files directly.
+${heading}
+- ${context}
+- ${panels} are app surfaces, not agent tools. Use dedicated tools when available (widget, canvas, document, project, browser/MCP, computer) instead of claiming to click the UI or editing panel files directly.
 - Collaborative canvases, widgets and documents keep live revisions: read before editing, preserve the user's concurrent edits with element-level canvas updates or exact document edits, and let the dedicated tool focus the board or panel.
 - Capabilities manages skills, integrations, extensions and automation recipes; use saved recipes only for repeatable, scheduled, shared or explicitly requested deterministic workflows, and use computer action="task" for interactive, visual or exploratory screen work.
 - Prefer output that renders well in the desktop transcript: Markdown, fenced code, diffs, and images.

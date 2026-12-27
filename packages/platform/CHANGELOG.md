@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **Platform sessions get `platform` system-prompt guidance.** Session workers now create their `AgentSession` with `surface: "platform"`, so the prompt includes the platform-specific panel, collaborative-tool, Capabilities and recipe/planner guidance while avoiding Desktop-only assumptions.
+
 ### Added
 
 - **Paint-ready canvas elements.** Canvas element normalization now accepts `text` elements (plain labels) and validates paint styling fields — `fill`, `fillOpacity`, `textColor`, `fontSize`, `radius`, `dashed`, `opacity`, `strokeWidth` — while keeping stable-id element merges so users and agents can draw strokes, wireframe shapes, labels and notes concurrently.

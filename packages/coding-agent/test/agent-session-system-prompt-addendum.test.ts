@@ -27,7 +27,7 @@ describe("AgentSession system-prompt addendum", () => {
 		}
 	});
 
-	async function createSession(surface?: "cli" | "desktop" | "rpc") {
+	async function createSession(surface?: "cli" | "desktop" | "rpc" | "platform") {
 		const settingsManager = SettingsManager.create(tempDir, agentDir);
 		const sessionManager = SessionManager.inMemory();
 		const authStorage = AuthStorage.create(join(agentDir, "auth.json"));
@@ -62,10 +62,22 @@ describe("AgentSession system-prompt addendum", () => {
 		}
 	});
 
+	it("adds platform-specific guidance when the surface is platform", async () => {
+		const { session } = await createSession("platform");
+		try {
+			expect(session.systemPrompt).toContain("A-Coder platform session:");
+			expect(session.systemPrompt).toContain("shared by A-Coder Desktop and the web/PWA client");
+			expect(session.systemPrompt).not.toContain("A-Coder Desktop session:");
+		} finally {
+			session.dispose();
+		}
+	});
+
 	it("does not add desktop guidance on the cli surface", async () => {
 		const { session } = await createSession("cli");
 		try {
 			expect(session.systemPrompt).not.toContain("A-Coder Desktop session:");
+			expect(session.systemPrompt).not.toContain("A-Coder platform session:");
 		} finally {
 			session.dispose();
 		}

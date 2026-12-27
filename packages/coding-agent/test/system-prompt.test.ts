@@ -97,6 +97,19 @@ describe("buildSystemPrompt", () => {
 			expect(desktop).toContain("dedicated tools when available");
 			expect(desktop).toContain("Capabilities manages skills, integrations, extensions and automation recipes");
 			expect(cli).not.toContain("A-Coder Desktop session:");
+			expect(cli).not.toContain("A-Coder platform session:");
+
+			const platform = buildSystemPrompt({
+				surface: "platform",
+				selectedTools: ["read"],
+				contextFiles: [],
+				skills: [],
+				cwd: process.cwd(),
+			});
+			expect(platform).toContain("A-Coder platform session:");
+			expect(platform).toContain("shared by A-Coder Desktop and the web/PWA client");
+			expect(platform).toContain("widget, canvas, document, project");
+			expect(platform).not.toContain("A-Coder Desktop session:");
 		});
 
 		test("adds cross-tool guidance only for active systems", () => {

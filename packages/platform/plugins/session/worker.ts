@@ -807,6 +807,7 @@ async function createAgentRuntime(start: StartData, changed: () => void): Promis
 			settingsManager,
 			sessionManager,
 			tools: [],
+			surface: "platform",
 			...(resourceLoaderOptions === undefined ? {} : { resourceLoaderOptions }),
 		});
 		session = created.session;
@@ -815,6 +816,7 @@ async function createAgentRuntime(start: StartData, changed: () => void): Promis
 			cwd: start.cwd,
 			...(start.agentDir === undefined ? {} : { agentDir: start.agentDir }),
 			sessionManager,
+			surface: "platform",
 			...(resourceLoaderOptions === undefined ? {} : { resourceLoaderOptions }),
 		});
 		session = created.session;
