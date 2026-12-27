@@ -6,7 +6,7 @@
  * switches, and its escape-layer slot closes it on Esc.
  */
 
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowLeft, Compass, Sparkles, X } from "lucide-react";
 
 import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../lib/escape-layers";
@@ -104,7 +104,7 @@ const STEPS: TourStep[] = [
 		id: "sidebar",
 		title: "Work products stack up on the right",
 		target: "tour-right-sidebar",
-		drive: () => useUiStore.getState().setRightSidebarTab("files"),
+		drive: () => showRightSidebar("files"),
 		body: "The right sidebar is a drawer of panels: files, review diffs, tasks, projects, widgets, documents and canvases, plus the browser panel the agent can drive while you inspect the page live. Pin the panels you use from the ⋯ menu.",
 		points: ["Artifacts the agent writes open here", "The browser panel is a real native page"],
 	},
@@ -112,7 +112,7 @@ const STEPS: TourStep[] = [
 		id: "collaborate",
 		title: "Sketch and write together",
 		target: "tour-right-sidebar",
-		drive: () => useUiStore.getState().setRightSidebarTab("canvases"),
+		drive: () => showRightSidebar("canvases"),
 		body: "Canvas is a shared paint-style board: you and A-Coder can draw, move, restyle and erase elements together before spending tokens building a design. Documents share exact edits and comments, and Widgets hold live little dashboards.",
 		points: ["Agent canvas saves preserve your concurrent edits", "Ask A-Coder from the canvas to turn a sketch into work"],
 	},
@@ -120,7 +120,7 @@ const STEPS: TourStep[] = [
 		id: "cron",
 		title: "Give it work while you're away",
 		target: "tour-right-sidebar",
-		drive: () => useUiStore.getState().setRightSidebarTab("cron"),
+		drive: () => showRightSidebar("cron"),
 		body: "Scheduled tasks run the agent on a clock — a morning triage digest, a nightly test sweep, a weekly summary. Create them here or just ask in chat.",
 		points: [
 			"Runs land in history with results and costs",
@@ -132,7 +132,7 @@ const STEPS: TourStep[] = [
 		id: "activity",
 		title: "One inbox for what needs you",
 		target: "tour-right-sidebar",
-		drive: () => useUiStore.getState().setRightSidebarTab("activity"),
+		drive: () => showRightSidebar("activity"),
 		body: "The Decisions inbox collects everything that needs a human call: approvals, completed-run digests, failed-run verdicts. Snooze, resolve, move on.",
 		points: ["The rail badge counts items that need you"],
 	},
@@ -140,7 +140,7 @@ const STEPS: TourStep[] = [
 		id: "office",
 		title: "A workplace with a floor",
 		target: "tour-right-sidebar",
-		drive: () => useUiStore.getState().setRightSidebarTab("office"),
+		drive: () => showRightSidebar("office"),
 		body: "The office gives your agents presence: avatars at desks, huddle chats, and voice calls. Talk to them like coworkers; they keep their own threads.",
 		points: ["Voice calls can share your screen for context"],
 	},
@@ -150,6 +150,7 @@ const STEPS: TourStep[] = [
 		target: "tour-ide-rail",
 		drive: () => {
 			window.dispatchEvent(new CustomEvent("a-coder:close-overlay"));
+			useUiStore.getState().setRightSidebarOpen(false);
 			useUiStore.getState().setInterfaceMode("ide");
 		},
 		body: "IDE mode is a focused workspace: a Monaco editor with quick open, a git-aware explorer, workspace search, and a terminal. Ask the agent in chat; its edits land in your open tabs instantly.",
@@ -161,6 +162,7 @@ const STEPS: TourStep[] = [
 		target: "tour-settings-panel",
 		drive: () => {
 			window.dispatchEvent(new CustomEvent("a-coder:close-overlay"));
+			useUiStore.getState().setRightSidebarOpen(false);
 			useUiStore.getState().setInterfaceMode("advanced");
 			window.dispatchEvent(new CustomEvent("a-coder:open-settings"));
 		},
@@ -172,6 +174,7 @@ const STEPS: TourStep[] = [
 		title: "You're set up",
 		drive: () => {
 			window.dispatchEvent(new CustomEvent("a-coder:close-overlay"));
+			useUiStore.getState().setRightSidebarOpen(false);
 			useUiStore.getState().setInterfaceMode("advanced");
 		},
 		body: "That's the tour. Start with a real task in the chat — the agent is ready whenever you are — and everything you just saw stays where you found it.",
@@ -179,9 +182,25 @@ const STEPS: TourStep[] = [
 	},
 ];
 
-const TOUR_CARD_WIDTH = 400;
-/** Rough card height for placement; the exact height varies with body copy. */
-const TOUR_CARD_HEIGHT = 240;
+const TOUR_CARD_WIDTH = 350;
+/** Initial fallback height; the card is measured after render so placement
+ *  never assumes a fixed height and overlaps the spotlight target. */
+const TOUR_CARD_HEIGHT = 280;
+
+/** Open a right-sidebar panel for a tour step, recovering if a saved width collapsed it. */
+function showRightSidebar(tab: "files" | "canvases" | "cron" | "activity" | "office"): void {
+	const ui = useUiStore.getState();
+	const preferred = Math.min(360, Math.max(280, window.innerWidth - 480));
+	if (
+		!Number.isFinite(ui.rightSidebarWidth) ||
+		ui.rightSidebarWidth < 280 ||
+		ui.rightSidebarWidth > preferred
+	) {
+		ui.setRightSidebarWidth(preferred);
+	}
+	ui.setRightSidebarTab(tab);
+	ui.setRightSidebarOpen(true);
+}
 
 /** Screen-space dim panels: everything outside the spotlight cutout. */
 export interface SpotlightPanel {
@@ -289,6 +308,7 @@ export function GuidedTour(): ReactNode {
 	const end = useTourStore((s) => s.end);
 
 	const [rect, setRect] = useState<DOMRect | null>(null);
+	const [cardHeight, setCardHeight] = useState(TOUR_CARD_HEIGHT);
 	const [settled, setSettled] = useState(false);
 	const cardRef = useRef<HTMLDivElement | null>(null);
 	const primaryRef = useRef<HTMLButtonElement | null>(null);
@@ -334,8 +354,7 @@ export function GuidedTour(): ReactNode {
 		const measure = () => {
 			const el = document.querySelector(`[data-tour-id="${current.target}"]`);
 			const next = el instanceof HTMLElement ? el.getBoundingClientRect() : null;
-			// Only publish real changes: a new DOMRect every 350ms re-rendered the
-			// card and re-armed its left/top transition, which could make it drift.
+			// Only publish real changes so the 350ms tracker does not churn renders.
 			setRect((prev) => (sameRect(prev, next) ? prev : next));
 		};
 		measure();
@@ -372,6 +391,26 @@ export function GuidedTour(): ReactNode {
 		return () => document.removeEventListener("focusin", onFocusIn);
 	}, [tourActive]);
 
+	// Measure the real card height for placement. A fixed estimate left longer
+	// steps overlapping the spotlight target (for example the composer).
+	useLayoutEffect(() => {
+		if (!tourActive) return;
+		const card = cardRef.current;
+		if (!card) return;
+		const measure = () => {
+			const nextHeight = Math.ceil(card.getBoundingClientRect().height);
+			if (nextHeight > 0) setCardHeight((previous) => (Math.abs(previous - nextHeight) > 1 ? nextHeight : previous));
+		};
+		measure();
+		const observer = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measure) : null;
+		observer?.observe(card);
+		window.addEventListener("resize", measure);
+		return () => {
+			observer?.disconnect();
+			window.removeEventListener("resize", measure);
+		};
+	}, [stepIndex, tourActive]);
+
 	// Escape layer: Esc ends the tour. An overlay opened by a drive (palette,
 	// settings) stays open in the background — a second Esc reaches it
 	// normally once this layer is gone.
@@ -398,11 +437,9 @@ export function GuidedTour(): ReactNode {
 	const spot = step.target ? rect : null;
 
 	const cardStyle: React.CSSProperties = {
-		...computeCardPosition(spot, TOUR_CARD_WIDTH, TOUR_CARD_HEIGHT),
+		...computeCardPosition(spot, TOUR_CARD_WIDTH, cardHeight),
 		width: TOUR_CARD_WIDTH,
 		pointerEvents: "auto",
-		transition:
-			"left 240ms cubic-bezier(0.2,0.8,0.2,1), top 240ms cubic-bezier(0.2,0.8,0.2,1)",
 	};
 	const cutout = spot ? computeSpotlightCutout(spot) : null;
 
@@ -417,7 +454,7 @@ export function GuidedTour(): ReactNode {
 				<>
 					{computeSpotlightPanels(spot).map((panel, index) => (
 						<div
-							key={SPOTLIGHT_PANEL_KEYS[index] ?? index}
+							key={`${stepIndex}-${SPOTLIGHT_PANEL_KEYS[index] ?? index}`}
 							aria-hidden
 							style={{
 								position: "fixed",
@@ -427,12 +464,11 @@ export function GuidedTour(): ReactNode {
 								height: panel.height,
 								background: "rgba(6,8,12,0.62)",
 								pointerEvents: "none",
-								transition:
-									"left 220ms cubic-bezier(0.2,0.8,0.2,1), top 220ms cubic-bezier(0.2,0.8,0.2,1), width 220ms cubic-bezier(0.2,0.8,0.2,1), height 220ms cubic-bezier(0.2,0.8,0.2,1)",
 							}}
 						/>
 					))}
 					<div
+						key={`cutout-${stepIndex}`}
 						aria-hidden
 						style={{
 							position: "fixed",
@@ -443,7 +479,6 @@ export function GuidedTour(): ReactNode {
 							borderRadius: 14,
 							boxShadow: "0 0 0 4px rgba(79,125,217,0.35)",
 							pointerEvents: "none",
-							transition: "all 220ms cubic-bezier(0.2,0.8,0.2,1)",
 						}}
 					/>
 				</>

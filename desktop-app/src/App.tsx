@@ -2361,6 +2361,10 @@ function ResizableRightSidebar({
 		const viewportMax = Math.max(MIN_WIDTH, window.innerWidth - 480);
 		return Math.min(MAX_WIDTH, viewportMax, Math.max(MIN_WIDTH, w));
 	};
+	// A width saved on a larger display must not clip the rail off-screen when
+	// the window gets smaller; only the displayed width is clamped so a later
+	// resize back up can still use the saved preference.
+	const effectiveWidth = clampWidth(width);
 
 	const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
 		e.preventDefault();
@@ -2369,7 +2373,7 @@ function ResizableRightSidebar({
 		const handle = e.currentTarget;
 		const pointerId = e.pointerId;
 		const startX = e.clientX;
-		const startWidth = width;
+		const startWidth = effectiveWidth;
 		const previousCursor = document.body.style.cursor;
 		const previousUserSelect = document.body.style.userSelect;
 		let active = true;
@@ -2414,13 +2418,9 @@ function ResizableRightSidebar({
 		<aside
 			data-tour-id="tour-right-sidebar"
 			className={`relative shrink-0 border-l border-pi-border bg-pi-surface ${
-				open
-					? isResizing
-						? "opacity-100"
-						: "opacity-100 transition-[width,opacity] duration-200"
-					: "w-0 overflow-hidden border-l-0 opacity-0 transition-[width,opacity] duration-200"
+				open ? "opacity-100" : "w-0 overflow-hidden border-l-0 opacity-0"
 			}`}
-			style={open ? { width } : undefined}
+			style={open ? { width: effectiveWidth } : undefined}
 			aria-hidden={!open}
 		>
 			{open && (
