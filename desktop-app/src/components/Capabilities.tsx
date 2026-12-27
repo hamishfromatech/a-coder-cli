@@ -206,7 +206,7 @@ export function Capabilities({ cwd, onClose }: CapabilitiesProps) {
 						</h1>
 						<p className="mt-2.5 max-w-md text-xs leading-relaxed text-pi-text-muted">
 							What this agent can reach beyond the repo — skills it loads, servers it
-							speaks to, extensions it installs and recipes it runs.
+							speaks to, extensions it installs and saved automation recipes it replays.
 						</p>
 					</div>
 					<div className="flex shrink-0 items-stretch gap-0">

@@ -79,10 +79,12 @@ export function RecipeSettingsPanel({ cwd }: Props) {
 		<div className="max-w-3xl space-y-5">
 			<div className="flex flex-wrap items-start justify-between gap-3">
 				<div>
-					<h3 className="text-sm font-semibold text-pi-text">Automation recipes</h3>
+					<h3 className="text-sm font-semibold text-pi-text">Automation recipes — deterministic replays</h3>
 					<p className="mt-0.5 max-w-xl text-2xs leading-relaxed text-pi-text-muted">
-						Saved browser and desktop scripts. Choose whether recipes can run, where new ones save, and which
-						local chat and decision models they use by default.
+						Saved browser and desktop scripts for work that repeats exactly — scheduled jobs, batch runs, or a
+						workflow the user wants to reuse. For interactive, visual or exploratory screen work, use the
+						computer <span className="font-mono">task</span> planner loop instead; it observes, adapts and asks
+						before risky steps.
 					</p>
 				</div>
 				{cwd && (
@@ -113,6 +115,12 @@ export function RecipeSettingsPanel({ cwd }: Props) {
 			{error !== null && (
 				<div className="rounded-md bg-pi-error/10 px-3 py-2 text-2xs text-pi-error">{error}</div>
 			)}
+
+			<div className="rounded-pi-lg border border-pi-border bg-pi-surface/40 px-4 py-3 text-2xs leading-relaxed text-pi-text-muted">
+				<span className="font-medium text-pi-text">When to use recipes:</span> repeatable, deterministic or
+				scheduled workflows the user asks to save or reuse. For one-off or changing screens, use the planner loop
+				or normal computer/browser tools — don't auto-author a recipe for a single task.
+			</div>
 
 			<div className="divide-y divide-pi-border rounded-pi-lg border border-pi-border bg-pi-surface/50">
 				<SettingRow

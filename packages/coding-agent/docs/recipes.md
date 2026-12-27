@@ -1,8 +1,21 @@
 # Automation Recipes
 
-Recipes are durable codemode scripts for browser and desktop tasks. The intended flow is:
+Recipes are **saved deterministic automation** for browser and desktop workflows: the same steps, tools and checkpoints every time.
 
-1. Explore the first screen or two directly with the normal browser or `computer` tools so you know the URL, stable controls, and checkpoints.
+## Recipes vs the planner loop
+
+| Use a recipe when… | Use the planner loop (`computer action="task"`) when… |
+|---|---|
+| The user asks to save, reuse or schedule a workflow | You are doing interactive, visual or exploratory screen work |
+| The path is known and repeatable, with stable controls or APIs | The screen may change and the agent needs to observe and adapt |
+| Steps must be exact, auditable and cheap to replay in batch or from cron | A model should decide the next action and verify it on fresh screenshots |
+| You want project/user-scoped automation scripts to share | It is a one-off task — no saved artifact is needed |
+
+Explore and solve first with normal tools or the planner loop; write a recipe only once the workflow is clearly worth repeating or the user explicitly asks for one. Never auto-author a recipe for a one-off task.
+
+When you do create a recipe, the flow is:
+
+1. Confirm the URL, stable controls, tools and checkpoints by actually doing the work once (planner loop or direct browser/computer tools).
 2. Write one `recipe` script that performs the repeatable steps.
 3. Delegate only the expensive judgments — reading a screenshot, picking the right option, checking whether the page is ready — to local models with `models.chat` and `models.classify`.
 4. Verify the outcome inside the script from fresh state before returning success.
@@ -21,7 +34,7 @@ Recipes run in the same QuickJS sandbox as `codemode`. Every action goes through
 
 ## Settings
 
-Recipes are configured in `settings.json` under `recipe` (Settings → Recipes in the desktop app):
+Recipes are configured in `settings.json` under `recipe` (Capabilities → Recipes in the desktop app):
 
 | Setting | Default | Meaning |
 |---|---|---|

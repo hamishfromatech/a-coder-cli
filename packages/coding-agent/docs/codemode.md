@@ -72,7 +72,7 @@ The store is for small state such as IDs, cursors, or summaries. One value may h
 
 ## Browser and desktop helpers
 
-Scripts also have `browser.*` and `desktop.*` globals when a browser MCP server or the `computer` tool is available. `browser.*` normalizes Chrome DevTools MCP and the desktop-browser MCP server (`open`, `snapshot`, `find`, `click`, `fill`, `select`, `press`, `scroll`, `screenshot`, `evaluate`, `waitFor`), and `desktop.*` wraps cua-driver (`capture`, `act`, `batch`). Both return observations with text, normalized elements and any screenshot blocks. See [Automation Recipes](recipes.md) for the full helper API.
+Scripts also have `browser.*` and `desktop.*` globals when a browser MCP server or the `computer` tool is available. `browser.*` normalizes Chrome DevTools MCP and the desktop-browser MCP server (`open`, `snapshot`, `find`, `click`, `fill`, `select`, `press`, `scroll`, `screenshot`, `evaluate`, `waitFor`), and `desktop.*` wraps cua-driver (`capture`, `act`, `batch`). Both return observations with text, normalized elements and any screenshot blocks. See [Automation Recipes](recipes.md) for the full helper API and when to use recipes vs the computer planner loop.
 
 ## Models
 
@@ -139,7 +139,7 @@ interface ChatResult {
 }
 ```
 
-`models.chat()` runs a single user turn against a **local** chat model. It is useful for inspecting screenshots with a small vision model (for example Ollama `lfm3-vl`) inside a recipe without sending pixels to a cloud model. Large images are downscaled to at most 1456px on the longest edge; `imageNotes` contains the scale note when that happens. Inside recipes, the model argument may be omitted (`models.chat(prompt, options?)`) to use the local model selected in Settings → Recipes. Example:
+`models.chat()` runs a single user turn against a **local** chat model. It is useful for inspecting screenshots with a small vision model (for example Ollama `lfm3-vl`) inside a recipe without sending pixels to a cloud model. Large images are downscaled to at most 1456px on the longest edge; `imageNotes` contains the scale note when that happens. Inside recipes, the model argument may be omitted (`models.chat(prompt, options?)`) to use the local model selected in Capabilities → Recipes. Example:
 
 ```js
 const vision = { provider: "ollama", id: "lfm3-vl:2b-nvfp4" };

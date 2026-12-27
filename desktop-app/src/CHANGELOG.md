@@ -15,6 +15,7 @@
 
 ### Changed
 
+- **Recipes UI explains the planner-loop boundary.** Capabilities → Recipes now describes recipes as saved deterministic replays for repeatable, scheduled or shared workflows, with a callout pointing interactive/visual/exploratory screen work to the computer `task` planner loop instead of auto-authoring a one-off recipe. Recipe guidance no longer tells agents to turn every browser/desktop task into a recipe.
 - **Collaborative canvas saves.** Canvas boards now persist element-level changes (`elementOps` upsert/remove) instead of replacing the whole state, so an agent and the user can move, add and edit notes on the same board simultaneously without clobbering each other; remote revisions poll faster and A-Coder presence/cursors appear while the agent is drawing.
 - **Calmer right sidebar.** The right sidebar tab strip now keeps only Review, Files, Tasks and Projects pinned; Browser, Office, Voice, Schedule, Decisions, Learning, Widgets, Documents, Canvas, Share and plugin panels move into a single `⋯` More menu. The active overflow panel stays pinned beside the primary tabs. Open `⋯` → **Customize pinned tabs** to pin or unpin any panel (persisted locally; Reset restores the defaults), and the primary panel pages got refreshed headers, spacing and controls.
 - **Home sends straight into chat.** Submitting a task from the Home page now opens the chat and sends the message immediately instead of only drafting it into the composer.

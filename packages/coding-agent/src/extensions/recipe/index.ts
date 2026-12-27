@@ -187,11 +187,11 @@ export function createRecipeToolDefinition(
 		name: "recipe",
 		label: "Recipe",
 		description:
-			"Run or save an automation recipe: JavaScript in the codemode sandbox with portable browser.* (Chrome DevTools MCP or desktop-browser MCP), desktop.* (cua computer tool), tools.* and local model helpers models.chat/models.classify. Explore the first steps with the normal tools, then write one recipe for the repeatable work. Actions: run (default), save, list, show, delete.",
-		promptSnippet: "Run or save a browser/desktop automation recipe",
+			"Run or save a deterministic automation recipe: a saved JavaScript script in the codemode sandbox with portable browser.* (Chrome DevTools MCP or desktop-browser MCP), desktop.* (cua computer tool), tools.* and local model helpers models.chat/models.classify. Use recipes for repeatable, scheduled, shared or explicitly requested workflows; for interactive, exploratory or one-off screen/browser work prefer the normal tools or `computer` action='task' planner loop instead. Actions: run (default), save, list, show, delete.",
+		promptSnippet: "Run or save a saved deterministic browser/desktop automation recipe",
 		promptGuidelines: [
-			"For browser or desktop tasks, scope the first screen or two with the ordinary browser/computer tools, then author one `recipe` script for the repeatable path instead of stepping through every action by hand.",
-			"Recipe scripts run in the codemode sandbox and can call `browser.*` across Chrome DevTools MCP or desktop-browser MCP, `desktop.*` over the cua `computer` tool, `tools.*`, and local models: `models.chat(prompt, options)` for small vision/LLM judgments and `models.classify(context)` for fast decision-model branches. Omitting the model uses the local chat and decision models selected in Settings → Recipes; pass an explicit model to override.",
+			"Use `recipe` only when the user asks to save/reuse a recipe or routine, when the workflow is clearly repeatable or scheduled, or when exact deterministic steps must be replayed. For interactive, visual or exploratory screen work use `computer` action='task' (observe → plan → act → verify planner loop) or the ordinary browser/computer tools; do not auto-author a recipe for a one-off task.",
+			"Recipe scripts run in the codemode sandbox and can call `browser.*` across Chrome DevTools MCP or desktop-browser MCP, `desktop.*` over the cua `computer` tool, `tools.*`, and local models: `models.chat(prompt, options)` for small vision/LLM judgments and `models.classify(context)` for fast decision-model branches. Omitting the model uses the local chat and decision models selected in Capabilities → Recipes; pass an explicit model to override.",
 			"Verify the outcome inside the recipe (fresh snapshot text, expected element, or a follow-up capture) before returning success; use `desktop.batch(steps, { capture_after: true })` or `browser.waitFor(...)` at checkpoints.",
 		],
 		parameters: recipeSchema,

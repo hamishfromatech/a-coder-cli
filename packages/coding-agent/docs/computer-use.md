@@ -58,7 +58,7 @@ The bridge between this tool and the driver is discovery-driven: every optional 
 
 ## Planner loop (Freefall-inspired)
 
-`computer` action `task` runs a multi-step observe → plan → act → verify loop instead of one-shot tool calls:
+`computer` action `task` runs a multi-step observe → plan → act → verify loop instead of one-shot tool calls. It is for interactive, visual or exploratory desktop work; use saved [automation recipes](./recipes.md) only for deterministic workflows that should be replayed, scheduled or shared.
 
 ```json
 { "action": "task", "task": "In Notes create a note saying hello", "max_steps": 12, "run_mode": "act" }
