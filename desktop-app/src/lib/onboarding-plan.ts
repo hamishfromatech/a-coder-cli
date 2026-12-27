@@ -86,7 +86,9 @@ function hasAny(corpus: string, pattern: RegExp): boolean {
 	return pattern.test(corpus);
 }
 
-function firstEvidence(corpus: string, snapshots: readonly ProfileLinkSnapshot[], pattern: RegExp): string {
+function firstEvidence(text: string, snapshots: readonly ProfileLinkSnapshot[], pattern: RegExp): string {
+	// Prefer the user's own words over incidental words on a browsed page.
+	if (pattern.test(text.toLowerCase())) return "From what you told me";
 	for (const snapshot of snapshots) {
 		if (snapshot.error) continue;
 		const haystack = `${snapshot.title ?? ""} ${snapshot.text ?? ""}`.toLowerCase();
@@ -94,7 +96,7 @@ function firstEvidence(corpus: string, snapshots: readonly ProfileLinkSnapshot[]
 			return `From ${snapshot.title?.trim() || hostLabel(snapshot.url)}`;
 		}
 	}
-	return pattern.test(corpus) ? "From what you told me" : "A useful default for your setup";
+	return "A useful default for your setup";
 }
 
 /** Build the detailed suggestion cards shown after the profile + link analysis. */
@@ -124,7 +126,7 @@ export function buildOnboardingSuggestions(input: OnboardingProfileInput): Onboa
 		description:
 			"Morning briefings, weekly reviews, content reminders, follow-ups and routine checks run on a schedule and land in history with results and costs.",
 		why: firstEvidence(
-			corpus,
+			input.text,
 			input.snapshots,
 			/schedul|recurr|weekly|daily|monthly|routine|report|newsletter|follow.?up|reminder|calendar|digest/,
 		),
@@ -153,7 +155,7 @@ export function buildOnboardingSuggestions(input: OnboardingProfileInput): Onboa
 			title: "Think and draft in shared documents and canvases",
 			description:
 				"Plan in collaborative markdown documents, or sketch layouts and ideas together on a canvas before spending time building them.",
-			why: firstEvidence(corpus, input.snapshots, contentPattern),
+			why: firstEvidence(input.text, input.snapshots, contentPattern),
 			category: "content",
 			actions: { enable: ["documents"], plugin: true },
 		});
@@ -166,20 +168,21 @@ export function buildOnboardingSuggestions(input: OnboardingProfileInput): Onboa
 			title: "Dashboards and small tools as widgets",
 			description:
 				"Build live HTML widgets for trackers, calculators and dashboards that stay in the right sidebar and remember their state.",
-			why: firstEvidence(corpus, input.snapshots, dataPattern),
+			why: firstEvidence(input.text, input.snapshots, dataPattern),
 			category: "workspace",
 			actions: { enable: ["widgets"], plugin: true },
 		});
 	}
 
-	const codePattern = /code|coding|developer|engineer|software|program|programming|app|website|web dev|frontend|backend|api|github|git|deploy|ship|build|startup|founder|cto|devops/;
+	const codePattern =
+		/\b(?:code|coding|developer|engineers?|software|programming|frontend|backend|api|github|git|deploy|devops|cto|web\s+dev)\b/;
 	if (hasAny(corpus, codePattern)) {
 		suggestions.push({
 			id: "code-review",
 			title: "Code, review and ship changes",
 			description:
 				"Work with files and terminal commands, review diffs with inline comments, and keep a focused edit → test → review loop in the IDE workspace.",
-			why: firstEvidence(corpus, input.snapshots, codePattern),
+			why: firstEvidence(input.text, input.snapshots, codePattern),
 			category: "development",
 			actions: { enable: ["review", "terminal", "ide"], plugin: true },
 		});
@@ -192,7 +195,7 @@ export function buildOnboardingSuggestions(input: OnboardingProfileInput): Onboa
 			title: "A team of coworkers for parallel work",
 			description:
 				"Set up Office coworkers and huddles to hand off tasks, run workflows in parallel and keep longer work moving while you focus elsewhere.",
-			why: firstEvidence(corpus, input.snapshots, teamPattern),
+			why: firstEvidence(input.text, input.snapshots, teamPattern),
 			category: "communication",
 			actions: { enable: ["office", "workflows"], plugin: true },
 		});
@@ -205,7 +208,7 @@ export function buildOnboardingSuggestions(input: OnboardingProfileInput): Onboa
 			title: "Research the web and turn it into notes",
 			description:
 				"Use the desktop browser to read sources, compare options and keep organized documents with summaries and next steps.",
-			why: firstEvidence(corpus, input.snapshots, researchPattern),
+			why: firstEvidence(input.text, input.snapshots, researchPattern),
 			category: "research",
 			actions: { enable: ["browser", "documents", ...(hasAny(corpus, /learn|study|student|teacher|course|training/) ? ["learn"] : [])], plugin: true },
 		});
@@ -218,7 +221,7 @@ export function buildOnboardingSuggestions(input: OnboardingProfileInput): Onboa
 			title: "Turn repeatable browser work into recipes",
 			description:
 				"Save deterministic browser/desktop recipes for repetitive steps, with the computer planner loop available for exploratory work that needs judgment.",
-			why: firstEvidence(corpus, input.snapshots, automationPattern),
+			why: firstEvidence(input.text, input.snapshots, automationPattern),
 			category: "automation",
 			actions: { enable: ["browser", "workflows", "cron"], plugin: true },
 		});
@@ -232,7 +235,7 @@ export function buildOnboardingSuggestions(input: OnboardingProfileInput): Onboa
 			description:
 				"Use speech-to-text for dictation and notes, and text-to-speech for hands-free calls and spoken replies.",
 			why: hasAny(corpus, voicePattern)
-				? firstEvidence(corpus, input.snapshots, voicePattern)
+				? firstEvidence(input.text, input.snapshots, voicePattern)
 				: "From your voice preference",
 			category: "communication",
 			actions: { enable: ["voice"], plugin: true },

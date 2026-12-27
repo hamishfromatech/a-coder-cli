@@ -156,24 +156,23 @@ export function BrowserPanel({ onClose: closePanel }: { projectPath?: string | n
 			void browser.viewShow({}).catch(() => {});
 			return;
 		}
-		const bounds = currentBounds();
-		if (!bounds) return;
-		// Layered pages composite under the app webview: cut the hole at the
-		// page area's rect at the same time the native view is moved.
-		updateHole(layered ? (pageAreaRef.current ?? null) : null);
-		// Passing the URL lets the first show create the view (start tabs have
-		// none yet); an existing view ignores it.
-		void browser
-			.viewShow({ tabId: activeId, url: tab.url, bounds })
-			.catch(() => {});
-		const observer = new ResizeObserver(() => {
-			const next = currentBounds();
-			if (next) void browser.viewShow({ tabId: activeId, url: tab.url, bounds: next }).catch(() => {});
+		const show = () => {
+			const bounds = currentBounds();
+			if (!bounds) return;
+			// Layered pages composite under the app webview: cut the hole at the
+			// page area's rect at the same time the native view is moved.
 			updateHole(layered ? (pageAreaRef.current ?? null) : null);
-		});
+			// Passing the URL lets the first show create the view (start tabs have
+			// none yet); an existing view ignores it.
+			void browser.viewShow({ tabId: activeId, url: tab.url, bounds }).catch(() => {});
+		};
+		show();
+		const observer = new ResizeObserver(show);
 		// Rail drags and find-bar toggles reshape the panel/area inside an
 		// unchanged window, so the boxes themselves are what needs watching
-		// (body only resizes with the window).
+		// (body only resizes with the window). Observing even before the first
+		// measurable bounds lets a panel that mounts mid-layout still create its
+		// view once the area has size.
 		const panel = panelRef.current;
 		const area = pageAreaRef.current;
 		if (panel) observer.observe(panel);

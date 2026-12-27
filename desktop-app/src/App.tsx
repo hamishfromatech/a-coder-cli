@@ -149,7 +149,9 @@ export default function App() {
 	const [showChangelog, setShowChangelog] = useState(false);
 	const [showMemory, setShowMemory] = useState(false);
 	const [showOnboarding, setShowOnboarding] = useState(() => !isOnboardingComplete());
-	const [showFirstRunSetup, setShowFirstRunSetup] = useState(false);
+	const [showFirstRunSetup, setShowFirstRunSetup] = useState(
+		() => isOnboardingComplete() && !isFirstRunSetupComplete(),
+	);
 
 	// Settings > General > welcome tour: with a workspace already loaded, skip
 	// the folder modal entirely and run the interactive guided tour; without

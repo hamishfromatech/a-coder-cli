@@ -7,6 +7,11 @@ vi.mock("@tauri-apps/api/event", () => ({ listen: vi.fn(async () => () => {}) })
 
 import { useBrowserStore } from "./browser-store";
 
+interface BrowserSyncDetail {
+	readonly source: "shell" | "plugin";
+	readonly state: Partial<ReturnType<typeof useBrowserStore.getState>>;
+}
+
 const tab = {
 	id: "t1",
 	url: "https://example.com/",
@@ -28,6 +33,7 @@ describe("browser event reducer", () => {
 			gateway: null,
 			downloads: [],
 			recentDownloads: [],
+			linkTarget: "default",
 		});
 	});
 
@@ -68,5 +74,14 @@ describe("browser event reducer", () => {
 			.getState()
 			.applyEvent({ type: "title", tabId: "ghost", title: "Ghost", seq: 1 });
 		expect(useBrowserStore.getState().tabs[0]?.title).toBe("Example");
+	});
+
+	it("applies browser panel updates relayed from the plugin facet", () => {
+		window.dispatchEvent(
+			new CustomEvent<BrowserSyncDetail>("a-coder:browser-store-changed", {
+				detail: { source: "plugin", state: { linkTarget: "desktop" } },
+			}),
+		);
+		expect(useBrowserStore.getState().linkTarget).toBe("desktop");
 	});
 });

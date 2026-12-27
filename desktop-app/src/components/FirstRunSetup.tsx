@@ -147,6 +147,31 @@ async function applyVoicePreference(preference: VoicePreference): Promise<void> 
 	}).catch(() => undefined);
 }
 
+/** Load the provider/model list for onboarding. The platform server answers
+ *  immediately; the legacy engine RPC can still be starting MCP servers, so
+ *  race it with a short timeout and fall back to the platform model list. */
+async function loadOnboardingModels(): Promise<Model<Api>[]> {
+	const platformTask = Promise.race([
+		platformRequest<{ readonly models?: Model<Api>[] }>("GET", "/api/office/models")
+			.then((response) =>
+				response.status >= 200 && response.status < 300 && Array.isArray(response.body?.models)
+					? response.body.models
+					: [],
+			)
+			.catch(() => [] as Model<Api>[]),
+		sleep(2500).then(() => [] as Model<Api>[]),
+	]);
+	const rpcTask = Promise.race([
+		rpc
+			.getAvailableModels()
+			.then((result) => result.models ?? [])
+			.catch(() => [] as Model<Api>[]),
+		sleep(2000).then(() => [] as Model<Api>[]),
+	]);
+	const [platformModels, rpcModels] = await Promise.all([platformTask, rpcTask]);
+	return rpcModels.length > 0 ? rpcModels : platformModels;
+}
+
 function AssistantRow({ text, children }: { text?: string; children?: React.ReactNode }) {
 	return (
 		<div className="flex items-start gap-3">
@@ -314,9 +339,10 @@ export function FirstRunSetup({
 	const [setupResult, setSetupResult] = useState<OnboardingSetupResult | null>(null);
 	const [doneError, setDoneError] = useState<string | null>(null);
 	const scrollRef = useRef<HTMLDivElement | null>(null);
+	/** Anchor the choice list or suggestion grid so long lists start at the top. */
+	const focusRef = useRef<HTMLDivElement | null>(null);
 	const recorderRef = useRef<MicRecorder | null>(null);
 	const profileRef = useRef<OnboardingProfileInput | null>(null);
-	const bootStartedRef = useRef(false);
 	const finishedRef = useRef(false);
 	const optionsRef = useRef<ChoiceOption[]>([]);
 
@@ -331,15 +357,13 @@ export function FirstRunSetup({
 
 	// ---- boot: load available models --------------------------------------
 	useEffect(() => {
-		if (bootStartedRef.current) return;
-		bootStartedRef.current = true;
 		let cancelled = false;
 		void (async () => {
 			try {
-				const result = await rpc.getAvailableModels();
+				const availableModels = await loadOnboardingModels();
 				if (cancelled) return;
 				const grouped = new Map<string, Model<Api>[]>();
-				for (const model of result.models ?? []) {
+				for (const model of availableModels) {
 					const list = grouped.get(model.provider) ?? [];
 					list.push(model);
 					grouped.set(model.provider, list);
@@ -382,10 +406,19 @@ export function FirstRunSetup({
 		};
 	}, [pushMessage]);
 
-	// Keep the newest exchange in view.
+	// Keep the newest exchange in view; when a long choice list or the
+	// suggestion grid appears, start it near the top instead of scrolling past
+	// most of the options to the bottom of the list.
 	useEffect(() => {
 		const el = scrollRef.current;
-		if (el) el.scrollTop = el.scrollHeight;
+		if (!el) return;
+		const anchor = focusRef.current;
+		if (anchor) {
+			const offset = anchor.getBoundingClientRect().top - el.getBoundingClientRect().top;
+			el.scrollTop = Math.max(0, el.scrollTop + offset - 96);
+			return;
+		}
+		el.scrollTop = el.scrollHeight;
 	}, [messages, phase, browseItems, setupItems, suggestions]);
 
 	// Clean up an active recording if the component unmounts.
@@ -436,19 +469,19 @@ export function FirstRunSetup({
 			pushMessage("user", model.name || model.id);
 			setBusy(true);
 			try {
-				await rpc.sendCommand({
-					type: "set_model",
-					provider: model.provider,
-					modelId: model.id,
-				});
+				const apply = rpc
+					.sendCommand({
+						type: "set_model",
+						provider: model.provider,
+						modelId: model.id,
+					})
+					.catch(() => undefined);
+				// Don't let a still-starting legacy engine block onboarding; the command
+				// stays in flight if it is queued and the UI keeps the selection.
+				await Promise.race([apply, sleep(1500)]);
 				useSessionStore.getState().setModel(model as never);
 				pushMessage("assistant", `Using ${model.name || model.id} (${model.provider}).`);
 				askVoice();
-			} catch (error) {
-				pushMessage(
-					"assistant",
-					`I couldn't set that model: ${errorText(error)}. Pick another one or open Settings.`,
-				);
 			} finally {
 				setBusy(false);
 			}
@@ -684,9 +717,15 @@ export function FirstRunSetup({
 		options = (provider?.models ?? []).map((model) => ({
 			id: `${model.provider}/${model.id}`,
 			label: model.name || model.id,
-			description: `${model.id} · ${Math.round(model.contextWindow / 1000)}K context${
-				model.input.includes("image") ? " · vision" : ""
-			}`,
+			description: [
+				model.id,
+				typeof model.contextWindow === "number" && model.contextWindow > 0
+					? `${Math.round(model.contextWindow / 1000)}K context`
+					: undefined,
+				Array.isArray(model.input) && model.input.includes("image") ? "vision" : undefined,
+			]
+				.filter((part): part is string => Boolean(part))
+				.join(" · "),
 			action: () => void chooseModel(model),
 		}));
 	} else if (phase === "voice") {
@@ -801,7 +840,9 @@ export function FirstRunSetup({
 					{phase === "model" && busy && <TypingRow label="Switching model…" />}
 
 					{options.length > 0 && (
-						<ChoiceList options={options} busy={busy} onPick={pickOption} />
+						<div ref={focusRef}>
+							<ChoiceList options={options} busy={busy} onPick={pickOption} />
+						</div>
 					)}
 
 					{phase === "browsing" && browseItems.length === 0 && (
@@ -809,7 +850,7 @@ export function FirstRunSetup({
 					)}
 
 					{phase === "suggestions" && (
-						<div className="ml-10 space-y-3">
+						<div ref={focusRef} className="ml-10 space-y-3">
 							<div className="flex flex-wrap items-center justify-between gap-2">
 								<div className="text-2xs text-pi-text-muted">
 									{selectedCount} of {totalSuggestions} selected

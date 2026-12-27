@@ -40,6 +40,21 @@ describe("buildOnboardingSuggestions", () => {
 		expect(suggestions.find((suggestion) => suggestion.id === "minimal-focus")?.actions.trimOptional).toBe(true);
 	});
 
+	it("does not infer coding from incidental page words and cites the user before a snapshot", () => {
+		const profile: OnboardingProfileInput = {
+			text: "I run a small design studio and want help writing proposals, weekly reports and posting to our site and Instagram.",
+			links: ["https://example.com", "https://www.instagram.com/example"],
+			snapshots: [
+				{ url: "https://example.com", title: "Example Domain", text: "Documentation examples and operations." },
+				{ url: "https://www.instagram.com/example", title: "Instagram", text: "Download the app to share posts." },
+			],
+			voicePreference: "local",
+		};
+		const suggestions = buildOnboardingSuggestions(profile);
+		expect(suggestions.map((suggestion) => suggestion.id)).not.toContain("code-review");
+		expect(suggestions.find((suggestion) => suggestion.id === "docs-canvas")?.why).toBe("From what you told me");
+	});
+
 	it("keeps a useful baseline when the profile is empty", () => {
 		const suggestions = buildOnboardingSuggestions({ text: "", links: [], snapshots: [] });
 		expect(suggestions.map((suggestion) => suggestion.id)).toEqual(
