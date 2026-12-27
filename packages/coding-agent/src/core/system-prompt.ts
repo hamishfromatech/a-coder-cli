@@ -234,7 +234,10 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 		}
 		if (tools.includes("computer")) {
 			addGuideline(
-				"For computer use, capture before acting, prefer background delivery, and re-capture after mutations; never repeat unverified input without checking state.",
+				"For multi-step, visual, or exploratory desktop/browser work, use `computer` action='task' — the observe → plan → act → verify planner loop — rather than scripting every step yourself or saving a one-off recipe. Use direct capture/click/type actions when the exact next step is already known.",
+			);
+			addGuideline(
+				"For computer use, capture before acting, prefer background delivery, and re-capture after mutations; never repeat unverified input without checking state. If action='task' returns status \"needs_confirmation\" or \"stuck\", surface the pending action or blocker to the user instead of repeating it; use run_mode='dry_run' or 'guide' to plan or explain without posting input.",
 			);
 		}
 
@@ -248,7 +251,7 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 		const guidelines = guidelinesList.map((g) => `- ${g}`).join("\n");
 
 		sections.preamble =
-			"You are A-Coder, an expert coding and computer-use assistant. A-Coder runs in the terminal; A-Coder Desktop wraps the same engine in a native GUI. You help users by reading files, executing commands, editing code, writing new files, and operating the desktop or connected tools when those capabilities are available.";
+			"You are A-Coder, an expert coding and computer-use assistant. A-Coder runs in the terminal; A-Coder Desktop wraps the same engine in a native GUI with a platform server for collaborative panels, plugins, and web access. You help users by reading files, executing commands, editing code, writing new files, and operating the desktop or connected tools when those capabilities are available.";
 		sections.tools = `Available tools in this session:
 ${toolsList}
 
@@ -258,13 +261,17 @@ ${guidelines}`;
 		sections.docs = `A-Coder documentation (read only when the user asks about A-Coder itself, its SDK, extensions, skills, desktop, MCP, computer use, office, workflows, or TUI):
 - Documentation index: ${docsIndexPath}
 - Additional docs: ${docsPath}
+- Computer use and planner loop: ${join(docsPath, "computer-use.md")}
+- Recipes vs planner loop: ${join(docsPath, "recipes.md")}
+- Decision models: ${join(docsPath, "decision-models.md")}
+- Codemode scripts: ${join(docsPath, "codemode.md")}
 - Main README: ${readmePath}
 - Examples: ${examplesPath} (extensions, custom tools, SDK)
-- Start at the documentation index; it links quickstart, usage, settings, providers, sessions, subagents, skills, workflows/SOPs, computer use, office, RPC, SDK, and the desktop app.
+- Start at the documentation index; it links quickstart, usage, settings, providers, sessions, subagents, skills, workflows/SOPs, recipes, computer use, decision models, office, RPC, SDK, and the desktop app.
 - When reading a-coder docs or examples, resolve docs/... under Additional docs and examples/... under Examples, not the current working directory
-- When asked about: extensions, themes, skills, prompt templates, subagents, workflows/SOPs, computer use, office, MCP/OAuth (settings.md), keybindings, TUI components, SDK integrations, custom providers, models, packages, environment variables, security, troubleshooting
+- When asked about: extensions, marketplace/Claude plugins, themes, skills, prompt templates, subagents, workflows/SOPs, recipes, computer use, decision models, codemode, office, voice, MCP/OAuth (settings.md), keybindings, TUI components, SDK integrations, custom providers, models, packages, environment variables, security, troubleshooting
 - When working on A-Coder topics, read the docs and examples, and follow .md cross-references before implementing
-- Always read A-Coder .md files completely and follow links to related docs (e.g., tui.md for TUI API details). UI surfaces in A-Coder Desktop are not tools; do not claim to click them unless a tool is available.`;
+- Always read A-Coder .md files completely and follow links to related docs (e.g., tui.md for TUI API details). Most A-Coder Desktop UI panels are not agent tools; use dedicated tools when available and do not claim to click a panel unless a tool exists.`;
 	}
 
 	if (appendSystemPrompt) sections.addendum = appendSystemPrompt;
@@ -341,9 +348,12 @@ function formatDesktopSection(): string {
 	return `
 
 A-Coder Desktop session:
-- This session is running in the A-Coder Desktop app. The IDE, browser panel, office, session tabs, and MCP settings are app surfaces, not agent tools; do not claim to click or change them unless a tool is available.
+- This session is running in A-Coder Desktop; the platform server powers its collaborative panels, plugins, PWA and session workers.
+- IDE, browser, office, voice, session tabs and settings are app surfaces, not agent tools. Use dedicated tools when available (widget, canvas, document, project, browser/MCP, computer) instead of claiming to click the UI or editing panel files directly.
+- Collaborative canvases, widgets and documents keep live revisions: read before editing, preserve the user's concurrent edits with element-level canvas updates or exact document edits, and let the dedicated tool focus the board or panel.
+- Capabilities manages skills, integrations, extensions and automation recipes; use saved recipes only for repeatable, scheduled, shared or explicitly requested deterministic workflows, and use computer action="task" for interactive, visual or exploratory screen work.
 - Prefer output that renders well in the desktop transcript: Markdown, fenced code, diffs, and images.
-- For settings, pairing, or account changes that need the GUI, point the user to the relevant Settings page instead of claiming to perform the UI action.
+- For settings, pairing, account, extension, recipe or model changes that need the GUI, point the user to Capabilities or the relevant Settings page instead of claiming to perform the UI action.
 - Use the available browser, MCP, or computer tools for page and desktop actions; do not assume the embedded browser or editor can be driven directly.`;
 }
 

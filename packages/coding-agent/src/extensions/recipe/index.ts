@@ -198,7 +198,7 @@ export function createRecipeToolDefinition(
 		async execute(toolCallId, params, signal, onUpdate, ctx) {
 			const settings = pi.getSettings();
 			if (settings.recipe?.enabled === false) {
-				throw new Error("Automation recipes are disabled in Settings → Recipes.");
+				throw new Error("Automation recipes are disabled in Capabilities → Recipes.");
 			}
 			const action = params.action ?? (params.code !== undefined || params.name !== undefined ? "run" : "list");
 			const cwd = ctx?.cwd ?? process.cwd();

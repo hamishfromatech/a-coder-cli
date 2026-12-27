@@ -52,6 +52,9 @@ For the full first-run flow, see [Quickstart](quickstart.md).
 - [Sessions](sessions.md) - session management, branching, and tree navigation.
 - [Compaction](compaction.md) - context compaction and branch summarization.
 - [Codemode](codemode.md) - scripts that call other tools and non-LLM models (classifiers, image generation).
+- [Computer use](computer-use.md) - desktop control with cua-driver and the multi-step planner loop.
+- [Recipes](recipes.md) - saved deterministic browser/desktop automation, and when to use the planner loop instead.
+- [Decision models](decision-models.md) - System One providers, live model refresh, and typed judgments.
 - [Virtual Models](virtual-models.md) - selectable models that route each request to a physical model.
 
 ## Customization

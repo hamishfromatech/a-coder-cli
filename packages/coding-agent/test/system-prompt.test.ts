@@ -94,6 +94,8 @@ describe("buildSystemPrompt", () => {
 
 			expect(desktop).toContain("A-Coder Desktop session:");
 			expect(desktop).toContain("app surfaces, not agent tools");
+			expect(desktop).toContain("dedicated tools when available");
+			expect(desktop).toContain("Capabilities manages skills, integrations, extensions and automation recipes");
 			expect(cli).not.toContain("A-Coder Desktop session:");
 		});
 
@@ -129,6 +131,13 @@ describe("buildSystemPrompt", () => {
 			expect(prompt).toContain("Use Agent Teams when teammates need to message each other");
 			expect(prompt).toContain("When a connected MCP tool fits the task");
 			expect(prompt).toContain("For computer use, capture before acting");
+			expect(prompt).toContain(
+				"For multi-step, visual, or exploratory desktop/browser work, use `computer` action='task'",
+			);
+			expect(prompt).toContain("needs_confirmation");
+			expect(prompt).toContain("recipes.md");
+			expect(prompt).toContain("decision-models.md");
+			expect(prompt).toContain("computer-use.md");
 		});
 	});
 

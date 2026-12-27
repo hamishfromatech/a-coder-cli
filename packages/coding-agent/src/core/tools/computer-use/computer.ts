@@ -2053,8 +2053,8 @@ export function createComputerToolDefinition(): ToolDefinition<typeof computerSc
 			"action='capture' (mode 'som' gives numbered element overlays), then click by element index; re-capture after " +
 			"state-changing actions (or pass capture_after=true), and use action='zoom' when small text needs native " +
 			"resolution. Never repeat confirmed input, and re-capture to verify an " +
-			"unverifiable one before retrying. Destructive system shortcuts and dangerous shell-payload typing are hard-blocked.",
-		promptSnippet: "Control the desktop (screenshots, mouse, keyboard) via cua-driver",
+			"unverifiable one before retrying. For multi-step, visual or exploratory goals, use action='task' with a natural-language task: the active planner model observes each fresh capture, chooses one action at a time, verifies with the decision model, and runs a bounded observe→plan→act loop (run_mode act|dry_run|guide, max_steps 1-30). Destructive system shortcuts and dangerous shell-payload typing are hard-blocked.",
+		promptSnippet: "Control the desktop via cua-driver; use action='task' for multi-step planner loops",
 		parameters: computerSchema,
 		renderCall(args, theme, context) {
 			const text = (context.lastComponent as Text | undefined) ?? new Text("", 0, 0);

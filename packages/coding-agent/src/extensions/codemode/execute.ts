@@ -1190,7 +1190,7 @@ function createModelGlobals(
 			const fallback = await resolveDefaultChatModel();
 			if (!fallback) {
 				throw new Error(
-					"models.chat() has no default local chat model. Choose one in Settings → Recipes or pass a model as the first argument.",
+					"models.chat() has no default local chat model. Choose one in Capabilities → Recipes or pass a model as the first argument.",
 				);
 			}
 			return typeof first === "string" ? [fallback, first, second] : [fallback, second, third];
@@ -1212,7 +1212,7 @@ function createModelGlobals(
 			const fallback = await resolveDefaultDecisionModel();
 			if (!fallback) {
 				throw new Error(
-					"models.classify() has no default decision model. Choose one in Settings → Recipes or pass a model as the first argument.",
+					"models.classify() has no default decision model. Choose one in Capabilities → Recipes or pass a model as the first argument.",
 				);
 			}
 			return [fallback, firstIsContext ? first : second];

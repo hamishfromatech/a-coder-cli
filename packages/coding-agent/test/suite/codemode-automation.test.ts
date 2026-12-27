@@ -657,7 +657,7 @@ describe("recipe tool", () => {
 		await harness.session.prompt("go");
 		const result = getToolResult(harness, "recipe");
 		expect(result.isError).toBe(true);
-		expect(resultText(result)).toContain("Automation recipes are disabled in Settings → Recipes.");
+		expect(resultText(result)).toContain("Automation recipes are disabled in Capabilities → Recipes.");
 	});
 
 	it("hides local model helpers when recipe.models is disabled", async () => {

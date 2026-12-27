@@ -14,6 +14,7 @@
 
 ### Changed
 
+- **System prompt refreshed for planner loop, recipes and desktop tools.** Computer guidance now directs multi-step/visual/exploratory screen work to `computer` action='task' (observe → plan → act → verify) instead of one-off recipes or step-by-step scripting, and tells the model to surface `needs_confirmation`/`stuck` results. Desktop guidance now acknowledges dedicated `widget`/`canvas`/`document`/`project` tools, collaborative live revisions, Capabilities management and recipe boundaries; docs guidance links recipes, computer use, decision models and codemode; stale Settings → Recipes errors now point to Capabilities → Recipes.
 - **Decision model picker uses live provider catalogs.** Opening Capabilities → Recipes or refreshing decision models now updates Ollama Cloud (including `clef-2:35b-a3b`), OpenRouter Decisions (including `cloudflare/clef-2`, `typesafe/jev-1.16` and other current decision models), TypeSafe `/v1/models`, and local LM Studio/llama.cpp/Unsloth listings. `decide` and the computer-use planner can resolve the newly discovered models immediately.
 
 ## [0.81.0] - 2026-12-26
