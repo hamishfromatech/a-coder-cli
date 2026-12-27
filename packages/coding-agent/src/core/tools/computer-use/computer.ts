@@ -25,10 +25,11 @@ import { Text } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
 import type { Theme } from "../../../modes/interactive/theme/theme.ts";
 import { stripAnsi } from "../../../utils/ansi.ts";
-import type { ToolDefinition } from "../../extensions/types.ts";
+import type { ExtensionToolContext, ToolDefinition } from "../../extensions/types.ts";
 import { getTextOutput } from "../render-utils.ts";
 import { formatHeadline } from "../result-headline.ts";
 import { wrapToolDefinition } from "../tool-definition-wrapper.ts";
+import { type ComputerTaskCapture, type ComputerTaskParams, runComputerTask } from "./computer-task.ts";
 import {
 	CuaDriverClient,
 	type DriverInstallGuidance,
@@ -57,6 +58,7 @@ const computerSchema = Type.Object(
 				"zoom",
 				"wait",
 				"run_steps",
+				"task",
 				"list_apps",
 				"list_windows",
 				"focus_app",
@@ -141,6 +143,28 @@ const computerSchema = Type.Object(
 			StringEnum(["background", "foreground"], {
 				description:
 					"Input actions: background (default) delivers without raising or stealing focus; foreground briefly fronts the window — a visible change. Use it only when a result's verdict recommends escalating.",
+			}),
+		),
+		task: Type.Optional(
+			Type.String({
+				description:
+					"task action: natural-language goal for the autonomous planner loop (e.g. 'in Notes create a note saying hello'). The loop observes the screen, asks the active model for one JSON action per step, executes it, verifies with the fast decision model, and returns a trace.",
+			}),
+		),
+		max_steps: Type.Optional(
+			Type.Number({
+				description: "task action: maximum observe→plan→act steps (1-30, default 12).",
+			}),
+		),
+		run_mode: Type.Optional(
+			StringEnum(["act", "dry_run", "guide"], {
+				description:
+					"task action: act executes actions; dry_run plans the next action without posting input; guide explains/points without acting. Default act.",
+			}),
+		),
+		fresh: Type.Optional(
+			Type.Boolean({
+				description: "capture only: force a fresh screenshot even when the pixels match the previous capture.",
 			}),
 		),
 		capture_after: Type.Optional(
@@ -267,6 +291,9 @@ export function rejectUnsafe(action: string, args: ComputerToolInput): string | 
 		}
 		return null;
 	}
+	if (action === "task" && (typeof args.task !== "string" || args.task.trim() === "")) {
+		return JSON.stringify({ error: "computer task requires a task description" });
+	}
 	if (action === "type" && typeof args.text === "string") {
 		for (const { pattern, label } of BLOCKED_TYPE_PATTERNS) {
 			if (pattern.test(args.text)) {
@@ -306,6 +333,7 @@ export const COMPUTER_INPUT_ACTIONS: ReadonlySet<string> = new Set([
 	"set_value",
 	"focus_app",
 	"run_steps",
+	"task",
 ]);
 
 /** Actions allowed inside a run_steps batch (each still goes through the same guards). */
@@ -804,7 +832,7 @@ async function doCapture(args: ComputerToolInput): Promise<AgentToolResult<Recor
 	// delivered one for the same target and the omission streak is under cap.
 	let omittedAsUnchanged = false;
 	const targetKey = `${target.pid}:${target.window_id}`;
-	if (image && mode !== "ax") {
+	if (image && mode !== "ax" && args.fresh !== true) {
 		const digest = createHash("sha256").update(`${image.mimeType}:${image.data}`).digest("hex");
 		if (digest === lastCaptureDigest && targetKey === lastCaptureTarget && unchangedStreak < MAX_UNCHANGED_STREAK) {
 			unchangedStreak += 1;
@@ -1421,9 +1449,134 @@ function textResult(payload: Record<string, unknown>): AgentToolResult<Record<st
 	return { content: [{ type: "text", text: JSON.stringify(payload) }], details: payload };
 }
 
-async function dispatch(action: string, params: ComputerToolInput): Promise<AgentToolResult<Record<string, unknown>>> {
+interface ComputerDispatchOptions {
+	readonly signal?: AbortSignal;
+	readonly ctx?: ExtensionToolContext;
+}
+
+async function doTask(
+	params: ComputerToolInput,
+	options: ComputerDispatchOptions,
+): Promise<AgentToolResult<Record<string, unknown>>> {
+	const ctx = options.ctx;
+	if (ctx === undefined || ctx.modelRegistry === undefined) {
+		return textResult({ ok: false, action: "task", error: "planner task needs a session model context" });
+	}
+	const plannerVision = ctx.model?.input.includes("image") === true;
+	const runMode = params.run_mode === "dry_run" || params.run_mode === "guide" ? params.run_mode : "act";
+	const taskParams: ComputerTaskParams = {
+		task: params.task,
+		max_steps: params.max_steps,
+		run_mode: runMode,
+		app: params.app,
+		pid: params.pid,
+		window_id: params.window_id,
+	};
+	const result = await runComputerTask(
+		{
+			capture: async (input): Promise<ComputerTaskCapture> => {
+				const captured = await doCapture({
+					action: "capture",
+					mode: plannerVision ? "som" : "ax",
+					fresh: true,
+					...(input.app !== undefined ? { app: input.app } : {}),
+					...(input.pid !== undefined ? { pid: input.pid } : {}),
+					...(input.window_id !== undefined ? { window_id: input.window_id } : {}),
+				} as ComputerToolInput);
+				const details = captured.details as Record<string, unknown> | undefined;
+				const textBlock = captured.content.find((block) => block.type === "text");
+				const imageBlock = captured.content.find((block) => block.type === "image");
+				const text = textBlock?.type === "text" ? textBlock.text : "";
+				const image =
+					imageBlock?.type === "image" ? { data: imageBlock.data, mimeType: imageBlock.mimeType } : undefined;
+				if (details?.ok === false || (image === undefined && plannerVision)) {
+					throw new Error(typeof details?.error === "string" ? details.error : "capture returned no screenshot");
+				}
+				const pid = typeof details?.pid === "number" ? details.pid : null;
+				const windowId = typeof details?.windowId === "number" ? details.windowId : null;
+				const target =
+					pid === null
+						? null
+						: {
+								app: typeof details?.app === "string" ? details.app : "",
+								pid,
+								window_id: windowId,
+							};
+				return {
+					text,
+					...(image !== undefined ? { image } : {}),
+					target,
+					digest: createHash("sha256")
+						.update(text)
+						.update(image?.data ?? "")
+						.digest("hex"),
+				};
+			},
+			act: async (action) => {
+				const input = action as unknown as ComputerToolInput;
+				const blocked = rejectUnsafe(input.action, input);
+				if (blocked !== null) {
+					const details = JSON.parse(blocked) as Record<string, unknown>;
+					return { ok: false, text: blocked, details: { ...details, ok: false } };
+				}
+				const acted = await dispatch(input.action, input, options);
+				const details = (acted.details ?? {}) as Record<string, unknown>;
+				const textBlock = acted.content.find((block) => block.type === "text");
+				const text = textBlock?.type === "text" ? textBlock.text : "";
+				const ok = acted.isError !== true && details.ok !== false && typeof details.error !== "string";
+				return { ok, text, details };
+			},
+			wait: async (seconds, waitSignal) => {
+				const ms = Math.max(0, Math.min(30, seconds)) * 1000;
+				await new Promise<void>((resolve, reject) => {
+					if (waitSignal?.aborted) {
+						reject(new Error("aborted"));
+						return;
+					}
+					const timer = setTimeout(() => {
+						waitSignal?.removeEventListener("abort", onAbort);
+						resolve();
+					}, ms);
+					const onAbort = () => {
+						clearTimeout(timer);
+						reject(new Error("aborted"));
+					};
+					waitSignal?.addEventListener("abort", onAbort, { once: true });
+				});
+			},
+			confirm: async (title, message) => {
+				if (!ctx.hasUI || typeof ctx.ui?.confirm !== "function") return "unavailable";
+				const approved = await ctx.ui.confirm(title, message);
+				return approved ? "approved" : "declined";
+			},
+		},
+		taskParams,
+		ctx,
+		options.signal,
+	);
+	const { finalImage, finalCaptureText, ...rest } = result;
+	const details: Record<string, unknown> = {
+		...rest,
+		action: "task",
+		...(finalCaptureText !== undefined ? { finalCaptureText } : {}),
+	};
+	const content: AgentToolResult<Record<string, unknown>>["content"] = [{ type: "text", text: JSON.stringify(rest) }];
+	if (finalImage !== undefined) {
+		content.push({ type: "image", data: finalImage.data, mimeType: finalImage.mimeType });
+	}
+	return { content, details };
+}
+
+async function dispatch(
+	action: string,
+	params: ComputerToolInput,
+	options: ComputerDispatchOptions = {},
+): Promise<AgentToolResult<Record<string, unknown>>> {
 	if (action === "capture") {
 		return doCapture(params);
+	}
+	if (action === "task") {
+		return doTask(params, options);
 	}
 	if (action === "list_apps" || action === "list_windows") {
 		return doList(action === "list_apps" ? "apps" : "windows");
@@ -1624,6 +1777,13 @@ function formatComputerCall(args: Record<string, unknown>, theme: Theme): string
 			const steps = Array.isArray(args.steps) ? args.steps.length : 0;
 			return prefix(`run ${steps} step${steps === 1 ? "" : "s"}`) + suffix(after);
 		}
+		case "task": {
+			const task = oneLine(stringField(args, "task") ?? "", 60);
+			const mode = oneLine(stringField(args, "run_mode") ?? "act", 12);
+			return (
+				prefix("task") + suffix([mode !== "act" ? mode : undefined, task || undefined].filter(Boolean).join(" · "))
+			);
+		}
 		case "list_apps":
 			return `${title} ${theme.fg("accent", "list apps")}`;
 		case "list_windows":
@@ -1723,6 +1883,13 @@ function formatComputerResult(
 			case "doctor":
 				stats = "driver report";
 				break;
+			case "task": {
+				const status = oneLine(stringField(details, "status") ?? "done", 24);
+				const steps = numberField(details, "steps") ?? 0;
+				const mode = oneLine(stringField(details, "runMode") ?? "act", 12);
+				stats = `${status} · ${steps} step${steps === 1 ? "" : "s"}${mode !== "act" ? ` · ${mode}` : ""}`;
+				break;
+			}
 			default:
 				stats = `${action} delivered${app ? ` · ${app}` : ""}`;
 				break;
@@ -1780,14 +1947,14 @@ export function createComputerToolDefinition(): ToolDefinition<typeof computerSc
 			);
 			return text;
 		},
-		async execute(_toolCallId, params: ComputerToolInput) {
+		async execute(_toolCallId, params: ComputerToolInput, signal, _onUpdate, ctx) {
 			const action = params.action;
 			const blocked = rejectUnsafe(action, params);
 			if (blocked) {
 				return textResult(JSON.parse(blocked) as Record<string, unknown>);
 			}
 			try {
-				return await dispatch(action, params);
+				return await dispatch(action, params, { signal, ctx });
 			} catch (error) {
 				// Backend failures (missing binary, failed MCP handshake) surface
 				// as tool results with an install hint, not thrown errors. A

@@ -16,6 +16,16 @@ import { normalizeOutputLevel } from "./voice-level";
 export type VoiceTtsProvider = "local" | "custom";
 export type VoiceSttProvider = "local" | "custom";
 
+/** Whether the selected STT/TTS providers have enough configuration to start a call. */
+export function voiceEndpointsReady(
+	settings: Pick<VoiceSettings, "voiceSttProvider" | "voiceSttBaseUrl" | "voiceTtsProvider" | "voiceTtsBaseUrl">,
+): { readonly ready: boolean; readonly missing: readonly ("stt" | "tts")[] } {
+	const missing: Array<"stt" | "tts"> = [];
+	if (settings.voiceSttProvider !== "local" && settings.voiceSttBaseUrl.trim() === "") missing.push("stt");
+	if (settings.voiceTtsProvider !== "local" && settings.voiceTtsBaseUrl.trim() === "") missing.push("tts");
+	return { ready: missing.length === 0, missing };
+}
+
 export interface VoiceSettings {
 	voiceSttProvider: VoiceSttProvider;
 	voiceSttLocalModel: string;

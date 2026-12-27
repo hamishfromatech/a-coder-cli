@@ -39,6 +39,7 @@ import {
 	synthesize,
 	stopAudio,
 	transcribe,
+	voiceEndpointsReady,
 	type MicRecorder,
 	type VoiceSettings,
 } from "./voice";
@@ -59,6 +60,7 @@ export const VOICE_CALL_ADDENDUM = [
 	"- Numbers, paths and identifiers: say them in words a listener can follow, then follow up in text if asked.",
 	"- You may still perform coding work; describe what you did in words and keep long output in the text session, not in your spoken reply.",
 	"- If a screenshot of the user's shared screen is attached, treat it as their current view and answer from it. It is a still frame, not a live video; say when a detail is too small to read.",
+	"- When the user asks you to operate their computer and the computer tool is available, use it. For multi-step screen work prefer action='task' (the observe → plan → act → verify loop); it confirms risky actions and returns a trace.",
 	"- If the request is ambiguous, ask one short clarifying question instead of guessing.",
 ].join("\n");
 
@@ -333,10 +335,11 @@ class VoiceCallController {
 		// One microphone, one call: a huddle call yields to the 1:1 call.
 		if (huddleCall.active) await huddleCall.stop();
 		const s = useSettingsStore.getState();
-		if (!s.voiceSttBaseUrl.trim() || !s.voiceTtsBaseUrl.trim()) {
+		const endpoints = voiceEndpointsReady(s);
+		if (!endpoints.ready) {
 			toast.warning(
 				"Speech endpoints not configured",
-				"Set your STT and TTS base URLs under Settings → Voice, then start a call.",
+				`Set ${endpoints.missing.join(" and ").toUpperCase()} under Settings → Voice (or choose a Local provider), then start a call.`,
 			);
 			return;
 		}

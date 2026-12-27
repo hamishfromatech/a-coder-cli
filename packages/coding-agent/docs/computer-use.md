@@ -56,6 +56,21 @@ The bridge between this tool and the driver is discovery-driven: every optional 
 - `capture since_last=true` asks for a diff since the previous snapshot of the same window: only changed rows are listed, and the tool says explicitly that the new snapshot invalidates the previous tokens, so re-capture before acting on an unlisted element.
 - `zoom` crops a region of the last capture at native resolution (`zoom_rect: [x1, y1, x2, y2]`, corners not size, max 500 px wide, 20% padding). A coordinate click afterwards carries `from_zoom: true`, so the driver maps it back into window space; element indices and tokens are unchanged.
 
+## Planner loop (Freefall-inspired)
+
+`computer` action `task` runs a multi-step observe → plan → act → verify loop instead of one-shot tool calls:
+
+```json
+{ "action": "task", "task": "In Notes create a note saying hello", "max_steps": 12, "run_mode": "act" }
+```
+
+- **Planner model** — the session's active chat model sees the newest screenshot plus accessibility text and returns one JSON step: `{ thought, done, action, expect, summary }`. Allowed actions are click/double/right/middle-click, drag, scroll, type, key, set_value, wait and focus_app. Screenshot pixels are passed when the model accepts images; otherwise the loop uses accessibility text only.
+- **Decision model** — the fast System One decision layer (`decisionModels`, the same models used by auto-mode and permission checks) answers bounded typed questions: risk score + irreversible + credential predicates before each action, loading/opening/agent-acting while settling, and `step_done` to verify an expected effect or a planner completion claim. If a vision-capable decision model is available, it also runs an **early-done** check overlapped with the next planner call and cancels that call when the task is already complete. A decision-model failure falls back to the local safety floor and never blocks the loop; a completion claim without a verdict is reported as unverified.
+- **Local safety floor + confirmations** — password/credential/card entry, Send/Submit/Delete/Pay/Sign-in controls, closing/quitting shortcuts, card-number digits, and Return after typing into a commit context always require confirmation, whatever the decision model scores. A decision-model risk score ≥ 0.6 or irreversible/credential judgment also asks. In the TUI/RPC desktop session a confirmation dialog is used; when no UI is available the loop fails closed with `status: "needs_confirmation"` and the `pendingAction` instead of executing.
+- **Modes** — `run_mode: "act"` (default) runs the loop; `"dry_run"` returns the next planned action without posting input; `"guide"` returns an explanation/summary and never acts.
+- **Limits and recovery** — `max_steps` (1–30, default 12), repeated identical action with no screen change stops as `stuck`, planner malformed replies are retried once, and every result returns a compact history of actions, verification and screen-change flags. Typed text is reduced to a character count in history/traces.
+- `capture` accepts `fresh: true` to force pixels even when the previous frame was byte-identical; the planner loop uses it for every observation.
+
 ## Reading a tool card
 
 The TUI and desktop cards summarize the action before the payload:

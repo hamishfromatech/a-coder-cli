@@ -2,9 +2,18 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import { join } from "node:path";
+import type {
+	Api,
+	AssistantMessage,
+	DecisionAnswer,
+	DecisionsApi,
+	DecisionsModel,
+	DecisionsModels,
+	Model,
+} from "@earendil-works/pi-ai";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ENV_AGENT_DIR } from "../../src/config.ts";
-import type { ToolRenderContext } from "../../src/core/extensions/types.ts";
+import type { ExtensionToolContext, ToolRenderContext } from "../../src/core/extensions/types.ts";
 import {
 	COMPUTER_INPUT_ACTIONS,
 	type ComputerToolInput,
@@ -696,6 +705,129 @@ describe("computer tool conformance against a fake cua-driver MCP server", () =>
 		} finally {
 			delete process.env.FAKE_TOOL_PAGE_SIZE;
 		}
+	});
+
+	it("fresh capture re-delivers identical pixels on demand", async () => {
+		const hasImage = (result: Awaited<ReturnType<typeof execute>>) =>
+			result.content.some((block) => block.type === "image");
+		expect(hasImage(await execute({ action: "capture" } as ComputerToolInput))).toBe(true);
+		expect(hasImage(await execute({ action: "capture" } as ComputerToolInput))).toBe(false);
+		expect(hasImage(await execute({ action: "capture", fresh: true } as ComputerToolInput))).toBe(true);
+	});
+
+	it("runs the task planner loop through the computer tool and driver", async () => {
+		const plannerModel = {
+			id: "planner",
+			provider: "test",
+			api: "openai-completions",
+			input: ["text", "image"],
+		} as unknown as Model<Api>;
+		const replies = [
+			JSON.stringify({
+				thought: "Click the Search field",
+				done: false,
+				action: { action: "click", element: 2 },
+				expect: "the search field focuses",
+			}),
+			JSON.stringify({ thought: "done", done: true, action: null, summary: "Search is focused" }),
+		];
+		let plannerCall = 0;
+		const streamSimple = vi.fn(async () => ({
+			result: async (): Promise<AssistantMessage> =>
+				({
+					role: "assistant",
+					api: "openai-completions",
+					provider: "test",
+					model: "planner",
+					content: [{ type: "text", text: replies[Math.min(plannerCall++, replies.length - 1)] }],
+					usage: {
+						input: 1,
+						output: 1,
+						cacheRead: 0,
+						cacheWrite: 0,
+						totalTokens: 2,
+						cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+					},
+					stopReason: "stop",
+					timestamp: Date.now(),
+				}) as AssistantMessage,
+		}));
+		const decisionModel = {
+			id: "decider",
+			provider: "test-decider",
+			api: "systemone",
+			input: ["text", "image"],
+			contextWindow: 8192,
+			maxTokens: 1024,
+		} as unknown as DecisionsModel<DecisionsApi>;
+		let doneCalls = 0;
+		const decisions = {
+			getProviders: () => [],
+			getProvider: () => undefined,
+			getModels: () => [decisionModel],
+			refreshed: 0,
+			getModel: () => decisionModel,
+			refresh: async () => undefined,
+			getAuth: async () => ({}),
+			postDecisions: vi.fn(
+				async (_model: DecisionsModel<DecisionsApi>, context: { questions: Record<string, unknown> }) => {
+					const names = Object.keys(context.questions);
+					const answers: Record<string, DecisionAnswer> = {};
+					if (names.includes("risk")) {
+						answers.risk = { type: "score", score: 0 };
+						answers.irreversible = { type: "noul", noul: 0 };
+						answers.sensitive = { type: "noul", noul: 0 };
+					}
+					if (names.includes("step_done")) {
+						answers.step_done = { type: "noul", noul: [0.9, 0.2, 0.92][doneCalls] ?? 0.92 };
+						doneCalls += 1;
+					}
+					if (names.includes("loading")) {
+						answers.loading = { type: "noul", noul: 0 };
+						answers.opening = { type: "noul", noul: 0 };
+						answers.other_acting = { type: "noul", noul: 0 };
+					}
+					return {
+						api: "systemone",
+						provider: "test-decider",
+						model: "decider",
+						answers,
+						stopReason: "stop",
+						timestamp: Date.now(),
+					};
+				},
+			),
+		} as unknown as DecisionsModels;
+		const confirm = vi.fn(async () => true);
+		const ctx = {
+			model: plannerModel,
+			modelRegistry: { streamSimple },
+			decisionModels: decisions,
+			hasUI: true,
+			ui: { confirm },
+		} as unknown as ExtensionToolContext;
+		const tool = createComputerToolDefinition();
+		const result = await tool.execute(
+			"task-call",
+			{ action: "task", task: "focus the search field", max_steps: 4 } as ComputerToolInput,
+			undefined,
+			undefined,
+			ctx,
+		);
+		const details = result.details as Record<string, unknown>;
+		expect(details.status).toBe("done");
+		expect(details.action).toBe("task");
+		expect(details.steps).toBe(2);
+		expect(details.verification).toMatchObject({ source: "decision", probability: 0.92 });
+		expect(result.content.some((block) => block.type === "image")).toBe(true);
+		expect(readCalls().filter((call) => call.name === "get_window_state").length).toBeGreaterThanOrEqual(2);
+		expect(readCalls().some((call) => call.name === "click")).toBe(true);
+		expect(confirm).not.toHaveBeenCalled();
+		const payload = JSON.parse(result.content[0]?.type === "text" ? result.content[0].text : "{}") as Record<
+			string,
+			unknown
+		>;
+		expect(payload.action).toBe("task");
 	});
 
 	it("doctor reports driver health without approval", async () => {

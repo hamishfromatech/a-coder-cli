@@ -11,7 +11,7 @@ vi.mock("./platform-server", () => ({
 	platformRequest: (...args: unknown[]) => platformRequestMock(...args),
 }));
 
-import { synthesize, transcribe, type VoiceSettings } from "./voice";
+import { synthesize, transcribe, type VoiceSettings , voiceEndpointsReady } from "./voice";
 
 const baseSettings: VoiceSettings = {
 	voiceSttProvider: "custom",
@@ -90,5 +90,34 @@ describe("voice synthesis routing", () => {
 			body: { message: "Local text-to-speech needs the ptts Python package." },
 		});
 		await expect(synthesize("Hello", baseSettings)).rejects.toThrow(/ptts Python package/);
+	});
+});
+
+describe("voice call endpoint readiness", () => {
+	it("accepts local providers without base URLs and flags missing custom endpoints", () => {
+		expect(
+			voiceEndpointsReady({
+				voiceSttProvider: "local",
+				voiceSttBaseUrl: "",
+				voiceTtsProvider: "local",
+				voiceTtsBaseUrl: "",
+			}).ready,
+		).toBe(true);
+		expect(
+			voiceEndpointsReady({
+				voiceSttProvider: "custom",
+				voiceSttBaseUrl: " ",
+				voiceTtsProvider: "local",
+				voiceTtsBaseUrl: "",
+			}).missing,
+		).toEqual(["stt"]);
+		expect(
+			voiceEndpointsReady({
+				voiceSttProvider: "local",
+				voiceSttBaseUrl: "",
+				voiceTtsProvider: "custom",
+				voiceTtsBaseUrl: "http://127.0.0.1:8880/v1",
+			}).ready,
+		).toBe(true);
 	});
 });

@@ -17,18 +17,18 @@ import { Switch } from "../../ui/Switch";
 const EXPLAINER_STEPS = [
 	{
 		icon: Eye,
-		title: "It looks",
-		body: "The agent takes a screenshot and reads a numbered list of buttons, fields, and menus.",
+		title: "It plans",
+		body: "For multi-step screen work the planner loop takes a fresh screenshot, chooses one action, and has a fast decision model check risk, waits and completion.",
 	},
 	{
 		icon: ShieldCheck,
 		title: "It asks",
-		body: "Screenshots are read-only. Every click and keystroke follows your permission mode.",
+		body: "Passwords, sends, deletes, payments, sign-ins and closing or quitting always ask first; screenshot reads stay free.",
 	},
 	{
 		icon: MousePointerClick,
 		title: "It acts",
-		body: "Input goes to one target window — your cursor and keyboard are never stolen.",
+		body: "Input goes to one target window without stealing your cursor. Use dry_run or guide mode to preview without acting.",
 	},
 ];
 
