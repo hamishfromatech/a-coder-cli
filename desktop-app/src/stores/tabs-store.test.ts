@@ -65,6 +65,19 @@ describe("tabs-store moveTab", () => {
 		expect(useTabsStore.getState().activePath).toBe("/s/b.jsonl");
 	});
 
+	it("moves a tab to a final slot index", () => {
+		const store = useTabsStore.getState();
+		store.openTab("/s/a.jsonl", "A");
+		store.openTab("/s/b.jsonl", "B");
+		store.openTab("/s/c.jsonl", "C");
+		useTabsStore.getState().moveTabToIndex("/s/c.jsonl", 0);
+		expect(useTabsStore.getState().tabs.map((tab) => tab.path)).toEqual([
+			"/s/c.jsonl",
+			"/s/a.jsonl",
+			"/s/b.jsonl",
+		]);
+	});
+
 	it("ignores unknown paths", () => {
 		useTabsStore.getState().openTab("/s/a.jsonl", "A");
 		const before = useTabsStore.getState().tabs;

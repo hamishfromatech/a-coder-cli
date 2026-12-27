@@ -26,7 +26,13 @@ import { useVoiceCallStore, voiceCall } from "./lib/voice-call";
 import { ESCAPE_PRIORITY, isTopEscapeLayer } from "./lib/escape-layers";
 import { hydrateLinkTarget } from "./stores/browser-store";
 import { abortRun } from "./lib/session-abort";
-import { hydratePlatformTranscript, platformSessionId, usePlatformChatEnabled } from "./lib/platform-chat";
+import {
+	hydratePlatformTranscript,
+	openPlatformSession,
+	platformChatEnabled,
+	platformSessionId,
+	usePlatformChatEnabled,
+} from "./lib/platform-chat";
 import { triggerHaptic } from "./lib/haptics";
 import { rafCoalesce } from "./lib/raf-coalesce";
 import { applyKeepAwake, keepAwakeWanted, useKeepAwakeStore } from "./lib/keep-awake";
@@ -931,10 +937,22 @@ export default function App() {
 		const onOpenFindBar = () => setShowFindBar(true);
 		const onOpenCommandPalette = () => setShowCommandPalette(true);
 		const onOpenHome = () => setShowHome(true);
-			const onReopenClosedTab = () => {
+		const onReopenClosedTab = () => {
 			const tab = useClosedTabsStore.getState().take();
 			if (tab) {
-				void performSessionSwitch(tab.sessionId, { name: tab.sessionName });
+				if (tab.platform === true || platformChatEnabled()) {
+					const workspace =
+						tab.workspaceId !== undefined
+							? {
+									id: tab.workspaceId,
+									name: tab.workspaceName ?? tab.workspaceId,
+									...(tab.cwd ? { cwd: tab.cwd } : {}),
+								}
+							: undefined;
+					void openPlatformSession(tab.sessionId, tab.sessionName, workspace);
+				} else {
+					void performSessionSwitch(tab.sessionPath ?? tab.sessionId, { name: tab.sessionName });
+				}
 			}
 			setShowHome(false);
 			setShowResume(false);
@@ -1061,6 +1079,7 @@ export default function App() {
 		if (ss.sessionId && ss.sessionName) {
 			useClosedTabsStore.getState().push({
 				sessionId: ss.sessionId,
+				...(ss.sessionFile ? { sessionPath: ss.sessionFile } : {}),
 				sessionName: ss.sessionName,
 				projectPath: useWorkspaceStore.getState().current,
 				closedAt: Date.now(),

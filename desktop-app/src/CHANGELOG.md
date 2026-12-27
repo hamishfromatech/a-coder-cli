@@ -15,6 +15,7 @@
 
 ### Changed
 
+- **Browser-style session tabs for platform sessions and pointer-drag reorder.** Platform sessions now open in their own tabs: **+** adds a tab instead of replacing the active session, clicking a tab switches its worker/transcript, tabs drag to reorder via pointer (click-drag anywhere on the label, not the action buttons), close with X or middle-click, reopen with **⇧⌘T**, and cycle with **⇧⌘[ / ⇧⌘]**. Closing the active tab switches to its neighbor (or starts a fresh session if it was the last), inactive tabs can be opened in the background from the session rail, renames update the tab, and deleted sessions drop their tab. Engine session tabs use the same pointer-drag reorder and closed-tab stack. Closed-tab entries now carry the engine session path so reopen targets the right file.
 - **Desktop browser MCP is Desktop-only.** The provisioned `desktop-browser` entry now carries `surfaces: ["desktop", "platform"]`; terminal CLI and generic RPC sessions filter it out so only A-Coder Desktop and platform sessions load the browser panel tools. Existing pre-marker entries are migrated on app start.
 - **Decision models refresh from live providers.** Recipe and auto-continue decision model pickers now show refreshed catalogs: Ollama Cloud includes `clef-2:35b-a3b`, OpenRouter lists current Decisions models such as `cloudflare/clef-2`, and TypeSafe/local providers refresh from their model endpoints instead of relying on stale built-in rows.
 

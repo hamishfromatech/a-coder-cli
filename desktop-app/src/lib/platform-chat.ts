@@ -5,6 +5,7 @@ import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { AssistantMessage, ImageContent, ToolResultMessage, UserMessage } from "@earendil-works/pi-ai";
 import { usePlatformConnectionStore } from "../stores/platform-connection-store";
 import { usePlatformSessionStore } from "../stores/platform-session-store";
+import { usePlatformTabsStore } from "../stores/platform-tabs-store";
 import type { UiRequest } from "../stores/session-store";
 import { useSessionStore } from "../stores/session-store";
 import { useSettingsStore } from "../stores/settings-store";
@@ -12,7 +13,6 @@ import { toast } from "../stores/toast-store";
 import { useToolProgressStore } from "../stores/tool-progress-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { maybeRevealCanvas } from "./canvas-reveal";
-import { startNewSession } from "./new-session";
 import {
 	platformDeliver,
 	platformLive,
@@ -57,6 +57,35 @@ export type PlatformWorkspaceRef = {
 	readonly name: string;
 	readonly cwd?: string;
 };
+
+function createPlatformSessionId(): string {
+	const randomId = globalThis.crypto?.randomUUID?.();
+	return randomId ?? `platform-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+/** Ensure the platform session has a tab and keep its label/workspace current. */
+function ensurePlatformTab(
+	sessionId: string,
+	name?: string,
+	workspace?: PlatformWorkspaceRef,
+): void {
+	const existing = usePlatformTabsStore.getState().tabs.find((tab) => tab.id === sessionId);
+	const fallbackName =
+		existing?.name ??
+		useSessionStore.getState().sessionName?.trim() ??
+		"";
+	usePlatformTabsStore.getState().ensureTab({
+		id: sessionId,
+		name: name?.trim() || fallbackName || "Platform session",
+		...(workspace
+			? {
+					workspaceId: workspace.id,
+					workspaceName: workspace.name,
+					...(workspace.cwd ? { cwd: workspace.cwd } : {}),
+				}
+			: {}),
+	});
+}
 
 function readPlatformWorkspace(): PlatformWorkspaceRef | null {
 	try {
@@ -533,6 +562,7 @@ export async function hydratePlatformTranscript(sessionId: string = platformSess
 	await syncEventCursor(sessionId);
 	// Seeing the transcript is the read mark: the newest answer on screen is now read.
 	void platformMarkRead(sessionId).catch(() => undefined);
+	ensurePlatformTab(sessionId, useSessionStore.getState().sessionName ?? undefined);
 	return true;
 }
 
@@ -545,6 +575,7 @@ export async function openPlatformSession(
 	setPlatformChatSession(sessionId);
 	if (workspace) setPlatformWorkspace(workspace);
 	if (name) useSessionStore.getState().setSessionName(name);
+	ensurePlatformTab(sessionId, name, workspace);
 	useSessionStore.getState().setSessionLoading(true);
 	try {
 		return await hydratePlatformTranscript(sessionId);
@@ -559,14 +590,18 @@ export async function openPlatformWorkspace(workspace: {
 	readonly name: string;
 	readonly cwd?: string;
 }): Promise<void> {
-	const randomId = globalThis.crypto?.randomUUID?.();
-	const sessionId = randomId ?? `ws-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+	const sessionId = createPlatformSessionId();
 	await platformPrepareSession(sessionId, {
 		...(workspace.cwd ? { cwd: workspace.cwd } : {}),
 		workspaceId: workspace.id,
 	});
 	setPlatformChatSession(sessionId);
 	setPlatformWorkspace({
+		id: workspace.id,
+		name: workspace.name,
+		...(workspace.cwd ? { cwd: workspace.cwd } : {}),
+	});
+	ensurePlatformTab(sessionId, workspace.name, {
 		id: workspace.id,
 		name: workspace.name,
 		...(workspace.cwd ? { cwd: workspace.cwd } : {}),
@@ -584,9 +619,9 @@ export async function openPlatformWorkspace(workspace: {
 
 /**
  * Start a fresh platform chat from any surface (titlebar tab strip, session
- * rail): a newly prepared session in the active workspace, or — with no
- * workspace selected — a fresh engine session, whose id the platform id
- * derivation follows.
+ * rail): a newly prepared platform session in the active workspace, or a fresh
+ * platform session in the current cwd when no workspace is selected. Every call
+ * gets its own tab instead of replacing the active one.
  */
 export async function newPlatformSession(): Promise<void> {
 	const workspace = platformWorkspace();
@@ -594,8 +629,19 @@ export async function newPlatformSession(): Promise<void> {
 		await openPlatformWorkspace(workspace);
 		return;
 	}
-	setPlatformChatSession(null);
-	await startNewSession();
+	const sessionId = createPlatformSessionId();
+	const cwd = useWorkspaceStore.getState().current || undefined;
+	await platformPrepareSession(sessionId, cwd === undefined ? {} : { cwd });
+	setPlatformChatSession(sessionId);
+	ensurePlatformTab(sessionId, "New session");
+	const store = useSessionStore.getState();
+	store.setMessages([]);
+	store.setMessageCount(0);
+	store.setSessionName(null);
+	store.setStreamingMessage(null);
+	store.setIsStreaming(false);
+	store.setAbortRequested(false);
+	store.setSessionLoading(false);
 }
 
 /** Return to the engine session id mapping and hydrate that session's platform transcript. */

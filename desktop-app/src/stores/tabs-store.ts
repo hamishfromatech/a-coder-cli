@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { moveBefore } from "../lib/tab-order";
+import { moveBefore, moveToSlot } from "../lib/tab-order";
 
 export interface SessionTab {
 	/** Session file path — the `switchSession` target. */
@@ -24,6 +24,8 @@ export interface TabsState {
 	renameTab: (path: string, name: string) => void;
 	/** Drag reorder: move a tab into another's slot. */
 	moveTab: (path: string, beforePath: string) => void;
+	/** Drag reorder: move a tab to a final slot index. */
+	moveTabToIndex: (path: string, index: number) => void;
 	clear: () => void;
 }
 
@@ -77,6 +79,11 @@ export const useTabsStore = create<TabsState>((set, get) => ({
 	moveTab: (path, beforePath) =>
 		set((s) => {
 			const tabs = moveBefore(s.tabs, (tab) => tab.path, path, beforePath);
+			return tabs === s.tabs ? s : { tabs };
+		}),
+	moveTabToIndex: (path, index) =>
+		set((s) => {
+			const tabs = moveToSlot(s.tabs, (tab) => tab.path, path, index);
 			return tabs === s.tabs ? s : { tabs };
 		}),
 	clear: () => set({ tabs: [], activePath: null }),

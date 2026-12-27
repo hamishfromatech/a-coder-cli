@@ -45,6 +45,8 @@ Switching projects is a popover, not a dialog: `ProjectSwitcher` anchors above t
 project card (or falls back to the bottom-left corner when opened from the palette or Home), with a
 filter field, recent projects, `Choose folder…` and Clear.
 
+**Session tabs behave like browser tabs.** One row in the titlebar carries open sessions: click to switch, **+** opens a new session tab (platform sessions stay open in their own tabs instead of replacing the active one), close with the X or middle-click, **⇧⌘T** reopens the last closed tab, and **⇧⌘[ / ⇧⌘]** cycles tabs. Drag any tab by its label (not the close/menu buttons) to reorder; the drop slot follows the pointer across the strip. Active tabs show status (streaming pulse, background unread/running), the platform badge in platform mode, and inline rename; engine tabs also carry the session-actions caret.
+
 The titlebar right side is kept to four controls: the `Jump to… ⌘K` pill, the IDE workspace toggle, one right-sidebar toggle, and one overflow (`⋯`) menu. Right-sidebar tabs live only in the panel's own tab strip; browser, review and files are not duplicated as titlebar icons. The overflow menu owns Memory, Compact context, Open browser panel, Floating chat, Copy/Clone/Fork/Export and the simple/advanced switch. The command palette remains the single keyboard entry point.
 
 Navigation must preserve context. A background session finishing, a tool result arriving, or a project refresh may update badges and cached data; it must not replace the foreground transcript or steal focus.

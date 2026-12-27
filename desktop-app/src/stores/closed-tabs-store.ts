@@ -12,9 +12,16 @@ import { persist } from "zustand/middleware";
 
 export interface ClosedSessionTab {
 	sessionId: string;
+	/** Engine session file path (preferred for re-open when present). */
+	sessionPath?: string;
 	sessionName: string;
 	projectPath: string;
 	closedAt: number;
+	/** Platform worker session id (re-open through the platform server). */
+	platform?: boolean;
+	workspaceId?: string;
+	workspaceName?: string;
+	cwd?: string;
 }
 
 interface ClosedTabsState {

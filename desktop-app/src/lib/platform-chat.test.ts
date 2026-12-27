@@ -27,6 +27,7 @@ vi.mock("./new-session", () => ({
 }));
 
 import { usePlatformSessionStore } from "../stores/platform-session-store";
+import { usePlatformTabsStore } from "../stores/platform-tabs-store";
 import { useSessionStore } from "../stores/session-store";
 import { useSettingsStore } from "../stores/settings-store";
 import { useToastStore } from "../stores/toast-store";
@@ -62,6 +63,7 @@ describe("platform chat adapter", () => {
 		useSettingsStore.setState({ platformChat: false });
 		setPlatformChatSession(null);
 		setPlatformWorkspace(null);
+		usePlatformTabsStore.getState().clear();
 		platformLiveMock.mockResolvedValue({ seq: 0, events: [], approvals: [] });
 		useSessionStore.setState({
 			messages: [],
@@ -481,12 +483,14 @@ describe("platform chat adapter", () => {
 		expect(usePlatformSessionStore.getState().activeId).not.toBeNull();
 	});
 
-	it("starts a new platform session on the engine session when no workspace is active", async () => {
+	it("starts a new platform session tab when no workspace is active", async () => {
+		platformPrepareSessionMock.mockResolvedValue({ prepared: true, id: "prepared" });
 		setPlatformChatSession("session_abc");
 		await newPlatformSession();
-		expect(startNewSessionMock).toHaveBeenCalledTimes(1);
-		// Dropping the override lets the platform id follow the new engine session.
-		expect(usePlatformSessionStore.getState().activeId).toBeNull();
-		expect(platformSessionId()).toBe("s1");
+		expect(platformPrepareSessionMock).toHaveBeenCalledWith(expect.any(String), expect.any(Object));
+		expect(startNewSessionMock).not.toHaveBeenCalled();
+		expect(usePlatformSessionStore.getState().activeId).not.toBeNull();
+		expect(usePlatformSessionStore.getState().activeId).not.toBe("session_abc");
+		expect(usePlatformTabsStore.getState().tabs.some((tab) => tab.id === usePlatformSessionStore.getState().activeId)).toBe(true);
 	});
 });

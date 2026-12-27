@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { moveBefore, moveTabBefore } from "./tab-order";
+import { moveBefore, moveTabBefore, moveToSlot } from "./tab-order";
 
 const tabs = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }];
 
@@ -13,6 +13,16 @@ describe("moveTabBefore", () => {
 		expect(moveTabBefore(tabs, "b", "b")).toBe(tabs);
 		expect(moveTabBefore(tabs, "missing", "b")).toBe(tabs);
 		expect(moveTabBefore(tabs, "b", "missing")).toBe(tabs);
+	});
+});
+
+describe("moveToSlot", () => {
+	it("moves an item to a final slot index and clamps", () => {
+		expect(moveToSlot(tabs, (tab) => tab.id, "a", 2).map((tab) => tab.id)).toEqual(["b", "c", "a", "d"]);
+		expect(moveToSlot(tabs, (tab) => tab.id, "d", 0).map((tab) => tab.id)).toEqual(["d", "a", "b", "c"]);
+		expect(moveToSlot(tabs, (tab) => tab.id, "c", 99).map((tab) => tab.id)).toEqual(["a", "b", "d", "c"]);
+		expect(moveToSlot(tabs, (tab) => tab.id, "b", 1)).toBe(tabs);
+		expect(moveToSlot(tabs, (tab) => tab.id, "missing", 1)).toBe(tabs);
 	});
 });
 

@@ -9,6 +9,7 @@
 // ============================================================================
 
 import { useSessionStore } from "../stores/session-store";
+import { usePlatformTabsStore } from "../stores/platform-tabs-store";
 import { platformChatEnabled, platformSessionId } from "./platform-chat";
 import { platformRenameSession } from "./platform-server";
 import * as rpc from "./rpc";
@@ -23,7 +24,9 @@ export async function renameActiveSession(name: string): Promise<boolean> {
 	if (!trimmed) return false;
 	if (trimmed === useSessionStore.getState().sessionName) return false;
 	if (platformChatEnabled()) {
-		await platformRenameSession(platformSessionId(), trimmed);
+		const sessionId = platformSessionId();
+		await platformRenameSession(sessionId, trimmed);
+		usePlatformTabsStore.getState().renameTab(sessionId, trimmed);
 	} else {
 		await rpc.setSessionName(trimmed);
 	}

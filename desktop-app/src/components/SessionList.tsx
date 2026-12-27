@@ -32,6 +32,7 @@ import {
 	usePlatformChatEnabled,
 } from "../lib/platform-chat";
 import { usePlatformSessionStore } from "../stores/platform-session-store";
+import { usePlatformTabsStore } from "../stores/platform-tabs-store";
 import {
 	platformDeleteSession,
 	platformRenameSession,
@@ -250,7 +251,22 @@ export function SessionList() {
 		try {
 			if (platformMode) {
 				const rows = await platformSessions();
-				setSessions(rows.map(platformSessionToInfo));
+				const infos = rows.map(platformSessionToInfo);
+				setSessions(infos);
+				const activeId = usePlatformSessionStore.getState().activeId ?? platformSessionId();
+				for (const info of infos) {
+					const existing = usePlatformTabsStore.getState().tabs.find((tab) => tab.id === info.id);
+					if (!existing && info.id !== activeId) continue;
+					const title = sessionTitle(info);
+					usePlatformTabsStore.getState().ensureTab({
+						id: info.id,
+						name: title === "Untitled session" && existing ? existing.name : title,
+						...(info.workspaceId === undefined
+							? {}
+							: { workspaceId: info.workspaceId, workspaceName: info.workspaceName ?? info.workspaceId }),
+						...(info.cwd ? { cwd: info.cwd } : {}),
+					});
+				}
 			} else {
 				const res = await rpc.listSessions(50);
 				setSessions(res.sessions ?? []);
@@ -419,6 +435,7 @@ export function SessionList() {
 				const session = sessions.find((entry) => entry.path === path);
 				if (!session) return;
 				await platformRenameSession(session.id, trimmed);
+				usePlatformTabsStore.getState().renameTab(session.id, trimmed);
 			} else {
 				await rpc.sendCommand({ type: "rename_session", sessionPath: path, name: trimmed });
 			}
@@ -434,6 +451,25 @@ export function SessionList() {
 				const session = sessions.find((entry) => entry.path === path);
 				if (!session) return;
 				await platformDeleteSession(session.id);
+				const wasActive =
+					(usePlatformSessionStore.getState().activeId ?? platformSessionId()) === session.id;
+				usePlatformTabsStore.getState().closeTab(session.id);
+				if (wasActive) {
+					const next = usePlatformTabsStore.getState().tabs[0];
+					if (next) {
+						const workspace =
+							next.workspaceId !== undefined
+								? {
+										id: next.workspaceId,
+										name: next.workspaceName ?? next.workspaceId,
+										...(next.cwd ? { cwd: next.cwd } : {}),
+									}
+								: undefined;
+						await openPlatformSession(next.id, next.name, workspace);
+					} else {
+						await newPlatformSession();
+					}
+				}
 			} else {
 				await rpc.sendCommand({ type: "delete_session", sessionPath: path });
 			}
@@ -650,9 +686,30 @@ export function SessionList() {
 										meta={prefs.meta}
 										onResume={() => void switchTo(s.path)}
 										onTogglePin={() => togglePinned(s.path)}
-										onOpenBackground={() =>
-											useTabsStore.getState().openBackgroundTab(s.path, sessionTitle(s))
-										}
+										onOpenBackground={() => {
+											if (platformMode) {
+												const workspace = platformWorkspace();
+												usePlatformTabsStore.getState().ensureTab({
+													id: s.id,
+													name: sessionTitle(s),
+													...(s.workspaceId !== undefined
+														? {
+																workspaceId: s.workspaceId,
+																workspaceName: s.workspaceName ?? s.workspaceId,
+															}
+														: workspace !== null
+																? {
+																		workspaceId: workspace.id,
+																		workspaceName: workspace.name,
+																		...(workspace.cwd ? { cwd: workspace.cwd } : {}),
+																	}
+																: {}),
+													...(s.cwd ? { cwd: s.cwd } : {}),
+												});
+												return;
+											}
+											useTabsStore.getState().openBackgroundTab(s.path, sessionTitle(s));
+										}}
 										onStartRename={() => setEditingPath(s.path)}
 										dragging={draggedPath === s.path}
 										onDragStart={() => setDraggedPath(s.path)}

@@ -19,6 +19,24 @@ export function moveBefore<T>(
 	return next;
 }
 
+/** Move an item to a final slot index (clamped). Used by pointer-drag tab
+ *  reordering where the drop index is derived from tab rects. */
+export function moveToSlot<T>(
+	items: T[],
+	idOf: (item: T) => string,
+	sourceId: string,
+	targetIndex: number,
+): T[] {
+	const from = items.findIndex((item) => idOf(item) === sourceId);
+	if (from < 0) return items;
+	const to = Math.max(0, Math.min(items.length - 1, targetIndex));
+	if (from === to) return items;
+	const next = [...items];
+	const [moved] = next.splice(from, 1);
+	next.splice(to, 0, moved);
+	return next;
+}
+
 /** Browser tabs key their identity on `id`. */
 export function moveTabBefore<T extends { id: string }>(tabs: T[], tabId: string, beforeId: string): T[] {
 	return moveBefore(tabs, (tab) => tab.id, tabId, beforeId);
