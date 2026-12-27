@@ -871,6 +871,21 @@ describe("computer tool conformance against a fake cua-driver MCP server", () =>
 		expect(other.text).not.toContain("screen unchanged");
 	});
 
+	it("launches an app in the background, resolves name aliases and targets its window", async () => {
+		const result = await execute({ action: "launch_app", app: "Apple Notes" } as ComputerToolInput);
+		const payload = JSON.parse(result.content[0]?.type === "text" ? result.content[0].text : "{}") as {
+			ok: boolean;
+			action: string;
+			app: string;
+			pid: number;
+			windowId: number;
+		};
+		expect(payload).toMatchObject({ ok: true, action: "launch_app", app: "Notes", pid: 202, windowId: 22 });
+		const launchCalls = readCalls().filter((call) => call.name === "launch_app");
+		expect(launchCalls[0]?.args.name).toBe("Apple Notes");
+		expect(launchCalls[1]?.args.bundle_id).toBe("com.apple.Notes");
+	});
+
 	it("routes bare keys to press_key and chords to hotkey", async () => {
 		await execute({ action: "capture" } as ComputerToolInput);
 		await execute({ action: "key", keys: "return" } as ComputerToolInput);

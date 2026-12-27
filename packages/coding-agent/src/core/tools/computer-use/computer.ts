@@ -62,6 +62,7 @@ const computerSchema = Type.Object(
 				"list_apps",
 				"list_windows",
 				"focus_app",
+				"launch_app",
 				"doctor",
 			],
 			{
@@ -77,7 +78,13 @@ const computerSchema = Type.Object(
 		),
 		app: Type.Optional(
 			Type.String({
-				description: "Optional app name or bundle id to target (e.g. 'Safari'). Omitted = frontmost window.",
+				description:
+					"Optional app name or bundle id to target (e.g. 'Safari'). Omitted = frontmost window. launch_app uses this as the app display name or .app path.",
+			}),
+		),
+		bundle_id: Type.Optional(
+			Type.String({
+				description: "launch_app: macOS bundle id (preferred over app name), e.g. 'com.apple.Notes'.",
 			}),
 		),
 		pid: Type.Optional(Type.Number({ description: "Optional exact process id for capture (pair with window_id)." })),
@@ -294,6 +301,13 @@ export function rejectUnsafe(action: string, args: ComputerToolInput): string | 
 	if (action === "task" && (typeof args.task !== "string" || args.task.trim() === "")) {
 		return JSON.stringify({ error: "computer task requires a task description" });
 	}
+	if (
+		action === "launch_app" &&
+		!(typeof args.app === "string" && args.app.trim() !== "") &&
+		!(typeof args.bundle_id === "string" && args.bundle_id.trim() !== "")
+	) {
+		return JSON.stringify({ error: "launch_app requires app or bundle_id" });
+	}
 	if (action === "type" && typeof args.text === "string") {
 		for (const { pattern, label } of BLOCKED_TYPE_PATTERNS) {
 			if (pattern.test(args.text)) {
@@ -332,6 +346,7 @@ export const COMPUTER_INPUT_ACTIONS: ReadonlySet<string> = new Set([
 	"key",
 	"set_value",
 	"focus_app",
+	"launch_app",
 	"run_steps",
 	"task",
 ]);
@@ -348,6 +363,7 @@ const COMPUTER_STEP_ACTIONS: ReadonlySet<string> = new Set([
 	"key",
 	"set_value",
 	"wait",
+	"launch_app",
 ]);
 const MAX_COMPUTER_BATCH_STEPS = 16;
 
@@ -1056,9 +1072,110 @@ async function doZoom(args: ComputerToolInput): Promise<AgentToolResult<Record<s
 	};
 }
 
+/** Resolve an installed app by display name/bundle id (macOS launch_app/list_apps). */
+async function resolveInstalledApp(
+	client: ReturnType<typeof getClient>,
+	wanted: string,
+): Promise<{ readonly name: string; readonly bundleId?: string } | undefined> {
+	const listing = await client.callTool("list_apps", {});
+	if (listing.isError) return undefined;
+	const sc = (listing.structured ?? {}) as Record<string, unknown>;
+	const data = (sc.data ?? {}) as Record<string, unknown>;
+	const rawApps = Array.isArray(sc.apps) ? sc.apps : Array.isArray(data.apps) ? data.apps : [];
+	const wantedLower = wanted.trim().toLowerCase();
+	const stripped = wantedLower.replace(/^apple\s+/, "");
+	for (const raw of rawApps) {
+		if (raw === null || typeof raw !== "object" || Array.isArray(raw)) continue;
+		const app = raw as Record<string, unknown>;
+		const name = typeof app.name === "string" ? app.name : "";
+		const bundleId = typeof app.bundle_id === "string" ? app.bundle_id : undefined;
+		if (name === "" && bundleId === undefined) continue;
+		const nameLower = name.toLowerCase();
+		const bundleLower = (bundleId ?? "").toLowerCase();
+		if (
+			bundleLower === wantedLower ||
+			nameLower === wantedLower ||
+			nameLower === stripped ||
+			(nameLower !== "" && (wantedLower.endsWith(` ${nameLower}`) || stripped.endsWith(` ${nameLower}`)))
+		) {
+			return { name: name || bundleId || wanted, ...(bundleId ? { bundleId } : {}) };
+		}
+	}
+	return undefined;
+}
+
+async function doLaunchApp(args: ComputerToolInput): Promise<AgentToolResult<Record<string, unknown>>> {
+	const client = getClient();
+	await client.start();
+	const action = "launch_app";
+	if (!client.hasTool("launch_app")) {
+		return textResult({
+			ok: false,
+			action,
+			code: "driver_tool_unavailable",
+			error: "The connected cua-driver does not advertise launch_app. Update the driver, or open the app and capture it with focus_app.",
+		});
+	}
+	const requestedApp = typeof args.app === "string" ? args.app.trim() : "";
+	const requestedBundle = typeof args.bundle_id === "string" ? args.bundle_id.trim() : "";
+	const appLooksLikeBundle = /^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(requestedApp);
+	const launchArgs: Record<string, unknown> = {};
+	if (requestedBundle !== "") launchArgs.bundle_id = requestedBundle;
+	else if (appLooksLikeBundle) launchArgs.bundle_id = requestedApp;
+	else if (requestedApp !== "") launchArgs.name = requestedApp;
+	let launched = await client.callTool("launch_app", launchArgs);
+	let resolvedName = requestedApp;
+	let resolvedBundle = requestedBundle;
+	if (launched.isError && (requestedApp !== "" || requestedBundle !== "")) {
+		const resolved = await resolveInstalledApp(client, requestedBundle || requestedApp);
+		if (resolved !== undefined) {
+			resolvedName = resolved.name;
+			resolvedBundle = resolved.bundleId ?? "";
+			launched = await client.callTool(
+				"launch_app",
+				resolved.bundleId ? { bundle_id: resolved.bundleId } : { name: resolved.name },
+			);
+		}
+	}
+	if (launched.isError) {
+		return textResult(actionPayload(action, launched));
+	}
+	const sc = (launched.structured ?? {}) as Record<string, unknown>;
+	const data = (sc.data ?? {}) as Record<string, unknown>;
+	const rawPid = typeof sc.pid === "number" ? sc.pid : typeof data.pid === "number" ? data.pid : null;
+	const pid = rawPid !== null && Number.isInteger(rawPid) && rawPid > 0 ? rawPid : null;
+	const rawWindows = Array.isArray(sc.windows) ? sc.windows : Array.isArray(data.windows) ? data.windows : [];
+	const parsedWindows = parseWindows(rawWindows);
+	const firstWindow = parsedWindows[0];
+	const appName =
+		typeof sc.name === "string"
+			? sc.name
+			: typeof data.name === "string"
+				? data.name
+				: resolvedName !== ""
+					? resolvedName
+					: resolvedBundle;
+	if (pid !== null) {
+		stickyTarget = { app: appName, pid, window_id: firstWindow?.window_id ?? null };
+		snapshotTokens = new Map();
+		treeRevisionBinding = null;
+		captureBinding = null;
+	}
+	return textResult({
+		ok: true,
+		action: "launch_app",
+		app: appName,
+		...(typeof sc.bundle_id === "string" ? { bundleId: sc.bundle_id } : {}),
+		...(pid !== null ? { pid } : {}),
+		...(firstWindow?.window_id !== undefined ? { windowId: firstWindow.window_id } : {}),
+		...(sc.launch_state !== undefined ? { launchState: sc.launch_state } : {}),
+	});
+}
+
 async function doInput(args: ComputerToolInput): Promise<AgentToolResult<Record<string, unknown>>> {
 	const client = getClient();
 	const action = args.action;
+	if (action === "launch_app") return doLaunchApp(args);
 	if (!stickyTarget) {
 		return textResult({
 			ok: false,
@@ -1068,7 +1185,8 @@ async function doInput(args: ComputerToolInput): Promise<AgentToolResult<Record<
 		});
 	}
 	// Sticky-target guard: refuse a provable app mismatch rather than typing into the wrong window.
-	if (typeof args.app === "string" && args.app.trim()) {
+	// focus_app is the sanctioned way to switch targets, so it is not subject to this guard.
+	if (action !== "focus_app" && typeof args.app === "string" && args.app.trim()) {
 		const current = stickyTarget.app.trim().toLowerCase();
 		const wanted = args.app.trim().toLowerCase();
 		if (current && wanted && !current.includes(wanted) && !wanted.includes(current)) {
@@ -1198,10 +1316,16 @@ async function doInput(args: ComputerToolInput): Promise<AgentToolResult<Record<
 			break;
 		}
 		case "focus_app": {
-			if (!args.app) {
+			const requested = args.app ?? args.bundle_id;
+			if (!requested) {
 				return textResult({ ok: false, action, error: "focus_app requires app." });
 			}
-			const { target, error } = await resolveTarget(client, args);
+			let focusApp = requested;
+			if (/^[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$/.test(requested)) {
+				const resolved = await resolveInstalledApp(client, requested);
+				if (resolved !== undefined) focusApp = resolved.name;
+			}
+			const { target, error } = await resolveTarget(client, { ...args, app: focusApp });
 			if (!target) {
 				return textResult({ ok: false, action, error });
 			}
@@ -1765,6 +1889,10 @@ function formatComputerCall(args: Record<string, unknown>, theme: Theme): string
 		}
 		case "focus_app": {
 			return prefix("focus") + suffix(args.raise_window === true ? "raise window" : undefined);
+		}
+		case "launch_app": {
+			const app = oneLine(stringField(args, "app") ?? stringField(args, "bundle_id") ?? "", 40) || undefined;
+			return prefix("launch") + suffix(app);
 		}
 		case "zoom": {
 			return prefix("zoom") + suffix([rectLabel(args.zoom_rect), "native crop"].filter(Boolean).join(" · "));

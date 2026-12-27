@@ -274,6 +274,25 @@ class PlannerDecisions {
 	}
 }
 
+async function plannerRetryDelay(attempt: number, signal?: AbortSignal): Promise<void> {
+	const ms = 400 * (attempt + 1);
+	await new Promise<void>((resolve) => {
+		if (signal?.aborted) {
+			resolve();
+			return;
+		}
+		const timer = setTimeout(() => {
+			signal?.removeEventListener("abort", onAbort);
+			resolve();
+		}, ms);
+		const onAbort = () => {
+			clearTimeout(timer);
+			resolve();
+		};
+		signal?.addEventListener("abort", onAbort, { once: true });
+	});
+}
+
 async function callPlannerModel(
 	ctx: ExtensionToolContext,
 	baseRequest: string,
@@ -288,7 +307,8 @@ async function callPlannerModel(
 	const acceptsImages = model.input.includes("image");
 	let request = baseRequest;
 	let lastError = "";
-	for (let attempt = 0; attempt < 2; attempt++) {
+	const maxAttempts = 4;
+	for (let attempt = 0; attempt < maxAttempts; attempt++) {
 		const content: Array<TextContent | ImageContent> = [{ type: "text", text: request }];
 		if (acceptsImages && screen.image !== undefined) {
 			content.push({ type: "image", data: screen.image.data, mimeType: screen.image.mimeType });
@@ -307,6 +327,7 @@ async function callPlannerModel(
 		} catch (error) {
 			if (signal?.aborted) return { ok: false, error: "planner task aborted", aborted: true };
 			lastError = error instanceof Error ? error.message : String(error);
+			if (attempt + 1 < maxAttempts) await plannerRetryDelay(attempt, signal);
 			continue;
 		}
 		if (message.stopReason === "aborted" || signal?.aborted) {
@@ -314,6 +335,7 @@ async function callPlannerModel(
 		}
 		if (message.stopReason === "error") {
 			lastError = message.errorMessage ?? "planner model request failed";
+			if (attempt + 1 < maxAttempts) await plannerRetryDelay(attempt, signal);
 			continue;
 		}
 		const text = message.content
@@ -799,7 +821,7 @@ export async function runComputerTask(
 		}
 		lastAction = action;
 
-		if (outcome.ok && action.action === "focus_app") {
+		if (outcome.ok && (action.action === "focus_app" || action.action === "launch_app")) {
 			const details = outcome.details;
 			const pid = typeof details.pid === "number" ? details.pid : undefined;
 			const windowId = typeof details.windowId === "number" ? details.windowId : null;

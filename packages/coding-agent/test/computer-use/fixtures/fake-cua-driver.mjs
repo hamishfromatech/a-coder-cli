@@ -47,6 +47,10 @@ const tools = [
 	{ name: "end_session", inputSchema: { type: "object", properties: { session: { type: "string" } } } },
 	{ name: "list_windows", inputSchema: { type: "object", properties: { session: { type: "string" } } } },
 	{
+		name: "launch_app",
+		inputSchema: { type: "object", properties: { bundle_id: {}, name: {}, session: {} } },
+	},
+	{
 		name: "get_window_state",
 		inputSchema: {
 			type: "object",
@@ -190,10 +194,37 @@ function handleCall(name, args) {
 		case "list_apps":
 			return {
 				content: [],
-				structuredContent: { apps: [{ name: "Safari", pid: 101 }, { name: "Notes", pid: 202 }] },
+				structuredContent: {
+					apps: [
+						{ name: "Safari", pid: 101, bundle_id: "com.apple.Safari" },
+						{ name: "Notes", pid: 202, bundle_id: "com.apple.Notes" },
+					],
+				},
 			};
 		case "list_windows":
 			return { content: [], structuredContent: { windows: WINDOWS } };
+		case "launch_app": {
+			const knows =
+				args.bundle_id === "com.apple.Notes" || args.name === "Notes" || args.name === "com.apple.Notes";
+			if (!knows) {
+				return {
+					content: [{ type: "text", text: `No installed macOS app found for name '${String(args.name ?? "")}'.` }],
+					structuredContent: { ok: false, code: "APP_NOT_INSTALLED", error: "app_not_installed" },
+					isError: true,
+				};
+			}
+			return {
+				content: [],
+				structuredContent: {
+					ok: true,
+					pid: 202,
+					name: "Notes",
+					bundle_id: "com.apple.Notes",
+					windows: [WINDOWS[1]],
+					launch_state: { requested: true, running: true, window_ready: true },
+				},
+			};
+		}
 		case "get_window_state": {
 			// Current driver contract: the structured element list exists only when
 			// tree_format is "elements" or "both"; the default is markdown-only.

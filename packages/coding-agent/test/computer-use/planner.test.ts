@@ -47,6 +47,14 @@ describe("planner step parsing", () => {
 		expect(parsePlannerStep('{"thought":"x","done":false}').ok).toBe(false);
 		expect(parsePlannerStep('{"thought":"x","action":{"action":"task"}}').ok).toBe(false);
 		expect(parsePlannerStep('{"thought":"x","action":{"action":"run_steps","steps":[]}}').ok).toBe(false);
+		expect(parsePlannerStep('{"thought":"x","action":{"action":"key"}}').ok).toBe(false);
+		expect(parsePlannerStep('{"thought":"x","action":{"action":"click"}}').ok).toBe(false);
+		expect(parsePlannerStep('{"thought":"x","action":{"action":"launch_app"}}').ok).toBe(false);
+		const launch = parsePlannerStep(
+			'{"thought":"Open Notes","action":{"action":"launch_app","bundle_id":"com.apple.Notes"}}',
+		);
+		expect(launch.ok).toBe(true);
+		if (launch.ok) expect(launch.step.action).toEqual({ action: "launch_app", bundle_id: "com.apple.Notes" });
 	});
 });
 

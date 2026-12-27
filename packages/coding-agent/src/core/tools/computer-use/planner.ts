@@ -57,6 +57,7 @@ export const PLANNER_ACTION_NAMES: ReadonlySet<string> = new Set([
 	"set_value",
 	"wait",
 	"focus_app",
+	"launch_app",
 ]);
 
 const PLANNER_ACTION_FIELDS: ReadonlySet<string> = new Set([
@@ -79,6 +80,7 @@ const PLANNER_ACTION_FIELDS: ReadonlySet<string> = new Set([
 	"seconds",
 	"raise_window",
 	"delivery_mode",
+	"bundle_id",
 ]);
 
 export const PLANNER_DONE_THRESHOLD = 0.5;
@@ -101,7 +103,9 @@ Return exactly one JSON object and nothing else (no markdown fences, no prose be
 
 Rules:
 - Use element=<index from the accessibility list> whenever the target is listed; use coordinate=[x, y] only when it is not.
-- One concrete action per turn. Allowed actions: click, double_click, right_click, middle_click, drag, scroll, type, key, set_value, wait, focus_app.
+- One concrete action per turn. Allowed actions: click, double_click, right_click, middle_click, drag, scroll, type, key, set_value, wait, focus_app, launch_app.
+- To open an app that is not running, use {"action":"launch_app","app":"Notes"} (display name) or {"action":"launch_app","bundle_id":"com.apple.Notes"} — put a dotted bundle id in bundle_id, not app. It launches the app in the background and targets its window. Do not try to use Spotlight or global shortcuts for opening apps.
+- When switching to an already-open app, use {"action":"focus_app","app":"Notes"} with the display name, not a bundle id.
 - Use type with element= (or coordinate=) to enter text; use key for shortcuts such as "return" or "cmd+l".
 - If the task is already complete and the current screen proves it, return {"thought":"...","done":true,"action":null,"summary":"what was accomplished"}.
 - Never claim done when the screen does not show the result. If blocked, return done=false and explain the blocker in thought and summary.
@@ -169,6 +173,48 @@ function truncate(text: string, max: number): string {
 	return text.length <= max ? text : `${text.slice(0, max)}\n…(truncated)`;
 }
 
+function validatePlannerActionArgs(name: string, action: Record<string, unknown>): string | undefined {
+	if (name === "key" && (typeof action.keys !== "string" || action.keys.trim() === "")) {
+		return 'the "key" action requires keys, e.g. {"action":"key","keys":"cmd+s"}';
+	}
+	if (name === "type" && (typeof action.text !== "string" || action.text.length === 0)) {
+		return 'the "type" action requires text';
+	}
+	if (name === "set_value" && typeof action.value !== "string") {
+		return 'the "set_value" action requires value and element';
+	}
+	if (
+		(name === "click" ||
+			name === "double_click" ||
+			name === "right_click" ||
+			name === "middle_click" ||
+			name === "scroll" ||
+			name === "set_value") &&
+		typeof action.element !== "number" &&
+		!(Array.isArray(action.coordinate) && action.coordinate.length === 2)
+	) {
+		return `the "${name}" action requires element=<index> or coordinate=[x, y]`;
+	}
+	if (
+		name === "drag" &&
+		!(Array.isArray(action.from_coordinate) && action.from_coordinate.length === 2) &&
+		!(Array.isArray(action.to_coordinate) && action.to_coordinate.length === 2)
+	) {
+		return 'the "drag" action requires from_coordinate and to_coordinate';
+	}
+	if (
+		name === "launch_app" &&
+		!(typeof action.app === "string" && action.app.trim() !== "") &&
+		!(typeof action.bundle_id === "string" && action.bundle_id.trim() !== "")
+	) {
+		return 'the "launch_app" action requires app or bundle_id';
+	}
+	if (name === "focus_app" && !(typeof action.app === "string" && action.app.trim() !== "")) {
+		return 'the "focus_app" action requires app';
+	}
+	return undefined;
+}
+
 /** Parse the planner's single JSON object, rejecting unsupported or malformed actions. */
 export function parsePlannerStep(
 	raw: string,
@@ -227,6 +273,8 @@ export function parsePlannerStep(
 		if (value !== undefined) action[key] = value;
 	}
 	action.action = name;
+	const validation = validatePlannerActionArgs(name, action);
+	if (validation !== undefined) return { ok: false, error: validation };
 	return {
 		ok: true,
 		step: {
