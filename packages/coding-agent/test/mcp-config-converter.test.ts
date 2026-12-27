@@ -197,6 +197,18 @@ describe("MCP config converter", () => {
 			expect(servers).toEqual([{ name: "tools", transport: "stdio", commandOrUrl: "node", args: ["tools.js"] }]);
 		});
 
+		it("preserves the surfaces restriction on CLI-shaped entries", () => {
+			const servers = normalizeMcpServers([
+				{
+					name: "desktop-browser",
+					transport: "http",
+					commandOrUrl: "http://127.0.0.1:47615/mcp",
+					surfaces: ["desktop", "platform"],
+				},
+			]);
+			expect(servers?.[0]?.surfaces).toEqual(["desktop", "platform"]);
+		});
+
 		it("preserves OAuth boolean and settings objects", () => {
 			const servers = normalizeMcpServers([
 				{ name: "figma", transport: "http", commandOrUrl: "https://mcp.figma.com/mcp", oauth: true },

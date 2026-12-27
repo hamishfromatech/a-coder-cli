@@ -16,7 +16,7 @@
  * A-Coder IDE, a-coder, and A-Coder Desktop.
  */
 
-import type { McpOAuthSettings, McpServerConfig } from "./types.ts";
+import type { McpOAuthSettings, McpServerConfig, McpServerSurface } from "./types.ts";
 
 /** IDE-side MCP config file entry (mirrors A-Coder IDE's MCPConfigFileEntryJSON). */
 export interface IdeMcpConfigEntry {
@@ -175,6 +175,12 @@ function toServer(name: string, raw: unknown): McpServerConfig | undefined {
 	const env = asStringRecord(entry.env);
 	const headers = asStringRecord(entry.headers);
 	const oauth = asOAuth(entry.oauth);
+	const surfaces = Array.isArray(entry.surfaces)
+		? entry.surfaces.filter(
+				(item): item is McpServerSurface =>
+					item === "cli" || item === "desktop" || item === "rpc" || item === "platform",
+			)
+		: undefined;
 	// Keep an explicit `[]`: it opts a server out of the built-in defaults.
 	const suppress = Array.isArray(entry.suppressStderrPatterns)
 		? entry.suppressStderrPatterns.filter((item): item is string => typeof item === "string")
@@ -189,6 +195,7 @@ function toServer(name: string, raw: unknown): McpServerConfig | undefined {
 		...(env ? { env } : {}),
 		...(headers ? { headers } : {}),
 		...(entry.disabled === true ? { disabled: true } : {}),
+		...(surfaces && surfaces.length > 0 ? { surfaces } : {}),
 		...(oauth ? { oauth } : {}),
 		...(typeof entry.timeoutMs === "number" ? { timeoutMs: entry.timeoutMs } : {}),
 		...(suppress ? { suppressStderrPatterns: suppress } : {}),

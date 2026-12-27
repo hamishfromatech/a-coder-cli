@@ -206,6 +206,7 @@ export async function createAgentSession(options: CreateAgentSessionOptions = {}
 			cwd,
 			agentDir,
 			settingsManager,
+			surface: options.surface ?? options.resourceLoaderOptions?.surface ?? "cli",
 		});
 		await resourceLoader.reload();
 		time("resourceLoader.reload");

@@ -11,6 +11,8 @@ export interface McpOAuthSettings {
 	clientMetadataUrl?: string;
 }
 
+export type McpServerSurface = "cli" | "desktop" | "rpc" | "platform";
+
 export interface McpServerConfig {
 	name: string;
 	/**
@@ -53,6 +55,12 @@ export interface McpServerConfig {
 	 */
 	timeoutMs?: number;
 	disabled?: boolean;
+	/**
+	 * Restrict this server to the listed runtime surfaces. Omitted or empty means
+	 * every surface. A-Coder Desktop provisions `desktop-browser` with
+	 * `["desktop", "platform"]` so terminal CLI/RPC sessions do not load it.
+	 */
+	surfaces?: McpServerSurface[];
 	/** Enable OAuth for an HTTP/SSE server. */
 	oauth?: boolean | McpOAuthSettings;
 	/**

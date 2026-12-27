@@ -26,11 +26,13 @@ import { SettingsManager } from "./settings-manager.ts";
 function serviceCacheKey(
 	cwd: string,
 	agentDir: string,
+	surface: CreateAgentSessionOptions["surface"],
 	resourceLoaderOptions: Omit<DefaultResourceLoaderOptions, "cwd" | "agentDir" | "settingsManager"> | undefined,
 ): string {
 	return JSON.stringify({
 		cwd,
 		agentDir,
+		surface: surface ?? "cli",
 		// Hash only the parts of resourceLoaderOptions that matter for caching.
 		additionalExtensionPaths: resourceLoaderOptions?.additionalExtensionPaths ?? [],
 		additionalSkillPaths: resourceLoaderOptions?.additionalSkillPaths ?? [],
@@ -68,18 +70,20 @@ export function clearAgentSessionServicesCache(): void {
 function getCachedServices(
 	cwd: string,
 	agentDir: string,
+	surface: CreateAgentSessionOptions["surface"],
 	resourceLoaderOptions: Omit<DefaultResourceLoaderOptions, "cwd" | "agentDir" | "settingsManager"> | undefined,
 ): CachedServices | undefined {
-	return servicesByKey.get(serviceCacheKey(cwd, agentDir, resourceLoaderOptions));
+	return servicesByKey.get(serviceCacheKey(cwd, agentDir, surface, resourceLoaderOptions));
 }
 
 function setCachedServices(
 	cwd: string,
 	agentDir: string,
+	surface: CreateAgentSessionOptions["surface"],
 	resourceLoaderOptions: Omit<DefaultResourceLoaderOptions, "cwd" | "agentDir" | "settingsManager"> | undefined,
 	cached: CachedServices,
 ): void {
-	servicesByKey.set(serviceCacheKey(cwd, agentDir, resourceLoaderOptions), cached);
+	servicesByKey.set(serviceCacheKey(cwd, agentDir, surface, resourceLoaderOptions), cached);
 }
 
 /**
@@ -112,6 +116,8 @@ export interface CreateAgentSessionServicesOptions {
 	modelRegistry?: ModelRegistry;
 	/** Model runtime reused instead of creating one from the auth storage and models.json. */
 	modelRuntime?: ModelRuntime;
+	/** Runtime surface used to tailor the system prompt and filter surface-scoped MCP servers. Default: cli. */
+	surface?: CreateAgentSessionOptions["surface"];
 	extensionFlagValues?: Map<string, boolean | string>;
 	resourceLoaderOptions?: Omit<DefaultResourceLoaderOptions, "cwd" | "agentDir" | "settingsManager">;
 	resourceLoaderReloadOptions?: ResourceLoaderReloadOptions;
@@ -215,8 +221,9 @@ export async function createAgentSessionServices(
 	const cwd = resolvePath(options.cwd);
 	const agentDir = options.agentDir ? resolvePath(options.agentDir) : getAgentDir();
 	const resourceLoaderOptions = options.resourceLoaderOptions ?? {};
+	const surface = options.surface ?? "cli";
 
-	const cached = !options.disableCache ? getCachedServices(cwd, agentDir, resourceLoaderOptions) : undefined;
+	const cached = !options.disableCache ? getCachedServices(cwd, agentDir, surface, resourceLoaderOptions) : undefined;
 
 	if (cached) {
 		// Reload settings from disk so mid-session edits are visible. This is
@@ -244,6 +251,7 @@ export async function createAgentSessionServices(
 		cwd,
 		agentDir,
 		settingsManager,
+		surface,
 	});
 	await resourceLoader.reload(options.resourceLoaderReloadOptions);
 
@@ -286,7 +294,7 @@ export async function createAgentSessionServices(
 	// pre-constructed authStorage/settingsManager/modelRegistry are usually tests
 	// and may mutate or tear down those objects; caching them is unsafe.
 	if (!options.authStorage && !options.settingsManager && !options.modelRegistry && !options.disableCache) {
-		setCachedServices(cwd, agentDir, resourceLoaderOptions, { services, projectTrusted: undefined });
+		setCachedServices(cwd, agentDir, surface, resourceLoaderOptions, { services, projectTrusted: undefined });
 	}
 
 	return services;

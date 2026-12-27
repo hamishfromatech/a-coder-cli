@@ -857,10 +857,12 @@ export async function main(args: string[], options?: MainOptions) {
 		// settings) discovered by the resource loader like any other MCP server —
 		// no bespoke wiring here.
 
+		const surface = process.env.A_CODER_SURFACE === "desktop" ? "desktop" : parsed.mode === "rpc" ? "rpc" : "cli";
 		const services = await createAgentSessionServices({
 			cwd,
 			agentDir,
 			authStorage,
+			surface,
 			settingsManager: runtimeSettingsManager,
 			extensionFlagValues: parsed.unknownFlags,
 			resourceLoaderReloadOptions: shouldResolveProjectTrust
@@ -946,7 +948,6 @@ export async function main(args: string[], options?: MainOptions) {
 			}
 		}
 
-		const surface = process.env.A_CODER_SURFACE === "desktop" ? "desktop" : parsed.mode === "rpc" ? "rpc" : "cli";
 		const created = await createAgentSessionFromServices({
 			services,
 			sessionManager,

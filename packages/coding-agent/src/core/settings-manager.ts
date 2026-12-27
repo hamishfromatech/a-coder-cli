@@ -17,7 +17,7 @@ import { stripBom } from "../utils/text.ts";
 import { DEFAULT_HTTP_IDLE_TIMEOUT_MS, parseHttpIdleTimeoutMs } from "./http-dispatcher.ts";
 import { defaultAppMcpServers } from "./mcp/builtin-app-servers.ts";
 import { normalizeMcpServers } from "./mcp/config-converter.ts";
-import type { McpServerConfig } from "./mcp/types.ts";
+import type { McpServerConfig, McpServerSurface } from "./mcp/types.ts";
 import { defaultStderrSuppressPatterns } from "./mcp/types.ts";
 import {
 	type OpenTerminalSettings,
@@ -2204,18 +2204,20 @@ export class SettingsManager {
 	 * annotated with its `source` so UIs can label them. Global servers are
 	 * never dropped because the project defines others.
 	 */
-	getMcpServers(): McpServerConfig[] {
+	getMcpServers(surface?: McpServerSurface): McpServerConfig[] {
+		const visibleOnSurface = (server: McpServerConfig): boolean =>
+			!surface || !server.surfaces || server.surfaces.length === 0 || server.surfaces.includes(surface);
 		const labelSource = <T extends McpServerConfig>(server: T, source: "global" | "project"): T => ({
 			...server,
 			suppressStderrPatterns: server.suppressStderrPatterns ?? defaultStderrSuppressPatterns(server),
 			source,
 		});
-		const global = (normalizeMcpServers(this.globalSettings.mcpServers) ?? []).map((server) =>
-			labelSource(server, "global"),
-		);
-		const project = (normalizeMcpServers(this.projectSettings.mcpServers) ?? []).map((server) =>
-			labelSource(server, "project"),
-		);
+		const global = (normalizeMcpServers(this.globalSettings.mcpServers) ?? [])
+			.filter(visibleOnSurface)
+			.map((server) => labelSource(server, "global"));
+		const project = (normalizeMcpServers(this.projectSettings.mcpServers) ?? [])
+			.filter(visibleOnSurface)
+			.map((server) => labelSource(server, "project"));
 		const byName = new Map(global.map((server) => [server.name, server]));
 		for (const server of project) {
 			byName.set(server.name, server);

@@ -8,4 +8,4 @@ export {
 } from "./config-converter.ts";
 export { createMcpExtensionFactory } from "./inline-extension.ts";
 export { jsonSchemaToTypeBox } from "./schema.ts";
-export type { McpServerConfig } from "./types.ts";
+export type { McpServerConfig, McpServerSurface } from "./types.ts";

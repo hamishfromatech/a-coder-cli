@@ -64,7 +64,7 @@ describe("buildSystemPrompt", () => {
 				cwd: process.cwd(),
 			});
 
-			expect(prompt).toContain("You are A-Coder");
+			expect(prompt).toContain("You are A-Coder CLI");
 			expect(prompt).not.toContain("inside pi");
 			expect(prompt).toContain("Documentation index:");
 			expect(prompt).toContain("index.md");
@@ -93,6 +93,8 @@ describe("buildSystemPrompt", () => {
 			});
 
 			expect(desktop).toContain("A-Coder Desktop session:");
+			expect(desktop).toContain("You are A-Coder Desktop");
+			expect(desktop).not.toContain("You are A-Coder CLI");
 			expect(desktop).toContain("app surfaces, not agent tools");
 			expect(desktop).toContain("dedicated tools when available");
 			expect(desktop).toContain("Capabilities manages skills, integrations, extensions and automation recipes");
@@ -107,6 +109,8 @@ describe("buildSystemPrompt", () => {
 				cwd: process.cwd(),
 			});
 			expect(platform).toContain("A-Coder platform session:");
+			expect(platform).toContain("You are A-Coder Desktop");
+			expect(platform).not.toContain("You are A-Coder CLI");
 			expect(platform).toContain("shared by A-Coder Desktop and the web/PWA client");
 			expect(platform).toContain("widget, canvas, document, project");
 			expect(platform).not.toContain("A-Coder Desktop session:");

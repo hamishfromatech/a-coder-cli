@@ -251,10 +251,24 @@ fn ensure_settings_entry(url: Option<&str>) {
 	}
 }
 
+/// Surfaces that may load the provisioned desktop-browser MCP server. Terminal
+/// CLI/RPC sessions share the same global settings file but must not see it.
+fn desktop_browser_surfaces() -> serde_json::Value {
+	serde_json::json!(["desktop", "platform"])
+}
+
+fn matches_managed_surfaces(entry: &serde_json::Value) -> bool {
+	match entry.get("surfaces") {
+		None => true,
+		Some(value) => value == &desktop_browser_surfaces(),
+	}
+}
+
 /// Pure part of the provisioning: returns true when the servers list was
 /// modified. `url = None` drops an entry that looks provisioned; otherwise the
-/// named entry must exist with this exact URL (missing → added, ours
-/// mis-pointed → fixed, user-customized → left alone).
+/// named entry must exist with this exact URL and desktop/platform surface
+/// restriction (missing → added, ours mis-pointed/marked → fixed,
+/// user-customized → left alone).
 fn upsert_mcp_servers(root: &mut serde_json::Value, url: Option<&str>) -> bool {
 	// Foreign config shapes (e.g. map-style mcpServers used by other tools)
 	// are never rewritten — provisioning may not silently reformat a file the
@@ -287,6 +301,7 @@ fn upsert_mcp_servers(root: &mut serde_json::Value, url: Option<&str>) -> bool {
 				let entry = &servers[index];
 				let managed = entry.get("headers").is_none()
 					&& entry.get("args").is_none()
+					&& matches_managed_surfaces(entry)
 					&& entry
 						.get("commandOrUrl")
 						.and_then(|v| v.as_str())
@@ -302,23 +317,30 @@ fn upsert_mcp_servers(root: &mut serde_json::Value, url: Option<&str>) -> bool {
 				servers.push(serde_json::json!({
 					"name": "desktop-browser",
 					"transport": "http",
-					"commandOrUrl": target
+					"commandOrUrl": target,
+					"surfaces": desktop_browser_surfaces()
 				}));
 				true
 			}
 			Some(index) => {
+				if servers[index].get("headers").is_some() || servers[index].get("args").is_some() {
+					return false;
+				}
+				let mut changed = false;
 				let current = servers[index]
 					.get("commandOrUrl")
 					.and_then(|v| v.as_str())
 					.unwrap_or_default();
-				if current == target {
-					return false;
-				}
-				if servers[index].get("headers").is_none() && servers[index].get("args").is_none() {
+				if current != target {
 					servers[index]["commandOrUrl"] = serde_json::Value::String(target.to_string());
-					return true;
+					changed = true;
 				}
-				false
+				let surfaces = desktop_browser_surfaces();
+				if servers[index].get("surfaces") != Some(&surfaces) {
+					servers[index]["surfaces"] = surfaces;
+					changed = true;
+				}
+				changed
 			}
 		},
 	}
@@ -1108,16 +1130,21 @@ mod tests {
 
 	#[test]
 	fn settings_entry_provision_upserts_and_respects_custom() {
-		// Absent entry is added.
+		// Absent entry is added with the desktop/platform surface marker.
 		let mut root = json!({ "theme": "dark" });
 		assert!(upsert_mcp_servers(&mut root, Some("http://127.0.0.1:47615/mcp")));
 		assert_eq!(root["mcpServers"][0]["name"], json!("desktop-browser"));
+		assert_eq!(root["mcpServers"][0]["surfaces"], json!(["desktop", "platform"]));
 
-		// Same URL is a no-op (no disk write churn).
+		// Pre-marker managed entries are migrated in place.
 		let mut root = json!({ "mcpServers": [json!({
 			"name": "desktop-browser", "transport": "http",
 			"commandOrUrl": "http://127.0.0.1:47615/mcp"
 		})] });
+		assert!(upsert_mcp_servers(&mut root, Some("http://127.0.0.1:47615/mcp")));
+		assert_eq!(root["mcpServers"][0]["surfaces"], json!(["desktop", "platform"]));
+
+		// Same URL and surface marker is a no-op (no disk write churn).
 		assert!(!upsert_mcp_servers(&mut root, Some("http://127.0.0.1:47615/mcp")));
 
 		// An ours-shaped entry mis-pointed (ephemeral-port hop) is re-fixed.
@@ -1127,6 +1154,7 @@ mod tests {
 		})] });
 		assert!(upsert_mcp_servers(&mut root, Some("http://127.0.0.1:47615/mcp")));
 		assert_eq!(root["mcpServers"][0]["commandOrUrl"], json!("http://127.0.0.1:47615/mcp"));
+		assert_eq!(root["mcpServers"][0]["surfaces"], json!(["desktop", "platform"]));
 
 		// A hand-customized entry (headers/args) is left alone.
 		let mut root = json!({ "mcpServers": [json!({
@@ -1143,13 +1171,22 @@ mod tests {
 		// Provisioned entries are removed when the server is off; custom ones stay.
 		let mut root = json!({ "mcpServers": [json!({
 			"name": "desktop-browser", "transport": "http",
-			"commandOrUrl": "http://127.0.0.1:47615/mcp"
+			"commandOrUrl": "http://127.0.0.1:47615/mcp",
+			"surfaces": ["desktop", "platform"]
 		})] });
 		assert!(upsert_mcp_servers(&mut root, None));
 		assert_eq!(root["mcpServers"].as_array().map(Vec::len), Some(0));
 		let mut root = json!({ "mcpServers": [json!({
 			"name": "desktop-browser", "transport": "http",
 			"commandOrUrl": "http://192.168.0.5/mcp"
+		})] });
+		assert!(!upsert_mcp_servers(&mut root, None));
+		assert_eq!(root["mcpServers"].as_array().map(Vec::len), Some(1));
+		// A user-restricted entry is not ours to remove, even on loopback.
+		let mut root = json!({ "mcpServers": [json!({
+			"name": "desktop-browser", "transport": "http",
+			"commandOrUrl": "http://127.0.0.1:47615/mcp",
+			"surfaces": ["cli"]
 		})] });
 		assert!(!upsert_mcp_servers(&mut root, None));
 		assert_eq!(root["mcpServers"].as_array().map(Vec::len), Some(1));

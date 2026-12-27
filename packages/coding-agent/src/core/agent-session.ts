@@ -2711,6 +2711,11 @@ export class AgentSession {
 	}
 
 	/** Current effective system prompt (includes any per-turn extension modifications) */
+	/** Runtime surface for this session; defaults to the terminal CLI. */
+	get surface(): AgentSurface {
+		return this._surface ?? "cli";
+	}
+
 	get systemPrompt(): string {
 		const options = this._runSystemPromptOptions ?? this._baseSystemPromptOptions;
 		return buildSystemPrompt({

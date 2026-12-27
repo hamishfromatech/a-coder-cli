@@ -56,6 +56,7 @@ describe("AgentSession system-prompt addendum", () => {
 		const { session } = await createSession("desktop");
 		try {
 			expect(session.systemPrompt).toContain("A-Coder Desktop session:");
+			expect(session.systemPrompt).toContain("You are A-Coder Desktop");
 			expect(session.systemPrompt).toContain("app surfaces, not agent tools");
 		} finally {
 			session.dispose();
@@ -66,6 +67,7 @@ describe("AgentSession system-prompt addendum", () => {
 		const { session } = await createSession("platform");
 		try {
 			expect(session.systemPrompt).toContain("A-Coder platform session:");
+			expect(session.systemPrompt).toContain("You are A-Coder Desktop");
 			expect(session.systemPrompt).toContain("shared by A-Coder Desktop and the web/PWA client");
 			expect(session.systemPrompt).not.toContain("A-Coder Desktop session:");
 		} finally {
@@ -78,6 +80,7 @@ describe("AgentSession system-prompt addendum", () => {
 		try {
 			expect(session.systemPrompt).not.toContain("A-Coder Desktop session:");
 			expect(session.systemPrompt).not.toContain("A-Coder platform session:");
+			expect(session.systemPrompt).toContain("You are A-Coder CLI");
 		} finally {
 			session.dispose();
 		}

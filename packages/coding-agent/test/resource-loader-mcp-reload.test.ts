@@ -81,4 +81,43 @@ describe("resource loader reloads MCP server settings", () => {
 		await loader.reload();
 		expect(mcpFactoryCalls).toHaveLength(3);
 	});
+
+	it("filters surface-scoped MCP servers (desktop-browser) on non-desktop surfaces", async () => {
+		writeSettings([
+			{
+				name: "desktop-browser",
+				transport: "http",
+				commandOrUrl: "http://127.0.0.1:47615/mcp",
+				surfaces: ["desktop", "platform"],
+			},
+			{ name: "github", transport: "http", commandOrUrl: "https://example.test/mcp" },
+		]);
+
+		const cli = new DefaultResourceLoader({ cwd, agentDir, surface: "cli" });
+		expect(mcpFactoryCalls.at(-1)?.servers.map((server) => server.name)).toEqual(["github"]);
+
+		const rpc = new DefaultResourceLoader({ cwd, agentDir, surface: "rpc" });
+		expect(mcpFactoryCalls.at(-1)?.servers.map((server) => server.name)).toEqual(["github"]);
+
+		const desktop = new DefaultResourceLoader({ cwd, agentDir, surface: "desktop" });
+		expect(
+			mcpFactoryCalls
+				.at(-1)
+				?.servers.map((server) => server.name)
+				.sort(),
+		).toEqual(["desktop-browser", "github"]);
+
+		const platform = new DefaultResourceLoader({ cwd, agentDir, surface: "platform" });
+		expect(
+			mcpFactoryCalls
+				.at(-1)
+				?.servers.map((server) => server.name)
+				.sort(),
+		).toEqual(["desktop-browser", "github"]);
+
+		await cli.reload();
+		await rpc.reload();
+		await desktop.reload();
+		await platform.reload();
+	});
 });

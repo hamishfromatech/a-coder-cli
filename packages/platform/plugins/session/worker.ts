@@ -730,6 +730,7 @@ async function createDurableRuntime(start: StartData, changed: () => void): Prom
 		services = await createAgentSessionServices({
 			cwd: start.cwd,
 			...(start.agentDir === undefined ? {} : { agentDir: start.agentDir }),
+			surface: "platform",
 			...(resourceLoaderOptions === undefined ? {} : { resourceLoaderOptions }),
 		});
 		model = await resolveDurableModel(services, start.model);

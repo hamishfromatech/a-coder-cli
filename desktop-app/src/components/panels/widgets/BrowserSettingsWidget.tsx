@@ -181,8 +181,9 @@ export function BrowserSettingsWidget({ value, onChange }: Props) {
 				{(prefs.agentTools ?? true) && endpoint && (
 					<p className="mt-1 text-3xs text-pi-text-muted">
 						The entry <code>desktop-browser</code> is added to the engine's settings automatically
-						on app start, so coding sessions get the browser tools without manual setup. If the
-						port ever changes, the entry is updated on the next start.
+						on app start with <code>surfaces: ["desktop", "platform"]</code>, so A-Coder Desktop
+						sessions get the browser tools without manual setup while terminal CLI/RPC sessions
+						filter it out. If the port ever changes, the entry is updated on the next start.
 					</p>
 				)}
 			</div>

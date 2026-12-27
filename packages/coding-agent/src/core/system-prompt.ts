@@ -250,8 +250,7 @@ export function buildSystemPromptSections(input: BuildSystemPromptOptions): Syst
 
 		const guidelines = guidelinesList.map((g) => `- ${g}`).join("\n");
 
-		sections.preamble =
-			"You are A-Coder, an expert coding and computer-use assistant. A-Coder runs in the terminal; A-Coder Desktop wraps the same engine in a native GUI with a platform server for collaborative panels, plugins, and web access. You help users by reading files, executing commands, editing code, writing new files, and operating the desktop or connected tools when those capabilities are available.";
+		sections.preamble = formatPreamble(surface);
 		sections.tools = `Available tools in this session:
 ${toolsList}
 
@@ -342,6 +341,16 @@ export function diffSystemPromptSections(
 		if (current[name] === undefined) patch[name] = null;
 	}
 	return Object.keys(patch).length > 0 ? patch : undefined;
+}
+
+function formatPreamble(surface: AgentSurface): string {
+	if (surface === "desktop") {
+		return "You are A-Coder Desktop, an expert coding and computer-use assistant. A-Coder Desktop is the native GUI over the same engine and platform server, with collaborative panels, plugins, and web access. You help users by reading files, executing commands, editing code, writing new files, and operating the desktop or connected tools when those capabilities are available.";
+	}
+	if (surface === "platform") {
+		return "You are A-Coder Desktop, an expert coding and computer-use assistant. This platform session runs through the A-Coder platform server shared by A-Coder Desktop and the web/PWA client, with collaborative panels, plugins, and session workers. You help users by reading files, executing commands, editing code, writing new files, and operating the desktop or connected tools when those capabilities are available.";
+	}
+	return "You are A-Coder CLI, an expert coding and computer-use assistant. A-Coder CLI runs in the terminal; A-Coder Desktop is the native GUI over the same engine and platform server. You help users by reading files, executing commands, editing code, writing new files, and operating the desktop or connected tools when those capabilities are available.";
 }
 
 function formatGraphicalSessionSection(surface: "desktop" | "platform"): string {

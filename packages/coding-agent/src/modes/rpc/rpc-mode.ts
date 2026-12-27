@@ -2013,7 +2013,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime, options?: { l
 				// Pick up the settings file the desktop just wrote (the UI debounces
 				// its save before calling this command).
 				await session.settingsManager.reload();
-				const server = session.settingsManager.getMcpServers().find((entry) => entry.name === name);
+				const server = session.settingsManager.getMcpServers(session.surface).find((entry) => entry.name === name);
 				if (!server) return error(id, "mcp_oauth_start", `Unknown MCP server: ${name}`);
 				if (server.disabled)
 					return error(id, "mcp_oauth_start", `Enable MCP server "${name}" and Apply before signing in.`);

@@ -36,6 +36,7 @@ import type { Skill } from "./skills.ts";
 import { loadSkills } from "./skills.ts";
 import { createSourceInfo, type SourceInfo } from "./source-info.ts";
 import { createSubagentExtensionFactory } from "./subagents/inline-extension.ts";
+import type { AgentSurface } from "./system-prompt.ts";
 import { resetTimings } from "./timings.ts";
 import { createWorkflowExtensionFactory } from "./workflows/extension.ts";
 
@@ -144,6 +145,8 @@ export interface DefaultResourceLoaderOptions {
 	cwd: string;
 	agentDir: string;
 	settingsManager?: SettingsManager;
+	/** Runtime surface used to filter surface-scoped MCP servers. Default: cli. */
+	surface?: AgentSurface;
 	eventBus?: EventBus;
 	additionalExtensionPaths?: string[];
 	additionalSkillPaths?: string[];
@@ -183,6 +186,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 	private cwd: string;
 	private agentDir: string;
 	private settingsManager: SettingsManager;
+	private surface: AgentSurface;
 	private eventBus: EventBus;
 	private packageManager: DefaultPackageManager;
 	private additionalExtensionPaths: string[];
@@ -249,6 +253,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 		this.cwd = resolvePath(options.cwd);
 		this.agentDir = resolvePath(options.agentDir);
 		this.settingsManager = options.settingsManager ?? SettingsManager.create(this.cwd, this.agentDir);
+		this.surface = options.surface ?? "cli";
 		this.eventBus = options.eventBus ?? createEventBus();
 		this.packageManager = new DefaultPackageManager({
 			cwd: this.cwd,
@@ -445,9 +450,16 @@ export class DefaultResourceLoader implements ResourceLoader {
 	}
 
 	private mergedMcpServers(): McpServerConfig[] {
-		const settings = this.settingsManager.getMcpServers();
+		const settings = this.settingsManager.getMcpServers(this.surface);
 		const names = new Set(settings.map((server) => server.name));
-		return [...settings, ...this.pluginMcpServers.filter((server) => !names.has(server.name))];
+		return [
+			...settings,
+			...this.pluginMcpServers.filter((server) => !names.has(server.name) && this.mcpServerVisible(server)),
+		];
+	}
+
+	private mcpServerVisible(server: McpServerConfig): boolean {
+		return !server.surfaces || server.surfaces.length === 0 || server.surfaces.includes(this.surface);
 	}
 
 	private loadPluginMcpServers(resources: readonly ResolvedResource[]): McpServerConfig[] {

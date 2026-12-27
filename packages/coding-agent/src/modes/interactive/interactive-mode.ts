@@ -8528,7 +8528,7 @@ export class InteractiveMode {
 	private getMcpMenuServers(): McpMenuServer[] {
 		const states = new Map(getMcpServerStates().map((state) => [state.name, state]));
 		const tools = this.session.getAllTools();
-		return this.settingsManager.getMcpServers().map((config) => {
+		return this.settingsManager.getMcpServers(this.session.surface).map((config) => {
 			const prefix = firstClassToolPrefix(config.name);
 			return {
 				config: config as McpServerWithSource,
@@ -8880,7 +8880,7 @@ export class InteractiveMode {
 			return;
 		}
 		const server = this.session.settingsManager
-			.getMcpServers()
+			.getMcpServers(this.session.surface)
 			.find((entry) => entry.name === name && entry.transport !== "stdio" && entry.oauth);
 		if (!server) {
 			this.showError(`No OAuth-enabled HTTP/SSE MCP server named "${name}".`);

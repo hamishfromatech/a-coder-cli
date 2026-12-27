@@ -15,6 +15,7 @@
 
 ### Changed
 
+- **Desktop browser MCP is Desktop-only.** The provisioned `desktop-browser` entry now carries `surfaces: ["desktop", "platform"]`; terminal CLI and generic RPC sessions filter it out so only A-Coder Desktop and platform sessions load the browser panel tools. Existing pre-marker entries are migrated on app start.
 - **Decision models refresh from live providers.** Recipe and auto-continue decision model pickers now show refreshed catalogs: Ollama Cloud includes `clef-2:35b-a3b`, OpenRouter lists current Decisions models such as `cloudflare/clef-2`, and TypeSafe/local providers refresh from their model endpoints instead of relying on stale built-in rows.
 
 - **Recipes UI explains the planner-loop boundary.** Capabilities → Recipes now describes recipes as saved deterministic replays for repeatable, scheduled or shared workflows, with a callout pointing interactive/visual/exploratory screen work to the computer `task` planner loop instead of auto-authoring a one-off recipe. Recipe guidance no longer tells agents to turn every browser/desktop task into a recipe.
