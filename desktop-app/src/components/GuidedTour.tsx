@@ -17,9 +17,11 @@ import { cn } from "../lib/cn";
 /** DOM markers the spotlight resolves. Keep in sync with the components. */
 export type TourTarget =
 	| "tour-composer"
+	| "tour-session-tabs"
 	| "tour-command-palette"
 	| "tour-left-rail"
 	| "tour-right-sidebar"
+	| "tour-capabilities"
 	| "tour-settings-panel"
 	| "tour-ide-rail";
 
@@ -45,13 +47,28 @@ const STEPS: TourStep[] = [
 		],
 	},
 	{
+		id: "tabs",
+		title: "Tabs are sessions",
+		target: "tour-session-tabs",
+		drive: () => {
+			window.dispatchEvent(new CustomEvent("a-coder:close-overlay"));
+			useUiStore.getState().setInterfaceMode("advanced");
+		},
+		body: "The titlebar works like a browser: every open session is a tab, click to switch, and + opens another one without replacing the current chat. Drag a tab by its label to reorder, close with X or the middle mouse button, ⇧⌘T reopens the last closed tab, and ⇧⌘[ / ⇧⌘] cycles through them.",
+		points: [
+			"Platform sessions stay open side by side in their own tabs",
+			"The active tab carries rename and session actions",
+			"Background turns show live and unread dots",
+		],
+	},
+	{
 		id: "chat",
 		title: "Chat is the engine's pedal",
 		target: "tour-composer",
-		body: "Ask in plain language. The agent plans, edits files, and runs commands on your machine; you approve before it acts on anything sensitive.",
+		body: "Ask in plain language. The agent plans, edits files, runs commands and can operate the desktop or browser; you approve before it acts on anything sensitive. For a multi-step screen goal, the computer tool's task planner loop observes, plans, acts and verifies step by step.",
 		points: [
-			"Attach files and images with the paperclip",
-			"Type / for the command list",
+			"Attach files and images with the paperclip, or dictate with the mic",
+			"Type / for the command list — recipes are saved deterministic replays",
 			"Keep typing while it works — messages queue",
 		],
 	},
@@ -72,12 +89,32 @@ const STEPS: TourStep[] = [
 		points: ["Sessions resume where they left off", "The session tree lives under Sessions"],
 	},
 	{
+		id: "capabilities",
+		title: "Capabilities shape A-Coder around you",
+		target: "tour-capabilities",
+		drive: () => window.dispatchEvent(new CustomEvent("a-coder:close-overlay")),
+		body: "Capabilities is where skills, integrations (MCP servers), extensions and automation recipes live. Built-in features can be switched on or off, Claude Code plugins can be installed from folders or git, and recipes can use local chat and decision models.",
+		points: [
+			"Extensions includes Browser, Voice, Office, Reviews and more",
+			"Recipes are saved deterministic replays; computer task is the adaptive planner loop",
+			"The onboarding profile plugin installs here",
+		],
+	},
+	{
 		id: "sidebar",
 		title: "Work products stack up on the right",
 		target: "tour-right-sidebar",
 		drive: () => useUiStore.getState().setRightSidebarTab("files"),
-		body: "The right sidebar is a drawer of panels: the project's file explorer, git changes, and a browser panel the agent can drive and you can inspect live.",
-		points: ["Artifacts the agent writes open here", "The browser panel is a real Chromium page"],
+		body: "The right sidebar is a drawer of panels: files, review diffs, tasks, projects, widgets, documents and canvases, plus the browser panel the agent can drive while you inspect the page live. Pin the panels you use from the ⋯ menu.",
+		points: ["Artifacts the agent writes open here", "The browser panel is a real native page"],
+	},
+	{
+		id: "collaborate",
+		title: "Sketch and write together",
+		target: "tour-right-sidebar",
+		drive: () => useUiStore.getState().setRightSidebarTab("canvases"),
+		body: "Canvas is a shared paint-style board: you and A-Coder can draw, move, restyle and erase elements together before spending tokens building a design. Documents share exact edits and comments, and Widgets hold live little dashboards.",
+		points: ["Agent canvas saves preserve your concurrent edits", "Ask A-Coder from the canvas to turn a sketch into work"],
 	},
 	{
 		id: "cron",
@@ -87,7 +124,7 @@ const STEPS: TourStep[] = [
 		body: "Scheduled tasks run the agent on a clock — a morning triage digest, a nightly test sweep, a weekly summary. Create them here or just ask in chat.",
 		points: [
 			"Runs land in history with results and costs",
-			"Crash-proof runs resume after a restart (Settings → Models)",
+			"Durable runs survive restarts and can use remote environments",
 			"Triaged failures surface in the inbox next door",
 		],
 	},
@@ -127,7 +164,7 @@ const STEPS: TourStep[] = [
 			useUiStore.getState().setInterfaceMode("advanced");
 			window.dispatchEvent(new CustomEvent("a-coder:open-settings"));
 		},
-		body: "Providers and keys, model defaults (including a separate model for scheduled runs), MCP integrations, and per-project settings all live here.",
+		body: "Providers and keys, model defaults, decision models, voice providers, MCP integrations and per-project settings live here; Capabilities next door owns skills, extensions and recipes.",
 		points: ["⌘, opens Settings", "Every field is searchable"],
 	},
 	{

@@ -317,7 +317,11 @@ export function SessionTabs({
 
 	if (platformMode) {
 		return (
-			<div className="relative flex h-full min-w-0 flex-1 items-center" aria-busy={busy}>
+			<div
+				data-tour-id="tour-session-tabs"
+				className="relative flex h-full min-w-0 flex-1 items-center"
+				aria-busy={busy}
+			>
 				<div className="flex h-full min-w-0 flex-1 items-stretch gap-0.5">
 					<div
 						ref={tablistRef}
@@ -437,7 +441,11 @@ export function SessionTabs({
 	if (tabs.length === 0) return null;
 
 	return (
-		<div className="relative flex h-full min-w-0 flex-1 items-center" aria-busy={busy}>
+		<div
+			data-tour-id="tour-session-tabs"
+			className="relative flex h-full min-w-0 flex-1 items-center"
+			aria-busy={busy}
+		>
 			<div className="flex h-full min-w-0 flex-1 items-stretch gap-0.5">
 				<div
 					ref={tablistRef}

@@ -2203,6 +2203,7 @@ function SidebarRail({
 				icon={Blocks}
 				label="Capabilities"
 				active={capabilitiesOpen}
+				tourId="tour-capabilities"
 				onClick={onOpenCapabilities}
 			/>
 			<RailIconButton
@@ -2265,6 +2266,7 @@ function RailIconButton({
 	active = false,
 	badge = 0,
 	badgeTone = "success",
+	tourId,
 	onClick,
 }: {
 	icon: typeof House;
@@ -2272,6 +2274,7 @@ function RailIconButton({
 	active?: boolean;
 	badge?: number;
 	badgeTone?: "warning" | "success";
+	tourId?: string;
 	onClick: () => void;
 }) {
 	const accessibilityLabel = badge > 0 ? `${label} (${badge} need attention)` : label;
@@ -2279,6 +2282,7 @@ function RailIconButton({
 		<button
 			type="button"
 			onClick={onClick}
+			{...(tourId ? { "data-tour-id": tourId } : {})}
 			aria-label={accessibilityLabel}
 			title={label}
 			className={`relative flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-pi-md transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
