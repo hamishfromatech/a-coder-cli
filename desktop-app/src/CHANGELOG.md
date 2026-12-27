@@ -15,6 +15,8 @@
 
 ### Changed
 
+- **Decision models refresh from live providers.** Recipe and auto-continue decision model pickers now show refreshed catalogs: Ollama Cloud includes `clef-2:35b-a3b`, OpenRouter lists current Decisions models such as `cloudflare/clef-2`, and TypeSafe/local providers refresh from their model endpoints instead of relying on stale built-in rows.
+
 - **Recipes UI explains the planner-loop boundary.** Capabilities → Recipes now describes recipes as saved deterministic replays for repeatable, scheduled or shared workflows, with a callout pointing interactive/visual/exploratory screen work to the computer `task` planner loop instead of auto-authoring a one-off recipe. Recipe guidance no longer tells agents to turn every browser/desktop task into a recipe.
 - **Collaborative canvas saves.** Canvas boards now persist element-level changes (`elementOps` upsert/remove) instead of replacing the whole state, so an agent and the user can move, add and edit notes on the same board simultaneously without clobbering each other; remote revisions poll faster and A-Coder presence/cursors appear while the agent is drawing.
 - **Calmer right sidebar.** The right sidebar tab strip now keeps only Review, Files, Tasks and Projects pinned; Browser, Office, Voice, Schedule, Decisions, Learning, Widgets, Documents, Canvas, Share and plugin panels move into a single `⋯` More menu. The active overflow panel stays pinned beside the primary tabs. Open `⋯` → **Customize pinned tabs** to pin or unpin any panel (persisted locally; Reset restores the defaults), and the primary panel pages got refreshed headers, spacing and controls.

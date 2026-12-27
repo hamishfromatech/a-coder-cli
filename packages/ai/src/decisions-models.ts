@@ -12,6 +12,12 @@ import type {
 	DecisionsOptions,
 } from "./types.ts";
 
+/** Context handed to a provider's dynamic refresh: resolved auth plus an abort signal. */
+export interface DecisionsRefreshContext {
+	readonly auth?: AuthResult["auth"];
+	readonly signal?: AbortSignal;
+}
+
 /**
  * A decision-model provider: the decision-side counterpart of `Provider` and
  * `ImagesProvider`. Owns id/name metadata, auth, and model listing.
@@ -38,7 +44,7 @@ export interface DecisionsProvider {
 	 * model list. May reject; on rejection the list stays at its last-known
 	 * state and a later call retries.
 	 */
-	refreshModels?(): Promise<void>;
+	refreshModels?(context?: DecisionsRefreshContext): Promise<void>;
 
 	postDecisions(
 		model: DecisionsModel<DecisionsApi>,
@@ -53,7 +59,7 @@ export interface CreateDecisionsProviderOptions {
 	auth: ProviderAuth;
 	models: readonly DecisionsModel<DecisionsApi>[];
 	api: DecisionsFunction;
-	refreshModels?: () => Promise<readonly DecisionsModel<DecisionsApi>[]>;
+	refreshModels?: (context?: DecisionsRefreshContext) => Promise<readonly DecisionsModel<DecisionsApi>[]>;
 }
 
 /**
@@ -79,7 +85,7 @@ export interface DecisionsModels {
 	 * failure; without one, refreshes all providers concurrently best-effort.
 	 * Static providers (no `refreshModels`) are no-ops.
 	 */
-	refresh(provider?: string): Promise<void>;
+	refresh(provider?: string, options?: { readonly signal?: AbortSignal }): Promise<void>;
 
 	/**
 	 * Resolve request auth by provider id or decision model. Same contract as
@@ -176,20 +182,34 @@ class DecisionsModelsImpl implements MutableDecisionsModels {
 		return this.getModels(provider).find((model) => model.id === id);
 	}
 
-	async refresh(provider?: string): Promise<void> {
+	async refresh(provider?: string, options?: { readonly signal?: AbortSignal }): Promise<void> {
+		const refreshEntry = async (entry: DecisionsProvider): Promise<void> => {
+			if (!entry.refreshModels) return;
+			let auth: AuthResult["auth"] | undefined;
+			try {
+				const resolution = await this.getAuth(entry.id, options?.signal ? { signal: options.signal } : undefined);
+				auth = resolution?.auth;
+			} catch {
+				// Providers whose credentials are missing keep their static fallback rows.
+				auth = undefined;
+			}
+			await entry.refreshModels({
+				...(auth ? { auth } : {}),
+				...(options?.signal ? { signal: options.signal } : {}),
+			});
+		};
 		if (provider !== undefined) {
 			const entry = this.providers.get(provider);
 			if (!entry?.refreshModels) return;
 			try {
-				await entry.refreshModels();
+				await refreshEntry(entry);
 			} catch (error) {
 				if (error instanceof ModelsError) throw error;
 				throw new ModelsError("model_source", `Model refresh failed for ${provider}`, { cause: error });
 			}
 			return;
 		}
-
-		await Promise.allSettled(Array.from(this.providers.values(), async (entry) => entry.refreshModels?.()));
+		await Promise.allSettled(Array.from(this.providers.values(), refreshEntry));
 	}
 
 	getAuth(providerId: string, overrides?: AuthResolutionOverrides): Promise<AuthResult | undefined>;
@@ -255,10 +275,10 @@ export function createDecisionsProvider(input: CreateDecisionsProviderOptions): 
 		auth: input.auth,
 		getModels: () => models,
 		refreshModels: refreshModels
-			? () => {
+			? (context) => {
 					inflightRefresh ??= (async () => {
 						try {
-							models = await refreshModels();
+							models = await refreshModels(context);
 						} finally {
 							inflightRefresh = undefined;
 						}

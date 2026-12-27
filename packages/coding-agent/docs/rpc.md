@@ -649,7 +649,7 @@ Return live llama-server capabilities from `/props` plus the registered llama.cp
 
 #### get_decision_models
 
-List installed/configured System One models and the resolved smart auto-continue settings. Refreshes local providers first (Ollama decision models are discovered from `/api/tags`).
+List installed/configured System One models and the resolved smart auto-continue settings. Refreshes provider catalogs first: Ollama/Ollama Cloud `/api/tags`, OpenRouter `/api/v1/models?output_modalities=decisions`, TypeSafe `/v1/models`, and local LM Studio/llama.cpp/Unsloth model lists.
 
 ```json
 {"type": "get_decision_models"}

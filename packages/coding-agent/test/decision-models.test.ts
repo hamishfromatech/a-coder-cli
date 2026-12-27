@@ -262,12 +262,15 @@ describe("auto-mode decision-model classifier", () => {
 		const models = builtinDecisionsModels();
 		const all = models.getModels().map((m) => `${m.provider}/${m.id}`);
 		expect(all).toContain("openrouter/~typesafe/jev-latest");
-		expect(all).toContain("openrouter/typesafe/jev-1.13");
+		expect(all).toContain("openrouter/cloudflare/clef-2");
 		expect(all).toContain("typesafe/jev-latest");
+		expect(all).toContain("ollama-cloud/clef-2:35b-a3b");
 		expect(all).toContain("ollama/clef-flash");
+		expect(all).toContain("ollama/clef-2");
 		expect(all).toContain("lm-studio/clef");
 		expect(all).toContain("llama-cpp/clef-flash");
 		expect(all).toContain("unsloth/nimble");
-		expect(models.getModel("openrouter", "~typesafe/jev-latest")?.systemonePath).toBe("/alpha/decisions");
+		expect(models.getModel("openrouter", "~typesafe/jev-latest")?.systemonePath).toBe("/decisions");
+		expect(models.getModel("openrouter", "~typesafe/jev-latest")?.baseUrl).toBe("https://openrouter.ai/api/v1");
 	});
 });

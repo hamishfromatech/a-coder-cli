@@ -1,6 +1,6 @@
 /**
- * System One decision-model wire (`POST {baseUrl}/systemone`, OpenRouter:
- * `POST /api/alpha/decisions`).
+ * System One decision-model wire (`POST {baseUrl}/systemone`; OpenRouter's
+ * Decisions API is `POST https://openrouter.ai/api/v1/decisions`).
  *
  * One request shape everywhere: `{model, state, questions, images?, keep_alive?}`
  * → `{model, answers, usage}`. Decision models are non-generative: a single

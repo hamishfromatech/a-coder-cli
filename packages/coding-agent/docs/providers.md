@@ -206,7 +206,7 @@ Start a server (`vllm serve <model>`, `sglang.launch_server`, `lmstudio`, ...) a
 
 ## Decision Models
 
-Decision models (System One wire: Jev via TypeSafe/OpenRouter; Clef/Nimble on Ollama, LM Studio, llama.cpp, Unsloth) answer typed questions with probabilities — they are not chat models and never appear in `/model`. The agent uses them via the read-only `decide` tool, and the auto-mode permission classifier runs its gate on one when reachable (zero-config: `ollama pull clef-flash`). Full details: [decision-models.md](decision-models.md).
+Decision models (System One wire: TypeSafe/OpenRouter Decisions, Ollama/Ollama Cloud, LM Studio, llama.cpp, Unsloth — with live provider catalog refresh) answer typed questions with probabilities — they are not chat models and never appear in `/model`. The agent uses them via the read-only `decide` tool, and the auto-mode permission classifier runs its gate on one when reachable (zero-config: `ollama pull clef-flash`). Full details: [decision-models.md](decision-models.md).
 
 ## Cloud Providers
 

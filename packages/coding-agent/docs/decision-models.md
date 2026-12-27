@@ -9,7 +9,15 @@ a-coder uses them in four places:
 3. Smart auto-continue — at a length stop, after compaction, or at a normal pause, a decision model answers `next` (done / ask_user / blocked / continue) and `progress` (noul). The policy continues only when the unfinished-work and progress probabilities clear the configured thresholds, with a consecutive-continuation cap. The model never writes the continuation; it only gates the action.
 4. Scheduled-run triage — after a scheduled task finishes, a decision model answers `outcome` (ok / no_work / needs_user / failed), `notify`, `retry`, and `pause`. The recommendation is stored on the run and shown in the CLI/Desktop; it does not silently change the schedule. Set `cron.triage: false` to turn it off.
 
-Local Ollama decision models are discovered from `/api/tags` (`capabilities` includes `decision`), so pulling `nimble-v3`, `tev1`, `pplx-decider`, `strands-decider`, or another decision model makes it available without a catalog release.
+Decision-model catalogs are refreshed from the providers' live APIs instead of relying on frozen lists:
+
+- **Ollama / Ollama Cloud** — `GET /api/tags`, keeping models whose `capabilities` includes `decision` (local uses no key; cloud sends `Authorization: Bearer $OLLAMA_API_KEY`). Ollama Cloud currently reports `clef:27b` and `clef-2:35b-a3b`.
+- **OpenRouter** — `GET https://openrouter.ai/api/v1/models?output_modalities=decisions`; rows carry context window, input modalities and pricing, and post to `POST https://openrouter.ai/api/v1/decisions`.
+- **TypeSafe** — `GET {base}/models` with the account API key; the returned model names/aliases are listed directly.
+- **LM Studio** — native `GET /api/v0/models` first, then OpenAI-compatible `/models`; known decision families or explicit `decision` capabilities are kept.
+- **llama.cpp / Unsloth** — `GET /models`, keeping known decision families or explicit `decision` capabilities.
+
+Static fallback rows remain for offline/cold-start use until a refresh succeeds.
 
 ## Wire
 
@@ -17,12 +25,13 @@ All hosts speak the System One wire (same request/response shape, `POST` JSON):
 
 | Host | Endpoint | Auth | Models |
 |------|----------|------|--------|
-| Ollama (local) | `POST {base}/systemone` | none | Discovered from `/api/tags` `capabilities: ["decision"]`: `clef-flash` (9B, vision), `clef`, `nimble`, `nimble-v3`, `tev1`, `pplx-decider`, `strands-decider`, `kev`, `laya` |
-| LM Studio (local) | `POST {base}/systemone` | none | local decision models |
-| llama.cpp server (local) | `POST {base}/systemone` | none | local decision models |
-| Unsloth (local) | `POST {base}/systemone` | none | local decision models |
-| TypeSafe (cloud) | `POST https://api.typesafe.ai/v1/systemone` | `TYPESAFE_API_KEY` | `jev-latest`, `jev-1.13` (Jev 1.13: $0.042/M prompt, $0 output) |
-| OpenRouter (beta) | `POST https://openrouter.ai/api/alpha/decisions` | `OPENROUTER_API_KEY` | `~typesafe/jev-latest`, `typesafe/jev-1.13` |
+| Ollama (local) | `POST {base}/systemone` | none | Discovered from `/api/tags` `capabilities: ["decision"]`: `clef-flash`, `clef`, `clef-2`, `nimble`, `tev1`, `pplx-decider`, `strands-decider`, `kev`, `laya`, etc. |
+| Ollama Cloud | `POST https://ollama.com/v1/systemone` | `OLLAMA_API_KEY` | Discovered from `https://ollama.com/api/tags` `capabilities: ["decision"]`: `clef:27b`, `clef-2:35b-a3b` (vision) |
+| LM Studio (local) | `POST {base}/systemone` | none | Refresh from native `/api/v0/models` (fallback `/models`); `clef-flash`/`clef`/`clef-2`/`nimble` fallback rows |
+| llama.cpp server (local) | `POST {base}/systemone` | none | Refresh from `/models`; `clef-flash`/`clef`/`clef-2`/`nimble` fallback rows |
+| Unsloth (local) | `POST {base}/systemone` | none | Refresh from `/models`; `clef-flash`/`clef`/`clef-2`/`nimble` fallback rows |
+| TypeSafe (cloud) | `POST https://api.typesafe.ai/v1/systemone` | `TYPESAFE_API_KEY` | Discovered from `GET https://api.typesafe.ai/v1/models` (`jev-latest`, `jev-1.16`, …); `jev-latest`/`jev-1.16` fallback rows |
+| OpenRouter | `POST https://openrouter.ai/api/v1/decisions` | `OPENROUTER_API_KEY` | Discovered from `GET /api/v1/models?output_modalities=decisions`: `cloudflare/clef-2`, `typesafe/jev-1.16`, `nvidia/nemotron-3.5-decision-8b`, `openai/gpt-6-luna-decisions`, etc. |
 
 Host notes: Ollama caps the request body at 64 KiB without images (the API layer enforces this) and accepts 1–64 named questions (`keep_alive` honored; other hosts ignore unknown fields); images are base64 PNG/JPEG/WebP and require a vision-capable model (Clef); answers are not passed into later questions; every response echoes the served model id, and a response served from a different model family is rejected.
 
@@ -30,7 +39,7 @@ Host notes: Ollama caps the request body at 64 KiB without images (the API layer
 
 Zero-config path: `ollama pull clef-flash` — that's it. The `decide` tool and the auto-mode classifier probe the keyless local servers (Ollama, LM Studio, llama.cpp, Unsloth) once per session and use the first one that answers.
 
-Cloud fallback: `export OPENROUTER_API_KEY=...` enables the Jev beta rows; `export TYPESAFE_API_KEY=...` for TypeSafe direct (early access).
+Cloud fallback: `export OPENROUTER_API_KEY=...` enables the OpenRouter Decisions models; `export TYPESAFE_API_KEY=...` for TypeSafe direct (early access); `OLLAMA_API_KEY` or a stored `ollama-cloud` credential enables Ollama Cloud decision models including `clef-2:35b-a3b`.
 
 Explicit pick (optional, settings.json):
 

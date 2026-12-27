@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Live decision-model catalog refresh.** Decision providers now refresh from current APIs instead of stale static lists: Ollama Cloud `/api/tags` with bearer auth (`clef-2:35b-a3b`, `clef:27b`), OpenRouter `GET /api/v1/models?output_modalities=decisions` plus the current `POST /api/v1/decisions` endpoint, TypeSafe `GET /v1/models`, and local LM Studio native `/api/v0/models` / OpenAI-compatible `/models` discovery for LM Studio, llama.cpp and Unsloth. Static rows remain as offline fallbacks, and `DecisionsModels.refresh` now passes resolved provider credentials to dynamic refreshers.
+
 ### Changed
 
 - Unified release metadata stays in lockstep with the workspace version (`PI_AI_VERSION` and package manifests update together during version bumps).

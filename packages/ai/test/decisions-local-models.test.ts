@@ -98,6 +98,37 @@ describe("Ollama decision-model discovery", () => {
 		expect(cloud?.input).toEqual(["text", "image"]);
 	});
 
+	test("discovers Ollama Cloud decision models from /api/tags with bearer auth", async () => {
+		const fetchMock = vi.fn(
+			async (_input: unknown, _init?: { headers?: Record<string, string> }) =>
+				new Response(
+					JSON.stringify({
+						models: [
+							{ name: "clef:27b", model: "clef:27b", capabilities: ["decision", "vision"] },
+							{ name: "clef-2:35b-a3b", model: "clef-2:35b-a3b", capabilities: ["decision", "vision"] },
+							{ name: "gemma4:31b", model: "gemma4:31b", capabilities: ["completion", "tools"] },
+						],
+					}),
+					{ status: 200, headers: { "content-type": "application/json" } },
+				),
+		);
+		vi.stubGlobal("fetch", fetchMock);
+		const models = await fetchOllamaDecisionModels("https://ollama.com/v1", undefined, {
+			providerId: "ollama-cloud",
+			apiKey: "cloud-secret",
+		});
+		expect(models.map((model) => model.id)).toEqual(["clef:27b", "clef-2:35b-a3b"]);
+		expect(fetchMock.mock.calls[0]?.[0]).toBe("https://ollama.com/api/tags");
+		const init = fetchMock.mock.calls[0]?.[1] as { headers?: Record<string, string> };
+		expect(init.headers?.authorization).toBe("Bearer cloud-secret");
+		expect(models[1]).toMatchObject({
+			provider: "ollama-cloud",
+			baseUrl: "https://ollama.com/v1",
+			contextWindow: 65536,
+			input: ["text", "image"],
+		});
+	});
+
 	test("provider refresh replaces the static rows with installed models", async () => {
 		vi.stubGlobal(
 			"fetch",
