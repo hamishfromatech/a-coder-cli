@@ -254,6 +254,93 @@ describe("computer tool conformance against a fake cua-driver MCP server", () =>
 		return await tool.execute("test-call", params, undefined, undefined, {} as Parameters<typeof tool.execute>[4]);
 	}
 
+	function detailsOf(result: { details?: unknown }): Record<string, unknown> {
+		return (result.details ?? {}) as Record<string, unknown>;
+	}
+
+	it("expect passes when the control reports the matching state", async () => {
+		process.env.FAKE_STATE = "1";
+		try {
+			const result = await execute({
+				action: "run_steps",
+				steps: [{ action: "expect", state: "unchecked", element: 1 }],
+			} as unknown as ComputerToolInput);
+			expect(detailsOf(result).ok).toBe(true);
+			expect(detailsOf(result).count).toBe(1);
+		} finally {
+			delete process.env.FAKE_STATE;
+		}
+	});
+
+	it("expect fails closed on a state mismatch and stops the batch", async () => {
+		process.env.FAKE_STATE = "1";
+		try {
+			const result = await execute({
+				action: "run_steps",
+				steps: [
+					{ action: "expect", state: "unchecked", element: 1 },
+					{ action: "expect", state: "checked", element: 1 },
+				],
+			} as unknown as ComputerToolInput);
+			const details = detailsOf(result);
+			expect(details.ok).toBe(false);
+			expect(details.completed).toBe(1);
+			expect(details.failedStep).toBe(2);
+			expect(String(details.error)).toContain("checked state was not confirmed");
+		} finally {
+			delete process.env.FAKE_STATE;
+		}
+	});
+
+	it("expect fails closed when the driver does not report the state", async () => {
+		const result = await execute({
+			action: "run_steps",
+			steps: [{ action: "expect", state: "selected", element: 1 }],
+		} as unknown as ComputerToolInput);
+		expect(String(detailsOf(result).error)).toContain("does not report");
+	});
+
+	it("expect by label finds a uniquely-named control", async () => {
+		process.env.FAKE_STATE = "1";
+		try {
+			const result = await execute({
+				action: "run_steps",
+				steps: [{ action: "expect", state: "selected", label: "Overview" }],
+			} as unknown as ComputerToolInput);
+			expect(detailsOf(result).ok).toBe(true);
+		} finally {
+			delete process.env.FAKE_STATE;
+		}
+	});
+
+	it("wait_for polls until the state changes, then passes", async () => {
+		process.env.FAKE_STATE = "1";
+		process.env.FAKE_STATE_FLIP = "1";
+		try {
+			const result = await execute({
+				action: "run_steps",
+				steps: [{ action: "wait_for", state: "checked", element: 1, timeout_ms: 3000 }],
+			} as unknown as ComputerToolInput);
+			expect(detailsOf(result).ok).toBe(true);
+		} finally {
+			delete process.env.FAKE_STATE;
+			delete process.env.FAKE_STATE_FLIP;
+		}
+	});
+
+	it("wait_for fails closed when the state never arrives within the timeout", async () => {
+		process.env.FAKE_STATE = "1";
+		try {
+			const result = await execute({
+				action: "run_steps",
+				steps: [{ action: "wait_for", state: "checked", element: 1, timeout_ms: 100 }],
+			} as unknown as ComputerToolInput);
+			expect(detailsOf(result).ok).toBe(false);
+		} finally {
+			delete process.env.FAKE_STATE;
+		}
+	});
+
 	it("captures the frontmost window and surfaces elements + image", async () => {
 		const result = await execute({ action: "capture" } as ComputerToolInput);
 		const text = result.content[0];

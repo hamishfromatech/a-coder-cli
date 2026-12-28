@@ -35,12 +35,14 @@ import {
 	runComputerTask,
 	type TakeoverSignals,
 } from "./computer-task.ts";
+import { buildControlIndex } from "./control-index.ts";
 import {
 	CuaDriverClient,
 	type DriverInstallGuidance,
 	getDriverInstallGuidance,
 	resolveDriverCommand,
 } from "./driver.ts";
+import { type PlannerElementInfo, parsePlannerElements } from "./planner.ts";
 
 // ---------------------------------------------------------------------------
 // Schema (model-facing; keep stable — it rides every turn)
@@ -142,7 +144,7 @@ const computerSchema = Type.Object(
 				minItems: 1,
 				maxItems: 16,
 				description:
-					"run_steps: 1-16 input actions { action, ...args } executed in order on the current target; each is a normal action and stops the batch on failure.",
+					"run_steps: 1-16 steps { action, ...args } executed in order on the current target, stopping at the first failure. Input actions (click/double_click/right_click/middle_click/drag/scroll/type/key/set_value/wait/launch_app) post input; `expect` and `wait_for` steps verify a control's native state without posting input — pass { action: 'expect'|'wait_for', state: 'selected'|'unselected'|'checked'|'unchecked'|'expanded'|'collapsed', element | label, timeout_ms? } and the batch fails closed when the state is not confirmed. This is how a saved recipe checks a checkpoint before continuing.",
 			}),
 		),
 		raise_window: Type.Optional(
@@ -369,7 +371,21 @@ const COMPUTER_STEP_ACTIONS: ReadonlySet<string> = new Set([
 	"set_value",
 	"wait",
 	"launch_app",
+	"expect",
+	"wait_for",
 ]);
+
+/** Native control states an `expect`/`wait_for` run_steps step can assert. */
+const STATE_CONDITIONS: ReadonlySet<string> = new Set([
+	"selected",
+	"unselected",
+	"checked",
+	"unchecked",
+	"expanded",
+	"collapsed",
+]);
+/** Poll interval for a `wait_for` step, mirroring the settle cadence. */
+const STEP_POLL_MS = 150;
 const MAX_COMPUTER_BATCH_STEPS = 16;
 
 /** Default accessibility-walk bound (driver-side `max_elements`). */
@@ -1513,6 +1529,80 @@ async function doInput(args: ComputerToolInput): Promise<AgentToolResult<Record<
 	return textResult(payload);
 }
 
+/** Resolve the control a run_steps expect/wait_for step names, by element index or label. */
+function resolveStepControl(
+	elements: ReadonlyMap<number, PlannerElementInfo>,
+	record: Record<string, unknown>,
+): PlannerElementInfo | undefined {
+	const byIndex =
+		typeof record.element === "number" && Number.isInteger(record.element) ? elements.get(record.element) : undefined;
+	if (byIndex !== undefined) return byIndex;
+	if (typeof record.label === "string" && record.label.trim() !== "") {
+		const lookup = buildControlIndex(elements.values()).lookup(record.label);
+		if (lookup.kind === "found") return elements.get(lookup.entry.index);
+	}
+	return undefined;
+}
+
+/** Whether an element's reported native state satisfies a condition; undefined when the driver does not report that state. */
+function stateFieldMatches(element: PlannerElementInfo, condition: string): boolean | undefined {
+	switch (condition) {
+		case "selected":
+			return element.selected;
+		case "unselected":
+			return element.selected === undefined ? undefined : !element.selected;
+		case "checked":
+			return element.checked;
+		case "unchecked":
+			return element.checked === undefined ? undefined : !element.checked;
+		case "expanded":
+			return element.expanded;
+		case "collapsed":
+			return element.expanded === undefined ? undefined : !element.expanded;
+		default:
+			return undefined;
+	}
+}
+
+/**
+ * Capture fresh accessibility state and check that the control a step names is
+ * in the expected native state. `expect` checks once; `wait_for` polls until
+ * the deadline. Fails closed when the control is missing, the driver does not
+ * report the state, or the state does not match — a recipe checkpoint must not
+ * pass on an unconfirmed state.
+ */
+async function checkStepControlState(
+	shared: Record<string, unknown>,
+	record: Record<string, unknown>,
+	condition: string,
+	poll: boolean,
+	timeoutMs: number,
+): Promise<{ readonly ok: boolean; readonly error?: string }> {
+	const deadline = Date.now() + (poll ? timeoutMs : 0);
+	let lastError = "the control state was not confirmed";
+	for (;;) {
+		const cap = await doCapture({ ...shared, action: "capture", mode: "ax" } as ComputerToolInput);
+		const first = cap.content[0];
+		const text = first !== undefined && first.type === "text" ? first.text : "";
+		const element = resolveStepControl(parsePlannerElements(text), record);
+		if (element === undefined) {
+			lastError =
+				typeof record.label === "string" && record.label.trim() !== ""
+					? `no visible control is labelled ${JSON.stringify(record.label)}`
+					: `element ${String(record.element)} is not in the current capture`;
+		} else {
+			const matches = stateFieldMatches(element, condition);
+			if (matches === true) return { ok: true };
+			lastError =
+				matches === undefined
+					? `the driver does not report the ${condition} state for this control`
+					: `the control is present but its ${condition} state was not confirmed`;
+		}
+		if (Date.now() >= deadline) return { ok: false, error: lastError };
+		await new Promise((resolve) => setTimeout(resolve, STEP_POLL_MS));
+	}
+}
+
 async function doRunSteps(args: ComputerToolInput): Promise<AgentToolResult<Record<string, unknown>>> {
 	const rawSteps = (args as unknown as { steps?: unknown }).steps;
 	if (!Array.isArray(rawSteps) || rawSteps.length === 0 || rawSteps.length > MAX_COMPUTER_BATCH_STEPS) {
@@ -1562,6 +1652,34 @@ async function doRunSteps(args: ComputerToolInput): Promise<AgentToolResult<Reco
 		if (action === "wait") {
 			const seconds = Math.max(0, Math.min(30, typeof record.seconds === "number" ? record.seconds : 1));
 			await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
+			completed++;
+			continue;
+		}
+		if (action === "expect" || action === "wait_for") {
+			const condition = typeof record.state === "string" ? record.state : "";
+			if (!STATE_CONDITIONS.has(condition)) {
+				return textResult({
+					ok: false,
+					action: "run_steps",
+					completed,
+					failedStep: completed + 1,
+					error: `Step ${completed + 1} (${action}) requires state: one of ${[...STATE_CONDITIONS].join(", ")}.`,
+				});
+			}
+			const timeoutMs = Math.max(
+				0,
+				Math.min(30000, typeof record.timeout_ms === "number" ? record.timeout_ms : 4000),
+			);
+			const check = await checkStepControlState(shared, record, condition, action === "wait_for", timeoutMs);
+			if (!check.ok) {
+				return textResult({
+					ok: false,
+					action: "run_steps",
+					completed,
+					failedStep: completed + 1,
+					error: `Step ${completed + 1} (${action}) failed: ${check.error ?? "state not confirmed"}.`,
+				});
+			}
 			completed++;
 			continue;
 		}

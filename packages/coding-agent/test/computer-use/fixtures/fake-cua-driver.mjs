@@ -115,6 +115,29 @@ const ELEMENTS = [
 	{ element_index: 2, role: "textfield", label: "Search", frame: { x: 410, y: 360, w: 200, h: 24 }, element_token: "sabc:2" },
 ];
 
+// FAKE_STATE reports native control state (checked/selected/expanded) so the
+// run_steps expect/wait_for checkpoints can be exercised; FAKE_STATE_FLIP
+// toggles the checkbox on every read so a wait_for can poll to a change.
+const STATE_MODE = process.env.FAKE_STATE === "1";
+const STATE_FLIP = process.env.FAKE_STATE_FLIP === "1";
+let stateFlipCount = 0;
+function stateElements() {
+	const checked = STATE_FLIP ? stateFlipCount++ % 2 === 1 : false;
+	return [
+		{
+			element_index: 1,
+			role: "checkbox",
+			label: "Enable",
+			frame: { x: 410, y: 320, w: 20, h: 20 },
+			screenshot_frame: { x: 10, y: 20, w: 10, h: 10 },
+			element_token: "sabc:1",
+			checked,
+		},
+		{ element_index: 2, role: "tab", label: "Overview", frame: { x: 410, y: 360, w: 80, h: 24 }, element_token: "sabc:2", selected: true },
+		{ element_index: 3, role: "menuitem", label: "More", frame: { x: 410, y: 400, w: 80, h: 24 }, element_token: "sabc:3", expanded: false },
+	];
+}
+
 // A real 1x1 PNG, so the desktop preview and provider image validation see
 // a decodable image instead of a stub string.
 const IMAGE = {
@@ -241,15 +264,11 @@ function handleCall(name, args) {
 				...(DEGRADED ? { degraded_reason: DEGRADED } : {}),
 				...(wantsElements
 					? {
-							elements: NO_TOKEN
-								? ELEMENTS.map((element) => {
-										const copy = { ...element };
-										delete copy.element_token;
-										return copy;
-									})
-								: diff
-									? [ELEMENTS[0]]
-									: ELEMENTS,
+							elements: (() => {
+								const base = STATE_MODE ? stateElements() : ELEMENTS;
+								if (NO_TOKEN) return base.map((element) => { const copy = { ...element }; delete copy.element_token; return copy; });
+								return diff ? [base[0]] : base;
+							})(),
 						}
 					: { tree_markdown: "tree", window_title: "Front" }),
 			};
