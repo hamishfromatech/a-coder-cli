@@ -98,6 +98,16 @@ The local action still passes the same admission guard, risk floor, takeover che
 
 `state` is one of `selected` / `unselected` / `checked` / `unchecked` / `expanded` / `collapsed`; the control is named by `element` or `label`. A checkpoint captures fresh accessibility state and **fails closed** — stopping the batch — when the control is missing, the driver does not report that state, or the state does not match. `expect` checks once; `wait_for` polls until `timeout_ms`. This is how a recipe asserts a checkpoint before continuing rather than trusting that a click landed.
 
+### Recipe learning (opt-in)
+
+`computer` action `task` accepts `learn_recipe: true`. After a *successful* run the loop captures the actions it took into a sanitized recipe **draft**, shown for review and written to the project recipe store (`.a-coder-cli/recipes/`) only on explicit approval — it is never auto-authored, and a declined or UI-less run leaves the draft in the result for manual saving.
+
+The draft is a starting point, not a finished recipe:
+
+- Each control is recorded by **label and role** (re-found at runtime in a fresh capture through a `byLabel` helper) rather than the capture-specific element index, so it stays replayable.
+- Typed values, credentials, pixel coordinates and runtime secrets become named `args.*` **placeholders**; screenshots are never embedded. Labels and app names are recorded as escaped string literals, so adversarial text cannot break out of the generated source.
+- Because learned recipes sit against the hand-authored-recipe philosophy, this is strictly opt-in. Review and edit the draft — fill the placeholders, simplify the re-captures, add `expect`/`wait_for` checkpoints — before saving it with the `recipe` tool.
+
 ## Reading a tool card
 
 The TUI and desktop cards summarize the action before the payload:

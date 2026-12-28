@@ -55,6 +55,7 @@ import {
 	plannerStepDoneQuestion,
 	plannerWaitQuestions,
 } from "./planner.ts";
+import { buildRecipeDraft, type RecipeDraftStep } from "./recipe-draft.ts";
 
 export interface ComputerTaskParams {
 	readonly task?: string;
@@ -63,6 +64,13 @@ export interface ComputerTaskParams {
 	readonly app?: string;
 	readonly pid?: number;
 	readonly window_id?: number;
+	/**
+	 * After a successful run, capture the actions into a sanitized recipe draft and ask
+	 * to save it. Never auto-saves: the draft is shown for review and written only on
+	 * explicit approval. Opt-in because learned recipes cut against the hand-authored
+	 * recipe philosophy.
+	 */
+	readonly learn_recipe?: boolean;
 }
 
 export interface ComputerTaskImage {
@@ -108,6 +116,13 @@ export interface ComputerTaskDeps {
 	 * absent and the loop degrades to the abort signal + target admission checks.
 	 */
 	sampleTakeoverSignals?(): Promise<TakeoverSignals | undefined>;
+	/**
+	 * Write an approved recipe draft to the recipe store; returns the saved path, or
+	 * undefined when the recipe could not be saved. Only called after the user approves
+	 * the draft, and only when `learn_recipe` is set. Optional: when absent the loop
+	 * reports the draft for manual saving instead.
+	 */
+	saveRecipe?(name: string, code: string): Promise<string | undefined>;
 }
 
 export type ComputerTaskStatus =
@@ -141,6 +156,14 @@ export interface ComputerTaskResult {
 	};
 	readonly decisionModel?: string;
 	readonly error?: string;
+	/** Sanitized recipe draft captured from a successful `learn_recipe` run, for review. */
+	readonly recipeDraft?: string;
+	/** Suggested kebab-case recipe name for the draft. */
+	readonly recipeName?: string;
+	/** Outcome of the save prompt: saved, declined, unavailable, save_failed, or no_draft. */
+	readonly recipeSaveStatus?: "saved" | "declined" | "unavailable" | "save_failed" | "no_draft";
+	/** Path the approved draft was saved to, when it was written. */
+	readonly recipePath?: string;
 }
 
 const DECISION_TIMEOUT_MS = 8_000;
@@ -651,11 +674,97 @@ export function detectTakeover(
 	return { takeover: false };
 }
 
+/** Mutable collector the planner loop fills with the semantic steps of successful actions. */
+interface RecipeCollector {
+	steps: RecipeDraftStep[];
+	target: ComputerTaskTarget | null;
+}
+
+type LearnedRecipeResult = {
+	readonly recipeDraft?: string;
+	readonly recipeName?: string;
+	readonly recipeSaveStatus?: "saved" | "declined" | "unavailable" | "save_failed" | "no_draft";
+	readonly recipePath?: string;
+};
+
+function numberPair(value: unknown): value is readonly [number, number] {
+	return Array.isArray(value) && value.length === 2 && typeof value[0] === "number" && typeof value[1] === "number";
+}
+
+/**
+ * Build a sanitized recipe draft from the collected steps, show it for review, and save
+ * it only on explicit approval. Never auto-authors: a declined or unavailable prompt
+ * leaves the draft in the result for manual saving.
+ */
+async function finalizeLearnedRecipe(
+	deps: ComputerTaskDeps,
+	task: string,
+	target: ComputerTaskTarget | null,
+	steps: readonly RecipeDraftStep[],
+	signal: AbortSignal | undefined,
+): Promise<LearnedRecipeResult> {
+	if (steps.length === 0) return { recipeSaveStatus: "no_draft" };
+	const draft = buildRecipeDraft({
+		task,
+		target: target === null ? null : { app: target.app, pid: target.pid, windowId: target.window_id },
+		steps,
+	});
+	if (draft.code === "")
+		return { recipeDraft: draft.code, recipeName: draft.suggestedName, recipeSaveStatus: "no_draft" };
+	const placeholderList =
+		draft.placeholders.length === 0 ? "(none)" : draft.placeholders.map((name) => `args.${name}`).join(", ");
+	const review = [
+		`Learned recipe draft "${draft.suggestedName}" (project scope).`,
+		"",
+		draft.code.trimEnd(),
+		"",
+		`Placeholders to fill when running: ${placeholderList}.`,
+		...(draft.notes.length === 0 ? [] : [`Notes: ${draft.notes.join(" ")}`]),
+		"",
+		"Save this recipe? It is written to .a-coder-cli/recipes/ as a starting point to edit, not a finished recipe.",
+	].join("\n");
+	const decision = await deps.confirm(`Save recipe "${draft.suggestedName}"?`, review, signal);
+	if (decision !== "approved") {
+		return {
+			recipeDraft: draft.code,
+			recipeName: draft.suggestedName,
+			recipeSaveStatus: decision === "unavailable" ? "unavailable" : "declined",
+		};
+	}
+	if (deps.saveRecipe === undefined) {
+		return { recipeDraft: draft.code, recipeName: draft.suggestedName, recipeSaveStatus: "unavailable" };
+	}
+	try {
+		const path = await deps.saveRecipe(draft.suggestedName, draft.code);
+		return path === undefined
+			? { recipeDraft: draft.code, recipeName: draft.suggestedName, recipeSaveStatus: "save_failed" }
+			: { recipeDraft: draft.code, recipeName: draft.suggestedName, recipeSaveStatus: "saved", recipePath: path };
+	} catch {
+		return { recipeDraft: draft.code, recipeName: draft.suggestedName, recipeSaveStatus: "save_failed" };
+	}
+}
+
 export async function runComputerTask(
 	deps: ComputerTaskDeps,
 	params: ComputerTaskParams,
 	ctx: ExtensionToolContext,
 	signal: AbortSignal | undefined,
+): Promise<ComputerTaskResult> {
+	const collector: RecipeCollector = { steps: [], target: null };
+	const result = await runPlannerLoop(deps, params, ctx, signal, collector);
+	if (params.learn_recipe === true && result.ok && result.status === "done") {
+		const recipe = await finalizeLearnedRecipe(deps, result.task, collector.target, collector.steps, signal);
+		return { ...result, ...recipe };
+	}
+	return result;
+}
+
+async function runPlannerLoop(
+	deps: ComputerTaskDeps,
+	params: ComputerTaskParams,
+	ctx: ExtensionToolContext,
+	signal: AbortSignal | undefined,
+	collector: RecipeCollector,
 ): Promise<ComputerTaskResult> {
 	const task = typeof params.task === "string" ? params.task.trim() : "";
 	if (task === "") {
@@ -1413,6 +1522,30 @@ export async function runComputerTask(
 				...(outcome.ok ? { screenChanged } : {}),
 				outcome: outcomeClass,
 			});
+
+			// Record the semantic step for recipe learning (successful actions only). The
+			// control is captured by label/role, not the capture-specific element index, so
+			// the draft stays replayable; sensitive fields are placeholdered by the builder.
+			if (outcome.ok) {
+				const elementInfo = typeof action.element === "number" ? elements.get(action.element) : undefined;
+				collector.target = target;
+				collector.steps.push({
+					action: action.action,
+					...(elementInfo?.label !== undefined && elementInfo.label !== "" ? { label: elementInfo.label } : {}),
+					...(elementInfo?.role !== undefined && elementInfo.role !== "" ? { role: elementInfo.role } : {}),
+					...(numberPair(action.coordinate) ? { coordinate: action.coordinate } : {}),
+					...(numberPair(action.from_coordinate) ? { fromCoordinate: action.from_coordinate } : {}),
+					...(numberPair(action.to_coordinate) ? { toCoordinate: action.to_coordinate } : {}),
+					...(typeof action.text === "string" ? { text: action.text } : {}),
+					...(typeof action.keys === "string" ? { key: action.keys } : {}),
+					...(typeof action.direction === "string" ? { direction: action.direction } : {}),
+					...(typeof action.amount === "number" ? { amount: action.amount } : {}),
+					...(typeof action.seconds === "number" ? { seconds: action.seconds } : {}),
+					...(typeof action.value === "string" ? { value: action.value } : {}),
+					...(typeof action.app === "string" ? { app: action.app } : {}),
+					...(typeof action.bundle_id === "string" ? { bundleId: action.bundle_id } : {}),
+				});
+			}
 
 			if (usedLocal) {
 				// A single deterministic action was the whole task: report whether it

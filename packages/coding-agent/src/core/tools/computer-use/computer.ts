@@ -19,6 +19,8 @@
  */
 
 import { createHash } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
 import { StringEnum } from "@earendil-works/pi-ai";
 import { Text } from "@earendil-works/pi-tui";
@@ -174,6 +176,12 @@ const computerSchema = Type.Object(
 			StringEnum(["act", "dry_run", "guide"], {
 				description:
 					"task action: act executes actions; dry_run plans the next action without posting input; guide explains/points without acting. Default act.",
+			}),
+		),
+		learn_recipe: Type.Optional(
+			Type.Boolean({
+				description:
+					"task action: after a successful run, capture the actions into a sanitized recipe draft and ask to save it. Never auto-saved: the draft is shown for review and written to the recipe store only on explicit approval.",
 			}),
 		),
 		fresh: Type.Optional(
@@ -1728,6 +1736,13 @@ interface ComputerDispatchOptions {
 	readonly ctx?: ExtensionToolContext;
 }
 
+const RECIPE_NAME_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+/** Project-scope recipe store path; mirrors extensions/recipe/index.ts (kept local to avoid a core→extension import). */
+function recipeStorePath(cwd: string, name: string): string {
+	return join(cwd, ".a-coder-cli", "recipes", `${name}.js`);
+}
+
 async function doTask(
 	params: ComputerToolInput,
 	options: ComputerDispatchOptions,
@@ -1745,6 +1760,7 @@ async function doTask(
 		app: params.app,
 		pid: params.pid,
 		window_id: params.window_id,
+		learn_recipe: params.learn_recipe,
 	};
 	const result = await runComputerTask(
 		{
@@ -1827,6 +1843,14 @@ async function doTask(
 				// Pass the run's abort signal so a Stop/takeover dismisses the dialog.
 				const approved = await ctx.ui.confirm(title, message, signal ? { signal } : undefined);
 				return approved ? "approved" : "declined";
+			},
+			// Write an approved learned-recipe draft to the project recipe store.
+			saveRecipe: async (name, code) => {
+				if (!RECIPE_NAME_PATTERN.test(name)) return undefined;
+				const path = recipeStorePath(ctx.cwd, name);
+				await mkdir(dirname(path), { recursive: true });
+				await writeFile(path, code, "utf8");
+				return path;
 			},
 			// Probe driver capabilities for user-activity signals. Returns undefined
 			// when the driver exposes neither pointer nor window signals, so the loop

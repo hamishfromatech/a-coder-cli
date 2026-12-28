@@ -1086,3 +1086,99 @@ describe("local fast path integration", () => {
 		expect(result.status).toBe("done");
 	});
 });
+
+describe("learn_recipe capture", () => {
+	const clickThenDone = [
+		JSON.stringify({ thought: "click continue", done: false, action: { action: "click", element: 1 } }),
+		JSON.stringify({ thought: "done", done: true, action: null, summary: "Done" }),
+	];
+
+	it("captures a successful run into a sanitized draft and saves it on approval", async () => {
+		const { ctx } = makeCtx({ replies: clickThenDone });
+		const harness = makeDeps();
+		const saveRecipe = vi.fn(async () => "/proj/.a-coder-cli/recipes/proceed-to-the-next-page.js");
+		const result = await runComputerTask(
+			{ ...harness.deps, saveRecipe },
+			{ task: "proceed to the next page", max_steps: 3, learn_recipe: true },
+			ctx,
+			undefined,
+		);
+		expect(result.status).toBe("done");
+		expect(result.recipeSaveStatus).toBe("saved");
+		expect(result.recipeName).toBe("proceed-to-the-next-page");
+		expect(result.recipePath).toBe("/proj/.a-coder-cli/recipes/proceed-to-the-next-page.js");
+		// The control is recorded by label, never the capture-specific element index.
+		expect(result.recipeDraft).toContain('byLabel(snap, "Continue", "button")');
+		expect(result.recipeDraft).not.toMatch(/element:\s*\d/);
+		expect(result.recipeDraft).toContain('app: "Safari"');
+		expect(saveRecipe).toHaveBeenCalledTimes(1);
+		const [name, code] = saveRecipe.mock.calls[0] as unknown as readonly [string, string];
+		expect(name).toBe("proceed-to-the-next-page");
+		expect(code).toBe(result.recipeDraft);
+	});
+
+	it("leaves the draft in the result but does not save when the user declines", async () => {
+		const { ctx } = makeCtx({ replies: clickThenDone });
+		const harness = makeDeps({ confirm: "declined" });
+		const saveRecipe = vi.fn(async () => "/path.js");
+		const result = await runComputerTask(
+			{ ...harness.deps, saveRecipe },
+			{ task: "proceed to the next page", max_steps: 3, learn_recipe: true },
+			ctx,
+			undefined,
+		);
+		expect(result.status).toBe("done");
+		expect(result.recipeSaveStatus).toBe("declined");
+		expect(result.recipeDraft).toContain("byLabel");
+		expect(saveRecipe).not.toHaveBeenCalled();
+	});
+
+	it("reports no_draft when the task completed without recording any action", async () => {
+		const { ctx } = makeCtx({
+			replies: [JSON.stringify({ thought: "already done", done: true, action: null, summary: "Nothing to do" })],
+		});
+		const harness = makeDeps();
+		const saveRecipe = vi.fn(async () => "/path.js");
+		const result = await runComputerTask(
+			{ ...harness.deps, saveRecipe },
+			{ task: "check the status", max_steps: 3, learn_recipe: true },
+			ctx,
+			undefined,
+		);
+		expect(result.status).toBe("done");
+		expect(result.recipeSaveStatus).toBe("no_draft");
+		expect(result.recipeDraft).toBeUndefined();
+		expect(harness.confirm).not.toHaveBeenCalled();
+		expect(saveRecipe).not.toHaveBeenCalled();
+	});
+
+	it("reports unavailable when there is no way to save the draft", async () => {
+		const { ctx } = makeCtx({ replies: clickThenDone });
+		const harness = makeDeps();
+		// No saveRecipe dep: the draft is surfaced for manual saving, never auto-written.
+		const result = await runComputerTask(
+			harness.deps,
+			{ task: "proceed to the next page", max_steps: 3, learn_recipe: true },
+			ctx,
+			undefined,
+		);
+		expect(result.recipeSaveStatus).toBe("unavailable");
+		expect(result.recipeDraft).toContain("byLabel");
+	});
+
+	it("does not capture a draft when learn_recipe is not requested", async () => {
+		const { ctx } = makeCtx({ replies: clickThenDone });
+		const harness = makeDeps();
+		const saveRecipe = vi.fn(async () => "/path.js");
+		const result = await runComputerTask(
+			{ ...harness.deps, saveRecipe },
+			{ task: "proceed to the next page", max_steps: 3 },
+			ctx,
+			undefined,
+		);
+		expect(result.status).toBe("done");
+		expect(result.recipeSaveStatus).toBeUndefined();
+		expect(result.recipeDraft).toBeUndefined();
+		expect(saveRecipe).not.toHaveBeenCalled();
+	});
+});
