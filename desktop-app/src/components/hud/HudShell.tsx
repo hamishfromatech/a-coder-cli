@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { emit } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { beginWindowMove, beginWindowResize } from "../../lib/window-drag";
 import { X, GripHorizontal } from "lucide-react";
@@ -113,6 +114,7 @@ interface RealtimeVoiceSnapshot {
 	readonly agentBusy: boolean;
 	readonly transcript: string;
 	readonly reply: string;
+	readonly done?: boolean;
 }
 
 /** Strip shown in the HUD while a Realtime Computer Use voice call is live (the HUD is the always-on-top surface). */
@@ -144,15 +146,26 @@ function RealtimeVoiceStrip() {
 	if (!voice) return null;
 	const line = voice.agentBusy
 		? `Working${voice.toolLabel ? ` · ${voice.toolLabel}` : "…"}`
-		: voice.phase === "transcribing"
-			? "Transcribing…"
-			: "Listening";
+		: voice.done
+			? "Done"
+			: voice.phase === "transcribing"
+				? "Transcribing…"
+				: "Listening";
 	return (
 		<div className="shrink-0 border-b border-pi-border bg-pi-surface-raised px-3 py-1.5">
 			<div className="flex items-center gap-1.5">
 				<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-accent" aria-hidden />
 				<span className="text-2xs font-medium text-pi-text">Realtime Computer Use</span>
 				<span className="text-2xs text-pi-text-muted">{line}</span>
+				<button
+					type="button"
+					onClick={() => void emit("a-coder:stop-realtime-call").catch(() => undefined)}
+					aria-label="End Realtime Computer Use call"
+					title="End the Realtime Computer Use call"
+					className="ml-auto shrink-0 rounded-full bg-rose-500/85 px-2 py-0.5 text-2xs font-medium text-white transition-hover hover:bg-rose-500"
+				>
+					Stop
+				</button>
 			</div>
 			{voice.reply ? (
 				<p className="mt-1 text-2xs leading-4 text-pi-text">{voice.reply}</p>

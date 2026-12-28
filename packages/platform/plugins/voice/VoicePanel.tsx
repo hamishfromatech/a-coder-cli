@@ -316,11 +316,13 @@ function RealtimeHudCard() {
 	const working = s.agentBusy;
 	const status = working
 		? `Working${s.toolLabel ? ` · ${s.toolLabel}` : "…"}`
-		: s.phase === "transcribing"
-			? "Transcribing…"
-			: s.muted
-				? "Muted"
-				: "Listening";
+		: s.realtimeDone
+			? "Done"
+			: s.phase === "transcribing"
+				? "Transcribing…"
+				: s.muted
+					? "Muted"
+					: "Listening";
 
 	return (
 		<div className="flex flex-col gap-3 p-3" role="status" aria-label="Realtime Computer Use HUD">

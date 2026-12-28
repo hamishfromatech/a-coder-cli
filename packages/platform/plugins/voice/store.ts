@@ -29,6 +29,8 @@ export interface VoiceCallState {
 	realtime: boolean;
 	/** Last agent reply shown in the HUD for Realtime Computer Use (empty = nothing to say). */
 	realtimeReply: string;
+	/** Realtime Computer Use: the work finished with nothing to say — show "Done" briefly (Opensky's bar). */
+	realtimeDone: boolean;
 }
 
 /** Where the picked microphone persists for calls and composer dictation. */
@@ -57,6 +59,7 @@ export const useVoiceCallStore = create<VoiceCallState>()(() => ({
 	micDeviceId: readStoredMicDeviceId(),
 	realtime: false,
 	realtimeReply: "",
+	realtimeDone: false,
 }));
 
 /** Cross-window key for the Realtime Computer Use HUD strip (same origin, e.g. the floating HUD window). */
@@ -79,6 +82,7 @@ export function patchCall(patch: Partial<VoiceCallState>): void {
 					agentBusy: s.agentBusy,
 					transcript: s.transcript,
 					reply: s.realtimeReply,
+					done: s.realtimeDone,
 					log: s.transcriptLog.slice(-2),
 				}),
 			);

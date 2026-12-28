@@ -372,6 +372,7 @@ class VoiceCallController {
 			muted: false,
 			realtime: this.settings.voiceRealtimeComputerUse,
 			realtimeReply: "",
+			realtimeDone: false,
 		});
 		try {
 			await this.openMic();
@@ -429,6 +430,7 @@ class VoiceCallController {
 			muted: false,
 			realtime: false,
 			realtimeReply: "",
+			realtimeDone: false,
 		});
 	}
 
@@ -655,7 +657,7 @@ class VoiceCallController {
 		const sessionId = await this.ensureSession();
 		const busy = useVoiceCallStore.getState().agentBusy;
 		pushCallLog(`You: ${text}`);
-		patchCall({ agentBusy: true, toolLabel: "", realtimeReply: "" });
+		patchCall({ agentBusy: true, toolLabel: "", realtimeReply: "", realtimeDone: false });
 		const failed = (e: unknown) => {
 			if (this.active) patchCall({ agentBusy: false, error: errorMessage(e) });
 		};
@@ -940,7 +942,13 @@ class VoiceCallController {
 		pushCallLog(`Agent: ${capped}`);
 		if (this.settings.voiceRealtimeComputerUse) {
 			// Realtime Computer Use: the HUD shows the reply as text — no TTS narration.
-			patchCall({ realtimeReply: capped });
+			// Nothing to say (empty reply) → a brief Done, like Opensky's bar.
+			patchCall({ realtimeReply: capped, realtimeDone: capped === "" });
+			if (capped === "") {
+				setTimeout(() => {
+					if (useVoiceCallStore.getState().realtimeDone) patchCall({ realtimeDone: false });
+				}, 2000);
+			}
 			void this.speakDone();
 			return;
 		}

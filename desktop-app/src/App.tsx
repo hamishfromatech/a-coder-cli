@@ -342,6 +342,20 @@ export default function App() {
 		return () => dispose?.();
 	}, []);
 
+	// The floating HUD's Stop button emits this Tauri event (another window); the voice
+	// plugin listens for the window event a-coder:voice-stop in this window.
+	useEffect(() => {
+		let dispose: (() => void) | undefined;
+		void listen<string>("a-coder:stop-realtime-call", () => {
+			window.dispatchEvent(new CustomEvent("a-coder:voice-stop"));
+		})
+			.then((unlisten) => {
+				dispose = unlisten;
+			})
+			.catch(() => {});
+		return () => dispose?.();
+	}, []);
+
 	const modalRequest = uiRequests.find(
 		(r) => r.kind !== "permission" && r.method !== "confirm" && requestIsForCurrentSession(r),
 	);
