@@ -294,34 +294,17 @@ export function ModelDropdown({
 	// below when it is near the top; fall back to centred above the composer.
 	const style: React.CSSProperties = anchor
 		? (() => {
+				const left = Math.max(8, Math.min(anchor.left, window.innerWidth - PANEL_WIDTH - 8));
 				const openAbove = anchor.top > window.innerHeight * 0.5;
 				if (openAbove) {
-					// A trigger inside the composer footer opens immediately above the
-					// composer surface, aligned to the trigger and clamped to the
-					// composer column instead of drifting up into the transcript.
-					const composer = document.querySelector("[data-tour-id='tour-composer']");
-					const composerRect = composer?.getBoundingClientRect();
-					const surfaceRect = composer
-						?.querySelector(".chat-column > .pi-glass")
-						?.getBoundingClientRect();
-					const insideComposer =
-						composerRect !== undefined &&
-						anchor.top >= composerRect.top &&
-						anchor.bottom <= composerRect.bottom + 24;
-					const topEdge = insideComposer ? (surfaceRect?.top ?? composerRect.top) : anchor.top;
-					const minLeft = insideComposer && composerRect ? composerRect.left + 8 : 8;
-					const maxLeft = Math.min(
-						window.innerWidth - PANEL_WIDTH - 8,
-						(insideComposer && composerRect ? composerRect.right : window.innerWidth) - PANEL_WIDTH - 8,
-					);
-					const left = Math.max(8, Math.min(Math.max(anchor.left, minLeft), Math.max(minLeft, maxLeft)));
+					// Anchor directly to the trigger: the panel grows upward from the
+					// model pill (or other opener) rather than floating above the composer.
 					return {
 						left,
-						bottom: window.innerHeight - topEdge + 8,
-						maxHeight: Math.min(MAX_HEIGHT, Math.max(200, topEdge - 16)),
+						bottom: window.innerHeight - anchor.top + 6,
+						maxHeight: Math.min(MAX_HEIGHT, Math.max(200, anchor.top - 16)),
 					};
 				}
-				const left = Math.max(8, Math.min(anchor.left, window.innerWidth - PANEL_WIDTH - 8));
 				return {
 					left,
 					top: anchor.bottom + 6,
