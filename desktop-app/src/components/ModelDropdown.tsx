@@ -18,8 +18,8 @@ interface ModelRow {
 	startsGroup: boolean;
 }
 
-const PANEL_WIDTH = 288;
-const MAX_HEIGHT = 420;
+const PANEL_WIDTH = 336;
+const MAX_HEIGHT = 480;
 
 const THINKING_OPTIONS = [
 	{ value: "off", label: "Off", detail: "No extended reasoning" },
@@ -349,8 +349,8 @@ export function ModelDropdown({
 			ref={panelRef}
 			role="listbox"
 			aria-label="Available models"
-			style={{ ...style, height: panelHeight }}
-			className="fixed z-popover flex w-72 flex-col overflow-hidden rounded-pi-xl border border-pi-border bg-pi-surface-overlay shadow-overlay"
+			style={{ ...style, width: PANEL_WIDTH, height: panelHeight }}
+			className="fixed z-popover flex flex-col overflow-hidden rounded-[20px] border border-pi-border bg-pi-surface-overlay shadow-overlay"
 		>
 			<div className="flex shrink-0 items-center gap-2 border-b border-pi-border px-2.5 py-2">
 				<Search className="h-3 w-3 shrink-0 text-pi-text-muted" aria-hidden />
