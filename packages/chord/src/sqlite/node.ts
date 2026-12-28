@@ -151,7 +151,11 @@ abstract class NodeSqliteExecutor implements SqliteExecutor {
 	}
 
 	get<T extends object>(sql: string, ...params: SqliteValue[]): Promise<T | undefined> {
-		return this.runOperation(() => this.statement(sql).get(...params) as T | undefined);
+		return this.runOperation(() => {
+			// node:sqlite returns undefined for no row; bun:sqlite returns null.
+			const row = this.statement(sql).get(...params) as T | null | undefined;
+			return row ?? undefined;
+		});
 	}
 
 	all<T extends object>(sql: string, ...params: SqliteValue[]): Promise<T[]> {

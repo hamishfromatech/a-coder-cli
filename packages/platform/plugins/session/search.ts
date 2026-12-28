@@ -2,7 +2,11 @@
 
 import { mkdir, readdir, readFile, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import {
+  openNodeSqliteDatabase,
+  type SqliteDatabase,
+  type SqliteExecutor,
+} from "@earendil-works/a-coder-platform/v1/server";
 import { messageTextOf } from "./transcript-text.ts";
 
 export interface TranscriptSearchHit {
@@ -115,19 +119,14 @@ function searchableRows(text: string): SearchableRow[] {
 	return rows;
 }
 
-function transaction(db: DatabaseSync, run: () => void): void {
-	db.exec("BEGIN");
-	try {
-		run();
-		db.exec("COMMIT");
-	} catch (error) {
-		db.exec("ROLLBACK");
-		throw error;
-	}
+async function transaction(db: SqliteDatabase, run: (tx: SqliteExecutor) => Promise<void>): Promise<void> {
+	await db.transaction(async (tx) => {
+		await run(tx);
+	});
 }
 
 /** Brings the FTS table in line with the JSONL transcripts, reindexing only files whose mtime or size changed. */
-async function syncIndex(db: DatabaseSync, dataDir: string): Promise<void> {
+async function syncIndex(db: SqliteDatabase, dataDir: string): Promise<void> {
 	const sessionsDir = join(dataDir, "sessions");
 	let names: string[];
 	try {
@@ -137,7 +136,7 @@ async function syncIndex(db: DatabaseSync, dataDir: string): Promise<void> {
 		throw error;
 	}
 	const known = new Map<string, IndexedFileRow>();
-	for (const row of db.prepare("SELECT session_id, mtime_ms, size FROM indexed_files").all() as unknown as IndexedFileRow[]) {
+	for (const row of await db.all<IndexedFileRow>("SELECT session_id, mtime_ms, size FROM indexed_files")) {
 		known.set(row.session_id, row);
 	}
 	const present = new Set<string>();
@@ -160,21 +159,33 @@ async function syncIndex(db: DatabaseSync, dataDir: string): Promise<void> {
 			continue;
 		}
 		const rows = searchableRows(text);
-		transaction(db, () => {
-			db.prepare("DELETE FROM transcript_fts WHERE session_id = ?").run(sessionId);
-			const insert = db.prepare("INSERT INTO transcript_fts (session_id, line, role, timestamp, text) VALUES (?, ?, ?, ?, ?)");
-			for (const row of rows) insert.run(sessionId, row.line, row.role, row.timestamp, row.text);
-			db.prepare(
+		await transaction(db, async (tx) => {
+			await tx.run("DELETE FROM transcript_fts WHERE session_id = ?", sessionId);
+			for (const row of rows) {
+				await tx.run(
+					"INSERT INTO transcript_fts (session_id, line, role, timestamp, text) VALUES (?, ?, ?, ?, ?)",
+					sessionId,
+					row.line,
+					row.role,
+					row.timestamp,
+					row.text,
+				);
+			}
+			await tx.run(
 				`INSERT INTO indexed_files (session_id, mtime_ms, size, messages) VALUES (?, ?, ?, ?)
 					ON CONFLICT(session_id) DO UPDATE SET mtime_ms = excluded.mtime_ms, size = excluded.size, messages = excluded.messages`,
-			).run(sessionId, info.mtimeMs, info.size, rows.length);
+				sessionId,
+				info.mtimeMs,
+				info.size,
+				rows.length,
+			);
 		});
 	}
 	for (const sessionId of known.keys()) {
 		if (present.has(sessionId)) continue;
-		transaction(db, () => {
-			db.prepare("DELETE FROM transcript_fts WHERE session_id = ?").run(sessionId);
-			db.prepare("DELETE FROM indexed_files WHERE session_id = ?").run(sessionId);
+		await transaction(db, async (tx) => {
+			await tx.run("DELETE FROM transcript_fts WHERE session_id = ?", sessionId);
+			await tx.run("DELETE FROM indexed_files WHERE session_id = ?", sessionId);
 		});
 	}
 }
@@ -194,10 +205,9 @@ export async function searchTranscripts(
 	const limit = options.limit ?? 30;
 	const dbPath = join(dataDir, "search.sqlite");
 	await mkdir(dirname(dbPath), { recursive: true });
-	const db = new DatabaseSync(dbPath);
+	const db = await openNodeSqliteDatabase(dbPath, { busyTimeoutMs: 5000 });
 	try {
-		db.exec("PRAGMA busy_timeout = 5000");
-		db.exec(SCHEMA);
+		await db.exec(SCHEMA);
 		await syncIndex(db, dataDir);
 		const clauses: string[] = ["transcript_fts MATCH ?"];
 		const params: Array<string | number> = [match];
@@ -212,12 +222,12 @@ export async function searchTranscripts(
 		}
 		let rows: HitRow[];
 		try {
-			rows = db
-				.prepare(
-					`SELECT session_id, line, role, timestamp, text, snippet(transcript_fts, 4, '', '', '…', 24) AS snippet
-						FROM transcript_fts WHERE ${clauses.join(" AND ")} ORDER BY rank LIMIT ?`,
-				)
-				.all(...params, limit + 1) as unknown as HitRow[];
+			rows = await db.all<HitRow>(
+				`SELECT session_id, line, role, timestamp, text, snippet(transcript_fts, 4, '', '', '…', 24) AS snippet
+					FROM transcript_fts WHERE ${clauses.join(" AND ")} ORDER BY rank LIMIT ?`,
+				...params,
+				limit + 1,
+			);
 		} catch {
 			// Sanitized queries should always parse; never fail a request on FTS syntax.
 			return { hits: [], more: false };
@@ -233,6 +243,6 @@ export async function searchTranscripts(
 		}));
 		return { hits, more };
 	} finally {
-		db.close();
+		await db.close();
 	}
 }

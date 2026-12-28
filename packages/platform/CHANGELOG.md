@@ -17,6 +17,8 @@
 
 ### Fixed
 
+- **Platform server runs from the Bun-compiled CLI.** Session transcript search now uses the portable Chord SQLite adapter (`openNodeSqliteDatabase`, exported from `@earendil-works/a-coder-platform/v1/server`) instead of importing `node:sqlite`, which Bun does not provide. Combined with the Chord Bun compatibility fixes, `a-coder server` now starts and serves health, sessions, transcript search, turns and worker facets from the installed CLI binary.
+
 - **Platform session model and thinking level controls.** `SessionConversation` now exposes `setModel` (HTTP `POST /api/sessions/:id/model`) and `setThinkingLevel` (HTTP `POST /api/sessions/:id/thinking-level`), and session status reports the active model's `thinkingLevel` and supported `thinkingLevels`; the desktop syncs composer model/effort to the active platform worker before turns and restores the remembered effort preset.
 
 - **Platform session rewind endpoint for message retry.** `SessionConversation` now exposes `rewind` (HTTP `POST /api/sessions/:id/rewind`) to move the active branch back to just before the Nth non-empty user message in place, emitting a reload and returning the message text; the desktop retry and edit actions use it so they affect the active platform session rather than the legacy engine session.

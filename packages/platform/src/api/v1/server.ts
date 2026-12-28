@@ -10,6 +10,8 @@ export type {
 	HttpRouteOptions,
 } from "@earendil-works/chord/http";
 export { Http } from "@earendil-works/chord/http";
+export type { SqliteDatabase, SqliteExecutor, SqliteValue } from "@earendil-works/chord/sqlite";
+export { openNodeSqliteDatabase } from "@earendil-works/chord/sqlite/node";
 export {
 	buildScheduledPrompt,
 	CRON_JOB_KIND,

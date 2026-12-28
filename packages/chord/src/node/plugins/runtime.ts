@@ -103,7 +103,12 @@ export type RuntimeOptions = { readonly codeCache?: CodeCache };
  */
 export function createPluginRuntime(options: RuntimeOptions = {}): PluginRuntime {
 	if (!cacheOff) {
-		setFlagsFromString("--no-compilation-cache");
+		try {
+			setFlagsFromString("--no-compilation-cache");
+		} catch {
+			// Bun exposes node:v8 but does not implement setFlagsFromString; leave its
+			// compilation cache enabled rather than failing platform startup.
+		}
 		cacheOff = true;
 	}
 	return new Runtime(options.codeCache);

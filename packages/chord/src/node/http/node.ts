@@ -116,12 +116,26 @@ export class NodeIncoming implements Incoming {
 		return new NodeIncoming(message, url.href, res);
 	}
 
+	/** Node 24 exposes headersDistinct; Bun's node:http shim only provides headers. */
+	private distinctHeaders(): Readonly<Record<string, readonly string[] | undefined>> {
+		const message = this.#message as IncomingMessage & {
+			readonly headersDistinct?: Readonly<Record<string, readonly string[] | undefined>>;
+		};
+		if (message.headersDistinct !== undefined) return message.headersDistinct;
+		const headers: Record<string, readonly string[]> = {};
+		for (const [name, value] of Object.entries(message.headers)) {
+			if (value === undefined) continue;
+			headers[name] = Array.isArray(value) ? value.map(String) : [String(value)];
+		}
+		return headers;
+	}
+
 	header(name: string): string | null {
-		return this.#message.headersDistinct[name]?.join(", ") ?? null;
+		return this.distinctHeaders()[name.toLowerCase()]?.join(", ") ?? null;
 	}
 
 	forwarded(): boolean {
-		for (const name in this.#message.headersDistinct) if (isForwarding(name)) return true;
+		for (const name in this.distinctHeaders()) if (isForwarding(name)) return true;
 		return false;
 	}
 

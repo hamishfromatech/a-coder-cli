@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- **Bun runtime compatibility for the platform server.** `createPluginRuntime` now tolerates runtimes without `v8.setFlagsFromString` (Bun exposes `node:v8` but not that flag setter), the SQLite adapter normalizes Bun's `null` single-row result to `undefined`, and Chord's HTTP incoming request reads headers through `headersDistinct` when present and falls back to `headers` so Bun's `node:http` shim can serve requests.
+
 ## [0.81.0] - 2026-12-26
 
 ### Added
