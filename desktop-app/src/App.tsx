@@ -19,7 +19,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { initDesktopAnalytics } from "./lib/analytics";
 import { openSessionFile } from "./lib/open-session";
-import { toggleHud } from "./lib/hud";
+import { openHud, toggleHud } from "./lib/hud";
 import * as rpc from "./lib/rpc";
 import { processAgentEvent, mergeUserEchoes } from "./lib/agent-event-pipeline";
 import { useVoiceCallStore, voiceCall } from "./lib/voice-call";
@@ -1042,6 +1042,10 @@ export default function App() {
 			setShowCommandPalette(false);
 			setShowFindBar(false);
 		};
+		// Realtime Computer Use opens the always-on-top HUD window so the user can watch it work.
+		const onRealtimeHud = () => {
+			void openHud().catch(() => undefined);
+		};
 		window.addEventListener("a-coder:close-overlay", onCloseOverlay);
 		window.addEventListener("a-coder:open-settings", onOpenSettings);
 		window.addEventListener("a-coder:find-in-page", onOpenFindBar);
@@ -1063,6 +1067,7 @@ export default function App() {
 		window.addEventListener("a-coder:show-changelog", onShowChangelog);
 		window.addEventListener("a-coder:reload", onReload);
 		window.addEventListener("a-coder:quit", onQuit);
+		window.addEventListener("a-coder:realtime-hud", onRealtimeHud);
 
 		return () => {
 			window.removeEventListener("a-coder:close-overlay", onCloseOverlay);
@@ -1086,6 +1091,7 @@ export default function App() {
 			window.removeEventListener("a-coder:show-changelog", onShowChangelog);
 			window.removeEventListener("a-coder:reload", onReload);
 			window.removeEventListener("a-coder:quit", onQuit);
+			window.removeEventListener("a-coder:realtime-hud", onRealtimeHud);
 		};
 	}, [setAvailableCommands]);
 

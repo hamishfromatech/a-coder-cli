@@ -370,6 +370,8 @@ class VoiceCallController {
 			spokenTotal: 0,
 			error: "",
 			muted: false,
+			realtime: this.settings.voiceRealtimeComputerUse,
+			realtimeReply: "",
 		});
 		try {
 			await this.openMic();
@@ -379,6 +381,10 @@ class VoiceCallController {
 			this.startEventWatch();
 			this.installKeyHandlers();
 			if (this.settings.voiceCallCues) playCallCue("connected");
+			// Realtime Computer Use lives in the floating HUD: open it for the call.
+			if (this.settings.voiceRealtimeComputerUse && typeof window !== "undefined") {
+				window.dispatchEvent(new CustomEvent("a-coder:realtime-hud"));
+			}
 			await this.enterListening();
 		} catch (e) {
 			this.teardownMic();
@@ -421,6 +427,8 @@ class VoiceCallController {
 			spokenIndex: 0,
 			spokenTotal: 0,
 			muted: false,
+			realtime: false,
+			realtimeReply: "",
 		});
 	}
 
@@ -596,10 +604,14 @@ class VoiceCallController {
 		if (this.settings.voiceRealtimeComputerUse === enabled) return;
 		this.settings = { ...this.settings, voiceRealtimeComputerUse: enabled };
 		if (!enabled) this.pendingApproval = null;
+		patchCall({ realtime: enabled, ...(enabled ? {} : { realtimeReply: "" }) });
 		if (!this.active) return;
 		const sessionId = this.sessionId;
 		if (sessionId !== undefined) {
 			await voiceSetAddendum(sessionId, voiceCallAddendum(enabled)).catch(() => undefined);
+		}
+		if (enabled && typeof window !== "undefined") {
+			window.dispatchEvent(new CustomEvent("a-coder:realtime-hud"));
 		}
 	}
 
@@ -643,7 +655,7 @@ class VoiceCallController {
 		const sessionId = await this.ensureSession();
 		const busy = useVoiceCallStore.getState().agentBusy;
 		pushCallLog(`You: ${text}`);
-		patchCall({ agentBusy: true, toolLabel: "" });
+		patchCall({ agentBusy: true, toolLabel: "", realtimeReply: "" });
 		const failed = (e: unknown) => {
 			if (this.active) patchCall({ agentBusy: false, error: errorMessage(e) });
 		};
@@ -926,6 +938,12 @@ class VoiceCallController {
 		const spokenText = speechify(text, { mode: this.settings.voiceSpeechMode });
 		const capped = capForSpeech(spokenText, this.settings.voiceMaxSpokenChars);
 		pushCallLog(`Agent: ${capped}`);
+		if (this.settings.voiceRealtimeComputerUse) {
+			// Realtime Computer Use: the HUD shows the reply as text — no TTS narration.
+			patchCall({ realtimeReply: capped });
+			void this.speakDone();
+			return;
+		}
 		const muted = useVoiceCallStore.getState().muted;
 		this.speakText(muted ? "" : capped);
 	}

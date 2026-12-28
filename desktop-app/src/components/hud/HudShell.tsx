@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { beginWindowMove, beginWindowResize } from "../../lib/window-drag";
 import { X, GripHorizontal } from "lucide-react";
@@ -103,6 +103,66 @@ function useHudTheme(): void {
  * pipeline as the main window against the same stores, renders the real
  * message list + composer with a drag-region grip on top.
  */
+const REALTIME_VOICE_KEY = "a-coder.realtime-voice";
+
+interface RealtimeVoiceSnapshot {
+	readonly active: boolean;
+	readonly realtime: boolean;
+	readonly phase: string;
+	readonly toolLabel: string;
+	readonly agentBusy: boolean;
+	readonly transcript: string;
+	readonly reply: string;
+}
+
+/** Strip shown in the HUD while a Realtime Computer Use voice call is live (the HUD is the always-on-top surface). */
+function RealtimeVoiceStrip() {
+	const [voice, setVoice] = useState<RealtimeVoiceSnapshot | null>(null);
+
+	useEffect(() => {
+		const read = () => {
+			try {
+				const raw = localStorage.getItem(REALTIME_VOICE_KEY);
+				if (!raw) {
+					setVoice(null);
+					return;
+				}
+				const parsed = JSON.parse(raw) as RealtimeVoiceSnapshot;
+				setVoice(parsed && parsed.active && parsed.realtime ? parsed : null);
+			} catch {
+				setVoice(null);
+			}
+		};
+		read();
+		const onStorage = (event: StorageEvent) => {
+			if (event.key === REALTIME_VOICE_KEY) read();
+		};
+		window.addEventListener("storage", onStorage);
+		return () => window.removeEventListener("storage", onStorage);
+	}, []);
+
+	if (!voice) return null;
+	const line = voice.agentBusy
+		? `Working${voice.toolLabel ? ` · ${voice.toolLabel}` : "…"}`
+		: voice.phase === "transcribing"
+			? "Transcribing…"
+			: "Listening";
+	return (
+		<div className="shrink-0 border-b border-pi-border bg-pi-surface-raised px-3 py-1.5">
+			<div className="flex items-center gap-1.5">
+				<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-accent" aria-hidden />
+				<span className="text-2xs font-medium text-pi-text">Realtime Computer Use</span>
+				<span className="text-2xs text-pi-text-muted">{line}</span>
+			</div>
+			{voice.reply ? (
+				<p className="mt-1 text-2xs leading-4 text-pi-text">{voice.reply}</p>
+			) : voice.transcript ? (
+				<p className="mt-1 text-2xs leading-4 text-pi-text-muted">{voice.transcript}</p>
+			) : null}
+		</div>
+	);
+}
+
 export function HudShell() {
 	const loadingHistoryRef = useRef(true);
 	const sessionStartGenerationRef = useRef(0);
@@ -234,6 +294,8 @@ export function HudShell() {
 						<X className="h-3.5 w-3.5" />
 					</button>
 				</header>
+
+				<RealtimeVoiceStrip />
 
 				<div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain px-2 pb-1 pt-1">
 					<MessageList compact />

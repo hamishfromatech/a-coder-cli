@@ -25,6 +25,10 @@ export interface VoiceCallState {
 	muted: boolean;
 	/** Picked microphone (device id); null = system default. Persisted, so calls and composer dictation both honor it. */
 	micDeviceId: string | null;
+	/** Realtime Computer Use is on for this call: HUD-style surface, replies shown as text (no TTS). */
+	realtime: boolean;
+	/** Last agent reply shown in the HUD for Realtime Computer Use (empty = nothing to say). */
+	realtimeReply: string;
 }
 
 /** Where the picked microphone persists for calls and composer dictation. */
@@ -51,11 +55,37 @@ export const useVoiceCallStore = create<VoiceCallState>()(() => ({
 	error: "",
 	muted: false,
 	micDeviceId: readStoredMicDeviceId(),
+	realtime: false,
+	realtimeReply: "",
 }));
+
+/** Cross-window key for the Realtime Computer Use HUD strip (same origin, e.g. the floating HUD window). */
+export const REALTIME_VOICE_KEY = "a-coder.realtime-voice";
 
 /** The call controller is the only writer past start/stop; the panel reads through the hook. */
 export function patchCall(patch: Partial<VoiceCallState>): void {
 	useVoiceCallStore.setState(patch);
+	if (typeof localStorage !== "undefined") {
+		try {
+			const s = useVoiceCallStore.getState();
+			// The floating HUD window (same origin) follows the call through the storage event.
+			localStorage.setItem(
+				REALTIME_VOICE_KEY,
+				JSON.stringify({
+					active: s.active,
+					realtime: s.realtime,
+					phase: s.phase,
+					toolLabel: s.toolLabel,
+					agentBusy: s.agentBusy,
+					transcript: s.transcript,
+					reply: s.realtimeReply,
+					log: s.transcriptLog.slice(-2),
+				}),
+			);
+		} catch {
+			// Storage disabled: the sidebar panel still shows the call.
+		}
+	}
 }
 
 /** Pick the call (and dictation) microphone; persists for future calls. */
