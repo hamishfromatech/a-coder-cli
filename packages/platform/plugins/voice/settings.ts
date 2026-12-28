@@ -26,8 +26,8 @@ export interface VoiceSettings {
 	readonly voiceSpeechMode: VoiceSpeechMode;
 	readonly voiceMaxSpokenChars: number;
 	readonly voiceCallCues: boolean;
-	/** Let live voice calls use the computer tool: call addendum plus approval policy (auto-approve reads, ask aloud otherwise). */
-	readonly voiceComputerUse: boolean;
+	/** Realtime Computer Use: let live voice calls drive the desktop hands-free — call addendum plus approval policy (auto-approve computer reads, ask aloud otherwise). Distinct from the chat-based `computer` tool (the `computerUse` CLI setting). */
+	readonly voiceRealtimeComputerUse: boolean;
 }
 
 /** Settings as the panel sees them: provider keys stay on the server. */
@@ -58,7 +58,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 	voiceSpeechMode: "concise",
 	voiceMaxSpokenChars: 1200,
 	voiceCallCues: true,
-	voiceComputerUse: false,
+	voiceRealtimeComputerUse: false,
 };
 
 const STRING_KEYS = [
@@ -79,7 +79,7 @@ const NUMBER_KEYS = {
 	voiceMaxSpokenChars: { min: 0, max: 20_000 },
 } as const;
 
-const BOOLEAN_KEYS = ["voiceBargeIn", "voiceCallCues", "voiceComputerUse"] as const;
+const BOOLEAN_KEYS = ["voiceBargeIn", "voiceCallCues", "voiceRealtimeComputerUse"] as const;
 
 const MAX_STRING_LENGTH = 4096;
 
@@ -112,7 +112,7 @@ export function publicVoiceSettings(settings: VoiceSettings): PublicVoiceSetting
 		voiceSpeechMode: settings.voiceSpeechMode,
 		voiceMaxSpokenChars: settings.voiceMaxSpokenChars,
 		voiceCallCues: settings.voiceCallCues,
-		voiceComputerUse: settings.voiceComputerUse,
+		voiceRealtimeComputerUse: settings.voiceRealtimeComputerUse,
 	};
 }
 

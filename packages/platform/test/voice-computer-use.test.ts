@@ -5,32 +5,36 @@ import {
 	parseApprovalAnswer,
 	voiceApprovalPolicy,
 } from "../plugins/voice/approval-policy.ts";
-import { VOICE_CALL_ADDENDUM, VOICE_CALL_COMPUTER_ADDENDUM, voiceCallAddendum } from "../plugins/voice/call.ts";
+import {
+	VOICE_CALL_ADDENDUM,
+	VOICE_CALL_REALTIME_COMPUTER_ADDENDUM,
+	voiceCallAddendum,
+} from "../plugins/voice/call.ts";
 import { applyVoiceSettingsPatch, DEFAULT_VOICE_SETTINGS, publicVoiceSettings } from "../plugins/voice/settings.ts";
 
-describe("voice computer-use settings", () => {
-	it("defaults voiceComputerUse to false and accepts a boolean patch", () => {
-		expect(DEFAULT_VOICE_SETTINGS.voiceComputerUse).toBe(false);
-		const next = applyVoiceSettingsPatch({ voiceComputerUse: true }, DEFAULT_VOICE_SETTINGS);
-		expect(next.voiceComputerUse).toBe(true);
-		expect(publicVoiceSettings(next).voiceComputerUse).toBe(true);
-		expect(() => applyVoiceSettingsPatch({ voiceComputerUse: "yes" }, next)).toThrow(
-			"voiceComputerUse must be a boolean",
+describe("Realtime Computer Use settings", () => {
+	it("defaults voiceRealtimeComputerUse to false and accepts a boolean patch", () => {
+		expect(DEFAULT_VOICE_SETTINGS.voiceRealtimeComputerUse).toBe(false);
+		const next = applyVoiceSettingsPatch({ voiceRealtimeComputerUse: true }, DEFAULT_VOICE_SETTINGS);
+		expect(next.voiceRealtimeComputerUse).toBe(true);
+		expect(publicVoiceSettings(next).voiceRealtimeComputerUse).toBe(true);
+		expect(() => applyVoiceSettingsPatch({ voiceRealtimeComputerUse: "yes" }, next)).toThrow(
+			"voiceRealtimeComputerUse must be a boolean",
 		);
 	});
 });
 
-describe("voice computer-use call addendum", () => {
+describe("Realtime Computer Use call addendum", () => {
 	it("appends computer guidance only when enabled", () => {
 		expect(voiceCallAddendum(false)).toBe(VOICE_CALL_ADDENDUM);
 		const enabled = voiceCallAddendum(true);
 		expect(enabled.startsWith(VOICE_CALL_ADDENDUM)).toBe(true);
-		expect(enabled).toContain(VOICE_CALL_COMPUTER_ADDENDUM);
+		expect(enabled).toContain(VOICE_CALL_REALTIME_COMPUTER_ADDENDUM);
 		expect(enabled).toContain("computer tool");
 	});
 });
 
-describe("voice approval policy", () => {
+describe("Realtime Computer Use approval policy", () => {
 	it("auto-approves only read-only computer actions", () => {
 		for (const action of COMPUTER_READ_ACTIONS) {
 			expect(voiceApprovalPolicy({ toolName: "computer", args: JSON.stringify({ action }) })).toBe("auto");

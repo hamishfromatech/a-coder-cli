@@ -70,17 +70,19 @@ export const VOICE_CALL_ADDENDUM = [
 	"- If the request is ambiguous, ask one short clarifying question instead of guessing.",
 ].join("\n");
 
-/** Extra guidance for a call when voice computer use is on. */
-export const VOICE_CALL_COMPUTER_ADDENDUM = [
-	"Computer control is enabled for this call: you may use the computer tool (capture, and action='task' for multi-step goals) to operate the desktop.",
+/** Extra guidance for a call when Realtime Computer Use is on. */
+export const VOICE_CALL_REALTIME_COMPUTER_ADDENDUM = [
+	"Realtime Computer Use is enabled for this call: you may use the computer tool (capture, and action='task' for multi-step goals) to operate the desktop while the user talks to you.",
 	"- Capture the screen first and plan from what is actually there; keep the work in small steps.",
 	"- Say briefly what you are about to do before a step that changes something, and read the result back after.",
 	"- Risky actions (sending, deleting, paying, signing in, credentials) still need confirmation — ask the user out loud and wait for their answer.",
 ].join("\n");
 
-/** The full call addendum: phone-call style, plus computer-use guidance when enabled. */
-export function voiceCallAddendum(computerUse: boolean): string {
-	return computerUse ? `${VOICE_CALL_ADDENDUM}\n\n${VOICE_CALL_COMPUTER_ADDENDUM}` : VOICE_CALL_ADDENDUM;
+/** The full call addendum: phone-call style, plus Realtime Computer Use guidance when enabled. */
+export function voiceCallAddendum(realtimeComputerUse: boolean): string {
+	return realtimeComputerUse
+		? `${VOICE_CALL_ADDENDUM}\n\n${VOICE_CALL_REALTIME_COMPUTER_ADDENDUM}`
+		: VOICE_CALL_ADDENDUM;
 }
 
 // ---------------------------------------------------------------------------
@@ -373,7 +375,7 @@ class VoiceCallController {
 			await this.openMic();
 			const sessionId = await this.ensureSession();
 			// Phone-call conversation style while the call is live (+ computer-use guidance when enabled).
-			await voiceSetAddendum(sessionId, voiceCallAddendum(this.settings.voiceComputerUse)).catch(() => undefined);
+			await voiceSetAddendum(sessionId, voiceCallAddendum(this.settings.voiceRealtimeComputerUse)).catch(() => undefined);
 			this.startEventWatch();
 			this.installKeyHandlers();
 			if (this.settings.voiceCallCues) playCallCue("connected");
@@ -530,15 +532,15 @@ class VoiceCallController {
 		}
 	}
 
-	// ---- call-time tool approvals (voice computer use) ----------------------
+	// ---- call-time tool approvals (Realtime Computer Use) ----------------------
 
 	/**
-	 * Handles pending tool approvals for the call when voice computer use is on:
+	 * Handles pending tool approvals for the call when Realtime Computer Use is on:
 	 * read-only computer actions are auto-approved, everything else is asked aloud.
 	 * Other tools' approvals stay with the desktop prompt.
 	 */
 	private async pollApprovals(sessionId: string): Promise<void> {
-		if (!this.settings.voiceComputerUse || this.pendingApproval !== null) return;
+		if (!this.settings.voiceRealtimeComputerUse || this.pendingApproval !== null) return;
 		let rows: VoiceApprovalRow[];
 		try {
 			rows = await voiceApprovals(sessionId);
@@ -589,10 +591,10 @@ class VoiceCallController {
 		await this.enterListening();
 	}
 
-	/** Turns voice computer use on/off (the panel toggle) and re-applies the call addendum. */
+	/** Turns Realtime Computer Use on/off (the panel toggle) and re-applies the call addendum. */
 	async setComputerUse(enabled: boolean): Promise<void> {
-		if (this.settings.voiceComputerUse === enabled) return;
-		this.settings = { ...this.settings, voiceComputerUse: enabled };
+		if (this.settings.voiceRealtimeComputerUse === enabled) return;
+		this.settings = { ...this.settings, voiceRealtimeComputerUse: enabled };
 		if (!enabled) this.pendingApproval = null;
 		if (!this.active) return;
 		const sessionId = this.sessionId;
@@ -870,7 +872,7 @@ class VoiceCallController {
 			return;
 		}
 
-		// A pending approval (voice computer use): the next words are a yes/no answer, not a turn.
+		// A pending approval (Realtime Computer Use): the next words are a yes/no answer, not a turn.
 		if (this.pendingApproval !== null) {
 			await this.handleApprovalAnswer(text);
 			return;

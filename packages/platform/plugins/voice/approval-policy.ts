@@ -1,8 +1,8 @@
 /**
- * Call-time approval policy for voice computer use.
+ * Call-time approval policy for Realtime Computer Use (voice calls driving the desktop hands-free).
  *
  * A voice call wraps a normal platform session, so a tool call that needs a
- * permission prompt becomes an approval row. With `voiceComputerUse` on, the
+ * permission prompt becomes an approval row. With `voiceRealtimeComputerUse` on, the
  * call loop answers the computer tool's approvals itself instead of leaving
  * them to the desktop prompt:
  *

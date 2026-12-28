@@ -111,6 +111,10 @@ async function readSettings(dataDir: string): Promise<VoiceSettings> {
 					merged.voiceTtsProvider =
 						typeof record.voiceTtsBaseUrl === "string" && record.voiceTtsBaseUrl.trim() !== "" ? "custom" : "local";
 				}
+				// Realtime Computer Use was first stored as `voiceComputerUse`; carry it over.
+				if (record.voiceRealtimeComputerUse === undefined && typeof record.voiceComputerUse === "boolean") {
+					merged.voiceRealtimeComputerUse = record.voiceComputerUse;
+				}
 				return merged as unknown as VoiceSettings;
 			}
 		}

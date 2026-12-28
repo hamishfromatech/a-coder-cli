@@ -114,7 +114,7 @@ export async function voiceSessionEvents(sessionId: string, after: number): Prom
 	return Array.isArray(body.events) ? body.events : [];
 }
 
-/** Pending tool approvals of the call's session (voice computer use). */
+/** Pending tool approvals of the call's session (Realtime Computer Use). */
 export async function voiceApprovals(sessionId: string): Promise<VoiceApprovalRow[]> {
 	const body = await voiceJson<{ readonly approvals?: VoiceApprovalRow[] }>(
 		"GET",

@@ -477,7 +477,8 @@ function VoiceTurnModelPicker() {
 			<div className="pr-4">
 				<p className="text-xs font-medium text-pi-text">Model for voice turns</p>
 				<p className="text-2xs text-pi-text-muted">
-					Spoken turns can use a faster model than typed work. Background tasks keep your main model.
+					Spoken turns can use a faster model than typed work. Background tasks keep your main model. Realtime
+					Computer Use also plans with this model, and asks the System One decision model.
 				</p>
 			</div>
 			<select

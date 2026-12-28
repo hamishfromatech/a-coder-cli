@@ -878,6 +878,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 			{
 				path: "computerUse",
 				label: "Computer use (experimental)",
+				hint: "Chat-based desktop control: the agent uses the computer tool during normal conversations. For voice-driven Realtime Computer Use, see the Voice panel.",
 				kind: "custom",
 				widget: "computerUse",
 			},

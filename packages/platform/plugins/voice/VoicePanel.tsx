@@ -490,7 +490,7 @@ function MicPicker() {
 	);
 }
 
-/** Toggle for voice computer use: lets a live call use the computer tool. */
+/** Realtime Computer Use toggle: lets a live voice call drive the desktop hands-free (the OpenSky/Freefall-style loop). */
 function ComputerUseToggle() {
 	const [enabled, setEnabled] = useState<boolean | null>(null);
 	const [busy, setBusy] = useState(false);
@@ -500,7 +500,7 @@ function ComputerUseToggle() {
 		let mounted = true;
 		void getVoiceSettings()
 			.then((response) => {
-				if (mounted) setEnabled(response.settings.voiceComputerUse === true);
+				if (mounted) setEnabled(response.settings.voiceRealtimeComputerUse === true);
 			})
 			.catch(() => undefined);
 		return () => {
@@ -513,8 +513,8 @@ function ComputerUseToggle() {
 		const next = !enabled;
 		setBusy(true);
 		try {
-			const response = await putVoiceSettings({ voiceComputerUse: next });
-			const value = response.settings.voiceComputerUse === true;
+			const response = await putVoiceSettings({ voiceRealtimeComputerUse: next });
+			const value = response.settings.voiceRealtimeComputerUse === true;
 			setEnabled(value);
 			await voiceCall.setComputerUse(value);
 			setToggleError("");
@@ -532,8 +532,8 @@ function ComputerUseToggle() {
 				onClick={() => void toggle()}
 				disabled={enabled === null || busy}
 				aria-pressed={enabled === true}
-				aria-label="Voice computer use"
-				title="Let this call use the computer tool. Needs Settings → Permissions → Computer use enabled first."
+				aria-label="Realtime Computer Use"
+				title="Realtime Computer Use: let this call drive the desktop hands-free. Uses the voice-turn model and the System One decision model."
 				className={`flex h-8 items-center gap-1.5 rounded-full border px-3 text-2xs transition-hover ${
 					enabled
 						? "border-pi-accent/50 bg-pi-accent/15 text-pi-text"
@@ -541,7 +541,7 @@ function ComputerUseToggle() {
 				}`}
 			>
 				<MousePointer2 className="h-3 w-3" />
-				Computer use: {enabled === null ? "…" : enabled ? "on" : "off"}
+				Realtime Computer Use: {enabled === null ? "…" : enabled ? "on" : "off"}
 			</button>
 			{toggleError && <p className="text-2xs text-pi-danger">{toggleError}</p>}
 		</div>
