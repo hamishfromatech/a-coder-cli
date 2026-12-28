@@ -366,6 +366,16 @@ html.has-page body::after {
 .chat-column {
 	width: 100%;
 }
+/* Extra inner breathing room so transcript rows and the composer never sit
+   right on the gutter edge or the scrollbar. */
+.chat-surface .chat-column {
+	padding-left: 0.25rem;
+	padding-right: 0.25rem;
+}
+.chat-composer .chat-column {
+	padding-left: 0.5rem;
+	padding-right: 0.5rem;
+}
 
 /* ============================================================
    Component utilities — kept tiny & composable.

@@ -14,6 +14,7 @@
 - **Extensions marketplace.** Capabilities → Extensions lists built-in features (IDE, Voice, Browser, Terminal, Office, Workflows, Review, Learn, Scheduled jobs and more) alongside community extensions and Claude Code plugins, with search/filtering, enable/disable, update, rollback, remove, local/git Claude plugin installs and Claude-style marketplace sources.
 
 ### Changed
+- **Chat breathing room.** Transcript history and the composer now use larger drawer-aware side gutters plus extra inner padding, with more bottom padding below the last message and more space under the composer.
 - **Titlebar overflow menu placement.** The three-dot More actions menu now sits immediately before the Jump to… search button in the top-right titlebar controls.
 - **Settings pages polish.** Removed duplicate inner page headings across Providers, Voice, Bench, Keybindings, API providers and extension settings pages; refreshed the settings navigation active state and page footers so manual/extension pages no longer claim automatic saving; redesigned the Computer use explainer with a readable window preview and step list; styled the Hello and Open Terminal extension pages to match the rest of Settings; tightened the Browser settings controls and MCP scope labels; and simplified Office and theme copy.
 
