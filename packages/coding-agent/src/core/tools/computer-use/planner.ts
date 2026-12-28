@@ -28,12 +28,18 @@ export type PlannerHistoryEntry = {
 	readonly result?: string;
 	readonly verification?: string;
 	readonly screenChanged?: boolean;
+	/** Structured post-action outcome class, when the loop classified one. */
+	readonly outcome?: string;
 };
 
 export type PlannerElementInfo = {
 	readonly index: number;
 	readonly role: string;
 	readonly label: string;
+	/** Native control state, present only when the driver reported it. */
+	readonly checked?: boolean;
+	readonly selected?: boolean;
+	readonly expanded?: boolean;
 };
 
 export type PlannerRiskAssessment = {
@@ -289,6 +295,9 @@ export function parsePlannerStep(
 
 const ELEMENT_LINE = /^\s*#(\d+)\s+(\S+)\s+("(?:\\.|[^"\\])*")?/;
 
+/** Native control-state tokens elementLine appends; parsed back into PlannerElementInfo. */
+const ELEMENT_STATE_TOKEN = /\[(checked|unchecked|selected|unselected|expanded|collapsed)\]/;
+
 /** Extract the visible element index/role/label lines from capture text. */
 export function parsePlannerElements(screenText: string): Map<number, PlannerElementInfo> {
 	const elements = new Map<number, PlannerElementInfo>();
@@ -306,7 +315,18 @@ export function parsePlannerElements(screenText: string): Map<number, PlannerEle
 				label = match[3].replace(/^"|"$/g, "");
 			}
 		}
-		elements.set(index, { index, role: match[2] ?? "", label });
+		const state = ELEMENT_STATE_TOKEN.exec(line)?.[1];
+		const checked = state === "checked" ? true : state === "unchecked" ? false : undefined;
+		const selected = state === "selected" ? true : state === "unselected" ? false : undefined;
+		const expanded = state === "expanded" ? true : state === "collapsed" ? false : undefined;
+		elements.set(index, {
+			index,
+			role: match[2] ?? "",
+			label,
+			...(checked !== undefined ? { checked } : {}),
+			...(selected !== undefined ? { selected } : {}),
+			...(expanded !== undefined ? { expanded } : {}),
+		});
 	}
 	return elements;
 }

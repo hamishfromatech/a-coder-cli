@@ -29,7 +29,12 @@ import type { ExtensionToolContext, ToolDefinition } from "../../extensions/type
 import { getTextOutput } from "../render-utils.ts";
 import { formatHeadline } from "../result-headline.ts";
 import { wrapToolDefinition } from "../tool-definition-wrapper.ts";
-import { type ComputerTaskCapture, type ComputerTaskParams, runComputerTask } from "./computer-task.ts";
+import {
+	type ComputerTaskCapture,
+	type ComputerTaskParams,
+	runComputerTask,
+	type TakeoverSignals,
+} from "./computer-task.ts";
 import {
 	CuaDriverClient,
 	type DriverInstallGuidance,
@@ -401,6 +406,10 @@ interface UiElement {
 	/** The same box in the delivered PNG's pixels — the only space x/y accepts. */
 	screenshotFrame: { x: number; y: number; w: number; h: number } | null;
 	token: string | null;
+	/** Native control state, present only when the driver reported it. */
+	checked?: boolean;
+	selected?: boolean;
+	expanded?: boolean;
 }
 
 interface WindowEntry {
@@ -512,10 +521,23 @@ function parseElements(raw: unknown): UiElement[] {
 		const role = typeof rec.role === "string" ? rec.role : "";
 		const label = typeof rec.label === "string" ? rec.label : "";
 		const token = typeof rec.element_token === "string" && rec.element_token ? rec.element_token : null;
+		// Native control state: read defensively from the driver row. Builds that
+		// do not report it simply leave these undefined (the planner degrades to
+		// the decision model for postconditions).
+		const stateSource = (typeof rec.state === "object" && rec.state !== null ? rec.state : rec) as Record<
+			string,
+			unknown
+		>;
+		const checked = typeof stateSource.checked === "boolean" ? stateSource.checked : undefined;
+		const selected = typeof stateSource.selected === "boolean" ? stateSource.selected : undefined;
+		const expanded = typeof stateSource.expanded === "boolean" ? stateSource.expanded : undefined;
 		elements.push({
 			index,
 			role,
 			label,
+			...(checked !== undefined ? { checked } : {}),
+			...(selected !== undefined ? { selected } : {}),
+			...(expanded !== undefined ? { expanded } : {}),
 			frame: parseRect(rec.frame),
 			screenshotFrame: parseRect(rec.screenshot_frame),
 			token,
@@ -696,6 +718,14 @@ function classifyVerdict(result: {
 // Response shaping
 // ---------------------------------------------------------------------------
 
+/** Native control-state token appended to an element line, when the driver reported one. */
+function elementStateToken(element: UiElement): string {
+	if (element.checked !== undefined) return element.checked ? " [checked]" : " [unchecked]";
+	if (element.selected !== undefined) return element.selected ? " [selected]" : " [unselected]";
+	if (element.expanded !== undefined) return element.expanded ? " [expanded]" : " [collapsed]";
+	return "";
+}
+
 function elementLine(element: UiElement): string {
 	const label = element.label.replace(/\s+/g, " ").slice(0, 60);
 	// `frame` is screen coordinates; only `screenshot_frame` may be handed back
@@ -704,7 +734,7 @@ function elementLine(element: UiElement): string {
 	const where = box
 		? ` @ ${box.x},${box.y} ${box.w}x${box.h} ${element.screenshotFrame ? "px" : "screen-px"}`
 		: " @ bounds-unknown";
-	return `  #${element.index} ${element.role} ${JSON.stringify(label)}${where}`;
+	return `  #${element.index} ${element.role} ${JSON.stringify(label)}${where}${elementStateToken(element)}`;
 }
 
 function actionPayload(
@@ -904,6 +934,8 @@ async function doCapture(args: ComputerToolInput): Promise<AgentToolResult<Recor
 			windowId: target.window_id,
 			elementCount: elements.length,
 			...(snapshotId ? { snapshotId } : {}),
+			...(captureId !== null ? { captureId } : {}),
+			...(treeRevision !== null ? { treeRevision } : {}),
 			...(diffSince ? { since: diffSince, diff: true } : {}),
 			...(degradedReason ? { degradedReason } : {}),
 		},
@@ -1626,10 +1658,14 @@ async function doTask(
 								pid,
 								window_id: windowId,
 							};
+				const captureId = typeof details?.captureId === "string" ? details.captureId : undefined;
+				const treeRevision = typeof details?.treeRevision === "number" ? details.treeRevision : undefined;
 				return {
 					text,
 					...(image !== undefined ? { image } : {}),
 					target,
+					...(captureId !== undefined ? { captureId } : {}),
+					...(treeRevision !== undefined ? { treeRevision } : {}),
 					digest: createHash("sha256")
 						.update(text)
 						.update(image?.data ?? "")
@@ -1668,10 +1704,48 @@ async function doTask(
 					waitSignal?.addEventListener("abort", onAbort, { once: true });
 				});
 			},
-			confirm: async (title, message) => {
+			confirm: async (title, message, signal) => {
 				if (!ctx.hasUI || typeof ctx.ui?.confirm !== "function") return "unavailable";
-				const approved = await ctx.ui.confirm(title, message);
+				// Pass the run's abort signal so a Stop/takeover dismisses the dialog.
+				const approved = await ctx.ui.confirm(title, message, signal ? { signal } : undefined);
 				return approved ? "approved" : "declined";
+			},
+			// Probe driver capabilities for user-activity signals. Returns undefined
+			// when the driver exposes neither pointer nor window signals, so the loop
+			// degrades to the abort signal + admission checks.
+			sampleTakeoverSignals: async (): Promise<TakeoverSignals | undefined> => {
+				const client = getClient();
+				let cursor: TakeoverSignals["cursor"];
+				if (client.hasTool("get_cursor_position")) {
+					try {
+						const pos = await client.callTool("get_cursor_position", {});
+						if (!pos.isError) {
+							const sc = (pos.structured ?? {}) as Record<string, unknown>;
+							const x = typeof sc.x === "number" ? sc.x : undefined;
+							const y = typeof sc.y === "number" ? sc.y : undefined;
+							if (x !== undefined && y !== undefined) cursor = { x, y };
+						}
+					} catch {
+						// Degrade: pointer signals are optional.
+					}
+				}
+				let frontWindow: TakeoverSignals["frontWindow"];
+				try {
+					const listing = await client.callTool("list_windows", {});
+					if (!listing.isError) {
+						const raw = (listing.structured ?? {}) as { windows?: unknown; data?: { windows?: unknown } };
+						const windows = parseWindows(raw.windows ?? raw.data?.windows);
+						const front = windows.find((w) => !w.off_screen);
+						if (front !== undefined) frontWindow = { pid: front.pid, windowId: front.window_id };
+					}
+				} catch {
+					// Degrade: window signals are optional.
+				}
+				if (cursor === undefined && frontWindow === undefined) return undefined;
+				return {
+					...(cursor !== undefined ? { cursor } : {}),
+					...(frontWindow !== undefined ? { frontWindow } : {}),
+				};
 			},
 		},
 		taskParams,

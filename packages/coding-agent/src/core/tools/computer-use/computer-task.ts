@@ -26,6 +26,9 @@ import type {
 	TextContent,
 } from "@earendil-works/pi-ai";
 import type { ExtensionToolContext } from "../../extensions/types.ts";
+import { buildControlIndex } from "./control-index.ts";
+import { ActionGuard, type GuardElement, type GuardObservation, type GuardTarget } from "./guard.ts";
+import { routeLocalTask } from "./local-task.ts";
 import {
 	buildPlannerRequestText,
 	decisionModelSupportsImages,
@@ -39,6 +42,7 @@ import {
 	PLANNER_RISK_SCORE_CRITERIA,
 	PLANNER_SYSTEM_PROMPT,
 	type PlannerAction,
+	type PlannerElementInfo,
 	type PlannerHistoryEntry,
 	type PlannerRiskAssessment,
 	type PlannerRunMode,
@@ -77,6 +81,10 @@ export interface ComputerTaskCapture {
 	readonly image?: ComputerTaskImage;
 	readonly target: ComputerTaskTarget | null;
 	readonly digest: string;
+	/** Driver capture binding (capture_id) for coordinate actions, when published. */
+	readonly captureId?: string;
+	/** Driver accessibility-tree revision, when published. */
+	readonly treeRevision?: number;
 }
 
 export interface ComputerTaskActionOutcome {
@@ -93,7 +101,13 @@ export interface ComputerTaskDeps {
 	}): Promise<ComputerTaskCapture>;
 	act(action: PlannerAction): Promise<ComputerTaskActionOutcome>;
 	wait(seconds: number, signal?: AbortSignal): Promise<void>;
-	confirm(title: string, message: string): Promise<"approved" | "declined" | "unavailable">;
+	confirm(title: string, message: string, signal?: AbortSignal): Promise<"approved" | "declined" | "unavailable">;
+	/**
+	 * Sample user-activity signals (pointer position, front window) for takeover
+	 * detection. Optional: when the driver exposes no such signals the probe is
+	 * absent and the loop degrades to the abort signal + target admission checks.
+	 */
+	sampleTakeoverSignals?(): Promise<TakeoverSignals | undefined>;
 }
 
 export type ComputerTaskStatus =
@@ -104,7 +118,8 @@ export type ComputerTaskStatus =
 	| "cancelled"
 	| "stuck"
 	| "error"
-	| "aborted";
+	| "aborted"
+	| "takeover";
 
 export interface ComputerTaskResult {
 	readonly ok: boolean;
@@ -130,9 +145,10 @@ export interface ComputerTaskResult {
 
 const DECISION_TIMEOUT_MS = 8_000;
 const PLANNER_MAX_TOKENS = 1200;
-const SETTLE_AFTER_ACTION_MS = 350;
-const WAIT_RECHECK_MS = 650;
-const MAX_WAIT_RECHECKS = 2;
+const SETTLE_INITIAL_MS = 200;
+const SETTLE_POLL_MS = 150;
+const MAX_SETTLE_POLLS = 6;
+const SETTLE_DEADLINE_MS = 2_500;
 const MAX_REPEATED_NO_CHANGE = 3;
 
 function timeoutSignal(
@@ -373,6 +389,39 @@ function resultImage(screen: ComputerTaskCapture): {
 	};
 }
 
+/** Map a planner target onto the guard's window-identity shape. */
+function toGuardTarget(target: ComputerTaskTarget | null): GuardTarget | null {
+	if (target === null) return null;
+	return { app: target.app, pid: target.pid, windowId: target.window_id };
+}
+
+/**
+ * Build the guard element index from the capture's accessibility text. Tokens
+ * are not parsed here (the driver's element_token check is the token gate); the
+ * guard uses this map to refuse element indices the capture never listed.
+ */
+function buildGuardElements(screenText: string): Map<number, GuardElement> {
+	const elements = new Map<number, GuardElement>();
+	for (const [index, info] of parsePlannerElements(screenText)) {
+		elements.set(index, { index, role: info.role, label: info.label, token: null });
+	}
+	return elements;
+}
+
+/** Whether two window identities differ enough to mean the target moved. */
+function targetsDrifted(a: GuardTarget, b: GuardTarget): boolean {
+	if (a.pid !== b.pid) return true;
+	if (a.windowId !== null && b.windowId !== null && a.windowId !== b.windowId) return true;
+	return false;
+}
+
+/** Human-readable window identity for approval prompts and drift messages. */
+function describeTarget(target: GuardTarget | null): string {
+	if (target === null) return "the current window";
+	const window = target.windowId !== null ? `, window ${target.windowId}` : "";
+	return `${target.app || "window"} (pid ${target.pid}${window})`;
+}
+
 function riskState(input: {
 	readonly task: string;
 	readonly step: number;
@@ -416,6 +465,190 @@ async function verifyStepDone(
 	const answer = asked.answers.step_done;
 	if (!answer || answer.type !== "noul" || !Number.isFinite(answer.noul)) return undefined;
 	return Math.min(1, Math.max(0, answer.noul));
+}
+
+/**
+ * Poll the screen after an action until it stabilises or a bounded deadline
+ * expires. Each poll asks the decision model's wait questions (loading /
+ * opening / other-acting); while any says the UI is still moving, the loop
+ * keeps waiting without counting toward stability. Once the UI is at rest, two
+ * consecutive identical digests mean the screen has settled and the loop stops
+ * early. Returns the settled capture and the last wait reason (if any).
+ */
+async function settleScreen(input: {
+	readonly deps: ComputerTaskDeps;
+	readonly target: ComputerTaskTarget | null;
+	readonly decisions: PlannerDecisions;
+	readonly decisionModelName: { value: string | undefined };
+	readonly task: string;
+	readonly action: PlannerAction;
+	readonly expect: string;
+	readonly signal: AbortSignal | undefined;
+	readonly initialWaitSeconds: number;
+}): Promise<{
+	readonly screen: ComputerTaskCapture;
+	readonly waitReason: string | undefined;
+	readonly settled: boolean;
+}> {
+	const { deps, target, decisions, decisionModelName, task, action, expect, signal } = input;
+	const captureInput = targetCaptureInput(target);
+	await deps.wait(input.initialWaitSeconds, signal);
+	let screen = await deps.capture(captureInput);
+	let waitReason: string | undefined;
+	let settled = false;
+	const deadline = Date.now() + SETTLE_DEADLINE_MS;
+	for (let poll = 0; poll < MAX_SETTLE_POLLS; poll++) {
+		if (decisions.hasVision() && screen.image !== undefined) {
+			const asked = await decisions.ask(
+				JSON.stringify({
+					task,
+					lastAction: action,
+					expectedEffect: expect,
+					target: screen.target,
+					screenSummary: screen.text.slice(0, 6000),
+				}),
+				plannerWaitQuestions(),
+				screen.image,
+				{ requireImage: true, ...(signal ? { signal } : {}) },
+			);
+			if (asked !== undefined) {
+				decisionModelName.value = asked.model;
+				waitReason = interpretWaitReason(asked.answers);
+			}
+		}
+		if (waitReason !== undefined) {
+			// Still loading / opening / another agent acting: keep waiting.
+			if (Date.now() >= deadline || poll === MAX_SETTLE_POLLS - 1) break;
+			await deps.wait(SETTLE_POLL_MS / 1000, signal);
+			screen = await deps.capture(captureInput);
+			continue;
+		}
+		// At rest: if the next capture matches this one, the screen has settled.
+		if (Date.now() >= deadline) {
+			settled = true;
+			break;
+		}
+		await deps.wait(SETTLE_POLL_MS / 1000, signal);
+		const next = await deps.capture(captureInput);
+		if (next.digest === screen.digest) {
+			settled = true;
+			screen = next;
+			break;
+		}
+		screen = next;
+	}
+	return { screen, waitReason, settled };
+}
+
+/** Structured post-action outcome classes (the verification model). */
+export type ActionOutcomeClass = "done" | "changed_elsewhere" | "unchanged" | "unconfirmed" | "failed";
+
+/**
+ * Classify what happened after an action from the signals available: whether the
+ * action succeeded, whether the whole-frame digest changed, whether a
+ * postcondition (native control state or the decision model) confirmed the
+ * planner's expected effect, and whether the UI is still settling.
+ *
+ * Region-level attribution (did the change happen *near* the target) is not
+ * available without decoding pixels, so `changed_elsewhere` means "the screen
+ * changed but the expected effect was not confirmed" rather than strictly "the
+ * change was elsewhere on screen".
+ */
+export function classifyActionOutcome(input: {
+	readonly outcomeOk: boolean;
+	readonly screenChanged: boolean;
+	readonly expectVerified: boolean | undefined;
+	readonly waitReason: string | undefined;
+}): ActionOutcomeClass {
+	if (!input.outcomeOk) return "failed";
+	if (input.expectVerified === true) return "done";
+	if (input.expectVerified === false) return "unconfirmed";
+	if (input.waitReason !== undefined) return "unconfirmed";
+	if (input.screenChanged) return "changed_elsewhere";
+	return "unchanged";
+}
+
+/**
+ * The state a click should leave a control in, when its role makes the effect
+ * predictable: checkboxes/switches toggle, tabs/radios become selected, submenu
+ * items toggle expanded. Undefined when the role has no predictable post-state
+ * or the driver did not report the control's current state.
+ */
+export function expectedStateAfter(
+	action: PlannerAction,
+	element: PlannerElementInfo | undefined,
+): { readonly field: "checked" | "selected" | "expanded"; readonly expected: boolean } | undefined {
+	if (element === undefined) return undefined;
+	if (action.action !== "click" && action.action !== "double_click") return undefined;
+	const role = element.role.toLowerCase();
+	if (
+		(role === "checkbox" || role === "switch" || role === "togglebutton" || role === "toggle") &&
+		element.checked !== undefined
+	) {
+		return { field: "checked", expected: !element.checked };
+	}
+	if ((role === "tab" || role === "radio" || role === "radiobutton") && element.selected !== undefined) {
+		return { field: "selected", expected: true };
+	}
+	if (role === "menuitem" && element.expanded !== undefined) {
+		return { field: "expanded", expected: !element.expanded };
+	}
+	return undefined;
+}
+
+/**
+ * Whether a toggle/tab/menu control reached the state the click should have
+ * produced. Returns undefined (degrade to the decision model) when the control
+ * is gone, the driver stopped reporting state, or the role has no predictable
+ * post-state. Element identity is by index within the same window; a control
+ * that moved to a different index is treated as "gone" and degrades.
+ */
+export function statePostconditionMet(
+	before: PlannerElementInfo | undefined,
+	after: PlannerElementInfo | undefined,
+	action: PlannerAction,
+): boolean | undefined {
+	const expected = expectedStateAfter(action, before);
+	if (expected === undefined || after === undefined) return undefined;
+	const actual = after[expected.field];
+	if (actual === undefined) return undefined;
+	return actual === expected.expected;
+}
+
+/** User-activity signals sampled around planner work for takeover detection. */
+export interface TakeoverSignals {
+	readonly cursor?: { readonly x: number; readonly y: number };
+	readonly frontWindow?: { readonly pid: number; readonly windowId: number | null };
+}
+
+/**
+ * Decide whether the user took over while a plan was being made. During
+ * planning the loop posts no input, so any pointer movement beyond the jitter
+ * threshold, or a change of the front window, is the user acting. Returns
+ * `{ takeover: false }` when either sample is unavailable (capability absent),
+ * so callers degrade to the abort signal + admission checks.
+ */
+export function detectTakeover(
+	baseline: TakeoverSignals | undefined,
+	now: TakeoverSignals | undefined,
+	cursorThresholdPx = 24,
+): { readonly takeover: boolean; readonly reason?: string } {
+	if (baseline === undefined || now === undefined) return { takeover: false };
+	if (baseline.frontWindow !== undefined && now.frontWindow !== undefined) {
+		const a = baseline.frontWindow;
+		const b = now.frontWindow;
+		if (a.pid !== b.pid || (a.windowId !== null && b.windowId !== null && a.windowId !== b.windowId)) {
+			return { takeover: true, reason: "the front window changed while the plan was being made" };
+		}
+	}
+	if (baseline.cursor !== undefined && now.cursor !== undefined) {
+		const dx = now.cursor.x - baseline.cursor.x;
+		const dy = now.cursor.y - baseline.cursor.y;
+		if (Math.hypot(dx, dy) > cursorThresholdPx) {
+			return { takeover: true, reason: "the pointer moved while the plan was being made" };
+		}
+	}
+	return { takeover: false };
 }
 
 export async function runComputerTask(
@@ -484,6 +717,32 @@ export async function runComputerTask(
 		};
 	}
 	if (screen.target !== null) target = screen.target;
+	if (signal?.aborted) {
+		return {
+			ok: false,
+			action: "task",
+			status: "aborted",
+			task,
+			runMode,
+			summary: "computer task aborted",
+			steps: 0,
+			history: [],
+			...resultImage(screen),
+			...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
+		};
+	}
+
+	// Action guard: every posted action is admitted against the exact capture it
+	// was planned from, under the live execution epoch. Bumping the epoch (Stop,
+	// takeover) invalidates the plan before any input is posted.
+	const guard = new ActionGuard();
+	let observation: GuardObservation = guard.capture({
+		target: toGuardTarget(screen.target),
+		elements: buildGuardElements(screen.text),
+		captureId: screen.captureId ?? null,
+		treeRevision: screen.treeRevision ?? null,
+		digest: screen.digest,
+	});
 
 	// Dry-run / guide: one planning turn on the current screen; no input is posted.
 	if (runMode !== "act") {
@@ -532,13 +791,27 @@ export async function runComputerTask(
 		};
 	}
 
+	// Deterministic fast path: an explicit single-action task ("scroll down", "press
+	// enter", "click the Search button") can run without a planner call. Anything
+	// ambiguous or unmatched falls through to the planner loop below.
+	const localDecision = routeLocalTask(task, buildControlIndex(parsePlannerElements(screen.text).values()));
+	const localStep: PlannerStep | undefined =
+		localDecision.matched && localDecision.action !== undefined
+			? {
+					thought: localDecision.thought,
+					action: localDecision.action,
+					done: false,
+					...(localDecision.expect !== undefined ? { expect: localDecision.expect } : {}),
+				}
+			: undefined;
+
 	const history: PlannerHistoryEntry[] = [];
 	let feedback: string | undefined;
 	let lastTypedText: string | undefined;
 	let lastTypedLabel: string | undefined;
 	let lastAction: PlannerAction | undefined;
 	let lastActionKey = "";
-	let repeatNoChange = 0;
+	let stallCount = 0;
 	let lastScreenDigest = screen.digest;
 
 	for (let step = 1; step <= maxSteps; step++) {
@@ -556,77 +829,92 @@ export async function runComputerTask(
 				...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
 			};
 		}
+		// Sample user-activity signals at the start of planner work so a later
+		// takeover (pointer moved / front window changed) is caught before any
+		// input is posted. Absent when the driver exposes no such signals.
+		const takeoverBaseline =
+			deps.sampleTakeoverSignals !== undefined ? await deps.sampleTakeoverSignals() : undefined;
 		const elements = parsePlannerElements(screen.text);
-		const request = buildPlannerRequestText({
-			task,
-			mode: "act",
-			step,
-			maxSteps,
-			...(target !== null ? { target: { app: target.app, pid: target.pid, windowId: target.window_id } } : {}),
-			screenText: screen.text,
-			history,
-			...(feedback ? { feedback } : {}),
-		});
+		// Deterministic fast path on the first step; every later step (and any
+		// unmatched task) goes to the planner. The local action still passes the
+		// same takeover, admission, risk, settle and verification gates below.
+		let stepData: PlannerStep;
+		let usedLocal = false;
+		if (step === 1 && localStep !== undefined) {
+			stepData = localStep;
+			usedLocal = true;
+		} else {
+			const request = buildPlannerRequestText({
+				task,
+				mode: "act",
+				step,
+				maxSteps,
+				...(target !== null ? { target: { app: target.app, pid: target.pid, windowId: target.window_id } } : {}),
+				screenText: screen.text,
+				history,
+				...(feedback ? { feedback } : {}),
+			});
 
-		const plannerAbort = new AbortController();
-		const onParentAbort = () => plannerAbort.abort();
-		if (signal?.aborted) plannerAbort.abort(signal.reason);
-		else signal?.addEventListener("abort", onParentAbort, { once: true });
-		const plannerPromise = callPlannerModel(ctx, request, screen, plannerAbort.signal);
+			const plannerAbort = new AbortController();
+			const onParentAbort = () => plannerAbort.abort();
+			if (signal?.aborted) plannerAbort.abort(signal.reason);
+			else signal?.addEventListener("abort", onParentAbort, { once: true });
+			const plannerPromise = callPlannerModel(ctx, request, screen, plannerAbort.signal);
 
-		// Overlap an early completion check with the planner call on the same
-		// frame (Freefall's early-done race): a finished task skips the turn.
-		let earlyDoneP: number | undefined;
-		if (step > 1 && decisionVision && history.some((entry) => entry.ok === true)) {
-			earlyDoneP = await verifyStepDone(
-				decisions,
-				decisionModelName,
-				`Task: ${task}\nExpected effect: everything the task asks for is complete.`,
-				screen,
-				signal,
-			);
-			if (earlyDoneP !== undefined && earlyDoneP >= PLANNER_EARLY_DONE_THRESHOLD) {
-				plannerAbort.abort();
-				await plannerPromise.catch(() => undefined);
-				signal?.removeEventListener("abort", onParentAbort);
+			// Overlap an early completion check with the planner call on the same
+			// frame (Freefall's early-done race): a finished task skips the turn.
+			let earlyDoneP: number | undefined;
+			if (step > 1 && decisionVision && history.some((entry) => entry.ok === true)) {
+				earlyDoneP = await verifyStepDone(
+					decisions,
+					decisionModelName,
+					`Task: ${task}\nExpected effect: everything the task asks for is complete.`,
+					screen,
+					signal,
+				);
+				if (earlyDoneP !== undefined && earlyDoneP >= PLANNER_EARLY_DONE_THRESHOLD) {
+					plannerAbort.abort();
+					await plannerPromise.catch(() => undefined);
+					signal?.removeEventListener("abort", onParentAbort);
+					return {
+						ok: true,
+						action: "task",
+						status: "done",
+						task,
+						runMode,
+						summary: `Task verified complete early by the decision model (p=${earlyDoneP.toFixed(2)}) without another planner call.`,
+						steps: step - 1,
+						history,
+						...resultImage(screen),
+						verification: {
+							probability: earlyDoneP,
+							source: "decision",
+							...(decisionModelName.value ? { model: decisionModelName.value } : {}),
+						},
+						...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
+					};
+				}
+			}
+
+			const planned = await plannerPromise;
+			signal?.removeEventListener("abort", onParentAbort);
+			if (!planned.ok) {
 				return {
-					ok: true,
+					ok: false,
 					action: "task",
-					status: "done",
+					status: planned.aborted ? "aborted" : "error",
 					task,
 					runMode,
-					summary: `Task verified complete early by the decision model (p=${earlyDoneP.toFixed(2)}) without another planner call.`,
+					summary: planned.error,
 					steps: step - 1,
 					history,
 					...resultImage(screen),
-					verification: {
-						probability: earlyDoneP,
-						source: "decision",
-						...(decisionModelName.value ? { model: decisionModelName.value } : {}),
-					},
 					...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
+					error: planned.error,
 				};
 			}
+			stepData = planned.step;
 		}
-
-		const planned = await plannerPromise;
-		signal?.removeEventListener("abort", onParentAbort);
-		if (!planned.ok) {
-			return {
-				ok: false,
-				action: "task",
-				status: planned.aborted ? "aborted" : "error",
-				task,
-				runMode,
-				summary: planned.error,
-				steps: step - 1,
-				history,
-				...resultImage(screen),
-				...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
-				error: planned.error,
-			};
-		}
-		const stepData = planned.step;
 
 		if (stepData.done) {
 			const summary = stepData.summary ?? stepData.thought ?? "Task complete.";
@@ -727,6 +1015,61 @@ export async function runComputerTask(
 			continue;
 		}
 
+		// Takeover gate: the user moved the pointer or switched windows while the
+		// plan was being made. Post nothing — the plan is stale.
+		if (deps.sampleTakeoverSignals !== undefined) {
+			const nowSignals = await deps.sampleTakeoverSignals();
+			const takeover = detectTakeover(takeoverBaseline, nowSignals);
+			if (takeover.takeover) {
+				guard.invalidate();
+				return {
+					ok: false,
+					action: "task",
+					status: "takeover",
+					task,
+					runMode,
+					summary: `Paused: ${takeover.reason ?? "the user took over"}. Nothing was posted and the plan is stale; re-run when you are ready.`,
+					steps: step - 1,
+					history,
+					pendingAction: action,
+					...resultImage(screen),
+					...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
+					error: "user takeover during planning",
+				};
+			}
+		}
+
+		// Admission gate: the action must still be valid against the capture it
+		// was planned from. A refusal (stale element, retarget, takeover) means we
+		// post nothing: re-capture fresh state and let the planner re-plan.
+		const admission = guard.check(action, observation);
+		if (!admission.ok) {
+			feedback = `The planned action was not admitted: ${admission.message ?? admission.code}. Capture fresh state and choose a new action; do not repeat it.`;
+			history.push({
+				step,
+				thought: stepData.thought,
+				action: plannerActionForHistory(action),
+				ok: false,
+				result: admission.message ?? "action not admitted",
+				verification: admission.code,
+			});
+			try {
+				const fresh = await deps.capture(targetCaptureInput(target));
+				observation = guard.capture({
+					target: toGuardTarget(fresh.target),
+					elements: buildGuardElements(fresh.text),
+					captureId: fresh.captureId ?? null,
+					treeRevision: fresh.treeRevision ?? null,
+					digest: fresh.digest,
+				});
+				lastScreenDigest = fresh.digest;
+				screen = fresh;
+			} catch {
+				// Keep the previous screen; the next iteration re-plans from it.
+			}
+			continue;
+		}
+
 		// Safety gate: local floor + fast decision model, then confirmation if needed.
 		const localRisk = localRiskAssessment(action, {
 			task,
@@ -755,8 +1098,27 @@ export async function runComputerTask(
 			const reasonText = risk.reasons.join("; ");
 			const confirmation = await deps.confirm(
 				"Confirm desktop action",
-				`Task: ${task}\nStep ${step}: ${plannerActionSummary(action)}\nReason: ${reasonText}\n\nProceed with this action?`,
+				`Task: ${task}\nStep ${step}: ${plannerActionSummary(action)}\nTarget: ${describeTarget(observation.target)}\nReason: ${reasonText}\n\nProceed with this action?`,
+				signal,
 			);
+			// The user may have stopped or taken over while the dialog was open:
+			// bump the epoch and post nothing.
+			if (signal?.aborted) {
+				guard.invalidate();
+				return {
+					ok: false,
+					action: "task",
+					status: "aborted",
+					task,
+					runMode,
+					summary: "computer task aborted",
+					steps: step - 1,
+					history,
+					pendingAction: action,
+					...resultImage(screen),
+					...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
+				};
+			}
 			if (confirmation === "unavailable") {
 				return {
 					ok: false,
@@ -788,6 +1150,94 @@ export async function runComputerTask(
 					...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
 				};
 			}
+			// Approved: re-check that the target window and control are still
+			// current. A window switch or control change while the dialog was open
+			// fails closed — nothing is posted for an approval that no longer matches.
+			let recheckScreen: ComputerTaskCapture;
+			try {
+				recheckScreen = await deps.capture(targetCaptureInput(target));
+			} catch (error) {
+				const message = error instanceof Error ? error.message : String(error);
+				return {
+					ok: false,
+					action: "task",
+					status: "error",
+					task,
+					runMode,
+					summary: `The action was not sent: the screen could not be re-checked after approval (${message}).`,
+					steps: step - 1,
+					history,
+					pendingAction: action,
+					...resultImage(screen),
+					...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
+					error: "recheck after approval failed",
+				};
+			}
+			const recheckTarget = toGuardTarget(recheckScreen.target);
+			if (
+				observation.target !== null &&
+				recheckTarget !== null &&
+				targetsDrifted(observation.target, recheckTarget)
+			) {
+				return {
+					ok: false,
+					action: "task",
+					status: "cancelled",
+					task,
+					runMode,
+					summary: `The action was not sent: the window changed while the approval was open (${describeTarget(observation.target)} -> ${describeTarget(recheckTarget)}).`,
+					steps: step - 1,
+					history: [
+						...history,
+						{
+							step,
+							thought: stepData.thought,
+							action: plannerActionForHistory(action),
+							ok: false,
+							result: "window changed during approval",
+							verification: "target_drift",
+						},
+					],
+					pendingAction: action,
+					...resultImage(recheckScreen),
+					...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
+					error: "target changed after approval",
+				};
+			}
+			const recheckObservation = guard.capture({
+				target: recheckTarget,
+				elements: buildGuardElements(recheckScreen.text),
+				captureId: recheckScreen.captureId ?? null,
+				treeRevision: recheckScreen.treeRevision ?? null,
+				digest: recheckScreen.digest,
+			});
+			const recheckVerdict = guard.check(action, recheckObservation);
+			if (!recheckVerdict.ok) {
+				return {
+					ok: false,
+					action: "task",
+					status: "cancelled",
+					task,
+					runMode,
+					summary: `The action was not sent: ${recheckVerdict.message ?? recheckVerdict.code}. The control changed while the approval was open.`,
+					steps: step - 1,
+					history: [
+						...history,
+						{
+							step,
+							thought: stepData.thought,
+							action: plannerActionForHistory(action),
+							ok: false,
+							result: recheckVerdict.message ?? "not admitted after approval",
+							verification: recheckVerdict.code,
+						},
+					],
+					pendingAction: action,
+					...resultImage(recheckScreen),
+					...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
+					error: "control changed after approval",
+				};
+			}
 		}
 
 		const actionKey = JSON.stringify(action);
@@ -803,6 +1253,23 @@ export async function runComputerTask(
 			}
 		} else {
 			outcome = await deps.act(action);
+		}
+		// A stop or takeover during the action itself: bump the epoch and halt
+		// before settling or planning further. The action may already have landed.
+		if (signal?.aborted) {
+			guard.invalidate();
+			return {
+				ok: false,
+				action: "task",
+				status: "aborted",
+				task,
+				runMode,
+				summary: "computer task aborted",
+				steps: step - 1,
+				history,
+				...resultImage(screen),
+				...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
+			};
 		}
 
 		// Track typed text for the local Return/send risk floor.
@@ -834,65 +1301,102 @@ export async function runComputerTask(
 			}
 		}
 
-		// Settle: give the UI a moment, then capture a fresh frame for verification and the next turn.
+		// Settle: poll the screen until it stabilises or a bounded deadline
+		// expires, asking the wait questions while the UI is still moving.
 		try {
-			await deps.wait(action.action === "wait" ? 0.15 : SETTLE_AFTER_ACTION_MS / 1000, signal);
-			let nextScreen = await deps.capture(targetCaptureInput(target));
-			let waitReason: string | undefined;
-			if (decisions.hasVision() && nextScreen.image !== undefined) {
-				for (let recheck = 0; recheck <= MAX_WAIT_RECHECKS; recheck++) {
-					const asked = await decisions.ask(
-						JSON.stringify({
-							task,
-							lastAction: action,
-							expectedEffect: stepData.expect ?? "",
-							target: nextScreen.target,
-							screenSummary: nextScreen.text.slice(0, 6000),
-						}),
-						plannerWaitQuestions(),
-						nextScreen.image,
-						{ requireImage: true, ...(signal ? { signal } : {}) },
-					);
-					if (asked === undefined) break;
-					decisionModelName.value = asked.model;
-					waitReason = interpretWaitReason(asked.answers);
-					if (waitReason === undefined || recheck === MAX_WAIT_RECHECKS) break;
-					await deps.wait(WAIT_RECHECK_MS / 1000, signal);
-					nextScreen = await deps.capture(targetCaptureInput(target));
-				}
-			}
+			const settle = await settleScreen({
+				deps,
+				target,
+				decisions,
+				decisionModelName,
+				task,
+				action,
+				expect: stepData.expect ?? "",
+				signal,
+				initialWaitSeconds: action.action === "wait" ? 0.15 : SETTLE_INITIAL_MS / 1000,
+			});
+			const nextScreen = settle.screen;
+			const waitReason = settle.waitReason;
 
 			const screenChanged = nextScreen.digest !== lastScreenDigest && nextScreen.digest !== screen.digest;
+			const elementIndex = typeof action.element === "number" ? action.element : null;
+			const beforeElement = elementIndex === null ? undefined : elements.get(elementIndex);
+			// Decision-model verification of the planner's expected effect.
+			let expectVerified: boolean | undefined;
+			let expectProbability: number | undefined;
+			if (stepData.expect !== undefined && outcome.ok && decisions.hasVision() && nextScreen.image !== undefined) {
+				const p = await verifyStepDone(
+					decisions,
+					decisionModelName,
+					`Task: ${task}\nStep ${step}: ${stepData.expect}\nExpected effect: ${stepData.expect}`,
+					nextScreen,
+					signal,
+				);
+				if (p !== undefined) {
+					expectProbability = p;
+					expectVerified = p >= PLANNER_DONE_THRESHOLD;
+				}
+			}
+			// Native control-state postcondition: definitive when the driver reports state.
+			let nativeStateMet: boolean | undefined;
+			if (elementIndex !== null && outcome.ok) {
+				const afterElements = parsePlannerElements(nextScreen.text);
+				nativeStateMet = statePostconditionMet(beforeElement, afterElements.get(elementIndex), action);
+			}
+			// Native state is definitive when available; otherwise the decision model.
+			const effectiveVerified = nativeStateMet ?? expectVerified;
+			const outcomeClass = classifyActionOutcome({
+				outcomeOk: outcome.ok,
+				screenChanged,
+				expectVerified: effectiveVerified,
+				waitReason,
+			});
 			let verificationText: string | undefined;
 			let stepFeedback: string | undefined;
-			if (stepData.expect !== undefined && outcome.ok) {
-				if (decisions.hasVision() && nextScreen.image !== undefined) {
-					const p = await verifyStepDone(
-						decisions,
-						decisionModelName,
-						`Task: ${task}\nStep ${step}: ${stepData.expect}\nExpected effect: ${stepData.expect}`,
-						nextScreen,
-						signal,
-					);
-					if (p !== undefined) {
-						verificationText = `expected effect ${p >= PLANNER_DONE_THRESHOLD ? "confirmed" : "not confirmed"} (p=${p.toFixed(2)})`;
-						if (p < PLANNER_DONE_THRESHOLD) {
-							stepFeedback = `The expected effect ${JSON.stringify(stepData.expect)} was not confirmed on the new screenshot (p=${p.toFixed(2)}). Re-check the screen and adjust the plan; do not repeat a failed action blindly.`;
-						}
-					}
-				} else if (!screenChanged) {
+			const probabilityNote = expectProbability !== undefined ? ` (p=${expectProbability.toFixed(2)})` : "";
+			switch (outcomeClass) {
+				case "failed": {
+					const errorText =
+						typeof outcome.details.error === "string" ? outcome.details.error : outcome.text || "action failed";
+					stepFeedback = `The action failed: ${errorText}. Inspect the screen and choose a different way to make progress.`;
+					verificationText = "action failed";
+					break;
+				}
+				case "done":
+					verificationText =
+						nativeStateMet === true
+							? "native control state confirms the effect"
+							: `expected effect confirmed${probabilityNote}`;
+					break;
+				case "unconfirmed":
+					verificationText =
+						waitReason !== undefined
+							? `still waiting (${waitReason})`
+							: nativeStateMet === false
+								? "native control state did not change as expected"
+								: `expected effect not confirmed${probabilityNote}`;
+					stepFeedback =
+						nativeStateMet === false
+							? "The control did not change state as expected. Do not repeat the click; inspect the screen and adjust the plan."
+							: expectVerified === false
+								? `The expected effect ${JSON.stringify(stepData.expect ?? "")} was not confirmed on the new screenshot${probabilityNote}. Re-check the screen and adjust the plan; do not repeat a failed action blindly.`
+								: `The result could not be confirmed${waitReason !== undefined ? ` (${waitReason})` : ""}. Inspect the new screen before continuing; do not repeat the input blindly.`;
+					break;
+				case "changed_elsewhere":
+					verificationText =
+						stepData.expect === undefined
+							? "screen changed, no expected effect to confirm"
+							: "screen changed, effect unconfirmed";
+					stepFeedback =
+						stepData.expect === undefined
+							? "The screen changed, but no expected effect was provided to confirm what happened. Inspect the new screen before continuing."
+							: "The screen changed but the expected effect was not confirmed. Inspect the new screen for what actually changed; do not assume the action worked or repeat it blindly.";
+					break;
+				case "unchanged":
 					verificationText = "screen unchanged";
 					stepFeedback =
 						"The screen looks unchanged after that action. Verify the target and try a different approach instead of repeating it.";
-				}
-			}
-			if (!outcome.ok) {
-				const errorText =
-					typeof outcome.details.error === "string" ? outcome.details.error : outcome.text || "action failed";
-				stepFeedback = `The action failed: ${errorText}. Inspect the screen and choose a different way to make progress.`;
-				verificationText = "action failed";
-			} else if (waitReason !== undefined) {
-				verificationText = `${verificationText ? `${verificationText}; ` : ""}still waiting (${waitReason})`;
+					break;
 			}
 			const resultSummary =
 				typeof outcome.details.message === "string"
@@ -907,28 +1411,56 @@ export async function runComputerTask(
 				result: resultSummary.slice(0, 600),
 				...(verificationText !== undefined ? { verification: verificationText } : {}),
 				...(outcome.ok ? { screenChanged } : {}),
+				outcome: outcomeClass,
 			});
 
-			if (outcome.ok && actionKey === lastActionKey && !screenChanged) {
-				repeatNoChange += 1;
-				if (repeatNoChange >= MAX_REPEATED_NO_CHANGE) {
+			if (usedLocal) {
+				// A single deterministic action was the whole task: report whether it
+				// posted successfully and stop, rather than re-planning or repeating.
+				return {
+					ok: outcome.ok,
+					action: "task",
+					status: outcome.ok ? "done" : "error",
+					task,
+					runMode,
+					summary: outcome.ok
+						? `Completed locally: ${stepData.thought}`
+						: (stepFeedback ?? "The local action failed."),
+					steps: step,
+					history,
+					...resultImage(nextScreen),
+					...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
+					...(!outcome.ok ? { error: "local action failed" } : {}),
+				};
+			}
+
+			// Stall detection: repeating the same action (same click target, scroll
+			// direction, or typed text) without a confirmed effect — no screen
+			// change, or the expected effect explicitly not confirmed — must not be
+			// tried blindly again.
+			const noConfirmedEffect =
+				outcomeClass === "unchanged" ||
+				(outcomeClass === "unconfirmed" && expectVerified === false && waitReason === undefined);
+			if (outcome.ok && actionKey === lastActionKey && noConfirmedEffect) {
+				stallCount += 1;
+				if (stallCount >= MAX_REPEATED_NO_CHANGE) {
 					return {
 						ok: false,
 						action: "task",
 						status: "stuck",
 						task,
 						runMode,
-						summary: `Stopped after repeating the same action ${repeatNoChange} times with no screen change.`,
+						summary: `Stopped after repeating the same action ${stallCount} times without a confirmed effect.`,
 						steps: step,
 						history,
 						...resultImage(nextScreen),
 						...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
-						error: "repeated action with no screen change",
+						error: "repeated action without a confirmed effect",
 					};
 				}
-				stepFeedback ??= `That action was repeated and the screen still looks unchanged. Try something different or explain what is blocking.`;
+				stepFeedback ??= `That action was repeated without a confirmed effect. Do not repeat it; inspect the new screen and try a different approach or explain what is blocking.`;
 			} else {
-				repeatNoChange = 1;
+				stallCount = 1;
 			}
 			lastActionKey = actionKey;
 			feedback =
@@ -937,6 +1469,13 @@ export async function runComputerTask(
 					? `The screen was still settling (${waitReason}); verify the result before continuing.`
 					: undefined);
 			lastScreenDigest = nextScreen.digest;
+			observation = guard.capture({
+				target: toGuardTarget(nextScreen.target),
+				elements: buildGuardElements(nextScreen.text),
+				captureId: nextScreen.captureId ?? null,
+				treeRevision: nextScreen.treeRevision ?? null,
+				digest: nextScreen.digest,
+			});
 			screen = nextScreen;
 		} catch (error) {
 			if (signal?.aborted) {
