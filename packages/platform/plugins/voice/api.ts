@@ -2,6 +2,7 @@
 // call loop drives. The panel never talks to the STT/TTS providers or a session worker directly.
 
 import { platformRequest } from "@earendil-works/a-coder-platform/v1/web";
+import type { VoiceApprovalRow } from "./approval-policy.ts";
 import type { VoiceSettingsResponse } from "./settings.ts";
 
 export interface VoiceEventRow {
@@ -111,4 +112,23 @@ export async function voiceSessionEvents(sessionId: string, after: number): Prom
 		`/api/voice/session/events?sessionId=${encodeURIComponent(sessionId)}&after=${after}`,
 	);
 	return Array.isArray(body.events) ? body.events : [];
+}
+
+/** Pending tool approvals of the call's session (voice computer use). */
+export async function voiceApprovals(sessionId: string): Promise<VoiceApprovalRow[]> {
+	const body = await voiceJson<{ readonly approvals?: VoiceApprovalRow[] }>(
+		"GET",
+		`/api/voice/session/approvals?sessionId=${encodeURIComponent(sessionId)}`,
+	);
+	return Array.isArray(body.approvals) ? body.approvals : [];
+}
+
+/** Answers a pending approval row (allow or deny). True when it was still pending. */
+export async function voiceRespondApproval(sessionId: string, approvalId: string, allow: boolean): Promise<boolean> {
+	const body = await voiceJson<{ readonly resolved?: boolean }>("POST", "/api/voice/session/approvals/respond", {
+		sessionId,
+		approvalId,
+		allow,
+	});
+	return body.resolved === true;
 }

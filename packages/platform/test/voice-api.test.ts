@@ -323,6 +323,27 @@ describe("voice plugin API", () => {
 		expect(await statusOf(platform, "/api/voice/session/events?after=0", "GET")).toBe(400);
 		expect(await statusOf(platform, `/api/voice/session/events?sessionId=x&after=-1`, "GET")).toBe(400);
 
+		// Voice computer use: approval list + respond routes validate their inputs.
+		const pending = await jsonFetch<{ approvals: unknown[] }>(
+			platform,
+			`/api/voice/session/approvals?sessionId=${encodeURIComponent(opened.sessionId)}`,
+			"GET",
+		);
+		expect(Array.isArray(pending.approvals)).toBe(true);
+		expect(await statusOf(platform, "/api/voice/session/approvals", "GET")).toBe(400);
+		const missing = await jsonFetch<{ resolved: boolean }>(platform, "/api/voice/session/approvals/respond", "POST", {
+			sessionId: opened.sessionId,
+			approvalId: "missing",
+			allow: true,
+		});
+		expect(missing.resolved).toBe(false);
+		expect(
+			await statusOf(platform, "/api/voice/session/approvals/respond", "POST", {
+				sessionId: opened.sessionId,
+				approvalId: "missing",
+			}),
+		).toBe(400);
+
 		await rm(base, { recursive: true, force: true });
 	}, 180_000);
 });

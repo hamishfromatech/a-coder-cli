@@ -423,6 +423,22 @@ export default defineFacet((_host, self) => {
 				const events = await conversation.events({ after }, ctx);
 				return { kind: "json", value: { events } };
 			}),
+			"GET /api/voice/session/approvals": route(async (request, ctx) => {
+				const sessionId = (request.query.get("sessionId") ?? "").trim();
+				if (sessionId === "") throw new Error("sessionId must be a non-empty string");
+				const conversation = await ctx.get(SessionConversation, { id: sessionId });
+				const approvals = await conversation.approvals({}, ctx);
+				return { kind: "json", value: { approvals } };
+			}),
+			"POST /api/voice/session/approvals/respond": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const sessionId = requiredString(body, "sessionId");
+				const approvalId = requiredString(body, "approvalId");
+				if (typeof body.allow !== "boolean") throw new Error("allow must be a boolean");
+				const conversation = await ctx.get(SessionConversation, { id: sessionId });
+				const result = await conversation.respondApproval({ id: approvalId, allow: body.allow }, ctx);
+				return { kind: "json", value: { resolved: result.resolved === true } };
+			}),
 		},
 	});
 });

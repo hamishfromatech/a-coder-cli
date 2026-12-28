@@ -7,6 +7,7 @@ import {
 	Mic,
 	MicOff,
 	Monitor,
+	MousePointer2,
 	PhoneOff,
 	RefreshCw,
 	ScreenShare,
@@ -15,6 +16,7 @@ import {
 	Volume2,
 } from "lucide-react";
 import { type ReactNode, Suspense, useEffect, useRef, useState } from "react";
+import { getVoiceSettings, putVoiceSettings } from "./api.ts";
 import { voiceCall } from "./call.ts";
 import { screenShare, useScreenShareStore, type ScreenSource } from "./screen-share.ts";
 import { setMicDeviceId, useVoiceCallStore, type VoiceCallPhase } from "./store.ts";
@@ -385,6 +387,7 @@ function CallCard() {
 			)}
 
 			<ScreenShareControl />
+			<ComputerUseToggle />
 
 			{s.spokenTotal > 0 && (
 				<div className="flex items-center justify-center gap-1.5">
@@ -487,6 +490,64 @@ function MicPicker() {
 	);
 }
 
+/** Toggle for voice computer use: lets a live call use the computer tool. */
+function ComputerUseToggle() {
+	const [enabled, setEnabled] = useState<boolean | null>(null);
+	const [busy, setBusy] = useState(false);
+	const [toggleError, setToggleError] = useState("");
+
+	useEffect(() => {
+		let mounted = true;
+		void getVoiceSettings()
+			.then((response) => {
+				if (mounted) setEnabled(response.settings.voiceComputerUse === true);
+			})
+			.catch(() => undefined);
+		return () => {
+			mounted = false;
+		};
+	}, []);
+
+	const toggle = async () => {
+		if (busy || enabled === null) return;
+		const next = !enabled;
+		setBusy(true);
+		try {
+			const response = await putVoiceSettings({ voiceComputerUse: next });
+			const value = response.settings.voiceComputerUse === true;
+			setEnabled(value);
+			await voiceCall.setComputerUse(value);
+			setToggleError("");
+		} catch (e) {
+			setToggleError(e instanceof Error ? e.message : String(e));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	return (
+		<div className="flex flex-col items-center gap-1">
+			<button
+				type="button"
+				onClick={() => void toggle()}
+				disabled={enabled === null || busy}
+				aria-pressed={enabled === true}
+				aria-label="Voice computer use"
+				title="Let this call use the computer tool. Needs Settings → Permissions → Computer use enabled first."
+				className={`flex h-8 items-center gap-1.5 rounded-full border px-3 text-2xs transition-hover ${
+					enabled
+						? "border-pi-accent/50 bg-pi-accent/15 text-pi-text"
+						: "border-pi-border bg-pi-surface-raised text-pi-text-muted"
+				}`}
+			>
+				<MousePointer2 className="h-3 w-3" />
+				Computer use: {enabled === null ? "…" : enabled ? "on" : "off"}
+			</button>
+			{toggleError && <p className="text-2xs text-pi-danger">{toggleError}</p>}
+		</div>
+	);
+}
+
 /** Rail panel body: the active call, or the ElevenLabs-style empty state. */
 export function VoicePanel({ projectPath }: { readonly projectPath: string | null }) {
 	const active = useVoiceCallStore((s) => s.active);
@@ -515,6 +576,7 @@ export function VoicePanel({ projectPath }: { readonly projectPath: string | nul
 				Start call
 			</button>
 			<MicPicker />
+			<ComputerUseToggle />
 			<p className="max-w-56 text-2xs leading-4 text-pi-text-faint">
 				Half-duplex by default — the mic parks while a reply speaks; Space/Esc takes the floor back. Tuning:
 				Settings → Voice → Call mode.

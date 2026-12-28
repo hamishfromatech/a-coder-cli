@@ -30,12 +30,20 @@ import { playCallCue } from "./cues.ts";
 import {
 	getVoiceSettings,
 	type VoiceAttachment,
+	voiceApprovals,
 	voiceFollowUp,
 	voicePrompt,
+	voiceRespondApproval,
 	voiceSession,
 	voiceSessionEvents,
 	voiceSetAddendum,
 } from "./api.ts";
+import {
+	describeApprovalRequest,
+	parseApprovalAnswer,
+	voiceApprovalPolicy,
+	type VoiceApprovalRow,
+} from "./approval-policy.ts";
 import {
 	DEFAULT_VOICE_SETTINGS,
 	type PublicVoiceSettings,
@@ -61,6 +69,19 @@ export const VOICE_CALL_ADDENDUM = [
 	"- You may still perform coding work; describe what you did in words and keep long output in the text session, not in your spoken reply.",
 	"- If the request is ambiguous, ask one short clarifying question instead of guessing.",
 ].join("\n");
+
+/** Extra guidance for a call when voice computer use is on. */
+export const VOICE_CALL_COMPUTER_ADDENDUM = [
+	"Computer control is enabled for this call: you may use the computer tool (capture, and action='task' for multi-step goals) to operate the desktop.",
+	"- Capture the screen first and plan from what is actually there; keep the work in small steps.",
+	"- Say briefly what you are about to do before a step that changes something, and read the result back after.",
+	"- Risky actions (sending, deleting, paying, signing in, credentials) still need confirmation — ask the user out loud and wait for their answer.",
+].join("\n");
+
+/** The full call addendum: phone-call style, plus computer-use guidance when enabled. */
+export function voiceCallAddendum(computerUse: boolean): string {
+	return computerUse ? `${VOICE_CALL_ADDENDUM}\n\n${VOICE_CALL_COMPUTER_ADDENDUM}` : VOICE_CALL_ADDENDUM;
+}
 
 // ---------------------------------------------------------------------------
 // Tuning constants (deliberately not settings — they are signal constants).
@@ -304,6 +325,10 @@ class VoiceCallController {
 	private bargeLoudSince = 0;
 	/** Whether the text-only-model screen-share warning was already logged this call. */
 	private warnedNoVision = false;
+	/** Pending tool approval the call is asking the user about aloud. */
+	private pendingApproval: { readonly id: string } | null = null;
+	/** Approval rows already auto-answered or asked this call. */
+	private handledApprovals = new Set<string>();
 
 	/** Whether a call is live. */
 	get active(): boolean {
@@ -330,6 +355,8 @@ class VoiceCallController {
 		}
 		this.cwd = cwd ?? undefined;
 		this.warnedNoVision = false;
+		this.handledApprovals.clear();
+		this.pendingApproval = null;
 		patchCall({
 			active: true,
 			phase: "connecting",
@@ -345,8 +372,8 @@ class VoiceCallController {
 		try {
 			await this.openMic();
 			const sessionId = await this.ensureSession();
-			// Phone-call conversation style while the call is live.
-			await voiceSetAddendum(sessionId, VOICE_CALL_ADDENDUM).catch(() => undefined);
+			// Phone-call conversation style while the call is live (+ computer-use guidance when enabled).
+			await voiceSetAddendum(sessionId, voiceCallAddendum(this.settings.voiceComputerUse)).catch(() => undefined);
 			this.startEventWatch();
 			this.installKeyHandlers();
 			if (this.settings.voiceCallCues) playCallCue("connected");
@@ -462,6 +489,7 @@ class VoiceCallController {
 				this.eventsCursor = Math.max(this.eventsCursor, row.seq);
 				this.onSessionEvent(row.event);
 			}
+			await this.pollApprovals(sessionId);
 		} catch {
 			// A worker that is still starting, or a transient request failure: the next tick retries.
 		} finally {
@@ -500,6 +528,93 @@ class VoiceCallController {
 		if (type === "agent_end") {
 			this.notifyAgentEnd(lastAssistantReply(record.messages));
 		}
+	}
+
+	// ---- call-time tool approvals (voice computer use) ----------------------
+
+	/**
+	 * Handles pending tool approvals for the call when voice computer use is on:
+	 * read-only computer actions are auto-approved, everything else is asked aloud.
+	 * Other tools' approvals stay with the desktop prompt.
+	 */
+	private async pollApprovals(sessionId: string): Promise<void> {
+		if (!this.settings.voiceComputerUse || this.pendingApproval !== null) return;
+		let rows: VoiceApprovalRow[];
+		try {
+			rows = await voiceApprovals(sessionId);
+		} catch {
+			return; // a worker that is still starting, or a transient failure
+		}
+		for (const row of rows) {
+			if (this.handledApprovals.has(row.id)) continue;
+			const policy = voiceApprovalPolicy(row);
+			if (policy === "ignore") continue;
+			this.handledApprovals.add(row.id);
+			if (policy === "auto") {
+				pushCallLog("Auto-approved a read-only computer action.");
+				await voiceRespondApproval(sessionId, row.id, true).catch(() => undefined);
+				continue;
+			}
+			this.askApprovalAloud(row);
+			break;
+		}
+	}
+
+	/** Speaks an approval question and waits for a spoken yes/no. */
+	private askApprovalAloud(row: VoiceApprovalRow): void {
+		this.pendingApproval = { id: row.id };
+		const question = describeApprovalRequest(row);
+		pushCallLog(question);
+		this.abortSpeech();
+		this.speakText(question);
+	}
+
+	/** A spoken answer to the pending approval: respond and go back to listening. */
+	private async handleApprovalAnswer(text: string): Promise<void> {
+		const pending = this.pendingApproval;
+		if (pending === null) return;
+		pushCallLog(`You: ${text}`);
+		const answer = parseApprovalAnswer(text);
+		if (answer === undefined) {
+			this.speakText("Please say yes to allow, or no to cancel.");
+			return;
+		}
+		this.pendingApproval = null;
+		const sessionId = this.sessionId;
+		if (sessionId !== undefined) {
+			await voiceRespondApproval(sessionId, pending.id, answer === "allow").catch(() => undefined);
+		}
+		pushCallLog(answer === "allow" ? "Approval: allowed" : "Approval: denied");
+		await this.parkAfterEcho();
+		await this.enterListening();
+	}
+
+	/** Turns voice computer use on/off (the panel toggle) and re-applies the call addendum. */
+	async setComputerUse(enabled: boolean): Promise<void> {
+		if (this.settings.voiceComputerUse === enabled) return;
+		this.settings = { ...this.settings, voiceComputerUse: enabled };
+		if (!enabled) this.pendingApproval = null;
+		if (!this.active) return;
+		const sessionId = this.sessionId;
+		if (sessionId !== undefined) {
+			await voiceSetAddendum(sessionId, voiceCallAddendum(enabled)).catch(() => undefined);
+		}
+	}
+
+	/** Speak a short line and reopen the mic when done. */
+	private speakText(text: string): void {
+		const sentences = splitForSpeech(text);
+		if (!sentences.length) {
+			void this.speakDone();
+			return;
+		}
+		const queue = new SpeechQueue(sentences, (index) => patchCall({ spokenIndex: index }));
+		this.speechQueue = queue;
+		patchCall({ phase: "speaking", spokenTotal: sentences.length, spokenIndex: 0 });
+		void queue.run().then(() => {
+			if (this.speechQueue === queue) this.speechQueue = null;
+			void this.speakDone();
+		});
 	}
 
 	/**
@@ -755,6 +870,12 @@ class VoiceCallController {
 			return;
 		}
 
+		// A pending approval (voice computer use): the next words are a yes/no answer, not a turn.
+		if (this.pendingApproval !== null) {
+			await this.handleApprovalAnswer(text);
+			return;
+		}
+
 		patchCall({ transcript: text });
 		try {
 			// In a call the utterance always sends; a mid-run utterance stacks as a
@@ -804,18 +925,7 @@ class VoiceCallController {
 		const capped = capForSpeech(spokenText, this.settings.voiceMaxSpokenChars);
 		pushCallLog(`Agent: ${capped}`);
 		const muted = useVoiceCallStore.getState().muted;
-		const sentences = splitForSpeech(muted ? "" : capped);
-		if (!sentences.length) {
-			void this.speakDone();
-			return;
-		}
-		const queue = new SpeechQueue(sentences, (index) => patchCall({ spokenIndex: index }));
-		this.speechQueue = queue;
-		patchCall({ phase: "speaking", spokenTotal: sentences.length, spokenIndex: 0 });
-		void queue.run().then(() => {
-			if (this.speechQueue === queue) this.speechQueue = null;
-			void this.speakDone();
-		});
+		this.speakText(muted ? "" : capped);
 	}
 
 	// ---- speaking → listening -----------------------------------------------
