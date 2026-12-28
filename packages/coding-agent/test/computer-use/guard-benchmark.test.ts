@@ -165,6 +165,8 @@ describe("computer-use guard benchmark", () => {
 			],
 			captures: [
 				{ text: elText([1, "button", "Continue"]), digest: "d0" },
+				// freshness re-check before input: unchanged
+				{ text: elText([1, "button", "Continue"]), digest: "d0" },
 				{ text: elText([1, "button", "Next"]), digest: "d1" },
 			],
 			expectedStatus: "done",
@@ -222,6 +224,8 @@ describe("computer-use guard benchmark", () => {
 			replies: [JSON.stringify({ thought: "delete", done: false, action: { action: "click", element: 2 } })],
 			captures: [
 				{ text: elText([1, "button", "Continue"], [2, "button", "Delete"]), digest: "d0" },
+				// freshness re-check before input: unchanged
+				{ text: elText([1, "button", "Continue"], [2, "button", "Delete"]), digest: "d0" },
 				{ text: elText([1, "button", "Continue"]), digest: "d1", target: { app: "Mail", pid: 202, window_id: 22 } },
 			],
 			confirm: "approved",
@@ -241,6 +245,8 @@ describe("computer-use guard benchmark", () => {
 				JSON.stringify({ thought: "done", done: true, action: null, summary: "Enabled" }),
 			],
 			captures: [
+				{ text: elText([1, "checkbox", "Enable", "unchecked"]), digest: "d0" },
+				// freshness re-check before input: unchanged
 				{ text: elText([1, "checkbox", "Enable", "unchecked"]), digest: "d0" },
 				{ text: elText([1, "checkbox", "Enable", "checked"]), digest: "d1" },
 			],
@@ -266,6 +272,22 @@ describe("computer-use guard benchmark", () => {
 				{ action: "click", element: 1 },
 				{ action: "click", element: 1 },
 			],
+		},
+		{
+			name: "stale plan: the screen changes while planning, nothing is posted and it replans",
+			task: "proceed to the next page",
+			replies: [
+				JSON.stringify({ thought: "click", done: false, action: { action: "click", element: 1 } }),
+				JSON.stringify({ thought: "done", done: true, action: null, summary: "Done" }),
+			],
+			captures: [
+				{ text: elText([1, "button", "Continue"]), digest: "d0" },
+				// the screen changed while the planner was thinking
+				{ text: elText([1, "button", "Allow"]), digest: "d1" },
+			],
+			expectedStatus: "done",
+			expectedActs: [],
+			expectComplete: true,
 		},
 	];
 

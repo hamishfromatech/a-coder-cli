@@ -691,6 +691,46 @@ function numberPair(value: unknown): value is readonly [number, number] {
 	return Array.isArray(value) && value.length === 2 && typeof value[0] === "number" && typeof value[1] === "number";
 }
 
+/** Consecutive stale-plan re-plans before the loop fails closed (the screen keeps changing). */
+const MAX_STALE_REPLANS = 3;
+
+/**
+ * Canonical accessibility-state signature of a capture: the listed controls
+ * (index, role, label, native state) plus the target window. Used to tell whether
+ * the screen a plan was made from still matches fresh state.
+ */
+function captureStateSignature(capture: ComputerTaskCapture): string {
+	const target =
+		capture.target === null ? "" : `${capture.target.app}|${capture.target.pid}|${capture.target.window_id ?? ""}`;
+	const elements = [...parsePlannerElements(capture.text).values()]
+		.map(
+			(element) =>
+				`${element.index}|${element.role}|${element.label}|${element.checked ?? ""}|${element.selected ?? ""}|${element.expanded ?? ""}`,
+		)
+		.sort()
+		.join("\n");
+	return `${target}\n${elements}`;
+}
+
+/**
+ * True when a fresh capture no longer matches the capture a plan was made from —
+ * a dialog appeared, a list re-rendered, a control changed state or the window
+ * switched (Freefall's needs_replan / Opensky's freshness check before input).
+ * Pixel-only changes (a blinking caret, a clock) do not count: the accessibility
+ * state is the plan's basis.
+ */
+function isStalePlan(before: ComputerTaskCapture, after: ComputerTaskCapture): boolean {
+	if (captureStateSignature(before) !== captureStateSignature(after)) return true;
+	if (
+		before.treeRevision !== undefined &&
+		after.treeRevision !== undefined &&
+		before.treeRevision !== after.treeRevision
+	) {
+		return true;
+	}
+	return false;
+}
+
 /**
  * Build a sanitized recipe draft from the collected steps, show it for review, and save
  * it only on explicit approval. Never auto-authors: a declined or unavailable prompt
@@ -921,6 +961,7 @@ async function runPlannerLoop(
 	let lastAction: PlannerAction | undefined;
 	let lastActionKey = "";
 	let stallCount = 0;
+	let staleReplans = 0;
 	let lastScreenDigest = screen.digest;
 
 	for (let step = 1; step <= maxSteps; step++) {
@@ -1122,6 +1163,60 @@ async function runPlannerLoop(
 				"The planner returned neither an action nor done=true. Choose one concrete action or finish with done=true.";
 			history.push({ step, thought: stepData.thought, ok: false, result: "no action" });
 			continue;
+		}
+
+		// Freshness gate (Freefall needs_replan / Opensky revalidate-before-input):
+		// the planner reasoned from `screen` and the model call took time. Re-capture
+		// and, if the accessibility state changed meanwhile, the plan is stale: post
+		// nothing and re-plan from the fresh capture. Local fast-path steps come
+		// straight from the capture just taken, so they skip this.
+		if (!usedLocal) {
+			let fresh: ComputerTaskCapture | undefined;
+			try {
+				fresh = await deps.capture(targetCaptureInput(target));
+			} catch {
+				fresh = undefined; // keep the old observation; the admission gate decides
+			}
+			if (fresh !== undefined && isStalePlan(screen, fresh)) {
+				staleReplans += 1;
+				history.push({
+					step,
+					thought: stepData.thought,
+					action: plannerActionForHistory(action),
+					ok: false,
+					result: "screen changed while planning",
+					verification: "stale_plan",
+				});
+				if (staleReplans > MAX_STALE_REPLANS) {
+					guard.invalidate();
+					return {
+						ok: false,
+						action: "task",
+						status: "stuck",
+						task,
+						runMode,
+						summary:
+							"Stopped: the screen kept changing while the plan was being made. Nothing was posted; re-run when the screen is stable.",
+						steps: step,
+						history,
+						...resultImage(fresh),
+						...(decisionModelName.value ? { decisionModel: decisionModelName.value } : {}),
+						error: "screen changed repeatedly while planning",
+					};
+				}
+				feedback =
+					"The screen changed while the plan was being made. Re-plan from the fresh capture; the previous action was not posted.";
+				observation = guard.capture({
+					target: toGuardTarget(fresh.target),
+					elements: buildGuardElements(fresh.text),
+					captureId: fresh.captureId ?? null,
+					treeRevision: fresh.treeRevision ?? null,
+					digest: fresh.digest,
+				});
+				lastScreenDigest = fresh.digest;
+				screen = fresh;
+				continue;
+			}
 		}
 
 		// Takeover gate: the user moved the pointer or switched windows while the
@@ -1363,6 +1458,8 @@ async function runPlannerLoop(
 		} else {
 			outcome = await deps.act(action);
 		}
+		// A plan was posted: reset the consecutive stale-plan counter.
+		staleReplans = 0;
 		// A stop or takeover during the action itself: bump the epoch and halt
 		// before settling or planning further. The action may already have landed.
 		if (signal?.aborted) {

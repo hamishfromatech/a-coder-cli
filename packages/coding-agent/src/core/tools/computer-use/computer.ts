@@ -1228,7 +1228,10 @@ async function doLaunchApp(args: ComputerToolInput): Promise<AgentToolResult<Rec
 	});
 }
 
-async function doInput(args: ComputerToolInput): Promise<AgentToolResult<Record<string, unknown>>> {
+async function doInput(
+	args: ComputerToolInput,
+	signal?: AbortSignal,
+): Promise<AgentToolResult<Record<string, unknown>>> {
 	const client = getClient();
 	const action = args.action;
 	if (action === "launch_app") return doLaunchApp(args);
@@ -1512,6 +1515,9 @@ async function doInput(args: ComputerToolInput): Promise<AgentToolResult<Record<
 		callArgs.capture_id = boundCapture;
 		captureBinding = null;
 	}
+	if (signal?.aborted) {
+		return textResult({ ok: false, action, code: "aborted", error: "aborted before input was sent" });
+	}
 	const result = await client.callTool(tool, callArgs);
 	const payload = {
 		...actionPayload(action, result),
@@ -1611,7 +1617,10 @@ async function checkStepControlState(
 	}
 }
 
-async function doRunSteps(args: ComputerToolInput): Promise<AgentToolResult<Record<string, unknown>>> {
+async function doRunSteps(
+	args: ComputerToolInput,
+	signal?: AbortSignal,
+): Promise<AgentToolResult<Record<string, unknown>>> {
 	const rawSteps = (args as unknown as { steps?: unknown }).steps;
 	if (!Array.isArray(rawSteps) || rawSteps.length === 0 || rawSteps.length > MAX_COMPUTER_BATCH_STEPS) {
 		return textResult({
@@ -1626,14 +1635,18 @@ async function doRunSteps(args: ComputerToolInput): Promise<AgentToolResult<Reco
 		...(args.pid !== undefined ? { pid: args.pid } : {}),
 		...(args.window_id !== undefined ? { window_id: args.window_id } : {}),
 	};
-	let completed = 0;
-	for (const raw of rawSteps) {
+
+	// Validate the whole batch before the first action (Opensky: validate the entire
+	// batch before the first action). A bad later step must not leave earlier ones applied.
+	for (let index = 0; index < rawSteps.length; index++) {
+		const position = index + 1;
+		const raw = rawSteps[index];
 		if (raw === null || typeof raw !== "object" || Array.isArray(raw)) {
 			return textResult({
 				ok: false,
 				action: "run_steps",
-				completed,
-				failedStep: completed + 1,
+				completed: 0,
+				failedStep: position,
 				error: "Each step must be an object with an action.",
 			});
 		}
@@ -1643,20 +1656,62 @@ async function doRunSteps(args: ComputerToolInput): Promise<AgentToolResult<Reco
 			return textResult({
 				ok: false,
 				action: "run_steps",
-				completed,
-				failedStep: completed + 1,
-				error: `Step ${completed + 1} has unsupported action ${JSON.stringify(action || record.action)}.`,
+				completed: 0,
+				failedStep: position,
+				error: `Step ${position} has unsupported action ${JSON.stringify(action || record.action)}.`,
 			});
 		}
 		if (record.capture_after === true) {
 			return textResult({
 				ok: false,
 				action: "run_steps",
-				completed,
-				failedStep: completed + 1,
+				completed: 0,
+				failedStep: position,
 				error: "Steps cannot set capture_after; set capture_after on run_steps for one follow-up capture.",
 			});
 		}
+		if (action === "wait") continue;
+		if (action === "expect" || action === "wait_for") {
+			const condition = typeof record.state === "string" ? record.state : "";
+			if (!STATE_CONDITIONS.has(condition)) {
+				return textResult({
+					ok: false,
+					action: "run_steps",
+					completed: 0,
+					failedStep: position,
+					error: `Step ${position} (${action}) requires state: one of ${[...STATE_CONDITIONS].join(", ")}.`,
+				});
+			}
+			continue;
+		}
+		const step = { ...shared, ...record, action, capture_after: false } as unknown as ComputerToolInput;
+		const blocked = rejectUnsafe(action, step);
+		if (blocked) {
+			return textResult({
+				...(JSON.parse(blocked) as Record<string, unknown>),
+				action: "run_steps",
+				completed: 0,
+				failedStep: position,
+			});
+		}
+	}
+
+	let completed = 0;
+	// The target the batch started on; a focus_app step legitimately switches it.
+	let expectedTarget = stickyTarget !== null ? targetKeyOf(stickyTarget) : null;
+	for (let index = 0; index < rawSteps.length; index++) {
+		const position = index + 1;
+		if (signal?.aborted) {
+			return textResult({
+				ok: false,
+				action: "run_steps",
+				completed,
+				failedStep: position,
+				error: "run_steps aborted",
+			});
+		}
+		const record = rawSteps[index] as Record<string, unknown>;
+		const action = record.action as string;
 		if (action === "wait") {
 			const seconds = Math.max(0, Math.min(30, typeof record.seconds === "number" ? record.seconds : 1));
 			await new Promise((resolve) => setTimeout(resolve, seconds * 1000));
@@ -1665,15 +1720,6 @@ async function doRunSteps(args: ComputerToolInput): Promise<AgentToolResult<Reco
 		}
 		if (action === "expect" || action === "wait_for") {
 			const condition = typeof record.state === "string" ? record.state : "";
-			if (!STATE_CONDITIONS.has(condition)) {
-				return textResult({
-					ok: false,
-					action: "run_steps",
-					completed,
-					failedStep: completed + 1,
-					error: `Step ${completed + 1} (${action}) requires state: one of ${[...STATE_CONDITIONS].join(", ")}.`,
-				});
-			}
 			const timeoutMs = Math.max(
 				0,
 				Math.min(30000, typeof record.timeout_ms === "number" ? record.timeout_ms : 4000),
@@ -1684,34 +1730,48 @@ async function doRunSteps(args: ComputerToolInput): Promise<AgentToolResult<Reco
 					ok: false,
 					action: "run_steps",
 					completed,
-					failedStep: completed + 1,
-					error: `Step ${completed + 1} (${action}) failed: ${check.error ?? "state not confirmed"}.`,
+					failedStep: position,
+					error: `Step ${position} (${action}) failed: ${check.error ?? "state not confirmed"}.`,
 				});
 			}
 			completed++;
 			continue;
 		}
-		const step = { ...shared, ...record, action, capture_after: false } as unknown as ComputerToolInput;
-		const blocked = rejectUnsafe(action, step);
-		if (blocked) {
+		// Recheck the target just before input: the sticky target must still exist and
+		// match the one the batch started on (focus_app legitimately switches it).
+		if (stickyTarget === null) {
 			return textResult({
-				...(JSON.parse(blocked) as Record<string, unknown>),
+				ok: false,
 				action: "run_steps",
 				completed,
-				failedStep: completed + 1,
+				failedStep: position,
+				error: "No active window — capture the target before running steps.",
 			});
 		}
-		const result = await doInput(step);
+		if (expectedTarget !== null && targetKeyOf(stickyTarget) !== expectedTarget) {
+			return textResult({
+				ok: false,
+				action: "run_steps",
+				completed,
+				failedStep: position,
+				error: "The active target window changed during the batch; the remaining steps were not sent.",
+			});
+		}
+		const step = { ...shared, ...record, action, capture_after: false } as unknown as ComputerToolInput;
+		const result = await doInput(step, signal);
 		const details = result.details as Record<string, unknown> | undefined;
 		if (details?.ok === false) {
 			return textResult({
 				ok: false,
 				action: "run_steps",
 				completed,
-				failedStep: completed + 1,
+				failedStep: position,
 				error: typeof details.error === "string" ? details.error : "Step failed",
 				last: details,
 			});
+		}
+		if (action === "focus_app") {
+			expectedTarget = stickyTarget !== null ? targetKeyOf(stickyTarget) : expectedTarget;
 		}
 		completed++;
 	}
@@ -1933,9 +1993,9 @@ async function dispatch(
 		return doZoom(params);
 	}
 	if (action === "run_steps") {
-		return doRunSteps(params);
+		return doRunSteps(params, options.signal);
 	}
-	return doInput(params);
+	return doInput(params, options.signal);
 }
 
 // ---------------------------------------------------------------------------

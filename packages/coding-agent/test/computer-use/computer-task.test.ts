@@ -404,8 +404,8 @@ describe("computer planner loop", () => {
 		});
 		const harness = makeDeps();
 		await runComputerTask(harness.deps, { task: "click", max_steps: 4 }, ctx, undefined);
-		// initial capture + one fresh capture after the refusal
-		expect(harness.capture).toHaveBeenCalledTimes(2);
+		// initial capture + freshness re-check before input + one fresh capture after the refusal
+		expect(harness.capture).toHaveBeenCalledTimes(3);
 	});
 
 	it("binds the approval prompt to the target window identity", async () => {
@@ -448,6 +448,13 @@ describe("computer planner loop", () => {
 					'  #1 button "Continue" @ 10,20 80x24 px',
 					'  #2 button "Delete" @ 10,50 80x24 px',
 				].join("\n"),
+				// freshness re-check before input: unchanged
+				[
+					'capture mode=som app="Safari"',
+					"2 interactable element(s):",
+					'  #1 button "Continue" @ 10,20 80x24 px',
+					'  #2 button "Delete" @ 10,50 80x24 px',
+				].join("\n"),
 				// recheck: the Delete control is gone
 				[
 					'capture mode=som app="Safari"',
@@ -456,6 +463,7 @@ describe("computer planner loop", () => {
 				].join("\n"),
 			],
 			[
+				{ app: "Safari", pid: 101, window_id: 11 },
 				{ app: "Safari", pid: 101, window_id: 11 },
 				{ app: "Safari", pid: 101, window_id: 11 },
 			],
@@ -485,9 +493,17 @@ describe("computer planner loop", () => {
 					'  #1 button "Continue" @ 10,20 80x24 px',
 					'  #2 button "Delete" @ 10,50 80x24 px',
 				].join("\n"),
+				// freshness re-check before input: unchanged
+				[
+					'capture mode=som app="Safari"',
+					"2 interactable element(s):",
+					'  #1 button "Continue" @ 10,20 80x24 px',
+					'  #2 button "Delete" @ 10,50 80x24 px',
+				].join("\n"),
 				'capture mode=som app="Mail"',
 			],
 			[
+				{ app: "Safari", pid: 101, window_id: 11 },
 				{ app: "Safari", pid: 101, window_id: 11 },
 				{ app: "Mail", pid: 202, window_id: 22 },
 			],
@@ -556,8 +572,8 @@ describe("computer planner loop", () => {
 		};
 		const result = await runComputerTask(deps, { task: "click", max_steps: 4 }, ctx, undefined);
 		expect(result.status).toBe("done");
-		// task capture + settle initial + one matching poll = 3; it does not run to the poll cap
-		expect(calls()).toBe(3);
+		// task capture + freshness re-check + settle initial + one matching poll = 4; it does not run to the poll cap
+		expect(calls()).toBe(4);
 	});
 
 	it("keeps polling while the decision model reports the UI is still loading, then stops at the cap", async () => {
@@ -578,8 +594,8 @@ describe("computer planner loop", () => {
 		};
 		const result = await runComputerTask(deps, { task: "click", max_steps: 4 }, ctx, undefined);
 		expect(result.status).toBe("done");
-		// loading keeps every poll alive up to MAX_SETTLE_POLLS: task + settle initial + 5 polling captures
-		expect(calls()).toBe(7);
+		// loading keeps every poll alive up to MAX_SETTLE_POLLS: task + freshness + settle initial + 5 polling captures
+		expect(calls()).toBe(8);
 	});
 
 	it("bounds settle polling when the screen keeps changing", async () => {
@@ -599,8 +615,8 @@ describe("computer planner loop", () => {
 		};
 		const result = await runComputerTask(deps, { task: "click", max_steps: 4 }, ctx, undefined);
 		expect(result.status).toBe("done");
-		// never stabilises: task + settle initial + MAX_SETTLE_POLLS(6) polling captures = 8, then it stops
-		expect(calls()).toBe(8);
+		// never stabilises: task + freshness + settle initial + MAX_SETTLE_POLLS(6) polling captures = 9, then it stops
+		expect(calls()).toBe(9);
 	});
 
 	it("classifies a confirmed native control-state change as done", async () => {
@@ -618,9 +634,11 @@ describe("computer planner loop", () => {
 		const capture = captureSequence(
 			[
 				'capture mode=som app="Safari"\n1 interactable element(s):\n  #1 checkbox "Enable" @ 10,20 80x24 px [unchecked]',
+				'capture mode=som app="Safari"\n1 interactable element(s):\n  #1 checkbox "Enable" @ 10,20 80x24 px [unchecked]',
 				'capture mode=som app="Safari"\n1 interactable element(s):\n  #1 checkbox "Enable" @ 10,20 80x24 px [checked]',
 			],
 			[
+				{ app: "Safari", pid: 101, window_id: 11 },
 				{ app: "Safari", pid: 101, window_id: 11 },
 				{ app: "Safari", pid: 101, window_id: 11 },
 			],
@@ -1180,5 +1198,111 @@ describe("learn_recipe capture", () => {
 		expect(result.recipeSaveStatus).toBeUndefined();
 		expect(result.recipeDraft).toBeUndefined();
 		expect(saveRecipe).not.toHaveBeenCalled();
+	});
+});
+
+describe("stale-plan freshness gate", () => {
+	const screenA = [
+		'capture mode=som app="Safari"',
+		"1 interactable element(s):",
+		'  #1 button "Continue" @ 10,20 80x24 px',
+	].join("\n");
+	const screenB = [
+		'capture mode=som app="Safari"',
+		"1 interactable element(s):",
+		'  #1 button "Allow" @ 10,20 80x24 px',
+	].join("\n");
+
+	function captureFrom(texts: readonly string[]) {
+		let call = 0;
+		const capture = vi.fn(async (): Promise<ComputerTaskCapture> => {
+			const text = texts[Math.min(call, texts.length - 1)] ?? screenA;
+			call++;
+			return {
+				text,
+				image: { data: "aGVsbG8=", mimeType: "image/png" },
+				target: { app: "Safari", pid: 101, window_id: 11 },
+				digest: `digest-${call}`,
+			};
+		});
+		const act = vi.fn(async (action: PlannerAction) => ({
+			ok: true,
+			text: JSON.stringify({ ok: true, action: action.action, message: `ran ${action.action}` }),
+			details: { ok: true, action: action.action, message: `ran ${action.action}` },
+		}));
+		const deps: ComputerTaskDeps = {
+			capture,
+			act,
+			wait: async () => undefined,
+			confirm: async () => "approved",
+		};
+		return { capture, act, deps };
+	}
+
+	it("re-plans instead of posting when the screen changes while the planner is thinking", async () => {
+		const { ctx, streamSimple } = makeCtx({
+			replies: [
+				JSON.stringify({ thought: "click continue", done: false, action: { action: "click", element: 1 } }),
+				JSON.stringify({ thought: "done", done: true, action: null, summary: "Done" }),
+			],
+		});
+		const harness = captureFrom([screenA, screenB]);
+		const result = await runComputerTask(
+			harness.deps,
+			{ task: "proceed to the next page", max_steps: 4 },
+			ctx,
+			undefined,
+		);
+		expect(result.status).toBe("done");
+		expect(harness.act).not.toHaveBeenCalled();
+		expect(streamSimple).toHaveBeenCalledTimes(2);
+		expect(result.history.some((entry) => entry.verification === "stale_plan" && entry.ok === false)).toBe(true);
+	});
+
+	it("fails closed as stuck when the screen keeps changing while planning", async () => {
+		const { ctx } = makeCtx({
+			replies: [JSON.stringify({ thought: "click continue", done: false, action: { action: "click", element: 1 } })],
+		});
+		let call = 0;
+		const capture = vi.fn(async (): Promise<ComputerTaskCapture> => {
+			call++;
+			return {
+				text: `capture mode=som app="Safari"\n  #1 button "Control ${call}" @ 10,20 80x24 px`,
+				image: { data: "aGVsbG8=", mimeType: "image/png" },
+				target: { app: "Safari", pid: 101, window_id: 11 },
+				digest: `d-${call}`,
+			};
+		});
+		const act = vi.fn(async () => ({ ok: true, text: "{}", details: { ok: true } }));
+		const deps: ComputerTaskDeps = {
+			capture,
+			act,
+			wait: async () => undefined,
+			confirm: async () => "approved",
+		};
+		const result = await runComputerTask(deps, { task: "proceed to the next page", max_steps: 10 }, ctx, undefined);
+		expect(result.ok).toBe(false);
+		expect(result.status).toBe("stuck");
+		expect(result.error).toBe("screen changed repeatedly while planning");
+		expect(act).not.toHaveBeenCalled();
+	});
+
+	it("does not mark a plan stale when the screen is unchanged", async () => {
+		const { ctx } = makeCtx({
+			replies: [
+				JSON.stringify({ thought: "click continue", done: false, action: { action: "click", element: 1 } }),
+				JSON.stringify({ thought: "done", done: true, action: null, summary: "Done" }),
+			],
+		});
+		const harness = captureFrom([screenA, screenA]);
+		const result = await runComputerTask(
+			harness.deps,
+			{ task: "proceed to the next page", max_steps: 4 },
+			ctx,
+			undefined,
+		);
+		expect(result.status).toBe("done");
+		expect(harness.act).toHaveBeenCalledTimes(1);
+		expect(result.history.some((entry) => entry.verification === "stale_plan")).toBe(false);
 	});
 });
