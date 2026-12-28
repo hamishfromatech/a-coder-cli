@@ -169,6 +169,8 @@
 - **Extension providers get a normalized transcript.** `registerProvider`'s `streamSimple` now receives a `TranscriptContext` (read the prompt/tools with `getCurrentSystemPrompt(context.messages)`/`getCurrentTools(context.messages)`).
 
 ### Fixed
+
+- **Collapse expanded tool results by clicking again.** In the interactive CLI, clicking an expanded tool result card now collapses it instead of being ignored; clicks still toggle one card at a time without changing the global expansion flag. Expanded grouped read/grep/ls cards keep a clickable summary header to collapse the whole group.
 - **Explicit model refresh keeps live catalogs.** Forced model refresh now allows up to 10 seconds for the full provider pass, so one slow local endpoint no longer aborts cloud catalog updates or leaves placeholder models behind.
 
 

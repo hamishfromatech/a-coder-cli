@@ -14,6 +14,7 @@
 
 import {
 	Container,
+	MouseRegion,
 	Spacer,
 	Text,
 	type TuiMouseDispatchResult,
@@ -120,13 +121,25 @@ export class GroupedToolCardComponent extends Container {
 
 	private rerender(): void {
 		this.clear();
+		const label = computeSummary(this.members);
 		if (this.expanded && this.components.length > 0) {
+			const header = new Text(
+				`${theme.fg("accent", "● ")}${theme.fg("text", theme.bold(label))}${theme.fg("dim", " · click to collapse")}`,
+				1,
+				0,
+			);
+			this.addChild(
+				new MouseRegion(header, (event) => {
+					if (event.type !== "click" || event.button !== "left") return undefined;
+					this.setExpanded(false);
+					return { handled: true };
+				}),
+			);
 			for (const component of this.components) {
 				this.addChild(component);
 			}
 			return;
 		}
-		const label = computeSummary(this.members);
 		this.addChild(new Text(`${theme.fg("accent", "● ")}${theme.fg("text", theme.bold(label))}`, 1, 1));
 
 		const targets = this.members.map((m) => m.target);

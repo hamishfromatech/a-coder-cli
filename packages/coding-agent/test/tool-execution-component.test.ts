@@ -631,7 +631,7 @@ describe("ToolExecutionComponent parity", () => {
 		expect(stripAnsi(component.render(120).join("\n"))).toContain("all OK");
 	});
 
-	test("expands a single card on click without touching the global flag", () => {
+	test("toggles a single card on click without touching the global flag", () => {
 		const toolDefinition: ToolDefinition = {
 			...createBaseToolDefinition(),
 			renderCall: () => new Text("call", 0, 0),
@@ -664,8 +664,9 @@ describe("ToolExecutionComponent parity", () => {
 		expect(stripAnsi(component.render(120).join("\n"))).toContain("collapsed");
 		expect(component.handleMouse(click)).toBeDefined();
 		expect(stripAnsi(component.render(120).join("\n"))).toContain("full result");
-		// Clicking an expanded card is a no-op (text selection comfort).
-		expect(component.handleMouse(click)).toBeUndefined();
+		// Clicking the expanded card again collapses it.
+		expect(component.handleMouse(click)).toBeDefined();
+		expect(stripAnsi(component.render(120).join("\n"))).toContain("collapsed");
 	});
 
 	test("keeps terminal color from displayOutput details in the settled body", () => {

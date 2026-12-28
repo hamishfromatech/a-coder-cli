@@ -337,13 +337,9 @@ export class ToolExecutionComponent extends Container {
 		this.updateDisplay();
 	}
 
-	/**
-	 * Click affordance: a left click on a collapsed card expands it; expanded
-	 * cards ignore clicks so text selection stays comfortable.
-	 */
+	/** Click affordance: a left click toggles the card between collapsed and expanded. */
 	override handleMouse(event: TuiMouseEvent): TuiMouseDispatchResult | undefined {
 		if (event.type !== "click" || event.button !== "left") return undefined;
-		if (this.expanded) return undefined;
 		this.toggleExpanded();
 		return {
 			handled: true,
