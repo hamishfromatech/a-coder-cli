@@ -109,18 +109,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS Apple Silicon. Built on the Intel runners: GitHub-hosted
-          # macOS arm64 capacity is constrained ("jobs ... may experience
-          # longer queue times"), and a job that cannot acquire a runner is
-          # cancelled after ~15 minutes. arm64 cross-compilation on Intel is
-          # supported by the toolchain and by Tauri's bundler.
-          - platform: macos-15-intel
+          # macOS Apple Silicon. Built on the arm64 pool (macos-15); the Intel
+          # pool (macos-15-intel) ran dry and jobs that cannot acquire a runner
+          # are cancelled after ~15 minutes.
+          - platform: macos-15
             target: aarch64-apple-darwin
             args: --target aarch64-apple-darwin
             engine_platform: darwin
             engine_arch: arm64
-          # macOS Intel. Same Intel runner, native target.
-          - platform: macos-15-intel
+          # macOS Intel. Cross-compiled on the same arm64 runner.
+          - platform: macos-15
             target: x86_64-apple-darwin
             args: --target x86_64-apple-darwin
             engine_platform: darwin
