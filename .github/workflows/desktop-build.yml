@@ -109,16 +109,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # macOS Apple Silicon. Built on the arm64 pool (macos-15); the Intel
-          # pool (macos-15-intel) ran dry and jobs that cannot acquire a runner
-          # are cancelled after ~15 minutes.
-          - platform: macos-15
+          # macOS Apple Silicon. Built on the arm64 pool (macos-26); the Intel
+          # pool (macos-15-intel) and macos-15 ran dry and jobs that cannot
+          # acquire a runner are cancelled after ~15 minutes.
+          - platform: macos-26
             target: aarch64-apple-darwin
             args: --target aarch64-apple-darwin
             engine_platform: darwin
             engine_arch: arm64
           # macOS Intel. Cross-compiled on the same arm64 runner.
-          - platform: macos-15
+          - platform: macos-26
             target: x86_64-apple-darwin
             args: --target x86_64-apple-darwin
             engine_platform: darwin
