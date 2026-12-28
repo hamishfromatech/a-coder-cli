@@ -224,12 +224,6 @@ export function CustomProvidersSection() {
 
 	return (
 		<div className="space-y-3">
-			<p className="text-2xs leading-relaxed text-pi-text-muted">
-				Add an AI service that isn't in the built-in list — for example a local
-				model running on this computer, or a private endpoint your workplace set up.
-				After saving, choose it from the AI model panel.
-			</p>
-
 			{loadError && (
 				<div className="rounded-md bg-pi-error-soft px-3 py-2 text-2xs text-pi-error">
 					Couldn't read models.json: {loadError}
@@ -243,7 +237,7 @@ export function CustomProvidersSection() {
 
 			{providerIds.length === 0 && !loadError && (
 				<div className="rounded-lg bg-pi-surface-raised px-4 py-3 text-2xs text-pi-text-muted shadow-ring">
-					No custom AI services yet. Click "Add AI service" to connect a local model or a private endpoint.
+					No custom API services yet. Use Add service to connect an OpenAI-compatible endpoint or private API.
 				</div>
 			)}
 
@@ -273,7 +267,7 @@ export function CustomProvidersSection() {
 
 			<div className="flex items-center gap-2">
 				<Button variant="secondary" size="md" icon={Plus} onClick={addProvider}>
-					Add AI service
+					Add service
 				</Button>
 				<Button
 					variant="primary"
@@ -289,11 +283,6 @@ export function CustomProvidersSection() {
 				</Button>
 			</div>
 
-			<div className="rounded-md bg-pi-surface-raised px-3 py-2.5 text-2xs text-pi-text-muted shadow-ring">
-				Tip: After saving, open the{" "}
-				<span className="text-pi-text">AI model</span> panel and pick your custom
-				service to make it the default.
-			</div>
 		</div>
 	);
 }
@@ -361,7 +350,7 @@ function ProviderEditor({
 	return (
 		<Card>
 			<div className="flex items-start gap-3 px-4 py-3">
-				<div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-pi-accent to-pi-accent-hover font-mono text-2xs text-white">
+				<div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-pi-accent to-pi-accent-hover font-mono text-2xs text-pi-accent-foreground">
 					<Server className="h-4 w-4" />
 				</div>
 				<div className="min-w-0 flex-1">
@@ -373,7 +362,7 @@ function ProviderEditor({
 							{provider.name || provider.baseUrl || "—"}
 						</span>
 						<span className="text-3xs font-mono text-pi-text-faint">
-							{(provider.models?.length ?? 0)} AI model{(provider.models?.length ?? 0) === 1 ? "" : "s"}
+							{(provider.models?.length ?? 0)} model{(provider.models?.length ?? 0) === 1 ? "" : "s"}
 						</span>
 					</div>
 				</div>
@@ -481,7 +470,7 @@ function ProviderEditor({
 					<div className="space-y-2">
 						<div className="flex items-center justify-between px-1">
 							<h4 className="text-3xs font-semibold uppercase tracking-wider text-pi-text-faint">
-								AI models
+								Models
 							</h4>
 							<div className="flex items-center gap-1.5">
 								<Button
@@ -492,7 +481,7 @@ function ProviderEditor({
 									onClick={fetchModels}
 									disabled={!canFetch || fetchingModels}
 								>
-									{fetchingModels ? "Fetching…" : "Fetch from endpoint"}
+									{fetchingModels ? "Fetching…" : "Fetch models"}
 								</Button>
 								<Button
 									variant="secondary"
@@ -500,7 +489,7 @@ function ProviderEditor({
 									icon={Plus}
 									onClick={onAddModel}
 								>
-									Add AI model
+									Add model
 								</Button>
 							</div>
 						</div>
@@ -513,7 +502,7 @@ function ProviderEditor({
 
 						{(provider.models ?? []).length === 0 && (
 							<p className="px-1 text-2xs text-pi-text-faint">
-								No AI models listed. Add at least one so it appears in the AI model picker.
+								No models listed. Add at least one so it appears in the model picker.
 							</p>
 						)}
 

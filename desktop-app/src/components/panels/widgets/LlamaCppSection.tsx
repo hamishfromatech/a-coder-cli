@@ -228,14 +228,11 @@ export function LlamaCppSection() {
 	const overrideFor = (model: LlamaCppModelStatus) => provider.modelOverrides?.[model.id];
 
 	return (
-		<div className="space-y-4">
-			<div className="flex items-start justify-between gap-3">
-				<div>
-					<h3 className="text-xs font-semibold text-pi-text">llama.cpp server</h3>
-					<p className="mt-0.5 text-2xs leading-relaxed text-pi-text-muted">
-						llama.cpp capabilities are detected from the server. Thinking levels use the composer pill;
-						these controls tune generation.
-					</p>
+		<div className="space-y-3">
+			<div className="flex items-center justify-between gap-3">
+				<div className="flex min-w-0 items-center gap-2">
+					<Server className="h-3.5 w-3.5 shrink-0 text-pi-text-muted" />
+					<span className="text-2xs text-pi-text-muted">Server status and sampling controls</span>
 				</div>
 				<Button
 					variant="secondary"
@@ -368,10 +365,10 @@ export function LlamaCppSection() {
 
 			<div className="flex items-center justify-between gap-2">
 				<p className="text-3xs text-pi-text-faint">
-					Thinking budgets live in Conversation → Custom thinking budgets.
+					Capabilities detected from the server; thinking levels use the composer pill.
 				</p>
 				<Button variant="primary" size="sm" loading={saving} disabled={!dirty || saving} onClick={() => void save()}>
-					Save llama.cpp settings
+					Save tuning
 				</Button>
 			</div>
 		</div>

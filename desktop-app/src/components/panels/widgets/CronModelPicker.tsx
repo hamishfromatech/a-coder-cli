@@ -1,13 +1,8 @@
-import { ChevronDown } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import * as rpc from "../../../lib/rpc";
+import { ChevronDown, RefreshCw } from "lucide-react";
+import { useMemo } from "react";
+import { useAvailableModels } from "../../../hooks/useAvailableModels";
 
-interface RawModel {
-	id: string;
-	name?: string;
-	provider: string;
-	reasoning?: boolean;
-}
+type RawModel = ReturnType<typeof useAvailableModels>["models"][number];
 
 interface Props {
 	value: string | undefined;
@@ -21,31 +16,7 @@ interface Props {
  * user only chose for one interactive session.
  */
 export function CronModelPicker({ value, onUpdateField }: Props) {
-	const [models, setModels] = useState<RawModel[]>([]);
-	const [loadError, setLoadError] = useState<string | null>(null);
-
-	const refresh = useCallback(() => {
-		let cancelled = false;
-		setLoadError(null);
-		rpc
-			.getAvailableModels()
-			.then((res) => {
-				if (!cancelled) setModels((res?.models ?? []) as RawModel[]);
-			})
-			.catch((error) => {
-				if (!cancelled) setLoadError(String(error));
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, []);
-
-	useEffect(refresh, [refresh]);
-	useEffect(() => {
-		const onAuthChanged = () => refresh();
-		window.addEventListener("a-coder:auth-changed", onAuthChanged);
-		return () => window.removeEventListener("a-coder:auth-changed", onAuthChanged);
-	}, [refresh]);
+	const { models, loadError, refreshing, refresh } = useAvailableModels();
 
 	const grouped = useMemo(() => {
 		const byProvider = new Map<string, RawModel[]>();
@@ -90,7 +61,7 @@ export function CronModelPicker({ value, onUpdateField }: Props) {
 				value={currentValue}
 				onChange={handleChange}
 				aria-label="Scheduled task model"
-				className="w-full appearance-none rounded-md bg-pi-surface-raised px-3 py-1.5 pr-8 text-xs font-medium text-pi-text shadow-ring transition-smooth focus:shadow-focus focus:outline-none"
+				className="w-full appearance-none rounded-md bg-pi-surface-raised px-3 py-1.5 pr-14 text-xs font-medium text-pi-text shadow-ring transition-smooth focus:shadow-focus focus:outline-none"
 			>
 				<option value="">Delegated work model, then default</option>
 				{currentValue && !known && <option value={currentValue}>{currentLabel} (not available)</option>}
@@ -108,7 +79,17 @@ export function CronModelPicker({ value, onUpdateField }: Props) {
 					</optgroup>
 				))}
 			</select>
-			<ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-pi-text-muted" />
+			<ChevronDown className="pointer-events-none absolute right-8 top-1/2 h-3 w-3 -translate-y-1/2 text-pi-text-muted" />
+			<button
+				type="button"
+				onClick={() => refresh()}
+				disabled={refreshing}
+				aria-label={refreshing ? "Refreshing models" : "Refresh models"}
+				title="Refresh models"
+				className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-pi-text-muted transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-50"
+			>
+				<RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
+			</button>
 		</div>
 	);
 }

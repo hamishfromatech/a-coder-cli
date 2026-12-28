@@ -35,7 +35,7 @@ describe("settings search", () => {
 			),
 		).toBe(true);
 
-		const local = searchSettings("local models");
+		const local = searchSettings("local servers");
 		expect(
 			local.some(
 				(hit) =>

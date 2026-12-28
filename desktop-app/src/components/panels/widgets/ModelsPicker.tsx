@@ -1,15 +1,8 @@
-import { Check, Search, Sparkles, X } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import * as rpc from "../../../lib/rpc";
+import { Check, RefreshCw, Search, Sparkles, X } from "lucide-react";
+import { useCallback, useMemo, useState } from "react";
+import { useAvailableModels } from "../../../hooks/useAvailableModels";
 
-interface RawModel {
-	id: string;
-	name?: string;
-	provider: string;
-	reasoning?: boolean;
-	contextWindow?: number;
-	maxTokens?: number;
-}
+type RawModel = ReturnType<typeof useAvailableModels>["models"][number];
 
 interface Props {
 	enabled: string[] | undefined;
@@ -68,38 +61,8 @@ function globMatch(pattern: string, value: string): boolean {
  * the engine's "no filter" state — every available model stays enabled.
  */
 export function ModelsPicker({ enabled, onChange }: Props) {
-	const [models, setModels] = useState<RawModel[]>([]);
 	const [query, setQuery] = useState("");
-	const [loadError, setLoadError] = useState<string | null>(null);
-
-	// Read once on mount and whenever the engine reconnects. Re-fetch via the
-	// /reload flow if the user reopens settings later.
-	const refresh = useCallback(() => {
-		let cancelled = false;
-		setLoadError(null);
-		rpc
-			.getAvailableModels()
-			.then((res) => {
-				if (cancelled) return;
-				const list = (res?.models ?? []) as RawModel[];
-				setModels(list);
-			})
-			.catch((e) => {
-				if (cancelled) return;
-				setLoadError(String(e));
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, []);
-
-	useEffect(refresh, [refresh]);
-
-	useEffect(() => {
-		const onAuthChanged = () => refresh();
-		window.addEventListener("a-coder:auth-changed", onAuthChanged);
-		return () => window.removeEventListener("a-coder:auth-changed", onAuthChanged);
-	}, [refresh]);
+	const { models, loadError, refreshing, refresh } = useAvailableModels();
 
 	const patterns = useMemo(() => enabled ?? [], [enabled]);
 	const unrestricted = patterns.length === 0;
@@ -177,14 +140,26 @@ export function ModelsPicker({ enabled, onChange }: Props) {
 							? `All ${models.length} model${models.length === 1 ? "" : "s"} enabled`
 							: `${enabledCount} of ${models.length} enabled`}
 				</span>
-				<button
-					type="button"
-					onClick={enableAll}
-					disabled={models.length === 0 || unrestricted}
-					className="rounded px-1.5 py-0.5 text-3xs font-medium transition-hover active-press hover:bg-pi-accent-soft disabled:cursor-default disabled:opacity-40"
-				>
-					Enable all
-				</button>
+				<div className="flex items-center gap-1.5">
+					<button
+						type="button"
+						onClick={() => refresh()}
+						disabled={refreshing}
+						aria-label={refreshing ? "Refreshing models" : "Refresh models"}
+						title="Refresh models"
+						className="flex h-6 w-6 items-center justify-center rounded text-pi-text-muted transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-50"
+					>
+						<RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
+					</button>
+					<button
+						type="button"
+						onClick={enableAll}
+						disabled={models.length === 0 || unrestricted}
+						className="rounded px-1.5 py-0.5 text-3xs font-medium transition-hover active-press hover:bg-pi-accent-soft disabled:cursor-default disabled:opacity-40"
+					>
+						Enable all
+					</button>
+				</div>
 			</div>
 
 			{loadError ? (

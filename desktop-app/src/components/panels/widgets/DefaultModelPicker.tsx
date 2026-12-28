@@ -1,14 +1,6 @@
-import { ChevronDown } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import * as rpc from "../../../lib/rpc";
-
-interface RawModel {
-	id: string;
-	name?: string;
-	provider: string;
-	reasoning?: boolean;
-	contextWindow?: number;
-}
+import { ChevronDown, RefreshCw } from "lucide-react";
+import { useMemo } from "react";
+import { useAvailableModels } from "../../../hooks/useAvailableModels";
 
 interface Props {
 	provider: string | undefined;
@@ -26,37 +18,10 @@ export function DefaultModelPicker({
 	modelId,
 	onUpdateField,
 }: Props) {
-	const [models, setModels] = useState<RawModel[]>([]);
-	const [loadError, setLoadError] = useState<string | null>(null);
-
-	const refresh = useCallback(() => {
-		let cancelled = false;
-		setLoadError(null);
-		rpc
-			.getAvailableModels()
-			.then((res) => {
-				if (cancelled) return;
-				setModels((res?.models ?? []) as RawModel[]);
-			})
-			.catch((e) => {
-				if (cancelled) return;
-				setLoadError(String(e));
-			});
-		return () => {
-			cancelled = true;
-		};
-	}, []);
-
-	useEffect(refresh, [refresh]);
-
-	useEffect(() => {
-		const onAuthChanged = () => refresh();
-		window.addEventListener("a-coder:auth-changed", onAuthChanged);
-		return () => window.removeEventListener("a-coder:auth-changed", onAuthChanged);
-	}, [refresh]);
+	const { models, loadError, refreshing, refresh } = useAvailableModels();
 
 	const grouped = useMemo(() => {
-		const byProvider = new Map<string, RawModel[]>();
+		const byProvider = new Map<string, Array<(typeof models)[number]>>();
 		for (const m of models) {
 			const list = byProvider.get(m.provider) ?? [];
 			list.push(m);
@@ -119,7 +84,8 @@ export function DefaultModelPicker({
 			<select
 				value={currentValue}
 				onChange={handleChange}
-				className={`w-full appearance-none rounded-md bg-pi-surface-raised px-3 py-1.5 pr-8 text-xs font-medium text-pi-text shadow-ring transition-smooth focus:shadow-focus focus:outline-none`}
+				aria-label="Default model"
+				className={`w-full appearance-none rounded-md bg-pi-surface-raised px-3 py-1.5 pr-14 text-xs font-medium text-pi-text shadow-ring transition-smooth focus:shadow-focus focus:outline-none`}
 			>
 				{!currentValue && <option value="">{currentLabel}</option>}
 				{grouped.map(([prov, list]) => (
@@ -136,7 +102,17 @@ export function DefaultModelPicker({
 					</optgroup>
 				))}
 			</select>
-			<ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3 w-3 -translate-y-1/2 text-pi-text-muted transition-smooth" />
+			<ChevronDown className="pointer-events-none absolute right-8 top-1/2 h-3 w-3 -translate-y-1/2 text-pi-text-muted transition-smooth" />
+			<button
+				type="button"
+				onClick={() => refresh()}
+				disabled={refreshing}
+				aria-label={refreshing ? "Refreshing models" : "Refresh models"}
+				title="Refresh models"
+				className="absolute right-1 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded text-pi-text-muted transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-50"
+			>
+				<RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
+			</button>
 		</div>
 	);
 }

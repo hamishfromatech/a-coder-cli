@@ -30,13 +30,17 @@ describe("settings navigation", () => {
 
 describe("scheduled task durability", () => {
 	it("exposes the crash-proof runs toggle and syncs it at runtime", () => {
-		const fields = SETTINGS_SECTIONS.flatMap((section) => section.fields ?? []);
+		const models = SETTINGS_SECTIONS.find((section) => section.navId === "ai-model");
+		const fields = models?.cards?.flatMap((card) => card.fields) ?? models?.fields ?? [];
 		const durable = fields.find((field) => field.path === "cron.durable");
 		expect(durable).toMatchObject({
 			kind: "toggle",
 			runtimeSync: "cronDurable",
-			advanced: true,
 		});
+		const delivery = models?.cards?.find((card) =>
+			card.fields.some((field) => field.path === "cron.durable"),
+		);
+		expect(delivery?.defaultCollapsed).toBe(true);
 	});
 });
 
