@@ -1440,7 +1440,7 @@ export async function runComputerTask(
 			// tried blindly again.
 			const noConfirmedEffect =
 				outcomeClass === "unchanged" ||
-				(outcomeClass === "unconfirmed" && expectVerified === false && waitReason === undefined);
+				(outcomeClass === "unconfirmed" && effectiveVerified === false && waitReason === undefined);
 			if (outcome.ok && actionKey === lastActionKey && noConfirmedEffect) {
 				stallCount += 1;
 				if (stallCount >= MAX_REPEATED_NO_CHANGE) {
