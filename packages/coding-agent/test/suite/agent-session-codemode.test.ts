@@ -1277,9 +1277,12 @@ describe("codemode models", () => {
 		expect(value.noModel).toContain(
 			"models.classify() expects a classifier model as its first argument, got a string.",
 		);
-		expect(value.undefinedModel).toContain(
-			"models.getModelOfType() returns undefined for an unknown provider or id.",
-		);
+		// `undefined`/`null` as the first argument means "use the recipe's configured decision model"
+		// (normalizeClassifyArgs, 788ae9cf48), so the model guard is never reached for an undefined
+		// model; the empty context is what fails. The model-shape guard is still covered by noModel
+		// and arrayModel above, and by badModelAndOptions for generateImages.
+		expect(value.undefinedModel).not.toContain("expects a classifier model as its first argument");
+		expect(value.undefinedModel).toContain("models.classify() context.state must be an object, got undefined.");
 		expect(value.noState).toContain("models.classify() context.state must be an object, got undefined.");
 		expect(value.noState).toContain("codemode.md");
 		expect(value.badQuestion).toContain(
