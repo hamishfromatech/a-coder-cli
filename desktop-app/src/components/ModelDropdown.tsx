@@ -1,5 +1,5 @@
 import { Check, ChevronRight, RefreshCw, Search, Star } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Api, Model } from "@earendil-works/pi-ai";
 import * as rpc from "../lib/rpc";
 import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../lib/escape-layers";
@@ -59,7 +59,13 @@ export function ModelDropdown({
 	const [models, setModels] = useState<AnyModel[]>([]);
 	const [loading, setLoading] = useState(true);
 	const [refreshing, setRefreshing] = useState(false);
+	const [refreshError, setRefreshError] = useState<string | null>(null);
 	const [filter, setFilter] = useState("");
+	const refreshingRef = useRef(false);
+	const refreshSeq = useRef(0);
+	const mountedRef = useRef(true);
+	const onCloseRef = useRef(onClose);
+	onCloseRef.current = onClose;
 	const [highlight, setHighlight] = useState(0);
 	const [recentKeys, setRecentKeys] = useState<string[]>([]);
 	const currentModel = useSessionStore((s) => s.model);
@@ -88,34 +94,67 @@ export function ModelDropdown({
 	const filterRef = useRef<HTMLInputElement | null>(null);
 	const listRef = useRef<HTMLDivElement | null>(null);
 
+	useEffect(() => {
+		mountedRef.current = true;
+		return () => {
+			mountedRef.current = false;
+		};
+	}, []);
+
+	const loadAvailable = useCallback(async (): Promise<AnyModel[]> => {
+		const result = (await rpc.sendCommand({ type: "get_available_models" })) as {
+			models?: AnyModel[];
+		};
+		return result.models ?? [];
+	}, []);
+
+	const refreshModelsNow = useCallback(
+		async (reportError: boolean) => {
+			if (refreshingRef.current) return;
+			refreshingRef.current = true;
+			const seq = ++refreshSeq.current;
+			if (mountedRef.current) {
+				setRefreshing(true);
+				setRefreshError(null);
+			}
+			let message: string | null = null;
+			try {
+				await rpc.refreshModels();
+			} catch (error) {
+				message = error instanceof Error ? error.message : String(error);
+			}
+			// Always re-read the catalog: a partial provider failure still updates the
+			// providers that succeeded, and the engine keeps last-known models.
+			try {
+				const list = await loadAvailable();
+				if (mountedRef.current && seq === refreshSeq.current) setModels(list);
+			} catch (error) {
+				message ??= error instanceof Error ? error.message : String(error);
+			}
+			if (mountedRef.current && seq === refreshSeq.current) {
+				setRefreshError(reportError ? message : null);
+				setRefreshing(false);
+			}
+			refreshingRef.current = false;
+		},
+		[loadAvailable],
+	);
+
 	// Open: cached list instantly, refresh dynamic providers in the background.
 	useEffect(() => {
 		let cancelled = false;
 		const load = async () => {
 			try {
-				const result = (await rpc.sendCommand({ type: "get_available_models" })) as {
-					models?: AnyModel[];
-				};
-				if (!cancelled) setModels(result.models ?? []);
+				const list = await loadAvailable();
+				if (!cancelled) setModels(list);
 			} catch (e) {
 				console.error("Model list failed", e);
 			} finally {
 				if (!cancelled) setLoading(false);
 			}
+			if (!cancelled) void refreshModelsNow(false);
 		};
 		void load();
-		void (async () => {
-			try {
-				await rpc.refreshModels();
-				if (cancelled) return;
-				const result = (await rpc.sendCommand({ type: "get_available_models" })) as {
-					models?: AnyModel[];
-				};
-				if (!cancelled && result.models) setModels(result.models);
-			} catch {
-				// best-effort; the cached list is already shown
-			}
-		})();
 		setRecentKeys(readRecentModels().map((entry) => modelKey(entry.provider, entry.id)));
 		requestAnimationFrame(() => filterRef.current?.focus());
 
@@ -125,38 +164,27 @@ export function ModelDropdown({
 			if (panelRef.current?.contains(target)) return;
 			// The trigger's own click toggles; let it re-open rather than close+open.
 			if ((target as HTMLElement | null)?.closest?.("[data-model-trigger]")) return;
-			onClose();
+			onCloseRef.current();
 		};
 		const onKey = (event: KeyboardEvent) => {
 			if (event.key !== "Escape") return;
 			if (event.defaultPrevented || !isTopEscapeLayer(ESCAPE_PRIORITY.picker)) return;
 			event.preventDefault();
-			onClose();
+			onCloseRef.current();
 		};
 		document.addEventListener("mousedown", onDown);
 		document.addEventListener("keydown", onKey);
 		return () => {
+			cancelClose();
 			cancelled = true;
 			unregister();
 			document.removeEventListener("mousedown", onDown);
 			document.removeEventListener("keydown", onKey);
 		};
-	}, [onClose]);
+	}, [loadAvailable, refreshModelsNow]);
 
 	const refreshNow = async () => {
-		if (refreshing) return;
-		setRefreshing(true);
-		try {
-			await rpc.refreshModels();
-			const result = (await rpc.sendCommand({ type: "get_available_models" })) as {
-				models?: AnyModel[];
-			};
-			setModels(result.models ?? []);
-		} catch {
-			// cached list stays visible
-		} finally {
-			setRefreshing(false);
-		}
+		await refreshModelsNow(true);
 	};
 
 	const filtered = useMemo(() => {
@@ -268,10 +296,19 @@ export function ModelDropdown({
 				const left = Math.max(8, Math.min(anchor.left, window.innerWidth - PANEL_WIDTH - 8));
 				const openAbove = anchor.top > window.innerHeight * 0.5;
 				if (openAbove) {
+					// A trigger inside the composer footer should open above the whole
+					// composer, not over the text box.
+					const composer = document.querySelector("[data-tour-id='tour-composer']");
+					const composerRect = composer?.getBoundingClientRect();
+					const insideComposer =
+						composerRect !== undefined &&
+						anchor.top >= composerRect.top &&
+						anchor.bottom <= composerRect.bottom + 24;
+					const topEdge = insideComposer ? composerRect.top : anchor.top;
 					return {
 						left,
-						bottom: window.innerHeight - anchor.top + 6,
-						maxHeight: Math.min(MAX_HEIGHT, Math.max(200, anchor.top - 16)),
+						bottom: window.innerHeight - topEdge + 6,
+						maxHeight: Math.min(MAX_HEIGHT, Math.max(200, topEdge - 16)),
 					};
 				}
 				return {
@@ -285,6 +322,14 @@ export function ModelDropdown({
 				bottom: 64,
 				maxHeight: MAX_HEIGHT,
 			};
+	const maxPanelHeight = typeof style.maxHeight === "number" ? style.maxHeight : MAX_HEIGHT;
+	const chromeHeight = 37 + (refreshError ? 30 : 0);
+	const estimatedListHeight = rows.reduce(
+		(sum, row) => sum + 36 + (row.startsGroup ? 20 : 0),
+		8,
+	);
+	const panelHeight = Math.min(maxPanelHeight, Math.max(120, chromeHeight + estimatedListHeight));
+	const listHeight = Math.max(0, panelHeight - chromeHeight);
 
 	// Flyout placement: to the right of the list, or to its left when there is
 	// no room; top clamped so the panel stays inside the viewport.
@@ -310,7 +355,7 @@ export function ModelDropdown({
 			ref={panelRef}
 			role="listbox"
 			aria-label="Available models"
-			style={style}
+			style={{ ...style, height: panelHeight }}
 			className="fixed z-popover flex w-72 flex-col overflow-hidden rounded-pi-xl border border-pi-border bg-pi-surface-overlay shadow-overlay"
 		>
 			<div className="flex shrink-0 items-center gap-2 border-b border-pi-border px-2.5 py-2">
@@ -340,14 +385,25 @@ export function ModelDropdown({
 				<Tip content="Refresh models" placement="control">
 					<button
 						type="button"
-						aria-label="Refresh models"
+						aria-label={refreshing ? "Refreshing models" : "Refresh models"}
+						disabled={refreshing}
 						onClick={() => void refreshNow()}
-						className="shrink-0 rounded-sm p-0.5 text-pi-text-faint hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="shrink-0 rounded-sm p-0.5 text-pi-text-faint hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-60"
 					>
 						<RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
 					</button>
 				</Tip>
 			</div>
+
+			{refreshError && (
+				<div
+					role="status"
+					title={refreshError}
+					className="shrink-0 border-b border-pi-border bg-pi-warning/15 px-2.5 py-1.5 text-3xs leading-snug text-pi-warning"
+				>
+					Some providers couldn't refresh — showing the latest available models.
+				</div>
+			)}
 
 			{loading && models.length === 0 ? (
 				<div className="px-2.5 py-3 text-2xs text-pi-text-muted">Loading models…</div>
@@ -356,7 +412,8 @@ export function ModelDropdown({
 			) : (
 				<div
 					ref={listRef}
-					className="min-h-0 flex-1 overflow-y-auto py-1"
+					style={{ height: listHeight }}
+					className="min-h-0 overflow-y-auto py-1"
 					onScroll={() => setHovered(null)}
 				>
 					{rows.map((row, index) => {

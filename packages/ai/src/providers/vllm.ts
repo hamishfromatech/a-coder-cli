@@ -127,6 +127,7 @@ export function vllmProvider(): Provider<"openai-completions"> {
 		auth,
 		models: [PLACEHOLDER_MODEL],
 		api: openAICompletionsApi(),
+		refreshReplacesModels: true,
 		fetchModels: async (context) => await fetchVllmModels(undefined, context.signal),
 	});
 }

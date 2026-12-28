@@ -174,6 +174,7 @@ export function lmStudioProvider(): Provider<"openai-completions"> {
 		auth,
 		models: [PLACEHOLDER_MODEL],
 		api: openAICompletionsApi(),
+		refreshReplacesModels: true,
 		fetchModels: async (context) => await fetchLMStudioModels(undefined, context.signal),
 	});
 }

@@ -178,6 +178,7 @@ export function openrouterProvider(): Provider<OpenRouterApi> {
 		images: {
 			"openrouter-images": openrouterImageApi(),
 		},
+		refreshReplacesModels: true,
 		fetchModels: async (context) => {
 			const resolved = await auth.apiKey.resolve({
 				ctx: defaultProviderAuthContext(),

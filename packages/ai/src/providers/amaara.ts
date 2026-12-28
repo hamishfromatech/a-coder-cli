@@ -138,6 +138,7 @@ export function amaaraProvider(): Provider<"openai-completions"> {
 		auth,
 		models: [createAmaaraModel("amaara/auto", { id: "amaara/auto", owned_by: "Amaara Cloud" })],
 		api: openAICompletionsApi(),
+		refreshReplacesModels: true,
 		fetchModels: async (context) => {
 			const resolved = await auth.apiKey.resolve({
 				ctx: defaultProviderAuthContext(),

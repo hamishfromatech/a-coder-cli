@@ -147,6 +147,7 @@ export function inceptionProvider(): Provider<"openai-completions"> {
 		auth,
 		models: Object.values(INCEPTION_MODELS).map(withDiffusionCapability),
 		api: openAICompletionsApi(),
+		refreshReplacesModels: true,
 		fetchModels: async (context) => {
 			const credentialKey = context.credential?.type === "api_key" ? context.credential.key : undefined;
 			const resolved =

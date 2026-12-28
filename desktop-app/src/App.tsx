@@ -121,6 +121,7 @@ export default function App() {
 	const [showModelPicker, setShowModelPicker] = useState(false);
 	/** Viewport rect of the trigger (composer pill, Home chip) the dropdown anchors to. */
 	const [modelPickerAnchor, setModelPickerAnchor] = useState<DOMRect | null>(null);
+	const closeModelPicker = useCallback(() => setShowModelPicker(false), []);
 	const openModelPicker = useCallback(() => {
 		// Clicking the trigger again toggles the dropdown closed.
 		if (showModelPicker) {
@@ -1869,7 +1870,7 @@ export default function App() {
 			{showModelPicker && (
 				<ModelDropdown
 					anchor={modelPickerAnchor}
-					onClose={() => setShowModelPicker(false)}
+					onClose={closeModelPicker}
 					onSelect={(m) => {
 						setShowModelPicker(false);
 						void handleSelectModel(m);

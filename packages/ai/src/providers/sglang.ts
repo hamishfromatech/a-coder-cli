@@ -133,6 +133,7 @@ export function sgLangProvider(): Provider<"openai-completions"> {
 		auth,
 		models: [PLACEHOLDER_MODEL],
 		api: openAICompletionsApi(),
+		refreshReplacesModels: true,
 		fetchModels: async (context) => await fetchSgLangModels(undefined, context.signal),
 	});
 }

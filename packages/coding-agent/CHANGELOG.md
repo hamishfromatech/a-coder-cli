@@ -169,6 +169,8 @@
 - **Extension providers get a normalized transcript.** `registerProvider`'s `streamSimple` now receives a `TranscriptContext` (read the prompt/tools with `getCurrentSystemPrompt(context.messages)`/`getCurrentTools(context.messages)`).
 
 ### Fixed
+- **Explicit model refresh keeps live catalogs.** Forced model refresh now allows up to 10 seconds for the full provider pass, so one slow local endpoint no longer aborts cloud catalog updates or leaves placeholder models behind.
+
 
 - **Durable project plans count checkboxes, not prose bullets.** When a plan uses `- [ ]`/`- [x]` checkboxes, plain bullets in notes or data-model sections are no longer parsed as extra plan items (and `project_update_plan` indices only count checkbox items); plans without checkboxes still treat every list item as a task. `project status` and `/project status` also print a compact preview of the final summary instead of the full multi-paragraph report drowning the status block.
 

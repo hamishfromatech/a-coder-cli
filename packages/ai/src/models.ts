@@ -1039,6 +1039,13 @@ export interface CreateProviderOptions<TApi extends Api = Api> {
 	 * publishes it transactionally and drops models of unknown types.
 	 */
 	fetchModels?: (context: RefreshModelsContext) => Promise<readonly ProviderModel<TApi>[]>;
+	/**
+	 * When true, a restored or fetched dynamic catalog replaces the static
+	 * baseline models instead of overlaying them. Use for providers whose
+	 * baseline is a cold-start placeholder or stale catalog (Ollama Cloud,
+	 * local servers, discovery-backed cloud providers).
+	 */
+	refreshReplacesModels?: boolean;
 	/** Optional provider-recommended default chat model id. See `Provider.getDefaultModelId`. */
 	getDefaultModelId?: () => string | undefined;
 	/** Credential-specific chat model availability. See `Provider.filterModels`. */
@@ -1085,6 +1092,7 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 
 	const baselineModels = input.models;
 	const fetchModels = input.fetchModels;
+	const refreshReplacesModels = input.refreshReplacesModels === true;
 	const chatModelsOf = (models: readonly ProviderModel<TApi>[]): readonly Model<TApi>[] =>
 		models.filter((model): model is Model<TApi> => isModelType(model, "chat"));
 	// A single implementation carries no api name: it serves the apis of the models it was created with.
@@ -1095,7 +1103,7 @@ export function createProvider<TApi extends Api = Api>(input: CreateProviderOpti
 	let allModels: readonly ProviderModel<TApi>[] = baselineModels;
 	let chatModels = chatModelsOf(allModels);
 	const setDynamicModels = (dynamicModels: readonly ProviderModel<TApi>[]): void => {
-		const merged = [...baselineModels];
+		const merged = refreshReplacesModels ? [] : [...baselineModels];
 		const indexByKey = new Map<string, number>();
 		const keyOf = (model: ProviderModel<TApi>) => `${getModelType(model)}\0${model.id}`;
 		merged.forEach((model, index) => {

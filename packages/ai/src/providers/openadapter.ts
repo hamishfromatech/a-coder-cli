@@ -93,6 +93,7 @@ export function openadapterProvider(): Provider<"openai-completions"> {
 		auth,
 		models: Object.values(OPENADAPTER_MODELS),
 		api: openAICompletionsApi(),
+		refreshReplacesModels: true,
 		fetchModels: async (context) => {
 			const resolved = await auth.apiKey.resolve({
 				ctx: defaultProviderAuthContext(),

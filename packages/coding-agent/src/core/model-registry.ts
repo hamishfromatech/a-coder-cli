@@ -1036,15 +1036,18 @@ export class ModelRegistry {
 			(providerId) =>
 				(force && KEYLESS_LOCAL_PROVIDERS.has(providerId)) || this.hasConfiguredAuthForProvider(providerId),
 		);
+		// Explicit refreshes probe every provider (including keyless local servers),
+		// so allow more time than the bounded startup/background pass. A short
+		// shared timeout here could abort every catalog mid-fetch whenever one
+		// local endpoint hangs, leaving stale placeholder models in the picker.
+		const timeoutMs = force ? 10_000 : ModelRegistry.DYNAMIC_MODEL_REFRESH_TIMEOUT_MS;
 		let result: { aborted: boolean; errors: ReadonlyMap<string, Error> };
 		try {
-			// Bound the whole fetch pass like the registry's own per-provider timeout so an
-			// unreachable local server cannot stall startup.
 			result = await runtime.refresh({
 				allowNetwork: providers.length > 0,
 				force,
 				providers,
-				signal: AbortSignal.timeout(ModelRegistry.DYNAMIC_MODEL_REFRESH_TIMEOUT_MS),
+				signal: AbortSignal.timeout(timeoutMs),
 			});
 		} catch (error) {
 			return error instanceof Error ? error.message : String(error);

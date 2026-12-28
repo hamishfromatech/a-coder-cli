@@ -290,6 +290,26 @@ describe("Models runtime", () => {
 		expect(calls).toEqual(["two:cache", "two:network"]);
 	});
 
+	it("can replace static baseline models with a discovery catalog", async () => {
+		const models = createModels();
+		models.setProvider(
+			createProvider({
+				id: "replace-discovery",
+				auth: { apiKey: ambientAuth },
+				models: [testModel("replace-discovery", "placeholder")],
+				refreshReplacesModels: true,
+				fetchModels: async () => [testModel("replace-discovery", "live")],
+				api: {
+					stream: () => new AssistantMessageEventStream(),
+					streamSimple: () => new AssistantMessageEventStream(),
+				},
+			}),
+		);
+		const result = await models.refresh();
+		expect(result.errors.size).toBe(0);
+		expect(models.getModels("replace-discovery").map((model) => model.id)).toEqual(["live"]);
+	});
+
 	it("restores cached models before waiting for network auth", async () => {
 		const store = new InMemoryModelsStore();
 		await store.write("dynamic", { models: [testModel("dynamic", "cached")] });

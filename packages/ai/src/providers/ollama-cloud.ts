@@ -137,6 +137,7 @@ export function ollamaCloudProvider(): Provider<"openai-completions"> {
 		auth,
 		models: Object.values(OLLAMA_CLOUD_MODELS),
 		api: openAICompletionsApi(),
+		refreshReplacesModels: true,
 		fetchModels: async (context) => {
 			const resolved = await auth.apiKey.resolve({
 				ctx: defaultProviderAuthContext(),
