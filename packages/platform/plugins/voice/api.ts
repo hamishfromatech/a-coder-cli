@@ -59,10 +59,12 @@ export async function synthesizeSpeech(
 	);
 }
 
-/** The session a call wraps for the panel's project folder (created on demand). */
-export async function voiceSession(cwd: string): Promise<VoiceSessionRef> {
+/** The session a call wraps for the panel's project folder (created on demand). A given `sessionId` (the session the
+ *  user is chatting in) wins over the folder's newest transcript. */
+export async function voiceSession(cwd: string, sessionId?: string): Promise<VoiceSessionRef> {
 	const query = cwd === "" ? "" : `?cwd=${encodeURIComponent(cwd)}`;
-	return await voiceJson<VoiceSessionRef>("GET", `/api/voice/session${query}`);
+	const explicit = sessionId ? `${query === "" ? "?" : "&"}sessionId=${encodeURIComponent(sessionId)}` : "";
+	return await voiceJson<VoiceSessionRef>("GET", `/api/voice/session${query}${explicit}`);
 }
 
 /** Sends one spoken turn (`voiceTurn`: the server binds the configured voice model for this turn only). */

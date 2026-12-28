@@ -650,7 +650,13 @@ function ComputerUseToggle() {
 }
 
 /** Rail panel body: the active call, or the ElevenLabs-style empty state. */
-export function VoicePanel({ projectPath }: { readonly projectPath: string | null }) {
+export function VoicePanel({
+	projectPath,
+	sessionId,
+}: {
+	readonly projectPath: string | null;
+	readonly sessionId?: string | null;
+}) {
 	const active = useVoiceCallStore((s) => s.active);
 
 	return active ? (
@@ -668,7 +674,7 @@ export function VoicePanel({ projectPath }: { readonly projectPath: string | nul
 			</div>
 			<button
 				type="button"
-				onClick={() => void voiceCall.start(projectPath)}
+				onClick={() => void voiceCall.start(projectPath, sessionId)}
 				aria-label="Start voice call"
 				title="Start the call (takes over the session while active; Esc hangs up)"
 				className="flex h-9 cursor-pointer items-center gap-2 rounded-full border border-pi-accent/40 bg-pi-accent/10 px-4 text-xs font-medium text-pi-text transition-hover hover:bg-pi-accent/20 active-press"

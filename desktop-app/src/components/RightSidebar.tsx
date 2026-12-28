@@ -11,6 +11,7 @@ import {
 	Pin,
 } from "lucide-react";
 import { useUiStore, type RightSidebarTab } from "../stores/ui-store";
+import { usePlatformSessionStore } from "../stores/platform-session-store";
 import { useActivityAttentionCount } from "../stores/activity-store";
 import { triggerHaptic } from "../lib/haptics";
 import { ActivityPanel } from "./activity/ActivityPanel";
@@ -59,6 +60,7 @@ interface SidebarTab {
 }
 
 export function RightSidebar({ projectPath }: Props) {
+	const platformSessionId = usePlatformSessionStore((s) => s.activeId);
 	const [moreOpen, setMoreOpen] = useState(false);
 	const [customizeOpen, setCustomizeOpen] = useState(false);
 	const {
@@ -361,7 +363,7 @@ export function RightSidebar({ projectPath }: Props) {
 				)}
 				<div className="flex min-h-0 w-full min-w-0 flex-1 flex-col overflow-hidden">
 					{ActivePlugin ? (
-						<ActivePlugin projectPath={projectPath} />
+						<ActivePlugin projectPath={projectPath} sessionId={platformSessionId} />
 					) : (
 						<>
 							{activeId === "projects" && <ProjectsPanel />}

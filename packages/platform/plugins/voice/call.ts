@@ -299,6 +299,8 @@ function createMicRecorderFromStream(stream: MediaStream | null): {
 class VoiceCallController {
 	private settings: PublicVoiceSettings = publicVoiceSettings(DEFAULT_VOICE_SETTINGS);
 	private cwd: string | undefined;
+	/** The chat session the panel was showing when the call started; the call binds to it when given. */
+	private requestedSessionId: string | undefined;
 	private sessionId: string | undefined;
 	private eventsCursor = 0;
 	private eventTimer: number | null = null;
@@ -339,7 +341,7 @@ class VoiceCallController {
 
 	// ---- lifecycle ----------------------------------------------------------
 
-	async start(cwd?: string | null): Promise<void> {
+	async start(cwd?: string | null, sessionId?: string | null): Promise<void> {
 		if (this.active) return;
 		let response: VoiceSettingsResponse;
 		try {
@@ -356,6 +358,7 @@ class VoiceCallController {
 			return;
 		}
 		this.cwd = cwd ?? undefined;
+		this.requestedSessionId = sessionId ?? undefined;
 		this.warnedNoVision = false;
 		this.handledApprovals.clear();
 		this.pendingApproval = null;
@@ -467,10 +470,11 @@ class VoiceCallController {
 
 	// ---- platform session ----------------------------------------------------
 
-	/** The platform session this call wraps: the newest one for the panel's folder, created on first use. */
+	/** The platform session this call wraps: the session the user is in, else the newest one for the panel's folder
+	 *  (created on first use). */
 	private async ensureSession(): Promise<string> {
 		if (this.sessionId !== undefined) return this.sessionId;
-		const session = await voiceSession(this.cwd ?? "");
+		const session = await voiceSession(this.cwd ?? "", this.requestedSessionId);
 		this.sessionId = session.sessionId;
 		this.eventsCursor = 0;
 		return session.sessionId;

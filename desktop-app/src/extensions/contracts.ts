@@ -299,7 +299,7 @@ export type TitleBarItemEntry = {
 };
 
 
-export type RightSidebarPanelProps = { readonly projectPath: string | null };
+export type RightSidebarPanelProps = { readonly projectPath: string | null; readonly sessionId?: string | null };
 
 export type RightSidebarPanelEntry = {
 	readonly id: string;

@@ -18,6 +18,8 @@
 
 ### Fixed
 
+- **Voice calls bind the session you are chatting in.** `GET /api/voice/session` now accepts an explicit `sessionId`, and the Voice panel passes the active platform session id when starting a call. Previously a call always picked the newest transcript file for the folder, which could be an older session on a different model than the one chosen in the model picker.
+
 - **Platform server runs from the Bun-compiled CLI.** Session transcript search now uses the portable Chord SQLite adapter (`openNodeSqliteDatabase`, exported from `@earendil-works/a-coder-platform/v1/server`) instead of importing `node:sqlite`, which Bun does not provide. Combined with the Chord Bun compatibility fixes, `a-coder server` now starts and serves health, sessions, transcript search, turns and worker facets from the installed CLI binary.
 
 - **Platform session model and thinking level controls.** `SessionConversation` now exposes `setModel` (HTTP `POST /api/sessions/:id/model`) and `setThinkingLevel` (HTTP `POST /api/sessions/:id/thinking-level`), and session status reports the active model's `thinkingLevel` and supported `thinkingLevels`; the desktop syncs composer model/effort to the active platform worker before turns and restores the remembered effort preset.

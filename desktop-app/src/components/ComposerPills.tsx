@@ -4,7 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import * as rpc from "../lib/rpc";
 import { triggerHaptic } from "../lib/haptics";
 import { readModelEffort } from "../lib/model-effort";
-import { platformChatEnabled, platformChatSetThinkingLevel } from "../lib/platform-chat";
+import { platformChatEnabled, platformChatSetModel, platformChatSetThinkingLevel } from "../lib/platform-chat";
 import { thinkingLevelLabel } from "../lib/thinking-level";
 import { useSessionStore } from "../stores/session-store";
 import { Tip } from "./ui/Tip";
@@ -23,6 +23,19 @@ export function ComposerPills() {
 	const handleCycleModel = async () => {
 		triggerHaptic("selection");
 		try {
+			if (platformChatEnabled()) {
+				// The engine's cycle_model only moves the legacy session; cycle the platform session's own model list.
+				const { models } = await rpc.getAvailableModels();
+				if (models.length === 0) return;
+				const current = useSessionStore.getState().model;
+				const index = models.findIndex((m) => m.provider === current?.provider && m.id === current?.id);
+				const next = models[(index + 1) % models.length];
+				if (next === undefined) return;
+				const result = await platformChatSetModel(next.provider, next.id);
+				setModel(next as never);
+				if (result.thinkingLevel) setThinkingLevel(result.thinkingLevel);
+				return;
+			}
 			const res = (await rpc.sendCommand({ type: "cycle_model" })) as {
 				model?: { provider: string; id: string; name?: string };
 				thinkingLevel?: string;

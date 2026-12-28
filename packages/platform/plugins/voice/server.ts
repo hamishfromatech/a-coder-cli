@@ -373,6 +373,10 @@ export default defineFacet((_host, self) => {
 				if (cwd === "") throw new Error("cwd must be a non-empty path");
 				const folder = await stat(cwd).catch(() => undefined);
 				if (folder === undefined || !folder.isDirectory()) throw new Error(`cwd is not a directory: ${cwd}`);
+				// The session the user is chatting in wins over the folder's newest transcript (which may be an old session
+				// on another model). It can be new enough to have no transcript file yet.
+				const explicit = (request.query.get("sessionId") ?? "").trim();
+				if (explicit !== "") return { kind: "json", value: { sessionId: explicit, created: false } };
 				const info = await ctx.get(AppInfo, {});
 				const session = await prepareVoiceSession(info.dataDir.value, cwd);
 				return { kind: "json", value: { ...session } };

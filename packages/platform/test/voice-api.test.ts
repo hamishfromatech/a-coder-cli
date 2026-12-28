@@ -265,6 +265,13 @@ describe("voice plugin API", () => {
 			"GET",
 		);
 		expect(afterTurn).toMatchObject({ sessionId: opened.sessionId, created: false });
+		// An explicit sessionId (the session the user is chatting in) wins over the folder's newest transcript.
+		const chosen = await jsonFetch<{ sessionId: string; created: boolean }>(
+			platform,
+			`/api/voice/session?cwd=${encodeURIComponent(cwd)}&sessionId=chosen-session`,
+			"GET",
+		);
+		expect(chosen).toEqual({ sessionId: "chosen-session", created: false });
 
 		// A frame attached to a spoken turn reaches the session's attachment store.
 		const frame = Buffer.from("screen frame bytes");
