@@ -378,6 +378,21 @@ export async function platformTurn(
 	);
 }
 
+export interface PlatformRewindResult {
+	readonly text: string;
+	readonly messages: number;
+}
+
+export async function platformRewind(sessionId: string, ordinal: number): Promise<PlatformRewindResult> {
+	return await expectOk(
+		await platformRequest<PlatformRewindResult>(
+			"POST",
+			`/api/sessions/${encodeURIComponent(sessionId)}/rewind`,
+			{ ordinal },
+		),
+	);
+}
+
 export interface PlatformCompactResult {
 	readonly status: string;
 	readonly entryId?: string;

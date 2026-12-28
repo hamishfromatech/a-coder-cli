@@ -27,6 +27,7 @@ import {
 	RotateCcw,
 } from "lucide-react";
 import * as rpc from "../lib/rpc";
+import { platformChatEnabled, platformChatRetry, platformChatRewind } from "../lib/platform-chat";
 import { MarkdownTextContent } from "./markdown/MarkdownText";
 import { ImageLightboxGroup, ZoomableImage } from "./markdown/ZoomableImage";
 import { downscaleDataUrl } from "../lib/composer-thumbnails";
@@ -561,18 +562,32 @@ function UserMessageActions({
 		}
 	};
 
+	const userOrdinal = (): number => {
+		const msgs = useSessionStore.getState().messages;
+		let ordinal = 0;
+		for (let i = 0; i < messageIndex && i < msgs.length; i++) {
+			const m = msgs[i];
+			if (m.role === "user" && extractUserMessageText(m as UserMessage).length > 0) ordinal++;
+		}
+		return ordinal;
+	};
+
 	const onEdit = async (e: React.MouseEvent) => {
 		e.stopPropagation();
 		if (disabled || busy) return;
 		setBusy(true);
 		try {
-			const entryId = await resolveUserEntryId(messageIndex, text);
 			let loadText = text;
-			if (entryId) {
-				// Rewind in place: same session, same file. Editing from here must
-				// not mint a session, and the abandoned branch stays in the tree.
-				const res = await rpc.rewindToEntry(entryId);
-				loadText = res.text || text;
+			if (platformChatEnabled()) {
+				loadText = (await platformChatRewind(userOrdinal())) || text;
+			} else {
+				const entryId = await resolveUserEntryId(messageIndex, text);
+				if (entryId) {
+					// Rewind in place: same session, same file. Editing from here must
+					// not mint a session, and the abandoned branch stays in the tree.
+					const res = await rpc.rewindToEntry(entryId);
+					loadText = res.text || text;
+				}
 			}
 			window.dispatchEvent(
 				new CustomEvent("a-coder:set-editor-text", { detail: { text: loadText } }),
@@ -589,10 +604,14 @@ function UserMessageActions({
 		if (disabled || busy) return;
 		setBusy(true);
 		try {
-			const entryId = await resolveUserEntryId(messageIndex, text);
-			if (!entryId) return;
-			const res = await rpc.rewindToEntry(entryId);
-			await rpc.prompt(res.text || text);
+			if (platformChatEnabled()) {
+				await platformChatRetry(userOrdinal(), text);
+			} else {
+				const entryId = await resolveUserEntryId(messageIndex, text);
+				if (!entryId) return;
+				const res = await rpc.rewindToEntry(entryId);
+				await rpc.prompt(res.text || text);
+			}
 		} catch (e) {
 			console.error("Failed to retry message", e);
 		} finally {

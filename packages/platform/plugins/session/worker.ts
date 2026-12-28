@@ -1086,6 +1086,34 @@ export default defineFacet((host) => {
 					};
 				}),
 
+			rewind: ({ ordinal }, ctx) =>
+				serial(async () => {
+					void ctx;
+					const active = await ensure();
+					if (active.kind !== "agent") {
+						throw new Error("Rewind is not supported for durable sessions");
+					}
+					if (active.session.isStreaming) {
+						throw new Error("Wait for the current turn to finish before rewinding.");
+					}
+					const users = active.session.sessionManager
+						.getBranch()
+						.filter(
+							(entry) => entry.type === "message" && entry.message.role === "user" && textOf(entry.message).length > 0,
+						);
+					const target = users[ordinal];
+					if (target === undefined || target.type !== "message") {
+						throw new Error(`User message ${ordinal} was not found`);
+					}
+					const result = await active.session.navigateTree(target.id, {});
+					if (result.cancelled) throw new Error("Rewind was cancelled");
+					active.session.emitSessionStartEvent({ type: "session_start", reason: "reload" });
+					return {
+						text: result.editorText ?? textOf(target.message),
+						messages: visibleMessages(active.session).length,
+					};
+				}),
+
 			setAddendum: async ({ addendum }, ctx) => {
 				void ctx;
 				const active = await ensure();

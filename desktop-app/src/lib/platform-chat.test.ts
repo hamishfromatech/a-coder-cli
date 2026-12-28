@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const platformTurnMock = vi.fn();
 const platformDeliverMock = vi.fn();
+const platformRewindMock = vi.fn();
 const platformRequestMock = vi.fn();
 const platformTranscriptMock = vi.fn();
 const platformLiveMock = vi.fn();
@@ -12,6 +13,7 @@ const startNewSessionMock = vi.fn();
 vi.mock("./platform-server", () => ({
 	platformTurn: (...args: unknown[]) => platformTurnMock(...args),
 	platformDeliver: (...args: unknown[]) => platformDeliverMock(...args),
+	platformRewind: (...args: unknown[]) => platformRewindMock(...args),
 	platformRequest: (...args: unknown[]) => platformRequestMock(...args),
 	platformTranscript: (...args: unknown[]) => platformTranscriptMock(...args),
 	platformMarkRead: async (id: string) => ({ id, answeredAt: 0, readAt: null, unread: false }),
@@ -44,6 +46,7 @@ import {
 	platformWorkspace,
 	PlatformChatError,
 	platformChatPrompt,
+	platformChatRetry,
 	platformSessionId,
 	setPlatformChatSession,
 	setPlatformWorkspace,
@@ -83,6 +86,28 @@ describe("platform chat adapter", () => {
 		expect(platformSessionId()).toBe("abc");
 		useSessionStore.setState({ sessionFile: null });
 		expect(platformSessionId()).toBe("desktop");
+	});
+
+	it("retries the active platform session rather than the engine session", async () => {
+		useSettingsStore.setState({ platformChat: true });
+		setPlatformChatSession("session-b");
+		platformRewindMock.mockResolvedValue({ text: "hi", messages: 0 });
+		platformTranscriptMock.mockResolvedValue([]);
+		platformTurnMock.mockResolvedValue({
+			reply: "Echo: hi",
+			messages: 2,
+			sessionFile: "/tmp/session-b.jsonl",
+		});
+		platformLiveMock.mockResolvedValue({ seq: 0, events: [], approvals: [] });
+
+		await platformChatRetry(0, "hi");
+
+		expect(platformRewindMock).toHaveBeenCalledWith("session-b", 0);
+		expect(platformTurnMock).toHaveBeenCalledWith("session-b", "hi");
+		const state = useSessionStore.getState();
+		expect(state.messages).toHaveLength(2);
+		expect(state.messages[0]).toMatchObject({ role: "user", content: "hi" });
+		expect(state.messages[1]).toMatchObject({ role: "assistant" });
 	});
 
 	it("sends a turn through the platform worker and commits user + assistant messages", async () => {

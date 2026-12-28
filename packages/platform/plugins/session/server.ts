@@ -1105,6 +1105,16 @@ export default defineFacet((_host, self) => {
 					value: { items: page.items.map((row) => ({ ...row })), more: page.more },
 				};
 			}),
+			"POST /api/sessions/:id/rewind": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const ordinal = body.ordinal;
+				if (typeof ordinal !== "number" || !Number.isInteger(ordinal) || ordinal < 0) {
+					throw new Error("ordinal must be a non-negative integer");
+				}
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const result = await conversation.rewind({ ordinal }, ctx);
+				return { kind: "json", value: { ...result } };
+			}),
 			"GET /api/sessions/:id/transcript": route(async (request, ctx) => {
 				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
 				const transcript = await conversation.transcript({}, ctx);

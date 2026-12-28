@@ -315,7 +315,7 @@ export type SessionTasksSnapshot = {
 };
 
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 12,
+	version: 13,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
 	state: {
@@ -344,6 +344,11 @@ export const SessionConversation = remote("acoder.sessions.conversation", {
 			obj({ prompt: str(), mode: oneOf("steer", "followUp", "reject"), attachments: opt(arr(SessionAttachment)) }),
 			obj({ delivered: bool(), id: opt(str()) }),
 		),
+		/**
+		 * Rewinds the active branch to just before the Nth non-empty user message (0-based), in place. Used by the
+		 * desktop retry/edit actions so they act on the active platform session rather than the legacy engine.
+		 */
+		rewind: method(obj({ ordinal: int() }), obj({ text: str(), messages: int() })),
 		/** The session's messages as `{ role, text }` rows, restored from the JSONL file when the worker starts. */
 		transcript: method(obj({}), arr(TranscriptMessage)),
 		/** One grow-only page of durable conversation entries for the session's harness run (ids never change once committed). */

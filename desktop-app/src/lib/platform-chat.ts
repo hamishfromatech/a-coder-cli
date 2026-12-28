@@ -20,6 +20,7 @@ import {
 	platformPrepareSession,
 	platformRequest,
 	platformRespondApproval,
+	platformRewind,
 	platformTranscript,
 	platformTurn,
 	platformUnavailable,
@@ -371,7 +372,7 @@ const queuedTurns = new Map<string, number>();
 const QUEUED_TURN_GRACE_MS = 10 * 60_000;
 let turnQueue: Promise<void> = Promise.resolve();
 
-function enqueueTurn(work: () => Promise<void>): Promise<void> {
+function enqueueTurn<T>(work: () => Promise<T>): Promise<T> {
 	const next = turnQueue.then(work, work);
 	turnQueue = next.then(
 		() => undefined,
@@ -448,9 +449,9 @@ function attachmentsOf(images: readonly ImageContent[] | undefined): PlatformAtt
 }
 
 /** Send one prompt turn to the platform session worker, streaming its events and committing its reply. */
-export async function platformChatPrompt(text: string, images?: readonly ImageContent[]): Promise<void> {
+async function runPlatformPrompt(text: string, images?: readonly ImageContent[]): Promise<void> {
 	const attachments = attachmentsOf(images);
-	return enqueueTurn(async () => {
+	{
 		const store = useSessionStore.getState();
 		const sessionId = platformSessionId();
 		// A stale armed counter (e.g. from a worker that died before emitting an end marker) must not stall
@@ -532,6 +533,44 @@ export async function platformChatPrompt(text: string, images?: readonly ImageCo
 			current.setStreamingMessage(null);
 			current.setIsStreaming(false);
 			current.setAbortRequested(false);
+		}
+	}
+}
+
+export function platformChatPrompt(text: string, images?: readonly ImageContent[]): Promise<void> {
+	return enqueueTurn(() => runPlatformPrompt(text, images));
+}
+
+/**
+ * Rewinds the active platform session to just before the Nth non-empty user message, refreshing the
+ * transcript so the next prompt (or the edit composer) starts from that point. Returns the user text.
+ */
+export function platformChatRewind(ordinal: number): Promise<string> {
+	const sessionId = platformSessionId();
+	return enqueueTurn(async () => {
+		if (platformSessionId() !== sessionId) throw new Error("Session changed before rewind");
+		try {
+			const result = await platformRewind(sessionId, ordinal);
+			await hydratePlatformTranscript(sessionId);
+			return result.text;
+		} catch (error) {
+			throw error instanceof PlatformChatError ? error : surfaced("Failed to rewind message", error);
+		}
+	});
+}
+
+/** Retry from the Nth user message in the active platform session (rewind, then send it again). */
+export function platformChatRetry(ordinal: number, fallbackText: string): Promise<void> {
+	const sessionId = platformSessionId();
+	return enqueueTurn(async () => {
+		if (platformSessionId() !== sessionId) return;
+		try {
+			const result = await platformRewind(sessionId, ordinal);
+			await hydratePlatformTranscript(sessionId);
+			if (platformSessionId() !== sessionId) return;
+			await runPlatformPrompt(result.text || fallbackText);
+		} catch (error) {
+			throw error instanceof PlatformChatError ? error : surfaced("Failed to retry message", error);
 		}
 	});
 }

@@ -21,6 +21,16 @@ vi.mock("../lib/rpc", () => ({
 	prompt: vi.fn(),
 	getForkMessages: vi.fn(),
 }));
+const platformMocks = vi.hoisted(() => ({
+	enabled: false,
+	retry: vi.fn(),
+	rewind: vi.fn(),
+}));
+vi.mock("../lib/platform-chat", () => ({
+	platformChatEnabled: () => platformMocks.enabled,
+	platformChatRetry: (...args: unknown[]) => platformMocks.retry(...args),
+	platformChatRewind: (...args: unknown[]) => platformMocks.rewind(...args),
+}));
 import { MessageList } from "./MessageList";
 import * as rpc from "../lib/rpc";
 import { useSessionStore } from "../stores/session-store";
@@ -81,6 +91,9 @@ beforeEach(() => {
 	});
 	useSettingsStore.setState({ cliGlobalSettings: { hideThinkingBlock: false } });
 	useSessionViewStore.setState({ reasoningExpanded: {}, expanded: {}, scroll: {} });
+	platformMocks.enabled = false;
+	platformMocks.retry.mockReset();
+	platformMocks.rewind.mockReset();
 	vi.clearAllMocks();
 });
 
@@ -285,6 +298,7 @@ describe("message actions", () => {
 	}
 
 	it("retries by rewinding in place, never by forking a session", async () => {
+		platformMocks.enabled = false;
 		useSessionStore.setState({ messages: [userMessage() as never] });
 		mockedGetForkMessages.mockResolvedValue({ messages: [{ entryId: "entry-1", text: "Retry me" }] });
 		mockedRewind.mockResolvedValue({ text: "Retry me" });
@@ -308,5 +322,30 @@ describe("message actions", () => {
 		expect(mockedRewind).toHaveBeenCalledWith("entry-1");
 		expect(mockedPrompt).toHaveBeenCalledWith("Retry me");
 		expect(mockedFork).not.toHaveBeenCalled();
+	});
+
+	it("retries the active platform session by user-message ordinal", async () => {
+		platformMocks.enabled = true;
+		platformMocks.retry.mockResolvedValue(undefined);
+		useSessionStore.setState({
+			messages: [
+				userMessage() as never,
+				assistantMessage(),
+				{ role: "user", content: "second", timestamp: started + 1000 } as never,
+			],
+		});
+
+		await render();
+		const retries = container.querySelectorAll<HTMLButtonElement>('[aria-label="Retry from here"]');
+		expect(retries).toHaveLength(2);
+
+		await act(async () => {
+			retries[1]!.click();
+			await new Promise((resolve) => setTimeout(resolve, 0));
+		});
+
+		expect(platformMocks.retry).toHaveBeenCalledWith(1, "second");
+		expect(mockedRewind).not.toHaveBeenCalled();
+		expect(mockedPrompt).not.toHaveBeenCalled();
 	});
 });

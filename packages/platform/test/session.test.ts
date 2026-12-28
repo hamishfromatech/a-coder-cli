@@ -28,6 +28,63 @@ async function tempBase(): Promise<{
 }
 
 describe("session worker", () => {
+	it("rewinds a platform session to a chosen user message without touching another session", async () => {
+		const dirs = await tempBase();
+		const platform = await startPlatform({
+			dataDir: dirs.dataDir,
+			configDir: dirs.configDir,
+			port: 0,
+			reach: false as const,
+			session: { cwd: dirs.cwd, agentDir: dirs.agentDir, faux: true },
+		});
+		platforms.push(platform);
+
+		const turn = (id: string, prompt: string) =>
+			platformFetch(platform, `/api/sessions/${id}/turn`, {
+				method: "POST",
+				headers: { "content-type": "application/json" },
+				body: JSON.stringify({ prompt }),
+			});
+
+		for (const [id, prompt] of [
+			["first", "first prompt"],
+			["second", "hi"],
+		] as const) {
+			const response = await turn(id, prompt);
+			expect(response.status).toBe(200);
+		}
+		await turn("first", "second prompt in first session");
+		await turn("second", "second prompt in second session");
+
+		// Rewind the second session back to its first user message; the first session must stay untouched.
+		const rewind = await platformFetch(platform, "/api/sessions/second/rewind", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ ordinal: 0 }),
+		});
+		expect(rewind.status).toBe(200);
+		expect(await rewind.json()).toMatchObject({ text: "hi", messages: 0 });
+
+		const secondBefore = await (await platformFetch(platform, "/api/sessions/second/transcript")).json();
+		expect(secondBefore).toEqual([]);
+		const firstAfter = await (await platformFetch(platform, "/api/sessions/first/transcript")).json();
+		expect(firstAfter).toEqual([
+			{ role: "user", text: "first prompt" },
+			{ role: "assistant", text: "Echo: first prompt" },
+			{ role: "user", text: "second prompt in first session" },
+			{ role: "assistant", text: "Echo: second prompt in first session" },
+		]);
+
+		const retried = await turn("second", "hi retried");
+		expect(retried.status).toBe(200);
+		expect(await retried.json()).toMatchObject({ reply: "Echo: hi retried", messages: 2 });
+		const secondAfter = await (await platformFetch(platform, "/api/sessions/second/transcript")).json();
+		expect(secondAfter).toEqual([
+			{ role: "user", text: "hi retried" },
+			{ role: "assistant", text: "Echo: hi retried" },
+		]);
+	});
+
 	it("runs an AgentSession turn in a worker, keeps the JSONL transcript, and resumes after a server restart", async () => {
 		const dirs = await tempBase();
 		const options = {
