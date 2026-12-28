@@ -892,7 +892,7 @@ export function Composer() {
 	}, []);
 
 	return (
-		<div ref={composerRef} data-tour-id="tour-composer" className="chat-composer relative shrink-0 pt-2 pb-4">
+		<div ref={composerRef} data-tour-id="tour-composer" className="chat-composer relative shrink-0 pt-3 pb-5">
 			<input
 				ref={fileInputRef}
 				type="file"

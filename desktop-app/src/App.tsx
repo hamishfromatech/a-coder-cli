@@ -2452,8 +2452,8 @@ function ChatContainer({ children }: { children: React.ReactNode }) {
 	// Drawer-aware rhythm. When a drawer is open we keep a compact gutter because
 	// the drawer already consumes room; when collapsed we expand the gutter to
 	// use the freed margin real estate.
-	const leftGutter = leftSidebarOpen ? "1.25rem" : "2.5rem";
-	const rightGutter = rightSidebarOpen ? "1.25rem" : "2.5rem";
+	const leftGutter = leftSidebarOpen ? "1.75rem" : "3.5rem";
+	const rightGutter = rightSidebarOpen ? "1.75rem" : "3.5rem";
 	// Slightly increase the right gutter for very wide right panels so content
 	// does not sit flush against the drawer.
 	const rightDrawerPadding = rightSidebarOpen ? Math.max(0, rightSidebarWidth - 240) * 0.05 : 0;
@@ -2466,7 +2466,7 @@ function ChatContainer({ children }: { children: React.ReactNode }) {
 			// approval cards mount.
 			className="relative flex min-h-0 flex-1 flex-col overflow-hidden [contain:layout_paint]"
 			style={{
-				["--chat-gutter" as string]: `clamp(1.25rem, ${leftGutter}, 3rem)`,
+				["--chat-gutter" as string]: `clamp(1.75rem, ${leftGutter}, 4rem)`,
 				["--chat-gutter-right" as string]: `calc(${rightGutter} + ${rightDrawerPadding}px)`,
 			}}
 		>

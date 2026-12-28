@@ -218,7 +218,7 @@ export function MessageList({ compact = false }: { compact?: boolean } = {}) {
 			)
 		) : (
 		<div ref={listRef} className="chat-surface flex-1 overflow-y-auto">
-			<div className="chat-column mx-auto flex flex-col gap-6 pb-10 pt-8">
+			<div className="chat-column mx-auto flex flex-col gap-7 pb-14 pt-10">
 				{sessionLoading && messages.length > 0 && (
 					<div className="sticky top-0 z-10 mx-auto flex items-center gap-2 rounded-full border border-pi-border bg-pi-surface-overlay/90 px-3 py-1 text-2xs text-pi-text-muted shadow-ring backdrop-blur-sm">
 						<Loader2 className="h-3 w-3 animate-spin" />
