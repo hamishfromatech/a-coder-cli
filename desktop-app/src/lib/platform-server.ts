@@ -117,6 +117,8 @@ export interface PlatformSessionStatus {
 	readonly messages: number;
 	readonly streaming: boolean;
 	readonly model: string;
+	readonly thinkingLevel?: string;
+	readonly thinkingLevels?: readonly string[];
 }
 
 export async function platformInfo(): Promise<PlatformInfo> {
@@ -374,6 +376,44 @@ export async function platformTurn(
 			"POST",
 			`/api/sessions/${encodeURIComponent(sessionId)}/turn`,
 			attachments === undefined || attachments.length === 0 ? { prompt } : { prompt, attachments },
+		),
+	);
+}
+
+export interface PlatformModelResult {
+	readonly model: string;
+	readonly thinkingLevel: string;
+	readonly thinkingLevels: readonly string[];
+}
+
+export async function platformSessionModel(
+	sessionId: string,
+	provider: string,
+	id: string,
+): Promise<PlatformModelResult> {
+	return await expectOk(
+		await platformRequest<PlatformModelResult>(
+			"POST",
+			`/api/sessions/${encodeURIComponent(sessionId)}/model`,
+			{ provider, id },
+		),
+	);
+}
+
+export interface PlatformThinkingLevelResult {
+	readonly level: string;
+	readonly levels: readonly string[];
+}
+
+export async function platformSessionSetThinkingLevel(
+	sessionId: string,
+	level: string,
+): Promise<PlatformThinkingLevelResult> {
+	return await expectOk(
+		await platformRequest<PlatformThinkingLevelResult>(
+			"POST",
+			`/api/sessions/${encodeURIComponent(sessionId)}/thinking-level`,
+			{ level },
 		),
 	);
 }

@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const platformTurnMock = vi.fn();
 const platformDeliverMock = vi.fn();
 const platformRewindMock = vi.fn();
+const platformSessionStatusMock = vi.fn();
+const platformSessionModelMock = vi.fn();
+const platformSessionSetThinkingLevelMock = vi.fn();
 const platformRequestMock = vi.fn();
 const platformTranscriptMock = vi.fn();
 const platformLiveMock = vi.fn();
@@ -14,6 +17,9 @@ vi.mock("./platform-server", () => ({
 	platformTurn: (...args: unknown[]) => platformTurnMock(...args),
 	platformDeliver: (...args: unknown[]) => platformDeliverMock(...args),
 	platformRewind: (...args: unknown[]) => platformRewindMock(...args),
+	platformSessionStatus: (...args: unknown[]) => platformSessionStatusMock(...args),
+	platformSessionModel: (...args: unknown[]) => platformSessionModelMock(...args),
+	platformSessionSetThinkingLevel: (...args: unknown[]) => platformSessionSetThinkingLevelMock(...args),
 	platformRequest: (...args: unknown[]) => platformRequestMock(...args),
 	platformTranscript: (...args: unknown[]) => platformTranscriptMock(...args),
 	platformMarkRead: async (id: string) => ({ id, answeredAt: 0, readAt: null, unread: false }),
@@ -47,6 +53,8 @@ import {
 	PlatformChatError,
 	platformChatPrompt,
 	platformChatRetry,
+	platformChatSetModel,
+	platformChatSetThinkingLevel,
 	platformSessionId,
 	setPlatformChatSession,
 	setPlatformWorkspace,
@@ -86,6 +94,48 @@ describe("platform chat adapter", () => {
 		expect(platformSessionId()).toBe("abc");
 		useSessionStore.setState({ sessionFile: null });
 		expect(platformSessionId()).toBe("desktop");
+	});
+
+	it("hydrates the platform session's thinking level with its transcript", async () => {
+		setPlatformChatSession("session-b");
+		useSessionStore.setState({ model: { provider: "llama-cpp", id: "qwen4", name: "qwen4" } as never });
+		platformTranscriptMock.mockResolvedValue([{ role: "user", text: "hi" }]);
+		platformSessionStatusMock.mockResolvedValue({
+			loaded: true,
+			sessionFile: "/tmp/session-b.jsonl",
+			cwd: "/tmp",
+			messages: 1,
+			streaming: false,
+			model: "llama-cpp/qwen4",
+			thinkingLevel: "xhigh",
+			thinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+		});
+
+		await hydratePlatformTranscript("session-b");
+
+		expect(platformSessionStatusMock).toHaveBeenCalledWith("session-b");
+		expect(useSessionStore.getState().thinkingLevel).toBe("xhigh");
+	});
+
+	it("applies model and thinking level to the active platform session", async () => {
+		setPlatformChatSession("session-b");
+		platformSessionModelMock.mockResolvedValue({
+			model: "llama-cpp/qwen4",
+			thinkingLevel: "high",
+			thinkingLevels: ["off", "low", "medium", "high", "xhigh"],
+		});
+		platformSessionSetThinkingLevelMock.mockResolvedValue({
+			level: "xhigh",
+			levels: ["off", "low", "medium", "high", "xhigh"],
+		});
+
+		expect(await platformChatSetModel("llama-cpp", "qwen4")).toEqual({ thinkingLevel: "high" });
+		expect(platformSessionModelMock).toHaveBeenCalledWith("session-b", "llama-cpp", "qwen4");
+		expect(useSessionStore.getState().thinkingLevel).toBe("high");
+
+		expect(await platformChatSetThinkingLevel("xhigh")).toBe("xhigh");
+		expect(platformSessionSetThinkingLevelMock).toHaveBeenCalledWith("session-b", "xhigh");
+		expect(useSessionStore.getState().thinkingLevel).toBe("xhigh");
 	});
 
 	it("retries the active platform session rather than the engine session", async () => {

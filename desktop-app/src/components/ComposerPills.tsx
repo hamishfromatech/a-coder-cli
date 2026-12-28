@@ -4,6 +4,8 @@ import { useShallow } from "zustand/react/shallow";
 import * as rpc from "../lib/rpc";
 import { triggerHaptic } from "../lib/haptics";
 import { readModelEffort } from "../lib/model-effort";
+import { platformChatEnabled, platformChatSetThinkingLevel } from "../lib/platform-chat";
+import { thinkingLevelLabel } from "../lib/thinking-level";
 import { useSessionStore } from "../stores/session-store";
 import { Tip } from "./ui/Tip";
 
@@ -32,7 +34,17 @@ export function ComposerPills() {
 				const nextLevel = preset ?? res.thinkingLevel;
 				if (nextLevel) {
 					setThinkingLevel(nextLevel);
-					if (preset) void rpc.setThinkingLevel(preset).catch(() => {});
+					if (preset) {
+						if (platformChatEnabled()) {
+							void platformChatSetThinkingLevel(preset)
+								.then((effective) => {
+									if (effective) setThinkingLevel(effective);
+								})
+								.catch((e) => console.error("Failed to set thinking level", e));
+						} else {
+							void rpc.setThinkingLevel(preset).catch(() => {});
+						}
+					}
 				}
 			}
 		} catch (e) {
@@ -73,7 +85,7 @@ function ModelPill({ onCycle }: { onCycle: () => void }): ReactNode {
 					<span className="max-w-40 truncate">{currentModel?.name ?? "Select model"}</span>
 					{thinkingLevel && thinkingLevel !== "off" && (
 						<span className="shrink-0 font-mono text-4xs uppercase tracking-[0.08em] text-pi-text-faint">
-							{thinkingLevel}
+							{thinkingLevelLabel(thinkingLevel)}
 						</span>
 					)}
 					<ChevronDown className="h-2.5 w-2.5 shrink-0 opacity-60" />

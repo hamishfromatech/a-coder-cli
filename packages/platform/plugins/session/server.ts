@@ -1105,6 +1105,21 @@ export default defineFacet((_host, self) => {
 					value: { items: page.items.map((row) => ({ ...row })), more: page.more },
 				};
 			}),
+			"POST /api/sessions/:id/model": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const provider = bodyString(body, "provider");
+				const id = bodyString(body, "id");
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const result = await conversation.setModel({ provider, id }, ctx);
+				return { kind: "json", value: { ...result } };
+			}),
+			"POST /api/sessions/:id/thinking-level": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const level = bodyString(body, "level");
+				const conversation = await ctx.get(SessionConversation, { id: request.params.id ?? "" });
+				const result = await conversation.setThinkingLevel({ level }, ctx);
+				return { kind: "json", value: { ...result } };
+			}),
 			"POST /api/sessions/:id/rewind": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
 				const ordinal = body.ordinal;

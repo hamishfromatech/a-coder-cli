@@ -37,6 +37,7 @@
 
 ### Fixed
 
+- **Platform session model and thinking controls.** Choosing a model or thinking effort now updates the active platform session worker (not only the legacy engine), restores the model's remembered effort preset, and displays `Max` for `xhigh` in the composer pill and status bar. Platform model/thinking state now comes from the worker status, and boot-time engine history/model/name sync no longer overwrites a platform session's transcript or controls.
 - **Message retry and edit act on the active session.** Retrying or editing a user message in a platform session now rewinds and resends that exact platform session (by user-message ordinal) instead of calling the legacy engine RPC for whichever chat was previously open. The retry button no longer retries an inactive chat after opening a new session.
 - **Settings page fixes.** Models → Models you can switch between now writes canonical `provider/model` identifiers, treats an unset list as all models enabled, and no longer shows a misleading empty search result; Providers avatars use `--pi-accent-foreground` so letters stay legible in the A-Tech dark theme; Updates shows the app version when the Tauri version API is unavailable; Advanced and extension pages show accurate save hints; Platform server Things rows show friendly summaries and compact dates instead of raw revision JSON; and navigation resets the page scroll position.
 

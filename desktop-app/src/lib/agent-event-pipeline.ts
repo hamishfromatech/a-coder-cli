@@ -18,6 +18,7 @@ import { playCompletionSound } from "./completion-sound";
 import { playAudioBlob, synthesize, type VoiceSettings } from "./voice";
 import { speechify } from "./speech-text";
 import { triggerHaptic } from "./haptics";
+import { platformChatEnabled } from "./platform-chat";
 
 /** Tools whose results may change files under the workspace — the IDE
  * workspace listens for these to refresh open models and the explorer. */
@@ -661,8 +662,9 @@ export function processAgentEvent(event: rpc.RpcEvent, deps: AgentEventDeps): vo
 		case "thinking_level_changed":
 			// The engine can change the thinking level itself (the `/think`
 			// command, /think cycling, or thinking-keyword escalation like
-			// "ultrathink"). Keep the status bar in sync.
-			session.setThinkingLevel(event.level);
+			// "ultrathink"). Keep the status bar in sync, except in platform
+			// chats where the session worker owns the level.
+			if (!platformChatEnabled()) session.setThinkingLevel(event.level);
 			break;
 		case "sessions_update": {
 			// Runtime registry changed (background session detaching,

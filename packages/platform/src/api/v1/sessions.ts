@@ -19,6 +19,8 @@ export const SessionStatus = obj({
 	messages: int(),
 	streaming: bool(),
 	model: str(),
+	thinkingLevel: opt(str()),
+	thinkingLevels: opt(arr(str())),
 });
 export type SessionStatus = {
 	readonly loaded: boolean;
@@ -27,6 +29,8 @@ export type SessionStatus = {
 	readonly messages: number;
 	readonly streaming: boolean;
 	readonly model: string;
+	readonly thinkingLevel?: string;
+	readonly thinkingLevels?: readonly string[];
 };
 
 export const TranscriptMessage = obj({ role: str(), text: str() });
@@ -315,7 +319,7 @@ export type SessionTasksSnapshot = {
 };
 
 export const SessionConversation = remote("acoder.sessions.conversation", {
-	version: 13,
+	version: 14,
 	params: { id: str() },
 	hostAddress: ({ id }) => Session({ id }),
 	state: {
@@ -349,6 +353,13 @@ export const SessionConversation = remote("acoder.sessions.conversation", {
 		 * desktop retry/edit actions so they act on the active platform session rather than the legacy engine.
 		 */
 		rewind: method(obj({ ordinal: int() }), obj({ text: str(), messages: int() })),
+		/** Switch the session's model and return the clamped thinking level for the new model. */
+		setModel: method(
+			obj({ provider: str(), id: str() }),
+			obj({ model: str(), thinkingLevel: str(), thinkingLevels: arr(str()) }),
+		),
+		/** Set and clamp the session's thinking level; returns the effective level and available levels. */
+		setThinkingLevel: method(obj({ level: str() }), obj({ level: str(), levels: arr(str()) })),
 		/** The session's messages as `{ role, text }` rows, restored from the JSONL file when the worker starts. */
 		transcript: method(obj({}), arr(TranscriptMessage)),
 		/** One grow-only page of durable conversation entries for the session's harness run (ids never change once committed). */

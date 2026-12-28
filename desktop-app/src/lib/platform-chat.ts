@@ -13,6 +13,8 @@ import { toast } from "../stores/toast-store";
 import { useToolProgressStore } from "../stores/tool-progress-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { maybeRevealCanvas } from "./canvas-reveal";
+import { readModelEffort } from "./model-effort";
+import * as rpc from "./rpc";
 import {
 	platformDeliver,
 	platformLive,
@@ -21,6 +23,9 @@ import {
 	platformRequest,
 	platformRespondApproval,
 	platformRewind,
+	platformSessionModel,
+	platformSessionSetThinkingLevel,
+	platformSessionStatus,
 	platformTranscript,
 	platformTurn,
 	platformUnavailable,
@@ -448,12 +453,35 @@ function attachmentsOf(images: readonly ImageContent[] | undefined): PlatformAtt
 	return images.map((image) => ({ mimeType: image.mimeType, data: image.data }));
 }
 
+/** A brand-new worker has not received the composer's model/thinking choice yet; send it before its first turn. */
+async function syncPlatformControlsBeforeTurn(sessionId: string): Promise<void> {
+	try {
+		const status = await platformSessionStatus(sessionId);
+		if (status.loaded) return;
+		const store = useSessionStore.getState();
+		const model = store.model;
+		if (model) {
+			await platformSessionModel(sessionId, model.provider, model.id).catch(() => undefined);
+		}
+		const level = (model ? readModelEffort(model.provider, model.id) : undefined) ?? store.thinkingLevel;
+		if (level) {
+			const applied = await platformSessionSetThinkingLevel(sessionId, level).catch(() => undefined);
+			if (applied && platformSessionId() === sessionId) {
+				useSessionStore.getState().setThinkingLevel(applied.level);
+			}
+		}
+	} catch {
+		// Best effort: the worker keeps its defaults if the pre-turn control sync fails.
+	}
+}
+
 /** Send one prompt turn to the platform session worker, streaming its events and committing its reply. */
 async function runPlatformPrompt(text: string, images?: readonly ImageContent[]): Promise<void> {
 	const attachments = attachmentsOf(images);
 	{
 		const store = useSessionStore.getState();
 		const sessionId = platformSessionId();
+		await syncPlatformControlsBeforeTurn(sessionId);
 		// A stale armed counter (e.g. from a worker that died before emitting an end marker) must not stall
 		// the next turn.
 		queuedTurns.set(sessionId, 0);
@@ -601,8 +629,87 @@ export async function hydratePlatformTranscript(sessionId: string = platformSess
 	await syncEventCursor(sessionId);
 	// Seeing the transcript is the read mark: the newest answer on screen is now read.
 	void platformMarkRead(sessionId).catch(() => undefined);
+	await syncPlatformSessionControls(sessionId);
 	ensurePlatformTab(sessionId, useSessionStore.getState().sessionName ?? undefined);
 	return true;
+}
+
+/** Pull the active platform session's model and thinking level into the UI store. */
+async function syncPlatformSessionControls(sessionId: string): Promise<void> {
+	let status: Awaited<ReturnType<typeof platformSessionStatus>>;
+	try {
+		status = await platformSessionStatus(sessionId);
+	} catch {
+		return;
+	}
+	if (platformSessionId() !== sessionId) return;
+	const store = useSessionStore.getState();
+	const slash = status.model.indexOf("/");
+	const provider = slash > 0 ? status.model.slice(0, slash) : undefined;
+	const id = slash > 0 ? status.model.slice(slash + 1) : undefined;
+	const preset = provider && id ? readModelEffort(provider, id) : undefined;
+	const currentModel = store.model;
+	if (status.loaded && provider && id) {
+		// Thinking level first: a slow/unavailable engine catalog must not block it.
+		if (preset) {
+			if (preset !== status.thinkingLevel) {
+				try {
+					const applied = await platformSessionSetThinkingLevel(sessionId, preset);
+					if (platformSessionId() === sessionId) useSessionStore.getState().setThinkingLevel(applied.level);
+				} catch {
+					if (platformSessionId() === sessionId && status.thinkingLevel) {
+						useSessionStore.getState().setThinkingLevel(status.thinkingLevel);
+					}
+				}
+			} else if (platformSessionId() === sessionId) {
+				useSessionStore.getState().setThinkingLevel(preset);
+			}
+		} else if (status.thinkingLevel && platformSessionId() === sessionId) {
+			useSessionStore.getState().setThinkingLevel(status.thinkingLevel);
+		}
+	} else if (!status.model) {
+		// No worker yet: restore the model's remembered effort preset for the composer, and the
+		// first turn will push it (with the selected model) to the worker before submitting.
+		const idlePreset = currentModel ? readModelEffort(currentModel.provider, currentModel.id) : undefined;
+		if (idlePreset) store.setThinkingLevel(idlePreset);
+		else if (status.thinkingLevel) store.setThinkingLevel(status.thinkingLevel);
+		return;
+	}
+	if (!provider || !id) return;
+	if (currentModel?.provider === provider && currentModel?.id === id) return;
+	try {
+		const available = await Promise.race([
+			rpc.sendCommand({ type: "get_available_models" }) as Promise<{
+				models?: Array<{ provider: string; id: string; name?: string }>;
+			}>,
+			new Promise<undefined>((resolve) => setTimeout(() => resolve(undefined), 1_000)),
+		]);
+		const model = available?.models?.find((candidate) => candidate.provider === provider && candidate.id === id);
+		if (model && platformSessionId() === sessionId) useSessionStore.getState().setModel(model as never);
+	} catch {
+		// The worker's model stays authoritative; the next catalog refresh can fill the display object.
+	}
+}
+
+/** Apply a model choice to the active platform session; returns the model object and clamped thinking. */
+export async function platformChatSetModel(
+	provider: string,
+	id: string,
+): Promise<{ readonly thinkingLevel: string }> {
+	const sessionId = platformSessionId();
+	const result = await platformSessionModel(sessionId, provider, id);
+	if (platformSessionId() !== sessionId) return { thinkingLevel: result.thinkingLevel };
+	const store = useSessionStore.getState();
+	store.setThinkingLevel(result.thinkingLevel);
+	return { thinkingLevel: result.thinkingLevel };
+}
+
+/** Set the active platform session's thinking level and return the effective (clamped) level. */
+export async function platformChatSetThinkingLevel(level: string): Promise<string> {
+	const sessionId = platformSessionId();
+	const result = await platformSessionSetThinkingLevel(sessionId, level);
+	if (platformSessionId() === sessionId) useSessionStore.getState().setThinkingLevel(result.level);
+	return result.level;
 }
 
 /** Open a listed platform session in chat: select it, set its name and hydrate its transcript. */

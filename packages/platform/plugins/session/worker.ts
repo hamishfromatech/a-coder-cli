@@ -1114,6 +1114,39 @@ export default defineFacet((host) => {
 					};
 				}),
 
+			setModel: ({ provider, id }, ctx) =>
+				serial(async () => {
+					void ctx;
+					const active = await ensure();
+					if (active.kind !== "agent") throw new Error("Model switching is not supported for durable sessions");
+					const model = active.session.modelRegistry
+						.getAvailable()
+						.find((candidate) => candidate.provider === provider && candidate.id === id);
+					if (model === undefined) throw new Error(`Model not found: ${provider}/${id}`);
+					await active.session.setModel(model);
+					return {
+						model: `${model.provider}/${model.id}`,
+						thinkingLevel: active.session.thinkingLevel,
+						thinkingLevels: active.session.getAvailableThinkingLevels() as string[],
+					};
+				}),
+
+			setThinkingLevel: ({ level }, ctx) =>
+				serial(async () => {
+					void ctx;
+					const active = await ensure();
+					if (active.kind !== "agent") {
+						throw new Error("Thinking level is not supported for durable sessions");
+					}
+					const allowed = ["off", "minimal", "low", "medium", "high", "xhigh", "max"];
+					if (!allowed.includes(level)) throw new Error(`Unknown thinking level: ${level}`);
+					active.session.setThinkingLevel(level as Parameters<AgentSession["setThinkingLevel"]>[0]);
+					return {
+						level: active.session.thinkingLevel,
+						levels: active.session.getAvailableThinkingLevels() as string[],
+					};
+				}),
+
 			setAddendum: async ({ addendum }, ctx) => {
 				void ctx;
 				const active = await ensure();
@@ -1330,6 +1363,8 @@ export default defineFacet((host) => {
 					messages: visibleMessages(existing.session).length,
 					streaming: existing.session.isStreaming,
 					model: model === undefined ? "" : `${model.provider}/${model.id}`,
+					thinkingLevel: existing.session.thinkingLevel,
+					thinkingLevels: existing.session.getAvailableThinkingLevels() as string[],
 				};
 			},
 

@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect, type ReactNode } from "react";
+import { thinkingLevelLabel } from "../lib/thinking-level";
 import {
 	AlertCircle,
 	BookOpen,
@@ -232,7 +233,7 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 						title="Thinking level"
 					>
 						<Timer className="h-2.5 w-2.5" />
-						{thinkingLevel}
+						{thinkingLevelLabel(thinkingLevel)}
 					</span>
 				)}
 				{status === "connected" && permissionMode && !hidden.has("permission") && (
@@ -319,7 +320,7 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 								<div className="mt-3 flex items-center justify-between border-t border-pi-border pt-2 text-2xs">
 									<span className="text-pi-text-muted">Thinking</span>
 									<span className="font-medium uppercase tracking-wide text-pi-text-secondary">
-										{thinkingLevel}
+										{thinkingLevelLabel(thinkingLevel)}
 									</span>
 								</div>
 							)}

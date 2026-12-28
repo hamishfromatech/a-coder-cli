@@ -30,6 +30,7 @@ import {
 	hydratePlatformTranscript,
 	openPlatformSession,
 	platformChatEnabled,
+	platformChatSetModel,
 	platformSessionId,
 	usePlatformChatEnabled,
 } from "./lib/platform-chat";
@@ -577,8 +578,10 @@ export default function App() {
 					// stats are best-effort
 				}
 			}
-			if (s?.model) setModel(s.model as never);
-			if (s?.thinkingLevel) setThinkingLevel(s.thinkingLevel);
+			// Platform sessions own their model and thinking level; the legacy engine state must not overwrite them.
+			const platformMode = platformChatEnabled();
+			if (s?.model && !platformMode) setModel(s.model as never);
+			if (s?.thinkingLevel && !platformMode) setThinkingLevel(s.thinkingLevel);
 			if (s?.permissionMode) setPermissionMode(s.permissionMode);
 			// Plan mode is boolean-authoritative from the engine; apply both ways.
 			setPlanMode(s?.planMode ?? false);
@@ -591,7 +594,7 @@ export default function App() {
 			// which session the applied name is authoritative for, so the tab-sync
 			// effect below never relabels a tab with a name belonging to a
 			// different session.
-			setSessionName(s?.sessionName ?? null);
+			if (!platformMode) setSessionName(s?.sessionName ?? null);
 			setAuthoritativeSession(s?.sessionFile ?? null);
 			setActivationId(s?.activationId ?? 0);
 			if (s?.sessionId) setSessionId(s.sessionId);
@@ -724,7 +727,7 @@ export default function App() {
 					loadingHistoryRef.current = false;
 					const deferred = deferredUserEchoesRef.current;
 					deferredUserEchoesRef.current = [];
-					if (fetchedMessages || deferred.length > 0) {
+					if ((fetchedMessages || deferred.length > 0) && !platformChatEnabled()) {
 						const snapshot = fetchedMessages ? mergeUserEchoes(fetchedMessages, deferred) : deferred;
 						setHistoryPage(
 							snapshot,
@@ -927,10 +930,17 @@ export default function App() {
 
 	const handleSelectModel = async (m: { provider: string; id: string }) => {
 		try {
+			if (platformChatEnabled()) {
+				const result = await platformChatSetModel(m.provider, m.id);
+				setModel(m as never);
+				if (result.thinkingLevel) setThinkingLevel(result.thinkingLevel);
+				return;
+			}
 			await rpc.sendCommand({ type: "set_model", provider: m.provider, modelId: m.id });
 			setModel(m as never);
 		} catch (e) {
 			console.error(e);
+			throw e;
 		}
 	};
 
@@ -1873,7 +1883,7 @@ export default function App() {
 					onClose={closeModelPicker}
 					onSelect={(m) => {
 						setShowModelPicker(false);
-						void handleSelectModel(m);
+						return handleSelectModel(m);
 					}}
 				/>
 			)}

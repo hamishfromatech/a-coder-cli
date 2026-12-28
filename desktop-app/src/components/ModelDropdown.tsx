@@ -6,6 +6,7 @@ import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from "../lib/escap
 import { triggerHaptic } from "../lib/haptics";
 import { modelKey, readRecentModels, recordRecentModel } from "../lib/model-recents";
 import { readModelEffort, rememberModelEffort } from "../lib/model-effort";
+import { platformChatEnabled, platformChatSetThinkingLevel } from "../lib/platform-chat";
 import { useSessionStore } from "../stores/session-store";
 import { Switch } from "./ui/Switch";
 import { Tip } from "./ui/Tip";
@@ -54,7 +55,7 @@ export function ModelDropdown({
 	/** Viewport rect of the trigger control; null centres above the composer. */
 	anchor: DOMRect | null;
 	onClose: () => void;
-	onSelect: (model: AnyModel) => void;
+	onSelect: (model: AnyModel) => void | Promise<void>;
 }) {
 	const [models, setModels] = useState<AnyModel[]>([]);
 	const [loading, setLoading] = useState(true);
@@ -230,17 +231,32 @@ export function ModelDropdown({
 		active?.scrollIntoView({ block: "nearest" });
 	}, [highlight, rows.length]);
 
-	const choose = (model: AnyModel) => {
+	const applyThinkingLevel = (level: ThinkingValue, fallback: ThinkingValue = activeThinking) => {
+		setThinkingLevel(level);
+		const request = platformChatEnabled()
+			? platformChatSetThinkingLevel(level).then((effective) => {
+					if (effective) setThinkingLevel(effective);
+				})
+			: rpc.setThinkingLevel(level);
+		void request.catch((error) => {
+			console.error("Failed to set thinking level", error);
+			setThinkingLevel(fallback);
+		});
+	};
+
+	const choose = async (model: AnyModel) => {
 		triggerHaptic("selection");
 		recordRecentModel(model.provider, model.id);
 		// Per-model preset: picking a model brings back the effort it last used.
 		const preset = readModelEffort(model.provider, model.id);
-		onSelect(model);
+		try {
+			await onSelect(model);
+		} catch (error) {
+			console.error("Failed to select model", error);
+			return;
+		}
 		if (preset && preset !== activeThinking) {
-			setThinkingLevel(preset);
-			void rpc.setThinkingLevel(preset).catch((e) => {
-				console.error("Failed to apply model effort preset", e);
-			});
+			applyThinkingLevel(preset);
 		}
 	};
 
@@ -269,11 +285,7 @@ export function ModelDropdown({
 		rememberModelEffort(model.provider, model.id, level);
 		setPresetTick((tick) => tick + 1);
 		if (!isCurrentModel(model) || level === activeThinking) return;
-		setThinkingLevel(level);
-		void rpc.setThinkingLevel(level).catch((e) => {
-			console.error("Failed to set thinking level", e);
-			setThinkingLevel(activeThinking);
-		});
+		applyThinkingLevel(level);
 	};
 
 	const toggleThinkingForModel = (model: AnyModel) => {
@@ -444,7 +456,7 @@ export function ModelDropdown({
 									role="option"
 									aria-selected={index === highlight}
 									data-model-idx={index}
-									onClick={() => choose(model)}
+									onClick={() => void choose(model)}
 									className={`flex w-full items-start gap-2 px-2.5 py-1.5 text-left hover-paint ${
 										index === highlight ? "bg-pi-surface-raised" : "hover:bg-pi-surface-raised"
 									}`}
