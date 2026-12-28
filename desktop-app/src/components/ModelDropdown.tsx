@@ -87,10 +87,11 @@ export function ModelDropdown({
 	};
 	const scheduleClose = () => {
 		cancelClose();
-		closeTimer.current = window.setTimeout(() => setHovered(null), 160);
+		closeTimer.current = window.setTimeout(() => setHovered(null), 300);
 	};
 	useEffect(() => cancelClose, []);
 	const panelRef = useRef<HTMLDivElement | null>(null);
+	const flyoutRef = useRef<HTMLDivElement | null>(null);
 	const filterRef = useRef<HTMLInputElement | null>(null);
 	const listRef = useRef<HTMLDivElement | null>(null);
 
@@ -161,7 +162,7 @@ export function ModelDropdown({
 		const unregister = pushEscapeLayer(ESCAPE_PRIORITY.picker);
 		const onDown = (event: MouseEvent) => {
 			const target = event.target as Node;
-			if (panelRef.current?.contains(target)) return;
+			if (panelRef.current?.contains(target) || flyoutRef.current?.contains(target)) return;
 			// The trigger's own click toggles; let it re-open rather than close+open.
 			if ((target as HTMLElement | null)?.closest?.("[data-model-trigger]")) return;
 			onCloseRef.current();
@@ -492,6 +493,7 @@ export function ModelDropdown({
 		</div>
 		{hovered && flyoutStyle && hoveredReasoning && (
 			<div
+				ref={flyoutRef}
 				role="dialog"
 				aria-label={`Options for ${hovered.model.name}`}
 				style={flyoutStyle}
