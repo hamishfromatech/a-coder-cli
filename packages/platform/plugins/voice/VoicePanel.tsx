@@ -302,9 +302,108 @@ function SourceButton({
 	);
 }
 
+/** Realtime Computer Use HUD: once the call starts the call card morphs into this status surface
+ *  (Opensky's bar): what the agent is doing, the reply as text (no TTS), and Stop always in reach. */
+function RealtimeHudCard() {
+	const s = useVoiceCallStore();
+	const logRef = useRef<HTMLDivElement | null>(null);
+
+	useEffect(() => {
+		const el = logRef.current;
+		if (el) el.scrollTop = el.scrollHeight;
+	}, [s.transcriptLog.length, s.transcript, s.realtimeReply]);
+
+	const working = s.agentBusy;
+	const status = working
+		? `Working${s.toolLabel ? ` · ${s.toolLabel}` : "…"}`
+		: s.phase === "transcribing"
+			? "Transcribing…"
+			: s.muted
+				? "Muted"
+				: "Listening";
+
+	return (
+		<div className="flex flex-col gap-3 p-3" role="status" aria-label="Realtime Computer Use HUD">
+			<div className="flex items-center gap-2 rounded-xl border border-pi-border bg-pi-surface-raised px-3 py-2">
+				<span
+					className={`h-2 w-2 shrink-0 rounded-full ${
+						working ? "animate-pulse bg-pi-accent" : "bg-emerald-500"
+					}`}
+					aria-hidden={true}
+				/>
+				<p className="text-2xs font-semibold uppercase tracking-wider text-pi-text">Realtime Computer Use</p>
+				<p className="ml-auto truncate text-2xs text-pi-text-muted">{status}</p>
+			</div>
+
+			{s.realtimeReply ? (
+				<div className="rounded-lg bg-pi-surface-raised px-3 py-2 text-left">
+					<p className="text-2xs font-medium text-pi-text-muted">Reply</p>
+					<p className="mt-1 whitespace-pre-wrap text-xs leading-5 text-pi-text">{s.realtimeReply}</p>
+				</div>
+			) : null}
+
+			{s.transcript && s.phase !== "speaking" && (
+				<p className="rounded-lg border border-pi-border px-2.5 py-2 text-left text-2xs leading-4 text-pi-text">
+					{s.transcript}
+				</p>
+			)}
+
+			{s.error && (
+				<p className="max-w-full truncate text-2xs text-pi-danger" title={s.error}>
+					{s.error}
+				</p>
+			)}
+
+			{s.transcriptLog.length > 0 && (
+				<div
+					ref={logRef}
+					className="max-h-56 min-h-12 overflow-y-auto overflow-x-hidden overscroll-contain rounded-lg border border-pi-border bg-pi-surface-raised px-2.5 py-2"
+					aria-label="Voice call log"
+				>
+					<ul className="flex flex-col gap-1.5 text-2xs leading-4">
+						{s.transcriptLog.map((line, i) => (
+							<li key={i} className={line.startsWith("You:") ? "text-pi-text" : "text-pi-text-muted"}>
+								{line}
+							</li>
+						))}
+					</ul>
+				</div>
+			)}
+
+			<ScreenShareControl />
+			<ComputerUseToggle />
+
+			<div className="flex items-center justify-center gap-1.5">
+				<IconButton
+					variant="ghost"
+					size="md"
+					icon={s.muted ? Volume2 : MicOff}
+					onClick={() => voiceCall.toggleMute()}
+					aria-label={s.muted ? "Unmute mic" : "Mute mic"}
+					title={s.muted ? "Resume voice turns" : "Mute mic"}
+					className="!rounded-full"
+				/>
+				<IconButton
+					variant="ghost"
+					size="md"
+					icon={PhoneOff}
+					onClick={() => void voiceCall.stop()}
+					aria-label="End voice call"
+					title="End the call (Esc)"
+					className="!rounded-full !bg-rose-500/85 !text-white hover:!bg-rose-500"
+				/>
+			</div>
+		</div>
+	);
+}
+
 function CallCard() {
 	const s = useVoiceCallStore();
 	const logRef = useRef<HTMLDivElement | null>(null);
+
+	// Realtime Computer Use: the call card morphs into the HUD as soon as the call starts.
+	if (s.realtime) return <RealtimeHudCard />;
+
 
 	// Keep the call log pinned to the newest entry.
 	useEffect(() => {
