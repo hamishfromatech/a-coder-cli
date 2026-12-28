@@ -18,11 +18,23 @@ export interface ResizeHandleProps {
 	step?: 1 | -1;
 	/** Absolute next size; the caller clamps and persists. */
 	onResize: (next: number) => void;
+	/** Called when a drag begins/ends so the caller can disable width transitions while resizing. */
+	onResizeStart?: () => void;
+	onResizeEnd?: () => void;
 	className?: string;
 	ariaLabel: string;
 }
 
-export function ResizeHandle({ orientation, value, step = 1, onResize, className, ariaLabel }: ResizeHandleProps): ReactNode {
+export function ResizeHandle({
+	orientation,
+	value,
+	step = 1,
+	onResize,
+	onResizeStart,
+	onResizeEnd,
+	className,
+	ariaLabel,
+}: ResizeHandleProps): ReactNode {
 	const dragging = useRef(false);
 	const startPos = useRef(0);
 	const startValue = useRef(0);
@@ -36,8 +48,9 @@ export function ResizeHandle({ orientation, value, step = 1, onResize, className
 			startPos.current = orientation === "horizontal" ? event.clientX : event.clientY;
 			startValue.current = value;
 			event.currentTarget.setPointerCapture(event.pointerId);
+			onResizeStart?.();
 		},
-		[orientation, value],
+		[orientation, value, onResizeStart],
 	);
 
 	const onPointerMove = useCallback(
@@ -50,10 +63,14 @@ export function ResizeHandle({ orientation, value, step = 1, onResize, className
 		[orientation, step, onResize],
 	);
 
-	const onPointerUp = useCallback((event: ReactPointerEvent): void => {
-		dragging.current = false;
-		event.currentTarget.releasePointerCapture(event.pointerId);
-	}, []);
+	const onPointerUp = useCallback(
+		(event: ReactPointerEvent): void => {
+			dragging.current = false;
+			event.currentTarget.releasePointerCapture(event.pointerId);
+			onResizeEnd?.();
+		},
+		[onResizeEnd],
+	);
 
 	return (
 		<div

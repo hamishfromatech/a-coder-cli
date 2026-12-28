@@ -35,6 +35,7 @@ import {
 	usePlatformChatEnabled,
 } from "./lib/platform-chat";
 import { triggerHaptic } from "./lib/haptics";
+import { usePresence } from "./hooks/use-presence";
 import { rafCoalesce } from "./lib/raf-coalesce";
 import { applyKeepAwake, keepAwakeWanted, useKeepAwakeStore } from "./lib/keep-awake";
 import { onOpenWorkspace } from "./lib/launch";
@@ -400,6 +401,8 @@ export default function App() {
 		[setStats, setContextUsage],
 	);
 	const { leftSidebarOpen, setLeftSidebarOpen, leftSidebarSection, leftSidebarWidth, rightSidebarOpen, setRightSidebarOpen, rightSidebarWidth } = useUiStore();
+	const leftSidebarPresent = usePresence(leftSidebarOpen);
+	const [leftSidebarResizing, setLeftSidebarResizing] = useState(false);
 	const setLeftSidebarSection = useUiStore((state) => state.setLeftSidebarSection);
 	const setLeftSidebarWidth = useUiStore((state) => state.setLeftSidebarWidth);
 	const rightSidebarTab = useUiStore((state) => state.rightSidebarTab);
@@ -1651,12 +1654,19 @@ export default function App() {
 						setRightSidebarOpen(true);
 					}}
 				/>
-				{leftSidebarOpen && (
-					<>
-						<aside
-							className="flex shrink-0 flex-col border-r border-pi-border bg-pi-surface"
-							style={{ width: leftSidebarWidth }}
-						>
+				<aside
+					aria-hidden={!leftSidebarOpen}
+					inert={!leftSidebarOpen}
+					className={`relative flex shrink-0 overflow-hidden border-r border-pi-border bg-pi-surface transition-[width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+						leftSidebarOpen ? "opacity-100" : "pointer-events-none border-r-0 opacity-0"
+					}`}
+					style={{
+						width: leftSidebarOpen ? leftSidebarWidth : 0,
+						...(leftSidebarResizing ? { transition: "none" } : {}),
+					}}
+				>
+					<div className="flex h-full shrink-0 flex-col" style={{ width: leftSidebarWidth }}>
+						{leftSidebarPresent && (
 							<SidebarContent
 								section={leftSidebarSection}
 								projectPath={projectPath}
@@ -1683,16 +1693,20 @@ export default function App() {
 									setShowSettings(true);
 								}}
 							/>
-						</aside>
-						<ResizeHandle
-							orientation="horizontal"
-							value={leftSidebarWidth}
-							ariaLabel="Resize sidebar"
-							onResize={(next) => setLeftSidebarWidth(clampSize(next, 232, 420))}
-							className="w-1 shrink-0 cursor-col-resize bg-transparent transition-colors hover:bg-pi-accent/30"
-						/>
-					</>
-				)}
+						)}
+					</div>
+				</aside>
+				<ResizeHandle
+					orientation="horizontal"
+					value={leftSidebarWidth}
+					ariaLabel="Resize sidebar"
+					onResize={(next) => setLeftSidebarWidth(clampSize(next, 232, 420))}
+					onResizeStart={() => setLeftSidebarResizing(true)}
+					onResizeEnd={() => setLeftSidebarResizing(false)}
+					className={`shrink-0 cursor-col-resize bg-transparent transition-[width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] hover:bg-pi-accent/30 motion-reduce:transition-none ${
+						leftSidebarOpen ? "w-1 opacity-100" : "pointer-events-none w-0 opacity-0"
+					}`}
+				/>
 
 				{/* ================== Main column ================== */}
 				<main className="flex min-w-0 flex-1 flex-col overflow-hidden">
@@ -2363,6 +2377,7 @@ function ResizableRightSidebar({
 }) {
 	const { setRightSidebarWidth } = useUiStore();
 	const [isResizing, setIsResizing] = useState(false);
+	const present = usePresence(open);
 	// Wide enough that the rail (44px) still leaves the panels usable, e.g.
 	// Git diff lines at their smallest.
 	const MIN_WIDTH = 280;
@@ -2430,28 +2445,32 @@ function ResizableRightSidebar({
 	return (
 		<aside
 			data-tour-id="tour-right-sidebar"
-			className={`relative shrink-0 border-l border-pi-border bg-pi-surface ${
-				open ? "opacity-100" : "w-0 overflow-hidden border-l-0 opacity-0"
-			}`}
-			style={open ? { width: effectiveWidth } : undefined}
 			aria-hidden={!open}
+			inert={!open}
+			className={`relative shrink-0 overflow-hidden border-l border-pi-border bg-pi-surface transition-[width,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+				open ? "opacity-100" : "pointer-events-none border-l-0 opacity-0"
+			}`}
+			style={{
+				width: open ? effectiveWidth : 0,
+				...(isResizing ? { transition: "none" } : {}),
+			}}
 		>
-			{open && (
-				<>
+			{present && (
+				<div className="flex h-full shrink-0 flex-col" style={{ width: effectiveWidth }}>
 					<RightSidebar projectPath={projectPath} />
 					{/* Resize handle */}
-				<div
-					className={`absolute left-0 top-0 z-10 h-full w-1 cursor-col-resize transition-colors hover:bg-pi-accent ${
-						isResizing ? "bg-pi-accent" : "bg-transparent"
-					}`}
-					onPointerDown={handlePointerDown}
-					onDoubleClick={() => {
-						triggerHaptic("selection");
-						setRightSidebarWidth(320);
-					}}
-					title="Drag to resize · double-click to reset"
-				/>
-				</>
+					<div
+						className={`absolute left-0 top-0 z-10 h-full w-1 cursor-col-resize transition-colors hover:bg-pi-accent ${
+							isResizing ? "bg-pi-accent" : "bg-transparent"
+						} ${open ? "" : "pointer-events-none"}`}
+						onPointerDown={handlePointerDown}
+						onDoubleClick={() => {
+							triggerHaptic("selection");
+							setRightSidebarWidth(320);
+						}}
+						title="Drag to resize · double-click to reset"
+					/>
+				</div>
 			)}
 		</aside>
 	);
