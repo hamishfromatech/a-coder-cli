@@ -1216,7 +1216,10 @@ describe("codemode models", () => {
 				badType: await attempt(() => models.getModelsOfType("video")),
 				unknown: await attempt(() => models.classify({ provider: "scorer", id: "nope" }, {})),
 				noModel: await attempt(() => models.classify("judge", {})),
-				undefinedModel: await attempt(() => models.classify(undefined, {})),
+				// classify()/chat() fall back to the recipe's configured default model when the model
+				// argument is undefined/null, so the "unresolved model" hint is exercised through
+				// generateImages(), the one model call with no default-model fallback.
+				undefinedModel: await attempt(() => models.generateImages(undefined, { input: [{ type: "text", text: "a fox" }] })),
 				noState: await attempt(() => models.classify(model, { questions: ${questions} })),
 				badQuestion: await attempt(() =>
 					models.classify(model, { state: {}, questions: { kind: { type: "choice", instructions: "Kind?", criteria: ["a", "b"] } } }),
