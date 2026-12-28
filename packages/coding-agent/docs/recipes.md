@@ -121,6 +121,8 @@ Refs are snapshot-scoped. Take a fresh snapshot after an action and resolve the 
 
 `desktop.batch` stops on the first failed step; earlier inputs are not undone. Pass `{ capture_after: true }` to take one fresh capture after the last step. Each step is checked with the same hard blocks and target guards as a normal `computer` call.
 
+Besides input actions, a batch step can be a **state checkpoint**: `{ action: "expect" | "wait_for", state, element | label, timeout_ms? }`, where `state` is `selected` / `unselected` / `checked` / `unchecked` / `expanded` / `collapsed`. The checkpoint captures fresh accessibility state and fails the batch closed when the control is missing, the driver does not report that state, or the state does not match — so a recipe can assert a checkpoint (for example `wait_for checked` on a toggle before continuing) instead of trusting that a click landed. `expect` checks once; `wait_for` polls until `timeout_ms` (default 4000). See [computer use](./computer-use.md) for the full checkpoint contract.
+
 ## Local models
 
 Both helpers use the session's model registry credentials and enforce local providers for `models.chat`. When the model argument is omitted, they use the recipe settings described above.

@@ -68,8 +68,35 @@ The bridge between this tool and the driver is discovery-driven: every optional 
 - **Decision model** — the fast System One decision layer (`decisionModels`, the same models used by auto-mode and permission checks) answers bounded typed questions: risk score + irreversible + credential predicates before each action, loading/opening/agent-acting while settling, and `step_done` to verify an expected effect or a planner completion claim. If a vision-capable decision model is available, it also runs an **early-done** check overlapped with the next planner call and cancels that call when the task is already complete. A decision-model failure falls back to the local safety floor and never blocks the loop; a completion claim without a verdict is reported as unverified.
 - **Local safety floor + confirmations** — password/credential/card entry, Send/Submit/Delete/Pay/Sign-in controls, closing/quitting shortcuts, card-number digits, and Return after typing into a commit context always require confirmation, whatever the decision model scores. A decision-model risk score ≥ 0.6 or irreversible/credential judgment also asks. In the TUI/RPC desktop session a confirmation dialog is used; when no UI is available the loop fails closed with `status: "needs_confirmation"` and the `pendingAction` instead of executing.
 - **Modes** — `run_mode: "act"` (default) runs the loop; `"dry_run"` returns the next planned action without posting input; `"guide"` returns an explanation/summary and never acts.
-- **Limits and recovery** — `max_steps` (1–30, default 12), repeated identical action with no screen change stops as `stuck`, planner malformed replies are retried once, and every result returns a compact history of actions, verification and screen-change flags. Typed text is reduced to a character count in history/traces.
+- **Admission guard** — every posted action is bound to the exact capture it was planned from. Before any input the guard re-validates the target window, the element index (refusing an index the current capture never listed), and coordinate capture bindings; an approved action is re-checked against the live target after the confirmation dialog, so a window switch or control change while the user decides fails closed. The driver's own `element_token` / `ui_tree_revision` / `capture_id` checks remain the last line of defense.
+- **Settle and outcome verification** — after an action the loop polls the screen until the digest stabilises or a bounded deadline expires (asking the wait questions meanwhile) instead of waiting a fixed interval. Each action is then classified `done` / `changed_elsewhere` / `unchanged` / `unconfirmed` / `failed`; when the driver reports native control state (`checked` / `selected` / `expanded`), a toggle/tab/menu click is verified against the state it should have produced, degrading to the decision model otherwise.
+- **Takeover and abort safety** — an execution epoch is checked after every await (capture, planner, decision, confirmation, dispatch) and bumped on Stop, so a late screenshot or model reply from a cancelled run is discarded. When the driver exposes pointer/front-window signals, the loop samples them around planner work and returns `status: "takeover"` (posting nothing) if the user moved the pointer or switched windows mid-plan; with no such signals it degrades to the abort signal plus the admission checks. Confirmation dialogs receive the run's abort signal.
+- **Limits and recovery** — `max_steps` (1–30, default 12); repeating the same click/scroll/type without a *confirmed* effect (no screen change, or the expected effect explicitly unconfirmed) stops as `stuck` rather than looping; planner malformed replies are retried up to four attempts; and every result returns a compact history of actions, outcome class, verification and screen-change flags. Typed text is reduced to a character count in history/traces.
 - `capture` accepts `fresh: true` to force pixels even when the previous frame was byte-identical; the planner loop uses it for every observation.
+
+### Deterministic fast path
+
+Explicit single-action tasks skip the planner entirely. A local **control index** (built from the current capture's accessibility elements) and a **task router** recognise:
+
+- `scroll up|down|left|right` (optionally `a bit` / an amount, clamped to the wheel-tick range);
+- a simple key or combo (`press enter`, `press cmd+s`, `hit the escape key`);
+- `click|select|tap <label>` when the label matches **exactly one** control (ambiguity, a missing control, or any conversational/complex phrasing falls back to the planner).
+
+The local action still passes the same admission guard, risk floor, takeover check, settle and verification as a planner action, then the task returns. This keeps common one-liners cheap (no screenshot round-trip, no model call) without weakening the safety gates.
+
+### `run_steps` state checkpoints
+
+`run_steps` batches (what a saved recipe uses for desktop steps) accept `expect` and `wait_for` checkpoints in addition to input actions:
+
+```json
+{ "action": "run_steps", "steps": [
+  { "action": "click", "element": 3 },
+  { "action": "wait_for", "state": "checked", "label": "Enable", "timeout_ms": 4000 },
+  { "action": "expect", "state": "selected", "element": 1 }
+] }
+```
+
+`state` is one of `selected` / `unselected` / `checked` / `unchecked` / `expanded` / `collapsed`; the control is named by `element` or `label`. A checkpoint captures fresh accessibility state and **fails closed** — stopping the batch — when the control is missing, the driver does not report that state, or the state does not match. `expect` checks once; `wait_for` polls until `timeout_ms`. This is how a recipe asserts a checkpoint before continuing rather than trusting that a click landed.
 
 ## Reading a tool card
 
