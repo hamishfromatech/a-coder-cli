@@ -1165,6 +1165,34 @@ export default function App() {
 		useUiStore.getState().setRightSidebarTab("voice");
 	}, [isVoiceCallActive]);
 
+	// Realtime Computer Use: when a realtime call goes live, open the always-on-top HUD so
+	// the user can watch the agent work (the voice plugin broadcasts the same-origin
+	// snapshot; the HUD window itself renders the Realtime Computer Use strip).
+	useEffect(() => {
+		let opened = false;
+		const tick = () => {
+			let live = false;
+			try {
+				const raw = localStorage.getItem("a-coder.realtime-voice");
+				if (raw) {
+					const snapshot = JSON.parse(raw) as { active?: boolean; realtime?: boolean };
+					live = snapshot.active === true && snapshot.realtime === true;
+				}
+			} catch {
+				// ignore malformed snapshot
+			}
+			if (live && !opened) {
+				opened = true;
+				void openHud().catch(() => undefined);
+			} else if (!live && opened) {
+				opened = false;
+			}
+		};
+		tick();
+		const timer = window.setInterval(tick, 1000);
+		return () => window.clearInterval(timer);
+	}, []);
+
 	// Hydrate the link-target preference once at boot (browser.card syncs it
 	// live after that).
 	useEffect(() => {
