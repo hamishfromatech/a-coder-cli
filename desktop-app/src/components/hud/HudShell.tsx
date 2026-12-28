@@ -115,12 +115,12 @@ interface RealtimeVoiceSnapshot {
 	readonly transcript: string;
 	readonly reply: string;
 	readonly done?: boolean;
+	readonly log?: readonly string[];
 }
 
-/** Strip shown in the HUD while a Realtime Computer Use voice call is live (the HUD is the always-on-top surface). */
-function RealtimeVoiceStrip() {
+/** Follows the voice plugin's same-origin snapshot of a live Realtime Computer Use call. */
+function useRealtimeVoiceSnapshot(): RealtimeVoiceSnapshot | null {
 	const [voice, setVoice] = useState<RealtimeVoiceSnapshot | null>(null);
-
 	useEffect(() => {
 		const read = () => {
 			try {
@@ -142,41 +142,106 @@ function RealtimeVoiceStrip() {
 		window.addEventListener("storage", onStorage);
 		return () => window.removeEventListener("storage", onStorage);
 	}, []);
+	return voice;
+}
 
-	if (!voice) return null;
-	const line = voice.agentBusy
-		? `Working${voice.toolLabel ? ` · ${voice.toolLabel}` : "…"}`
-		: voice.done
-			? "Done"
-			: voice.phase === "transcribing"
-				? "Transcribing…"
-				: "Listening";
+function realtimeVoiceLine(voice: Pick<RealtimeVoiceSnapshot, "agentBusy" | "toolLabel" | "done" | "phase">): string {
+	if (voice.agentBusy) return `Working${voice.toolLabel ? ` · ${voice.toolLabel}` : "…"}`;
+	if (voice.done) return "Done";
+	if (voice.phase === "transcribing") return "Transcribing…";
+	return "Listening";
+}
+
+/** The whole HUD window while a Realtime Computer Use call is live — the voice call's own
+ *  surface, never the chat session's transcript (Opensky's bar: what it is doing, the reply
+ *  as text, Stop always in reach). */
+function RealtimeVoiceHud({ voice }: { readonly voice: RealtimeVoiceSnapshot }) {
+	const stop = () => {
+		void emit("a-coder:stop-realtime-call").catch(() => undefined);
+	};
+	const close = () => {
+		getCurrentWindow()
+			.close()
+			.catch(() => undefined);
+	};
 	return (
-		<div className="shrink-0 border-b border-pi-border bg-pi-surface-raised px-3 py-1.5">
-			<div className="flex items-center gap-1.5">
-				<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-accent" aria-hidden />
-				<span className="text-2xs font-medium text-pi-text">Realtime Computer Use</span>
-				<span className="text-2xs text-pi-text-muted">{line}</span>
-				<button
-					type="button"
-					onClick={() => void emit("a-coder:stop-realtime-call").catch(() => undefined)}
-					aria-label="End Realtime Computer Use call"
-					title="End the Realtime Computer Use call"
-					className="ml-auto shrink-0 rounded-full bg-rose-500/85 px-2 py-0.5 text-2xs font-medium text-white transition-hover hover:bg-rose-500"
-				>
-					Stop
-				</button>
+		<div className="relative h-screen p-1.5">
+			<div className="flex h-full flex-col overflow-hidden rounded-[13px] border border-pi-border bg-pi-bg shadow-[0_24px_60px_-12px_rgba(0,0,0,0.55)]">
+				<header className="flex h-9 shrink-0 items-center gap-2 border-b border-pi-border px-3">
+					<div
+						data-tauri-drag-region
+						className="flex h-full min-w-0 flex-1 cursor-grab items-center gap-2"
+					>
+						<GripHorizontal className="h-3 w-3 shrink-0 text-pi-text-faint" data-tauri-drag-region />
+						<span className="truncate text-2xs font-medium text-pi-text" data-tauri-drag-region>
+							Realtime Computer Use
+						</span>
+						<span
+							className="shrink-0 font-mono text-[9px] uppercase tracking-[0.18em] text-pi-text-faint"
+							data-tauri-drag-region
+						>
+							{realtimeVoiceLine(voice)}
+						</span>
+					</div>
+					<button
+						type="button"
+						onClick={stop}
+						aria-label="End Realtime Computer Use call"
+						title="End the Realtime Computer Use call"
+						className="shrink-0 rounded-full bg-rose-500/85 px-2 py-0.5 text-2xs font-medium text-white transition-hover hover:bg-rose-500"
+					>
+						Stop
+					</button>
+					<button
+						type="button"
+						onClick={close}
+						aria-label="Close HUD"
+						className="rounded-md p-1 text-pi-text-muted transition-hover hover:bg-pi-text/10 hover:text-pi-text"
+					>
+						<X className="h-3.5 w-3.5" />
+					</button>
+				</header>
+				<div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-2">
+					{voice.reply ? <p className="text-xs leading-5 text-pi-text">{voice.reply}</p> : null}
+					{voice.transcript ? <p className="text-2xs leading-4 text-pi-text-muted">{voice.transcript}</p> : null}
+					{(voice.log ?? []).length > 0 ? (
+						<ul className="flex flex-col gap-1 text-2xs leading-4" aria-label="Realtime Computer Use log">
+							{(voice.log ?? []).map((entry, i) => (
+								<li key={i} className={entry.startsWith("You:") ? "text-pi-text" : "text-pi-text-muted"}>
+									{entry}
+								</li>
+							))}
+						</ul>
+					) : null}
+				</div>
 			</div>
-			{voice.reply ? (
-				<p className="mt-1 text-2xs leading-4 text-pi-text">{voice.reply}</p>
-			) : voice.transcript ? (
-				<p className="mt-1 text-2xs leading-4 text-pi-text-muted">{voice.transcript}</p>
-			) : null}
 		</div>
 	);
 }
 
+/** HUD window entry: the Realtime Computer Use surface while a realtime call is live,
+ *  otherwise the floating chat HUD. */
 export function HudShell() {
+	const realtime = useRealtimeVoiceSnapshot();
+	const wasRealtime = useRef(false);
+	useEffect(() => {
+		if (realtime) {
+			wasRealtime.current = true;
+			return;
+		}
+		if (wasRealtime.current) {
+			wasRealtime.current = false;
+			// The realtime call ended: this HUD window was opened for it, so close with it.
+			getCurrentWindow()
+				.close()
+				.catch(() => undefined);
+		}
+	}, [realtime]);
+	if (realtime) return <RealtimeVoiceHud voice={realtime} />;
+	return <ChatHudShell />;
+}
+
+function ChatHudShell() {
 	const loadingHistoryRef = useRef(true);
 	const sessionStartGenerationRef = useRef(0);
 	const parkedQuestionsRef = useRef<Map<string, QuestionUiRequest>>(new Map());
@@ -307,8 +372,6 @@ export function HudShell() {
 						<X className="h-3.5 w-3.5" />
 					</button>
 				</header>
-
-				<RealtimeVoiceStrip />
 
 				<div className="flex min-h-0 flex-1 flex-col overflow-y-auto overflow-x-hidden overscroll-contain px-2 pb-1 pt-1">
 					<MessageList compact />
