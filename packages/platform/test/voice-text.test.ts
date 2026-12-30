@@ -65,6 +65,38 @@ describe("voice settings", () => {
 		expect(() => applyVoiceSettingsPatch({ voiceSttProvider: "cloud" }, next)).toThrow(
 			'voiceSttProvider must be "local" or "custom"',
 		);
+		expect(() => applyVoiceSettingsPatch({ voiceRealtimeMode: "telepathy" }, next)).toThrow(
+			'voiceRealtimeMode must be "off", "speech-to-speech" or "agent"',
+		);
+		expect(() => applyVoiceSettingsPatch({ voiceRealtimeProvider: "cloud" }, next)).toThrow(
+			'voiceRealtimeProvider must be "openai" or "custom"',
+		);
+	});
+
+	it("patches the realtime settings and reports when the endpoint is configured", () => {
+		// OpenAI is configured by default; a custom provider needs a base URL.
+		expect(voiceSettingsResponse(DEFAULT_VOICE_SETTINGS).realtimeConfigured).toBe(true);
+		const custom = applyVoiceSettingsPatch({ voiceRealtimeProvider: "custom" }, DEFAULT_VOICE_SETTINGS);
+		expect(voiceSettingsResponse(custom).realtimeConfigured).toBe(false);
+		const withUrl = applyVoiceSettingsPatch({ voiceRealtimeBaseUrl: "http://localhost:9000" }, custom);
+		expect(voiceSettingsResponse(withUrl).realtimeConfigured).toBe(true);
+		// The mode, provider, model and voice patch through; the key is a secret the public copy hides.
+		const patched = applyVoiceSettingsPatch(
+			{
+				voiceRealtimeMode: "agent",
+				voiceRealtimeModel: "gpt-realtime-test",
+				voiceRealtimeVoice: "nova",
+				voiceRealtimeApiKey: "sk-x",
+			},
+			DEFAULT_VOICE_SETTINGS,
+		);
+		expect(patched.voiceRealtimeMode).toBe("agent");
+		expect(patched.voiceRealtimeModel).toBe("gpt-realtime-test");
+		expect(patched.voiceRealtimeVoice).toBe("nova");
+		expect(patched.voiceRealtimeApiKey).toBe("sk-x");
+		expect("voiceRealtimeApiKey" in publicVoiceSettings(patched)).toBe(false);
+		// Clearing the key accepts null.
+		expect(applyVoiceSettingsPatch({ voiceRealtimeApiKey: null }, patched).voiceRealtimeApiKey).toBe("");
 	});
 
 	it("answers with public settings only and reports which provider is configured", () => {
@@ -86,10 +118,11 @@ describe("voice settings", () => {
 		expect(publicVoiceSettings(localStt).voiceSttProvider).toBe("local");
 		expect("voiceSttApiKey" in answer.settings).toBe(false);
 		expect("voiceTtsApiKey" in answer.settings).toBe(false);
+		expect("voiceRealtimeApiKey" in answer.settings).toBe(false);
 		// The public copy carries every non-secret setting.
 		expect(Object.keys(publicVoiceSettings(DEFAULT_VOICE_SETTINGS)).sort()).toEqual(
 			Object.keys(DEFAULT_VOICE_SETTINGS)
-				.filter((key) => key !== "voiceSttApiKey" && key !== "voiceTtsApiKey")
+				.filter((key) => key !== "voiceSttApiKey" && key !== "voiceTtsApiKey" && key !== "voiceRealtimeApiKey")
 				.sort(),
 		);
 	});

@@ -5,6 +5,14 @@
 export type VoiceSpeechMode = "concise" | "verbatim";
 export type VoiceTtsProvider = "local" | "custom";
 export type VoiceSttProvider = "local" | "custom";
+/**
+ * The OpenAI Realtime API voice mode. `off` runs the STT→LLM→TTS pipeline; `speech-to-speech` lets the realtime
+ * endpoint hold the conversation (it hears and speaks, tool calls routed to the agent); `agent` uses the API only for
+ * streaming transcription + turn detection, the agent (its own LLM) reasons and runs tools, and TTS speaks the reply.
+ */
+export type VoiceRealtimeMode = "off" | "speech-to-speech" | "agent";
+/** Where the realtime endpoint lives: OpenAI's Realtime API, or a self-hosted OpenAI-compatible server. */
+export type VoiceRealtimeProvider = "openai" | "custom";
 
 export interface VoiceSettings {
 	/** `local` runs pi-voice's transcribe-cpp models on this device; `custom` calls an OpenAI-compatible endpoint. */
@@ -28,16 +36,25 @@ export interface VoiceSettings {
 	readonly voiceCallCues: boolean;
 	/** Realtime Computer Use: let live voice calls drive the desktop hands-free — call addendum plus approval policy (auto-approve computer reads, ask aloud otherwise). Distinct from the chat-based `computer` tool (the `computerUse` CLI setting). */
 	readonly voiceRealtimeComputerUse: boolean;
+	/** The OpenAI Realtime API voice mode. Distinct from Realtime Computer Use above: this is the realtime transport, that is a call behaviour. */
+	readonly voiceRealtimeMode: VoiceRealtimeMode;
+	/** `openai` connects to OpenAI's Realtime API; `custom` to a self-hosted OpenAI-compatible endpoint at `voiceRealtimeBaseUrl`. */
+	readonly voiceRealtimeProvider: VoiceRealtimeProvider;
+	readonly voiceRealtimeBaseUrl: string;
+	readonly voiceRealtimeModel: string;
+	readonly voiceRealtimeVoice: string;
+	readonly voiceRealtimeApiKey: string;
 }
 
 /** Settings as the panel sees them: provider keys stay on the server. */
-export type PublicVoiceSettings = Omit<VoiceSettings, "voiceSttApiKey" | "voiceTtsApiKey">;
+export type PublicVoiceSettings = Omit<VoiceSettings, "voiceSttApiKey" | "voiceTtsApiKey" | "voiceRealtimeApiKey">;
 
 /** `GET`/`PUT /api/voice/settings` answer: the public settings plus whether each provider is configured. */
 export interface VoiceSettingsResponse {
 	readonly settings: PublicVoiceSettings;
 	readonly sttConfigured: boolean;
 	readonly ttsConfigured: boolean;
+	readonly realtimeConfigured: boolean;
 }
 
 export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
@@ -59,6 +76,12 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
 	voiceMaxSpokenChars: 1200,
 	voiceCallCues: true,
 	voiceRealtimeComputerUse: false,
+	voiceRealtimeMode: "off",
+	voiceRealtimeProvider: "openai",
+	voiceRealtimeBaseUrl: "",
+	voiceRealtimeModel: "gpt-realtime",
+	voiceRealtimeVoice: "alloy",
+	voiceRealtimeApiKey: "",
 };
 
 const STRING_KEYS = [
@@ -68,9 +91,12 @@ const STRING_KEYS = [
 	"voiceTtsBaseUrl",
 	"voiceTtsModel",
 	"voiceTtsVoice",
+	"voiceRealtimeBaseUrl",
+	"voiceRealtimeModel",
+	"voiceRealtimeVoice",
 ] as const;
 
-const SECRET_KEYS = ["voiceSttApiKey", "voiceTtsApiKey"] as const;
+const SECRET_KEYS = ["voiceSttApiKey", "voiceTtsApiKey", "voiceRealtimeApiKey"] as const;
 
 const NUMBER_KEYS = {
 	voiceCallSilenceMs: { min: 200, max: 60_000 },
@@ -113,6 +139,11 @@ export function publicVoiceSettings(settings: VoiceSettings): PublicVoiceSetting
 		voiceMaxSpokenChars: settings.voiceMaxSpokenChars,
 		voiceCallCues: settings.voiceCallCues,
 		voiceRealtimeComputerUse: settings.voiceRealtimeComputerUse,
+		voiceRealtimeMode: settings.voiceRealtimeMode,
+		voiceRealtimeProvider: settings.voiceRealtimeProvider,
+		voiceRealtimeBaseUrl: settings.voiceRealtimeBaseUrl,
+		voiceRealtimeModel: settings.voiceRealtimeModel,
+		voiceRealtimeVoice: settings.voiceRealtimeVoice,
 	};
 }
 
@@ -121,6 +152,9 @@ export function voiceSettingsResponse(settings: VoiceSettings): VoiceSettingsRes
 		settings: publicVoiceSettings(settings),
 		sttConfigured: settings.voiceSttProvider === "local" || settings.voiceSttBaseUrl.trim() !== "",
 		ttsConfigured: settings.voiceTtsProvider === "local" || settings.voiceTtsBaseUrl.trim() !== "",
+		realtimeConfigured:
+			settings.voiceRealtimeProvider === "openai" ||
+			(settings.voiceRealtimeProvider === "custom" && settings.voiceRealtimeBaseUrl.trim() !== ""),
 	};
 }
 
@@ -154,6 +188,8 @@ export function applyVoiceSettingsPatch(body: Record<string, unknown>, current: 
 		"voiceSpeechMode",
 		"voiceTtsProvider",
 		"voiceSttProvider",
+		"voiceRealtimeMode",
+		"voiceRealtimeProvider",
 	]);
 	for (const key of Object.keys(body)) {
 		if (!known.has(key)) throw new Error(`unknown voice setting: ${key}`);
@@ -194,6 +230,20 @@ export function applyVoiceSettingsPatch(body: Record<string, unknown>, current: 
 			throw new Error('voiceSttProvider must be "local" or "custom"');
 		}
 		next.voiceSttProvider = sttProvider;
+	}
+	const realtimeMode = body.voiceRealtimeMode;
+	if (realtimeMode !== undefined) {
+		if (realtimeMode !== "off" && realtimeMode !== "speech-to-speech" && realtimeMode !== "agent") {
+			throw new Error('voiceRealtimeMode must be "off", "speech-to-speech" or "agent"');
+		}
+		next.voiceRealtimeMode = realtimeMode;
+	}
+	const realtimeProvider = body.voiceRealtimeProvider;
+	if (realtimeProvider !== undefined) {
+		if (realtimeProvider !== "openai" && realtimeProvider !== "custom") {
+			throw new Error('voiceRealtimeProvider must be "openai" or "custom"');
+		}
+		next.voiceRealtimeProvider = realtimeProvider;
 	}
 	return next as unknown as VoiceSettings;
 }
