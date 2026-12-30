@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- `watchStore(member).subscribe(changed, onFirstFailure?)` (`@earendil-works/chord/react`): a reader that tells loading from failure can ask to re-read `member.value` once if a JSON member fails before its first value. The watch still waits for recovery; `changed` and `useWatch` are unchanged.
+
 ### Fixed
 
 - Discovery no longer refuses a plugin whose `node_modules` holds another root's plugins (an app's built-ins installed in a plugin author's folder, as a plugin's own tests run them) as overlapping it: nothing in `node_modules` is part of the plugin around it.
