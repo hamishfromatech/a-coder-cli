@@ -9,6 +9,7 @@ import {
 	Monitor,
 	MousePointer2,
 	PhoneOff,
+	Radio,
 	RefreshCw,
 	ScreenShare,
 	ScreenShareOff,
@@ -18,7 +19,9 @@ import {
 import { type ReactNode, Suspense, useEffect, useRef, useState } from "react";
 import { getVoiceSettings, putVoiceSettings } from "./api.ts";
 import { voiceCall } from "./call.ts";
+import { realtimeVoice } from "./realtime-call.ts";
 import { screenShare, useScreenShareStore, type ScreenSource } from "./screen-share.ts";
+import { type VoiceRealtimeMode } from "./settings.ts";
 import { setMicDeviceId, useVoiceCallStore, type VoiceCallPhase } from "./store.ts";
 
 /** Voice-call panel for the right sidebar's drawer rail, styled after the
@@ -389,7 +392,7 @@ function RealtimeHudCard() {
 					variant="ghost"
 					size="md"
 					icon={PhoneOff}
-					onClick={() => void voiceCall.stop()}
+					onClick={stopCall}
 					aria-label="End voice call"
 					title="End the call (Esc)"
 					className="!rounded-full !bg-rose-500/85 !text-white hover:!bg-rose-500"
@@ -530,7 +533,7 @@ function CallCard() {
 					variant="ghost"
 					size="md"
 					icon={PhoneOff}
-					onClick={() => void voiceCall.stop()}
+					onClick={stopCall}
 					aria-label="End voice call"
 					title="End the call (Esc)"
 					className="!rounded-full !bg-rose-500/85 !text-white hover:!bg-rose-500"
@@ -649,6 +652,59 @@ function ComputerUseToggle() {
 	);
 }
 
+/** Stops whichever controller owns the call: the Realtime API one when it is live, else the STT/TTS pipeline. */
+function stopCall(): void {
+	const { realtimeApi } = useVoiceCallStore.getState();
+	void (realtimeApi ? realtimeVoice.stop() : voiceCall.stop());
+}
+
+const REALTIME_MODE_ORDER: readonly VoiceRealtimeMode[] = ["off", "speech-to-speech", "agent"];
+
+/** Cycles the OpenAI Realtime API voice mode: off (STT/TTS pipeline), speech-to-speech, or agent + TTS. */
+function RealtimeModeSelector({
+	mode,
+	onChange,
+}: {
+	readonly mode: VoiceRealtimeMode | null;
+	readonly onChange: (mode: VoiceRealtimeMode) => void;
+}) {
+	const [busy, setBusy] = useState(false);
+	const [error, setError] = useState("");
+
+	const cycle = async () => {
+		if (busy || mode === null) return;
+		const next = REALTIME_MODE_ORDER[(REALTIME_MODE_ORDER.indexOf(mode) + 1) % REALTIME_MODE_ORDER.length]!;
+		setBusy(true);
+		try {
+			const response = await putVoiceSettings({ voiceRealtimeMode: next });
+			onChange(response.settings.voiceRealtimeMode);
+			setError("");
+		} catch (e) {
+			setError(e instanceof Error ? e.message : String(e));
+		} finally {
+			setBusy(false);
+		}
+	};
+
+	const label = mode === "speech-to-speech" ? "speech-to-speech" : mode === "agent" ? "agent + TTS" : "off";
+	return (
+		<div className="flex flex-col items-center gap-1">
+			<button
+				type="button"
+				onClick={() => void cycle()}
+				disabled={mode === null || busy}
+				aria-label="Realtime API voice mode"
+				title="OpenAI Realtime API voice mode. Off uses the STT/TTS pipeline; speech-to-speech lets the endpoint hold the conversation; agent uses the endpoint for transcription and turn detection while the agent reasons and TTS speaks."
+				className="flex h-8 items-center gap-1.5 rounded-full border border-pi-border bg-pi-surface-raised px-3 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised/80"
+			>
+				<Radio className="h-3 w-3" />
+				Realtime API: {mode === null ? "…" : label}
+			</button>
+			{error && <p className="text-2xs text-pi-danger">{error}</p>}
+		</div>
+	);
+}
+
 /** Rail panel body: the active call, or the ElevenLabs-style empty state. */
 export function VoicePanel({
 	projectPath,
@@ -658,6 +714,24 @@ export function VoicePanel({
 	readonly sessionId?: string | null;
 }) {
 	const active = useVoiceCallStore((s) => s.active);
+	const [mode, setMode] = useState<VoiceRealtimeMode | null>(null);
+
+	useEffect(() => {
+		let mounted = true;
+		void getVoiceSettings()
+			.then((response) => {
+				if (mounted) setMode(response.settings.voiceRealtimeMode);
+			})
+			.catch(() => undefined);
+		return () => {
+			mounted = false;
+		};
+	}, []);
+
+	const startCall = () => {
+		if (mode === "speech-to-speech" || mode === "agent") void realtimeVoice.start(projectPath, sessionId);
+		else void voiceCall.start(projectPath, sessionId);
+	};
 
 	return active ? (
 		<CallCard />
@@ -674,7 +748,7 @@ export function VoicePanel({
 			</div>
 			<button
 				type="button"
-				onClick={() => void voiceCall.start(projectPath, sessionId)}
+				onClick={startCall}
 				aria-label="Start voice call"
 				title="Start the call (takes over the session while active; Esc hangs up)"
 				className="flex h-9 cursor-pointer items-center gap-2 rounded-full border border-pi-accent/40 bg-pi-accent/10 px-4 text-xs font-medium text-pi-text transition-hover hover:bg-pi-accent/20 active-press"
@@ -683,6 +757,7 @@ export function VoicePanel({
 				Start call
 			</button>
 			<MicPicker />
+			<RealtimeModeSelector mode={mode} onChange={setMode} />
 			<ComputerUseToggle />
 			<p className="max-w-56 text-2xs leading-4 text-pi-text-faint">
 				Half-duplex by default — the mic parks while a reply speaks; Space/Esc takes the floor back. Tuning:

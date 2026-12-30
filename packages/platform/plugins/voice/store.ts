@@ -31,6 +31,8 @@ export interface VoiceCallState {
 	realtimeReply: string;
 	/** Realtime Computer Use: the work finished with nothing to say — show "Done" briefly (Opensky's bar). */
 	realtimeDone: boolean;
+	/** True while the OpenAI Realtime API controller (not the STT/TTS pipeline) owns this call, so stop/mute route to it. */
+	realtimeApi: boolean;
 }
 
 /** Where the picked microphone persists for calls and composer dictation. */
@@ -60,6 +62,7 @@ export const useVoiceCallStore = create<VoiceCallState>()(() => ({
 	realtime: false,
 	realtimeReply: "",
 	realtimeDone: false,
+	realtimeApi: false,
 }));
 
 /** Cross-window key for the Realtime Computer Use HUD strip (same origin, e.g. the floating HUD window). */

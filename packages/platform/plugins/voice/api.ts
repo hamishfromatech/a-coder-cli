@@ -134,3 +134,16 @@ export async function voiceRespondApproval(sessionId: string, approvalId: string
 	});
 	return body.resolved === true;
 }
+
+/** The realtime endpoint credential: an ephemeral token (OpenAI, key stays server-side) or the configured key (self-hosted), with the socket URL. */
+export interface RealtimeTokenResponse {
+	readonly token: string;
+	readonly url: string;
+	/** Unix seconds the ephemeral token expires (OpenAI); absent for a self-hosted endpoint. */
+	readonly expiresAt?: number;
+}
+
+/** Mints the realtime credential for the configured mode/provider. Throws when the mode is off or the endpoint is unconfigured. */
+export async function fetchRealtimeToken(): Promise<RealtimeTokenResponse> {
+	return await voiceJson<RealtimeTokenResponse>("POST", "/api/voice/realtime/token");
+}
