@@ -23,6 +23,10 @@
 - **Computer-use planner loop hardened against races and false success.** The `computer` action='task' loop re-checks an approved action against the live target before posting, polls for screen stability instead of a fixed settle, classifies each outcome (`done`/`changed_elsewhere`/`unchanged`/`unconfirmed`/`failed`) with native control-state postconditions (checked/selected/expanded) when the driver reports them, stops on repeated no-effect actions, and verifies an execution epoch plus pointer/front-window takeover signals after every await so a Stop or user takeover invalidates in-flight plans. Confirmation dialogs now receive the run's abort signal.
 - **Computer-use freshness check and batch hardening.** After the planner returns an action the loop now re-captures the target and compares an accessibility-state signature (elements, native state, window identity, tree revision) with the capture the plan was based on — if the screen changed while the model was thinking the plan is stale, nothing is posted, and the loop re-plans from the fresh capture (three consecutive stale re-plans fail closed as `stuck`). `run_steps` now validates the whole batch before the first step runs (a bad later step leaves nothing applied), honours the abort signal before each step and just before input is sent, and re-checks that the sticky target window is unchanged. Mirrors Freefall's mid-plan `needs_replan` staleness detection, Opensky's validate-batch and recheck-before-input rules, and Open Skydive's re-check of the original target.
 
+### Fixed
+
+- Fixed a moderate ReDoS in version range parsing by updating `semver` to 7.8.6 ([GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6)).
+
 ## [0.81.0] - 2026-12-26
 
 ### Added
