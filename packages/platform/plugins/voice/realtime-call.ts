@@ -20,7 +20,7 @@ import {
 	REALTIME_SAMPLE_RATE,
 	resamplePcm16,
 	type RealtimeToolCall,
-} from "@earendil-works/a-coder-platform/realtime";
+} from "@earendil-works/a-coder-platform/v1/realtime";
 import { fetchRealtimeToken, getVoiceSettings, voicePrompt, voiceSession, voiceSetAddendum } from "./api.ts";
 import { playCallCue } from "./cues.ts";
 import { createBrowserRealtimeTransport, realtimeSubprotocols } from "./realtime-transport.ts";

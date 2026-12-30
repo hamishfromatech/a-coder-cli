@@ -1,10 +1,10 @@
-// The desktop webview's realtime transport: a RealtimeTransport (from @earendil-works/a-coder-platform/realtime) over
+// The desktop webview's realtime transport: a RealtimeTransport (from @earendil-works/a-coder-platform/v1/realtime) over
 // the global WebSocket. A browser socket cannot set an `Authorization` header, so the Realtime API authenticates a
 // browser client with the short-lived ephemeral key passed as a WebSocket subprotocol
 // (`["realtime", "openai-insecure-api-key.<token>"]`). The controller builds those subprotocols from the token the
 // server minted; this module only carries the socket.
 
-import type { RealtimeTransport } from "@earendil-works/a-coder-platform/realtime";
+import type { RealtimeTransport } from "@earendil-works/a-coder-platform/v1/realtime";
 
 export interface BrowserRealtimeTransportOptions {
 	/** The socket URL, e.g. `wss://api.openai.com/v1/realtime?model=gpt-realtime`. */

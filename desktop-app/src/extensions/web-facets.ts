@@ -28,7 +28,7 @@ import * as xtermLinks from "@xterm/addon-web-links";
 import * as three from "three";
 import * as r3f from "@react-three/fiber";
 import * as sharedUi from "../../../packages/platform/plugins-shared/index.ts";
-import * as realtimeProtocol from "@earendil-works/a-coder-platform/realtime";
+import * as realtimeProtocol from "@earendil-works/a-coder-platform/v1/realtime";
 import { MarkdownTextContent } from "../components/markdown/MarkdownText.tsx";
 import { MermaidPreview } from "../components/panels/MermaidPreview.tsx";
 const LazyPdfJsPreview = React.lazy(() =>
@@ -93,7 +93,7 @@ function hostModules(pluginName: string): Readonly<Record<string, unknown>> {
 		"react-dom": ReactDOM,
 		"@earendil-works/a-coder-platform/v1": api,
 		"@earendil-works/a-coder-platform/v1/web": api,
-		"@earendil-works/a-coder-platform/realtime": realtimeProtocol,
+		"@earendil-works/a-coder-platform/v1/realtime": realtimeProtocol,
 		"@a-coder/plugin-ui": pluginUi,
 		"lucide-react": lucide,
 		"monaco-editor": monaco,

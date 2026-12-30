@@ -35,6 +35,8 @@ export const KINDS: Readonly<Record<string, AppKind>> = {
 			zustand: {},
 			"zustand/middleware": {},
 			"@a-coder/plugin-ui": {},
+			// The realtime voice protocol, which plugin web facets import; the desktop renderer supplies it (web-facets).
+			"@earendil-works/a-coder-platform/v1/realtime": {},
 			"@tauri-apps/api/core": {},
 			"@tauri-apps/api/event": {},
 			"@tauri-apps/plugin-shell": {},

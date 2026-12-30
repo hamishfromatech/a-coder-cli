@@ -1,13 +1,13 @@
 /**
  * The node WebSocket transport for the realtime protocol (`@earendil-works/pi-coding-agent` realtime).
  *
- * The isomorphic client and types live in `@earendil-works/a-coder-platform/realtime`; this is the node half — a
+ * The isomorphic client and types live in `@earendil-works/a-coder-platform/v1/realtime`; this is the node half — a
  * {@link RealtimeTransport} over the `ws` package, for the CLI's terminal voice session and any node-side caller. The
  * desktop webview builds its own transport over the global `WebSocket` instead. Opening the socket (URL, the
  * `Authorization` header, the ephemeral or API key) is the caller's: this neither mints nor holds credentials.
  */
 
-import type { RealtimeTransport } from "@earendil-works/a-coder-platform/realtime";
+import type { RealtimeTransport } from "@earendil-works/a-coder-platform/v1/realtime";
 import WebSocket from "ws";
 
 /** Options for {@link createWebSocketTransport}. */
