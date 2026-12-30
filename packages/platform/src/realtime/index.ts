@@ -1,10 +1,10 @@
 /**
- * The OpenAI Realtime API voice client, shared by the CLI and the platform voice plugin.
+ * The OpenAI Realtime API voice protocol, shared by the CLI and the platform voice plugin.
  *
- * The isomorphic pieces — {@link RealtimeClient}, the event/config types, the {@link buildSession} payload builder and
- * the PCM/base64 audio helpers — run anywhere. The node transport ({@link createWebSocketTransport}) is the one piece
- * that depends on node `ws`; a browser consumer (the desktop webview) imports the isomorphic modules directly and
- * supplies its own `WebSocket`-backed {@link RealtimeTransport} instead.
+ * Isomorphic: {@link RealtimeClient}, the event/config types, the {@link buildSession} payload builder and the
+ * PCM/base64 audio helpers run in node and the browser alike. The transport is a seam ({@link RealtimeTransport}); each
+ * surface supplies its own (node `ws` for the CLI, the global `WebSocket` for the webview), so nothing here opens a
+ * socket or holds a credential.
  */
 
 export {
@@ -26,7 +26,7 @@ export {
 	type RealtimeClientState,
 } from "./client.ts";
 export { buildSession } from "./session.ts";
-export { createWebSocketTransport, type RealtimeTransport, type WebSocketTransportOptions } from "./transport.ts";
+export type { RealtimeTransport } from "./transport.ts";
 export type {
 	RealtimeAudioFormat,
 	RealtimeClientEvent,

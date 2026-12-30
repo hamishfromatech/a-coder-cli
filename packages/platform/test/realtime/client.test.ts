@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { pcm16ToBase64 } from "../../src/core/realtime/audio.ts";
-import { RealtimeClient, type RealtimeClientEvents } from "../../src/core/realtime/client.ts";
-import type { RealtimeConfig, RealtimeTransport } from "../../src/core/realtime/index.ts";
+import { pcm16ToBase64 } from "../../src/realtime/audio.ts";
+import { RealtimeClient, type RealtimeClientEvents } from "../../src/realtime/client.ts";
+import type { RealtimeConfig, RealtimeTransport } from "../../src/realtime/index.ts";
 
 /** A transport that records what the client sends and lets the test push server events. */
 class FakeTransport implements RealtimeTransport {

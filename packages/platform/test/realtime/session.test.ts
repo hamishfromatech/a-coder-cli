@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { buildSession } from "../../src/core/realtime/session.ts";
-import type { RealtimeConfig, RealtimeTool } from "../../src/core/realtime/types.ts";
+import { buildSession } from "../../src/realtime/session.ts";
+import type { RealtimeConfig, RealtimeTool } from "../../src/realtime/types.ts";
 
 const TOOLS: readonly RealtimeTool[] = [
 	{ type: "function", name: "computer", description: "control the desktop", parameters: { type: "object" } },

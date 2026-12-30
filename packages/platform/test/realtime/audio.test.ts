@@ -10,7 +10,7 @@ import {
 	pcm16ToFloat,
 	REALTIME_SAMPLE_RATE,
 	resamplePcm16,
-} from "../../src/core/realtime/audio.ts";
+} from "../../src/realtime/audio.ts";
 
 describe("realtime audio framing", () => {
 	it("round-trips PCM 16-bit samples through little-endian bytes", () => {

@@ -1,28 +1,14 @@
 /**
- * The realtime transport: a thin seam over the WebSocket so the protocol client runs unchanged on node (the CLI, the
- * platform server) and in the browser (the desktop webview).
+ * The node WebSocket transport for the realtime protocol (`@earendil-works/pi-coding-agent` realtime).
  *
- * The client only ever calls {@link RealtimeTransport.send} and subscribes to messages, close and error. Each surface
- * provides the implementation: the CLI and the platform server use {@link createWebSocketTransport} over node `ws`;
- * the webview builds one over the global `WebSocket`. Opening the socket (URL, headers, the ephemeral or API key) is
- * the caller's — this module neither mints nor holds credentials.
+ * The isomorphic client and types live in `@earendil-works/a-coder-platform/realtime`; this is the node half — a
+ * {@link RealtimeTransport} over the `ws` package, for the CLI's terminal voice session and any node-side caller. The
+ * desktop webview builds its own transport over the global `WebSocket` instead. Opening the socket (URL, the
+ * `Authorization` header, the ephemeral or API key) is the caller's: this neither mints nor holds credentials.
  */
 
+import type { RealtimeTransport } from "@earendil-works/a-coder-platform/realtime";
 import WebSocket from "ws";
-
-/** A duplex message channel to the realtime endpoint. */
-export interface RealtimeTransport {
-	/** Send one JSON event. */
-	send(data: string): void;
-	/** Replace the message handler; it receives the raw JSON text of each server event. */
-	onMessage(handler: ((data: string) => void) | null): void;
-	/** Replace the close handler. */
-	onClose(handler: ((info: { code?: number; reason?: string }) => void) | null): void;
-	/** Replace the error handler. */
-	onError(handler: ((error: unknown) => void) | null): void;
-	/** Close the socket. */
-	close(): void;
-}
 
 /** Options for {@link createWebSocketTransport}. */
 export interface WebSocketTransportOptions {
