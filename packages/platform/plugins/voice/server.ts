@@ -141,6 +141,49 @@ function authorizationHeader(apiKey: string): Record<string, string> {
 	return apiKey.trim() === "" ? {} : { authorization: `Bearer ${apiKey.trim()}` };
 }
 
+/** The realtime WebSocket URL for a normalized `/v1` base URL and model (OpenAI-compatible path convention). */
+function realtimeWebSocketUrl(baseUrl: string, model: string): string {
+	const ws = baseUrl.replace(/^http:/i, "ws:").replace(/^https:/i, "wss:");
+	return `${ws}/realtime?model=${encodeURIComponent(model)}`;
+}
+
+/** The credential and URL the webview connects to the Realtime API with.
+ *
+ * OpenAI's API key stays on the server: this mints a short-lived ephemeral client secret (`POST /v1/realtime/client_secrets`)
+ * so the key never reaches the webview. A self-hosted OpenAI-compatible endpoint is the user's own server, so its
+ * configured key passes through. The webview sends the full `session.update` (tools, turn detection, instructions)
+ * after connecting; the minted session carries only the model and voice.
+ */
+async function realtimeToken(settings: VoiceSettings): Promise<{ token: string; url: string; expiresAt?: number }> {
+	const model = settings.voiceRealtimeModel.trim() || "gpt-realtime";
+	if (settings.voiceRealtimeProvider === "openai") {
+		const apiKey = settings.voiceRealtimeApiKey.trim();
+		if (apiKey === "") throw new Error("Realtime API key is not configured.");
+		const response = await fetch("https://api.openai.com/v1/realtime/client_secrets", {
+			method: "POST",
+			headers: { "content-type": "application/json", ...authorizationHeader(apiKey) },
+			body: JSON.stringify({
+				session: { type: "realtime", model, audio: { output: { voice: settings.voiceRealtimeVoice.trim() || "alloy" } } },
+			}),
+		});
+		if (!response.ok) {
+			const detail = await response.text().catch(() => "");
+			throw new Error(`Realtime token request failed (${response.status}): ${detail.slice(0, 200)}`);
+		}
+		const data = (await response.json()) as { client_secret?: { value?: string; expires_at?: number } };
+		const token = data.client_secret?.value;
+		if (token === undefined || token === "") throw new Error("Realtime token request returned no client secret.");
+		return {
+			token,
+			url: `wss://api.openai.com/v1/realtime?model=${encodeURIComponent(model)}`,
+			...(data.client_secret?.expires_at === undefined ? {} : { expiresAt: data.client_secret.expires_at }),
+		};
+	}
+	const baseUrl = normalizeVoiceBaseUrl(settings.voiceRealtimeBaseUrl);
+	if (baseUrl === "") throw new Error("Realtime base URL is not configured.");
+	return { token: settings.voiceRealtimeApiKey.trim(), url: realtimeWebSocketUrl(baseUrl, model) };
+}
+
 function audioFileName(mimeType: string): string {
 	if (mimeType.includes("wav")) return "audio.wav";
 	if (mimeType.includes("mp4") || mimeType.includes("m4a")) return "audio.m4a";
@@ -446,6 +489,16 @@ export default defineFacet((_host, self) => {
 				const conversation = await ctx.get(SessionConversation, { id: sessionId });
 				const result = await conversation.respondApproval({ id: approvalId, allow: body.allow }, ctx);
 				return { kind: "json", value: { resolved: result.resolved === true } };
+			}),
+			"POST /api/voice/realtime/token": route(async (_request, ctx) => {
+				const info = await ctx.get(AppInfo, {});
+				const settings = await readSettings(info.dataDir.value);
+				if (settings.voiceRealtimeMode === "off") throw new Error("Realtime voice mode is off.");
+				const { token, url, expiresAt } = await realtimeToken(settings);
+				return {
+					kind: "json",
+					value: { token, url, ...(expiresAt === undefined ? {} : { expiresAt }) } as unknown as JsonValue,
+				};
 			}),
 		},
 	});
