@@ -9,6 +9,7 @@
 ### Fixed
 
 - Discovery no longer refuses a plugin whose `node_modules` holds another root's plugins (an app's built-ins installed in a plugin author's folder, as a plugin's own tests run them) as overlapping it: nothing in `node_modules` is part of the plugin around it.
+- A plugin no longer shows as changed (`dirty`) with no file edited: a facet whose build copied a file from a folder watched only since another facet that copied from it runs (an installed root's contract, both facets' first sets made in one apply, or a page asked for as a worker starts) is built again at once instead of counting as differing until the next apply.
 - **Bun runtime compatibility for the platform server.** `createPluginRuntime` now tolerates runtimes without `v8.setFlagsFromString` (Bun exposes `node:v8` but not that flag setter), the SQLite adapter normalizes Bun's `null` single-row result to `undefined`, and Chord's HTTP incoming request reads headers through `headersDistinct` when present and falls back to `headers` so Bun's `node:http` shim can serve requests.
 
 ## [0.81.0] - 2026-12-26
