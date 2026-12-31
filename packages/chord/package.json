@@ -183,7 +183,7 @@
 		"@earendil-works/pi-schema": "0.81.4",
 		"@earendil-works/pi-telemetry": "0.81.4",
 		"esbuild": "0.28.1",
-		"ws": "8.23.2"
+		"ws": "8.23.4"
 	},
 	"peerDependencies": {
 		"react": "^19.3.0"
@@ -203,6 +203,6 @@
 		"react": "19.3.0",
 		"react-dom": "19.3.0",
 		"vitest": "4.1.12",
-		"ws": "8.23.2"
+		"ws": "8.23.4"
 	}
 }
