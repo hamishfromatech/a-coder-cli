@@ -31,6 +31,12 @@ export default defineConfig(async () => ({
 	resolve: {
 		alias: {
 			"@monaco-editor-root": locateMonacoRoot(),
+			// packages/platform is consumed from source (dist is not built in CI);
+			// mirror the tsconfig paths entry for the realtime v1 subpath.
+			"@earendil-works/a-coder-platform/v1/realtime": path.resolve(
+				import.meta.dirname,
+				"../packages/platform/src/realtime/index.ts",
+			),
 			"@react-three/fiber": path.resolve(import.meta.dirname, "node_modules/@react-three/fiber"),
 			three: path.resolve(import.meta.dirname, "node_modules/three"),
 		},

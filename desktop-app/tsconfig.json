@@ -42,6 +42,7 @@
 			"@earendil-works/a-coder-platform/v1/server": ["../packages/platform/src/api/v1/server.ts"],
 			"@earendil-works/a-coder-platform/v1/worker": ["../packages/platform/src/api/v1/worker.ts"],
 			"@earendil-works/a-coder-platform/v1/web": ["../packages/platform/src/api/v1/web.ts"],
+			"@earendil-works/a-coder-platform/v1/realtime": ["../packages/platform/src/realtime/index.ts"],
 			"esbuild": ["./node_modules/esbuild/lib/main.d.ts"],
 			"ws": ["./node_modules/@types/ws/index.d.ts"],
 			"three": ["./node_modules/@types/three/index.d.ts"],
