@@ -1,27 +1,31 @@
-// The base child (`base-process.ts`): it takes one request over IPC (a base bundle's build, a Node entry's scan), does
-// it as the server would have, answers it (or esbuild's failure as data) with V8 serialization, and exits, taking
-// esbuild's JS API's and the input reads' memory with it.
+// The base process's child: builds and scans run here, in a process of its own (slice 7c §5, decision "A surface's
+// base is built in a child"), answering one request over the IPC link its fork made.
+//
+// As a file (`base-child.js`, what `base-process.ts` forks under Node) it opens at once. A compiled binary (Bun
+// `--compile`) has no entry file to fork: the app's CLI entry imports this module statically and calls `runBaseChild()`
+// when it was re-run as the embedded base child (`CHORD_BASE_CHILD_EMBEDDED`); a static import is one the build
+// resolves, where a dynamic one would look for the package on disk.
 
 import type { BaseAnswer, BaseRequest } from "./base-process.ts";
 import { buildHere } from "./bundle.ts";
 import { scanHere } from "./node-base.ts";
 
-process.once("message", (request: BaseRequest) => {
-	const work: Promise<BaseAnswer> =
-		request.kind === "build"
-			? buildHere(request).then((bundle) => ({ kind: "built", bundle }))
-			: scanHere(request.entry, request.conditions).then((inputs) => ({ kind: "scanned", inputs }));
-	void work.then(answer, (error: unknown) => answer(failure(error)));
-});
+/** Answers one build or scan request over this process's IPC link, then exits. */
+export function runBaseChild(): void {
+	process.once("message", (request: BaseRequest) => {
+		const work: Promise<BaseAnswer> =
+			request.kind === "build"
+				? buildHere(request).then((bundle) => ({ kind: "built", bundle }))
+				: scanHere(request.entry, request.conditions).then((inputs) => ({ kind: "scanned", inputs }));
+		void work.then(answer, (error: unknown) => answer(failure(error)));
+	});
+}
 
-/** Sends `message` to the server, then exits. */
 function answer(message: BaseAnswer): void {
 	process.send?.(message, () => process.exit(0));
 }
 
-/** `error` as data the server makes its error from again: esbuild's failure keeps its `errors` and `warnings`. */
 function failure(error: unknown): BaseAnswer {
-	// A trust boundary of a kind: whatever the work threw, esbuild's `BuildFailure` or another error.
 	const { errors, warnings } = (typeof error === "object" && error !== null ? error : {}) as {
 		readonly errors?: unknown;
 		readonly warnings?: unknown;
@@ -29,3 +33,8 @@ function failure(error: unknown): BaseAnswer {
 	const message = error instanceof Error ? error.message : String(error);
 	return { kind: "failed", message, errors: errors ?? [], warnings: warnings ?? [] };
 }
+
+// Forked as the base child under Node (a bundle of this file, with the IPC link its fork made): open at once. A
+// compiled binary re-runs its executable with `CHORD_BASE_CHILD_EMBEDDED` and the CLI entry calls `runBaseChild()`
+// itself, so the marker means this import is not the fork.
+if (typeof process.send === "function" && process.env.CHORD_BASE_CHILD_EMBEDDED !== "1") runBaseChild();

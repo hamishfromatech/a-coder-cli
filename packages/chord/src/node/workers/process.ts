@@ -11,6 +11,8 @@ import { controlOf, envelope, type FromWorker, type ToWorker } from "./control.t
 /** How a worker process is started: the bootstrap options of the workers component. */
 export type ForkOptions = {
 	readonly entry: string;
+	/** The executable to fork; this process's own by default (an embedded worker re-executes the binary it runs in). */
+	readonly execPath?: string;
 	readonly execArgv?: readonly string[];
 	readonly env?: Readonly<Record<string, string>>;
 	/** Its output; without it, mirrored to this process's own. */
@@ -50,6 +52,7 @@ export class WorkerProcess {
 
 	constructor(options: ForkOptions, events: ProcessEvents) {
 		const child = fork(options.entry, [], {
+			...(options.execPath === undefined ? {} : { execPath: options.execPath }),
 			env: { ...process.env, ...options.env },
 			execArgv: [...(options.execArgv ?? [])],
 			detached: true,

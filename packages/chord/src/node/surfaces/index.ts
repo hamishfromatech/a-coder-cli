@@ -5,6 +5,7 @@
 // performs it (for code that reloads a client host itself: Chord's and an app's tests).
 
 export { applying } from "../../surfaces/reloads.ts";
+export { runBaseChild } from "./base-child.ts";
 export { BuildMemo, type BuildMemoOptions } from "./build-memo.ts";
 export { type BaseBundle, type BasePlatform, type BaseResolution, buildBase, processConditions } from "./bundle.ts";
 export { editedSince, nodeBaseInputs } from "./node-base.ts";

@@ -203,9 +203,17 @@ export interface PlatformServer {
  * archive ships `plugins/` next to the executable instead (`copy-binary-assets`),
  * so fall back to the real executable's directory there.
  */
+/**
+ * Whether this module runs inside a compiled binary (Bun `--compile` keeps its modules at a virtual `/$bunfs/`
+ * URL with no file on disk): the worker's entry is then no file to fork, and a worker is this executable re-run instead.
+ */
+export function embeddedRuntime(): boolean {
+	return fileURLToPath(import.meta.url).includes("/$bunfs/");
+}
+
 function builtInRoot(): string {
 	const besideModule = fileURLToPath(new URL("../plugins", import.meta.url));
-	if (!besideModule.startsWith("/") || !besideModule.includes("/$bunfs/")) {
+	if (!embeddedRuntime()) {
 		return besideModule;
 	}
 	return join(dirname(process.execPath), "plugins");
@@ -468,6 +476,7 @@ export async function startPlatform(
 				{
 					kind: Session,
 					entry: worker.entry,
+					...(embeddedRuntime() ? { embedded: true } : {}),
 					execArgv: [...worker.execArgv],
 					start: (address) => {
 						const params = address.params;

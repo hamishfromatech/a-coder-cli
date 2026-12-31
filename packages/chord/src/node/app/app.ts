@@ -110,6 +110,12 @@ export type AppWorkerKind<P extends Principal> = {
 	 * the kind runs that snapshot until the server restarts); its Node flags and environment.
 	 */
 	readonly entry: string;
+	/**
+	 * The worker is this app's own executable: no base is bundled and each worker is this process re-run with
+	 * `CHORD_WORKER_EMBEDDED=1` to open the worker itself. For a compiled binary (Bun `--compile`), whose entry and
+	 * imports exist as no file on disk; the entry it names then is a label (the app's worker module) and nothing forks it.
+	 */
+	readonly embedded?: boolean;
 	readonly execArgv?: readonly string[];
 	readonly env?: Readonly<Record<string, string>>;
 	/** The facet kind its workers load: `worker` by default. */
@@ -535,7 +541,11 @@ async function watchBaseCode(
 ): Promise<void> {
 	await built;
 	if (closed()) return;
-	const entry = process.argv[1];
+	// A compiled binary's entry (`process.argv[1]`) is a virtual `/$bunfs/` path Bun reports as existing though no
+	// file backs it: nothing to scan. Detected by this module's own URL, which shares that root.
+	const argv1 = process.argv[1];
+	const embedded = import.meta.url.includes("/$bunfs/");
+	const entry = argv1 !== undefined && !embedded ? argv1 : undefined;
 	if (entry !== undefined && !entry.split(sep).includes("node_modules")) {
 		const conditions = processConditions(process.execArgv, process.env.NODE_OPTIONS);
 		const scanned = await nodeBaseInputs(entry, conditions, context).then(
@@ -640,6 +650,7 @@ function workersOf<P extends Principal>(
 		{
 			kind: facet,
 			entry: kind.entry,
+			...(kind.embedded === undefined ? {} : { embedded: kind.embedded }),
 			...(kind.execArgv === undefined ? {} : { execArgv: kind.execArgv }),
 			...(kind.env === undefined ? {} : { env: kind.env }),
 			baseDir: join(layout.workerBases, kind.kind.kind),

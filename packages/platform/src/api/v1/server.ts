@@ -12,6 +12,7 @@ export type {
 export { Http } from "@earendil-works/chord/http";
 export type { SqliteDatabase, SqliteExecutor, SqliteValue } from "@earendil-works/chord/sqlite";
 export { openNodeSqliteDatabase } from "@earendil-works/chord/sqlite/node";
+export { registerEngineModules } from "../../config.ts";
 export {
 	buildScheduledPrompt,
 	CRON_JOB_KIND,

@@ -44,6 +44,11 @@
 			"source": "./src/cli.ts",
 			"types": "./dist/cli.d.ts",
 			"import": "./dist/cli.js"
+		},
+		"./worker": {
+			"source": "./src/worker-entry.ts",
+			"types": "./dist/worker-entry.d.ts",
+			"import": "./dist/worker-entry.js"
 		}
 	},
 	"sideEffects": false,

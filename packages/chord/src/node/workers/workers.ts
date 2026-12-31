@@ -50,6 +50,13 @@ export type WorkersOptions<P extends Principal, K extends KindShape> = {
 	 */
 	readonly entry: string;
 	readonly execArgv?: readonly string[];
+	/**
+	 * The worker is this process's own code: no base is bundled, each worker is this executable re-run (its
+	 * `CHORD_WORKER_EMBEDDED` set) to open the worker itself. A compiled binary (Bun `--compile`) holds the entry and all
+	 * it imports with no file on disk to fork, and its child has the same modules embedded, so the plugins it loads
+	 * resolve the host's packages from the same code this process runs.
+	 */
+	readonly embedded?: boolean;
 	readonly env?: Readonly<Record<string, string>>;
 	/**
 	 * The private directory the worker base's files are written into at the first fork, its own while the component is
@@ -349,11 +356,14 @@ const START_FAILED: CrossedError = { message: "worker failed to start", code: "u
 /** How the worker base's build ended: its handle, or esbuild's failure. */
 type Base =
 	| { readonly kind: "built"; readonly base: WorkerBase }
-	| { readonly kind: "failed"; readonly error: unknown };
+	| { readonly kind: "failed"; readonly error: unknown }
+	| { readonly kind: "embedded" };
 
-/** `base` as callers see it. */
+/** `base` as callers see it: an embedded worker has no inputs (nothing was read from disk). */
 function builtOf(base: Base): WorkersBuilt {
-	return base.kind === "built" ? { kind: "built", inputs: base.base.inputs } : base;
+	if (base.kind === "built") return { kind: "built", inputs: base.base.inputs };
+	if (base.kind === "embedded") return { kind: "built", inputs: new Map() };
+	return base;
 }
 
 /** What settles a reload's waiter: the worker's answer, or its link's loss (`#ended`, the reason as the error). */
@@ -416,16 +426,18 @@ class WorkersComponent implements Workers<HostKind> {
 
 	/** The worker base's build, started once. */
 	#built(): Promise<Base> {
-		this.#building ??= this.#bundle()
-			.then(
-				// Nothing is written until a fork (`file()`): a build that ends after the close touches no file.
-				(bundle): Base => ({ kind: "built", base: workerBaseOf(bundle, this.#options.baseDir) }),
-				(error: unknown): Base => ({ kind: "failed", error }),
-			)
-			.then((outcome) => {
-				this.#base = outcome;
-				return outcome;
-			});
+		this.#building ??= (
+			this.#options.embedded === true
+				? Promise.resolve({ kind: "embedded" } as Base)
+				: this.#bundle().then(
+						// Nothing is written until a fork (`file()`): a build that ends after the close touches no file.
+						(bundle): Base => ({ kind: "built", base: workerBaseOf(bundle, this.#options.baseDir) }),
+						(error: unknown): Base => ({ kind: "failed", error }),
+					)
+		).then((outcome) => {
+			this.#base = outcome;
+			return outcome;
+		});
 		return this.#building;
 	}
 
@@ -614,7 +626,7 @@ class WorkersComponent implements Workers<HostKind> {
 			if (this.#closing.signal.aborted) throw closed();
 			let child: Child;
 			try {
-				child = this.#fork(routed, starting, base.base);
+				child = this.#fork(routed, starting, base.kind === "embedded" ? undefined : base.base);
 			} catch (error) {
 				throw this.#fail(routed, { error, public: START_FAILED }, undefined);
 			}
@@ -681,21 +693,30 @@ class WorkersComponent implements Workers<HostKind> {
 	}
 
 	/** Forks the address's worker and records its events on it as they happen. */
-	#fork(routed: Routed, starting: Starting, base: WorkerBase): Child {
+	#fork(routed: Routed, starting: Starting, base: WorkerBase | undefined): Child {
 		const { address } = routed;
 		const onOutput = this.#options.onOutput;
 		let child!: Child;
-		const process = new WorkerProcess(
-			{
-				entry: base.file(),
-				// No `--enable-source-maps`: Node would parse the base's whole map at the first stack made text (Chord makes a
-				// kept error's stack text at once), a p2 session worker's about 1M positions, 50 MiB of its heap for its
-				// life. Stacks name the bundle's files and functions; its source maps lie beside them (an app passes the
-				// flag in `execArgv` to have Node map them, at that cost).
-				execArgv: this.#options.execArgv ?? [],
-				...(this.#environment === undefined ? {} : { env: this.#environment }),
-				...(onOutput === undefined ? {} : { onOutput: (stream, chunk) => onOutput(address, stream, chunk) }),
-			},
+		const workerProcess = new WorkerProcess(
+			base === undefined
+				? {
+						// An embedded worker: this executable again, told by its environment to open the worker; no base to fork from.
+						entry: "",
+						execPath: process.execPath,
+						execArgv: [],
+						env: { ...this.#environment, CHORD_WORKER_EMBEDDED: "1" },
+						...(onOutput === undefined ? {} : { onOutput: (stream, chunk) => onOutput(address, stream, chunk) }),
+					}
+				: {
+						entry: base.file(),
+						// No `--enable-source-maps`: Node would parse the base's whole map at the first stack made text (Chord makes a
+						// kept error's stack text at once), a p2 session worker's about 1M positions, 50 MiB of its heap for its
+						// life. Stacks name the bundle's files and functions; its source maps lie beside them (an app passes the
+						// flag in `execArgv` to have Node map them, at that cost).
+						execArgv: this.#options.execArgv ?? [],
+						...(this.#environment === undefined ? {} : { env: this.#environment }),
+						...(onOutput === undefined ? {} : { onOutput: (stream, chunk) => onOutput(address, stream, chunk) }),
+					},
 			{
 				control: (message) => this.#control(routed, child, message),
 				linkLost: () => this.#linkLost(child),
@@ -704,7 +725,7 @@ class WorkersComponent implements Workers<HostKind> {
 			},
 		);
 		child = {
-			process,
+			process: workerProcess,
 			status: "starting",
 			// A stop asked while its start ran (before this fork): the child's end is that stop.
 			stopping: starting.stopAsked,

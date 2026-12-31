@@ -3,10 +3,24 @@
 // these objects to each facet when it evaluates.
 
 import type { AppApi, AppKind } from "@earendil-works/chord/app";
+import type { HostPackages } from "@earendil-works/chord/plugins";
 import * as server from "./api/v1/server.ts";
 import * as web from "./api/v1/web.ts";
 import * as worker from "./api/v1/worker.ts";
 import * as v1 from "./api/v1.ts";
+
+/**
+ * The host packages of the engine the plugins import under `chord.external` (`@earendil-works/pi-coding-agent/...`):
+ * the engine itself registers them at start (`registerEngineModules`), as the modules it already holds. In a compiled
+ * binary they are the embedded ones: a plugin resolving the package from disk would load a second copy whose own
+ * imports have no `node_modules` to resolve from. The platform does not import them itself: by bare name through the
+ * workspace, that pulls a second copy of the engine into the binary.
+ */
+
+/** Registers the engine's exported modules under their package specifiers; called once by the engine at start. */
+export function registerEngineModules(modules: HostPackages): void {
+	Object.assign(API.modules, modules);
+}
 
 export const API: AppApi = {
 	name: "@earendil-works/a-coder-platform",

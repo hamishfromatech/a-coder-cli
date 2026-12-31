@@ -3,7 +3,15 @@
 
 import { spawn } from "node:child_process";
 import { accessSync, constants, existsSync } from "node:fs";
-import { setLogHandler, TranscribeModel } from "transcribe-cpp";
+import type { TranscribeModel } from "transcribe-cpp";
+
+// `transcribe-cpp` is a native addon: it loads when a model is first needed, not at import. A compiled binary (Bun
+// `--compile`) can hold this module, but loads a native addon only from disk beside the executable; importing the
+// bindings eagerly would make every importer of this module (the platform's voice plugin through the engine's
+// `voice` export) fail to load where the addon is not installed.
+async function transcribeCpp(): Promise<typeof import("transcribe-cpp")> {
+	return import("transcribe-cpp");
+}
 
 export interface LocalSttTranscribeOptions {
 	readonly language?: string;
@@ -120,9 +128,10 @@ export function decodeAudioToPcm16k(
 
 let quietLoggingInstalled = false;
 
-function installQuietLogging(): void {
+async function installQuietLogging(): Promise<void> {
 	if (quietLoggingInstalled) return;
 	quietLoggingInstalled = true;
+	const { setLogHandler } = await transcribeCpp();
 	setLogHandler((level, message) => {
 		if (level >= 3) console.error(`[local-stt] ${message}`);
 	});
@@ -137,7 +146,7 @@ export class LocalSttEngine {
 	private disposed = false;
 
 	constructor() {
-		installQuietLogging();
+		// The native bindings (and their quiet logging) load with the first model.
 	}
 
 	private async load(modelPath: string): Promise<TranscribeModel> {
@@ -149,7 +158,11 @@ export class LocalSttEngine {
 			this.loadedPath = undefined;
 		}
 		if (this.loading === undefined) {
-			this.loading = TranscribeModel.load(modelPath)
+			this.loading = (async () => {
+				await installQuietLogging();
+				const { TranscribeModel } = await transcribeCpp();
+				return TranscribeModel.load(modelPath);
+			})()
 				.then((model) => {
 					if (this.disposed) {
 						model.dispose();

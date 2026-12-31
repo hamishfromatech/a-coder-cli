@@ -43,6 +43,9 @@ export async function inBaseChild(
 	signal?.throwIfAborted();
 	const child = fork(childEntry(), [], {
 		// None of this process's other flags (a test runner's, an inspector's, a worker's memory limits).
+		...(embeddedRuntime()
+			? { execPath: process.execPath, env: { ...process.env, CHORD_BASE_CHILD_EMBEDDED: "1" } }
+			: {}),
 		execArgv: [
 			...conditions.map((condition) => `--conditions=${condition}`),
 			"--disable-warning=ExperimentalWarning",
@@ -82,7 +85,17 @@ export function failureOf(answer: Extract<BaseAnswer, { readonly kind: "failed" 
  * the package, not this module's URL: an app may inline Chord into a bundle of its own, where this module has no
  * file (p3's release), while the installed package still has it.
  */
+/**
+ * Whether this module runs inside a compiled binary (Bun `--compile` keeps its modules at a virtual `/$bunfs/`
+ * URL with no file on disk): the base child is then this executable re-run (`CHORD_BASE_CHILD_EMBEDDED`), as no
+ * `base-child` file exists to fork.
+ */
+function embeddedRuntime(): boolean {
+	return import.meta.url.includes("/$bunfs/");
+}
+
 function childEntry(): string {
+	if (embeddedRuntime()) return "";
 	// Beside this module in the package's sources and build. Test runners may replace `import.meta.resolve`
 	// with one that does not support package resolution, so try the sibling file first and fall back to the
 	// package export for inlined/bundled copies.
