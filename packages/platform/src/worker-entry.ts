@@ -11,4 +11,8 @@ export function openWorker(): void {
 		kinds: KINDS,
 		onError: (error) => console.error("worker:", error),
 	});
+	// A compiled binary (Bun `--compile`) does not hold its event loop open for the IPC message listener alone: the
+	// process would drain and exit 0 before its start message arrives. Hold it until the kit ends the process itself
+	// (it exits explicitly on shutdown and on a fatal error).
+	setInterval(() => {}, 1 << 30);
 }

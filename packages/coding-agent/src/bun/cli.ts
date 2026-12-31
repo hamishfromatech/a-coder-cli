@@ -2,6 +2,7 @@
 import { openWorker } from "@earendil-works/a-coder-platform/worker";
 import { runBaseChild } from "@earendil-works/chord/surfaces";
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";
+import { registerEngineExternals } from "../cli/engine-externals.ts";
 
 import { APP_NAME } from "../config.ts";
 
@@ -13,6 +14,7 @@ process.emitWarning = (() => {}) as typeof process.emitWarning;
 // entry opens the worker or the base child instead of the CLI. The imports are static: the build resolves them, where
 // a dynamic import would look for the package on disk.
 if (process.env.CHORD_WORKER_EMBEDDED === "1") {
+	registerEngineExternals();
 	openWorker();
 } else if (process.env.CHORD_BASE_CHILD_EMBEDDED === "1") {
 	runBaseChild();
