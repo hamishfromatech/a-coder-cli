@@ -4,8 +4,9 @@
 // the plugin's own `node_modules`. No module map and no cache: an old facet's closures are collected once nothing holds
 // them.
 
+import { existsSync, readFileSync } from "node:fs";
 import { createRequire, isBuiltin } from "node:module";
-import { basename, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { Script } from "node:vm";
 import type { Principal } from "../../data/index.ts";
 import type { Facet } from "../../host/index.ts";
@@ -114,12 +115,79 @@ function requireFor(
 		if (isBuiltin(specifier) || plugin.package?.external.includes(packageName(specifier)) === true) {
 			// From the plugin's package: its `chord.external` packages are installed at its install top or below.
 			fromPlugin ??= createRequire(join(plugin.package?.dir ?? plugin.dir, "package.json"));
-			return fromPlugin(specifier);
+			try {
+				return fromPlugin(specifier);
+			} catch (error) {
+				// A compiled Bun runtime resolves `node_modules` only from its embedded tree, so a real
+				// tree beside the plugin on disk (a shipped engine linking its own package for its plugins)
+				// is not found by name. Resolving it by hand to a file and requiring that path works there.
+				const file = resolveExternalFile(join(plugin.package?.dir ?? plugin.dir, "package.json"), specifier);
+				if (file === undefined || !isModuleNotFound(error)) throw error;
+				return fromPlugin(file);
+			}
 		}
 		throw new Error(
 			`${where}: "${specifier}" is not a host package, a Node builtin or one of its chord.external packages`,
 		);
 	};
+}
+
+/** A Node `MODULE_NOT_FOUND` thrown for the specifier itself (not for a file inside the package it reached). */
+function isModuleNotFound(error: unknown): boolean {
+	return (
+		typeof error === "object" && error !== null && (error as { readonly code?: unknown }).code === "MODULE_NOT_FOUND"
+	);
+}
+
+/**
+ * The file a bare `package[/subpath]` import names in the nearest `node_modules` at or above `from`, by the
+ * package's `exports` map: `"."`, `"./sub"`, a path string or a conditions object (`default`/`import`/`require`
+ * read in that order), or a `main` when there is no map. `undefined` when no such package lies there or the map names
+ * no file: the caller then rethrows the resolver's own error, which names the specifier it could not find.
+ */
+export function resolveExternalFile(from: string, specifier: string): string | undefined {
+	const name = packageName(specifier);
+	const subpath = specifier === name ? "." : `.${specifier.slice(name.length)}`;
+	for (let dir = dirname(from); ; dir = dirname(dir)) {
+		const manifest = join(dir, "node_modules", name, "package.json");
+		if (existsSync(manifest)) {
+			try {
+				const pkg = JSON.parse(readFileSync(manifest, "utf8")) as {
+					readonly exports?: unknown;
+					readonly main?: unknown;
+				};
+				const target = exportsTarget(pkg.exports, subpath);
+				const relative = target ?? (subpath === "." && typeof pkg.main === "string" ? pkg.main : undefined);
+				if (relative === undefined) return undefined;
+				return resolve(dirname(manifest), relative);
+			} catch {
+				return undefined;
+			}
+		}
+		if (dirname(dir) === dir) return undefined;
+	}
+}
+
+/** The relative file an `exports` field names for `subpath`: `exports[subpath]` of a path map, else `exports["."]` of
+ * a subpath map (its `"."` is the main), a string as itself when the map is one path. */
+function exportsTarget(exports: unknown, subpath: string): string | undefined {
+	if (typeof exports === "string") return subpath === "." ? exports : undefined;
+	if (typeof exports !== "object" || exports === null) return undefined;
+	const map = exports as Record<string, unknown>;
+	if (Object.hasOwn(map, subpath)) return conditionValue(map[subpath]);
+	return subpath === "." ? conditionValue(map["."]) : undefined;
+}
+
+/** A conditions object's file: `default`, then `import`, then `require`, first string wins; a string is itself. */
+function conditionValue(value: unknown): string | undefined {
+	if (typeof value === "string") return value;
+	if (typeof value !== "object" || value === null) return undefined;
+	const conditions = value as Record<string, unknown>;
+	for (const key of ["default", "import", "require"]) {
+		const candidate = conditions[key];
+		if (typeof candidate === "string") return candidate;
+	}
+	return undefined;
 }
 
 /**

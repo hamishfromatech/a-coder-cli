@@ -195,9 +195,20 @@ export interface PlatformServer {
 	readonly closed: Promise<void>;
 }
 
-/** The built-in plugin root shipped beside this module (`plugins/`). */
+/**
+ * The built-in plugin root shipped beside this module (`plugins/`).
+ *
+ * In a `bun build --compile` binary this module lives at a virtual `/$bunfs/...`
+ * URL, so `../plugins` resolves to a path that does not exist on disk. The
+ * archive ships `plugins/` next to the executable instead (`copy-binary-assets`),
+ * so fall back to the real executable's directory there.
+ */
 function builtInRoot(): string {
-	return fileURLToPath(new URL("../plugins", import.meta.url));
+	const besideModule = fileURLToPath(new URL("../plugins", import.meta.url));
+	if (!besideModule.startsWith("/") || !besideModule.includes("/$bunfs/")) {
+		return besideModule;
+	}
+	return join(dirname(process.execPath), "plugins");
 }
 
 /** The worker entry beside this module: `.ts` in source (bundled by Chord for the worker base), `.js` in `dist`. */

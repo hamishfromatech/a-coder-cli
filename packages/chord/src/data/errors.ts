@@ -152,11 +152,19 @@ export class PluginError extends Error {
 /**
  * A thrown value's message, never throwing: an error's `message`, any other value as `String` gives it. A value neither
  * conversion reads (no prototype, a throwing getter or `toString`: what plugin code may throw) is named by its type
- * alone.
+ * alone. An error that crossed a worker or structured-clone boundary arrives as a plain object with `Error`-shaped
+ * fields rather than an `Error` instance; its `message` (then `code`) is read off the object before `String` would
+ * reduce it to `[object Object]`.
  */
 export function thrownMessage(error: unknown): string {
 	try {
-		return error instanceof Error ? String(error.message) : String(error);
+		if (error instanceof Error) return String(error.message);
+		if (typeof error === "object" && error !== null) {
+			const fields = error as { readonly message?: unknown; readonly code?: unknown };
+			if (typeof fields.message === "string" && fields.message !== "") return fields.message;
+			if (typeof fields.code === "string" && fields.code !== "") return fields.code;
+		}
+		return String(error);
 	} catch {
 		return `[an unprintable ${typeof error}]`;
 	}

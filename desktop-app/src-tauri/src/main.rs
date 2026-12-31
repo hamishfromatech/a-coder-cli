@@ -247,6 +247,10 @@ fn main() {
 			// toggle only gates dispatch later on.
 			browser::agentserver::ensure_started(&app_handle);
 
+			// The platform server (sessions, voice, extensions, collab) starts
+			// with the app when none is already running, and is stopped on exit.
+			platform::ensure_started();
+
 			// Build and set the app menu.
 			// Register the menu event handler on every platform (cheap, no UI).
 			app_handle.on_menu_event(move |app, event| {
@@ -333,6 +337,10 @@ fn main() {
 		.expect("error while building tauri application");
 
 	app.run(|app_handle, event| {
+		// Stop a platform server this app started before the process tree goes.
+		if let tauri::RunEvent::Exit = event {
+			tauri::async_runtime::block_on(platform::shutdown());
+		}
 		// On Linux, build the menu bar + tray only after the event loop is
 		// running. See the setup() comment for why.
 		#[cfg(target_os = "linux")]

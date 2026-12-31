@@ -8,11 +8,13 @@
 
 use std::fs;
 use std::path::PathBuf;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use tokio::sync::Mutex;
 
 use crate::settings::home_dir;
 
@@ -260,6 +262,156 @@ pub async fn platform_request_bytes(args: PlatformRequestArgs) -> Result<Platfor
 		data: None,
 		text: Some(response.text().await.unwrap_or_default()),
 	})
+}
+
+// ---------------------------------------------------------------------------
+// Auto-start
+// ---------------------------------------------------------------------------
+// The desktop app owns the platform server for its own lifetime: on startup it
+// spawns `<engine> server --data-dir <dir>` when no healthy server is already
+// answering (one started by hand, or left over from a previous launch, is left
+// alone), restarts it if it exits unexpectedly, and stops it when the app
+// quits. The engine binary is the same `a-coder` the CLI installs; the server
+// writes `server.json` + the owner token into the data dir, which the commands
+// above then read.
+
+static STARTED: OnceLock<()> = OnceLock::new();
+static CHILD: Mutex<Option<tokio::process::Child>> = Mutex::const_new(None);
+static STOPPING: Mutex<bool> = Mutex::const_new(false);
+
+const ENGINE_WAIT: Duration = Duration::from_secs(2);
+const HEALTH_WAIT: Duration = Duration::from_millis(500);
+const RESTART_BACKOFF_MS: u64 = 1500;
+
+/// Spawn the platform server on app start if one is not already running.
+/// Called once from `setup`; cheap and never blocks the UI.
+pub fn ensure_started() {
+	if STARTED.set(()).is_err() {
+		return;
+	}
+	tauri::async_runtime::spawn(supervise());
+}
+
+/// Stop a server this app started. Called once the app is exiting.
+pub async fn shutdown() {
+	*STOPPING.lock().await = true;
+	if let Some(mut child) = CHILD.lock().await.take() {
+		let _ = child.start_kill();
+		let _ = tokio::time::timeout(Duration::from_secs(3), child.wait()).await;
+	}
+}
+
+async fn supervise() {
+	// The engine can be installed by the desktop bootstrap a moment after the
+	// app starts (fresh install); keep looking instead of giving up once.
+	let engine = loop {
+		if *STOPPING.lock().await {
+			return;
+		}
+		match crate::cli::resolve_cli_path(None) {
+			Ok(path) if path.is_file() => break path,
+			_ => tokio::time::sleep(ENGINE_WAIT).await,
+		}
+	};
+	// An already-running server (started by hand, or still alive from a
+	// previous launch) is reused rather than duplicated.
+	if server_healthy().await {
+		log::info!("platform server already running; not starting another");
+		return;
+	}
+	let mut backoff = 0u64;
+	loop {
+		if *STOPPING.lock().await {
+			return;
+		}
+		if backoff > 0 {
+			tokio::time::sleep(Duration::from_millis(backoff)).await;
+		}
+		let mut command = tokio::process::Command::new(&engine);
+		command.arg("server");
+		match data_dir() {
+			Ok(dir) => {
+				command.arg("--data-dir").arg(&dir);
+			}
+			Err(error) => {
+				log::error!("platform server not started: {error}");
+				return;
+			}
+		}
+		// The server must outlive the webview's process group and must not
+		// inherit stdin; its log goes to the platform data dir's log folder.
+		command.stdin(std::process::Stdio::null());
+		command.kill_on_drop(true);
+		match command.spawn() {
+			Ok(child) => {
+				let started = tokio::time::Instant::now();
+				log::info!("platform server started: {} server", engine.display());
+				backoff = RESTART_BACKOFF_MS;
+				let status = {
+					let mut guard = CHILD.lock().await;
+					*guard = Some(child);
+					// Hold no lock while awaiting: wait on the child from a
+					// temporary borrow of the guard's slot.
+					let slot = guard.as_mut().expect("child just stored");
+					slot.wait().await
+				};
+				*CHILD.lock().await = None;
+				if *STOPPING.lock().await {
+						return;
+				}
+				let ran = started.elapsed();
+				match status {
+					Ok(status) if !status.success() => {
+						log::warn!("platform server exited {status} after {ran:?}; restarting");
+					}
+					Ok(_) => {
+						log::info!("platform server exited cleanly after {ran:?}; restarting");
+					}
+					Err(error) => {
+						log::warn!("platform server wait failed: {error}; restarting");
+					}
+				}
+			}
+			Err(error) => {
+				// A missing/unexecutable engine is not fixed by retrying forever.
+				log::error!("platform server could not be spawned: {error}");
+				return;
+			}
+		}
+	}
+}
+
+/// True when a server is answering `/health` with the discovered owner token.
+async fn server_healthy() -> bool {
+	let Ok(dir) = data_dir() else {
+		return false;
+	};
+	let Ok(connection) = resolve_connection(&dir) else {
+		return false;
+	};
+	let Ok(client) = reqwest::Client::builder()
+		.user_agent("a-coder-desktop")
+		.timeout(Duration::from_secs(2))
+		.build()
+	else {
+		return false;
+	};
+	// A server that just started may still be binding; give it a moment.
+	for _ in 0..4 {
+		if *STOPPING.lock().await {
+			return false;
+		}
+		match client
+			.get(format!("{}/health", connection.url))
+			.bearer_auth(&connection.token)
+			.send()
+			.await
+		{
+			Ok(reply) if reply.status().is_success() => return true,
+			_ => tokio::time::sleep(HEALTH_WAIT).await,
+		}
+	}
+	false
 }
 
 #[cfg(test)]
