@@ -216,9 +216,10 @@ jobs:
     needs: build
     if: ${{ always() && !cancelled() && needs.build.result == 'success' && (github.event_name != 'workflow_dispatch' || github.event.inputs.npm_publish_only != 'true') }}
     # Signing both architectures only needs any macOS host. The Intel pool
-    # (macos-15-intel) ran dry and jobs that cannot acquire a runner are
-    # cancelled after ~15 minutes, so use the arm64 pool (macos-15).
-    runs-on: macos-15
+    # (macos-15-intel) and then macos-15 ran dry (jobs that cannot acquire a
+    # runner are cancelled after ~15 minutes), so use the macos-26 pool, as the
+    # desktop build does.
+    runs-on: macos-26
     permissions:
       actions: read
     env:
