@@ -21,6 +21,35 @@ When a rule and the code disagree, fix whichever is wrong rather than forking a 
 6. **Intent before automation.** Surface useful actions and previews, but do not open panes, move focus, or navigate because a tool happened to produce something.
 7. **Immediate feedback.** Direct manipulation updates the view first. Network or disk persistence reconciles afterward and rolls back visibly on failure.
 
+### Adapted from Void
+
+The rules below are adapted from Void's desktop design doc ([voideditor/void](https://github.com/voideditor/void), MIT, Glass
+Devtools, Inc.). Only the transferable rules come across — not Void's token set, component catalogue, or product decisions.
+
+- **Quiet.** Borders and fills mark three things and nothing else: something you can act on, something floating over the page
+  (a menu, a popover), and a block of content (code, a tool call). Text and alignment carry every other boundary. This sharpens
+  rule 1 above: flat is not the same as borderless.
+- **Nothing freezes.** A click is answered in the next frame. What a frame draws goes by what is on screen, never by how much
+  exists behind it: a long list draws only what is near the view and leaves the rest as empty room of the same height; work
+  that scales with the size of the data runs off the main thread; late content fills in without moving anything.
+- **Nothing waits to show.** A made thing appears whole in its first frame, in the form it will be saved — its title, its
+  chrome, its composer, its work already under way — while the slow part of making it is still going. Nothing arrives a frame
+  late, or only after a read completes.
+- **Nothing under a fade.** A scroll area fades at an edge only where there is more past it. Content reached by a link, a
+  search, or the keyboard stops clear of that edge (`scroll-padding-block`), never under it. Reserve a stable scrollbar gutter
+  so nothing shifts sideways when a scrollbar appears.
+- **On the grid.** Sizes and spacing are multiples of 4 (2 for a nudge). Icons sit on the optical middle of the lowercase
+  letters beside them, and everything lands on whole pixels.
+- **Few words.** No label repeats what is already visible, and no description nobody needs. Tooltips name icon-only buttons.
+- **A heading is never lighter than its rows.** A section title, group label, or table head carries the same text color as
+  what it names. A heading's rank comes from face, size and weight, not from a dimmer color.
+- **Keyboard focus.** Tab and Shift+Tab draw a 2px solid accent ring on the focused control, offset from it; a pointer press
+  clears the ring. Once a modal, popover, or confirm strip closes, no ring shows wherever focus lands, until the next Tab.
+  Neither focus nor selection may shift the layout.
+- **One way to do each thing.** A pane's actions live in its own bar, at the right. A choice taken from a list looks like a
+  menu's choices, wherever that list is, and "nothing to show" is worded the same in every pane. This is about placement, not
+  entry points — see *One action, one home* below.
+
 ## Information Architecture
 
 - **Chat is the home surface.** The transcript and composer stay primary; tools, previews, files, and settings complement the conversation.
