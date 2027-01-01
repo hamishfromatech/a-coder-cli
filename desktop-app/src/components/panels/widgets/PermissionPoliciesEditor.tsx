@@ -1,5 +1,6 @@
 import { Ban, HelpCircle, Plus, ShieldCheck, X } from "lucide-react";
 import { useCallback, useState } from "react";
+import { EmptyState } from "../../ui/EmptyState";
 import { Card } from "../../ui/Card";
 
 interface PermissionPolicyConfig {
@@ -122,7 +123,7 @@ function RuleListEditor({
 
 			<div className="space-y-2 px-3 py-2.5">
 				{values.length === 0 && (
-					<p className="text-2xs text-pi-text-faint">No rules yet.</p>
+					<EmptyState inline message="Nothing here yet." />
 				)}
 				{values.map((rule, idx) => (
 					<div

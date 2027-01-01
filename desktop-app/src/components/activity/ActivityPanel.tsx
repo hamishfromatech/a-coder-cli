@@ -6,7 +6,8 @@
  */
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Archive, Check, Clock3, Inbox, Loader2, RotateCcw, X } from "lucide-react";
+import { Archive, Check, Clock3, Loader2, RotateCcw, X } from "lucide-react";
+import { EmptyState } from "../ui/EmptyState";
 import { ActivityDot, type ActivityDotState } from "../ui/ActivityDot";
 import { Button } from "../ui/Button";
 import { FadeScroll } from "../ui/FadeScroll";
@@ -192,14 +193,7 @@ export function ActivityPanel() {
 			<FadeScroll className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden px-1.5 pb-4">
 				<div ref={listRef}>
 					{visible.length === 0 && (
-						<div className="flex flex-col items-center gap-2 px-3 py-8 text-center">
-							<Inbox className="h-5 w-5 text-pi-text-faint" />
-							<p className="text-2xs leading-relaxed text-pi-text-faint">
-								{view === "history"
-									? "No resolved or dismissed decisions yet."
-									: "Quiet. Scheduled-task triage, approvals, and failed runs land here when they need you."}
-							</p>
-						</div>
+						<EmptyState message={origin === "all" ? "Nothing here yet." : "No matches."} />
 					)}
 
 					{view === "open" && attention.length > 0 && (

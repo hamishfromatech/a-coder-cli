@@ -3,6 +3,7 @@ import { Loader2, RefreshCw } from "lucide-react";
 import { useSessionStore } from "../stores/session-store";
 import * as rpc from "../lib/rpc";
 import { Button } from "./ui/Button";
+import { EmptyState } from "./ui/EmptyState";
 import { Badge, type BadgeVariant } from "./ui/Badge";
 import { PageShell } from "./ui/PageShell";
 
@@ -81,13 +82,7 @@ export function TeamsPage({ onClose }: TeamsPageProps) {
 			) : error ? (
 				<p className="py-10 text-center text-xs text-pi-error">{error}</p>
 			) : teams.length === 0 ? (
-				<div className="py-14 text-center">
-					<p className="text-[13px] font-medium text-pi-text-secondary">No active team</p>
-					<p className="mx-auto mt-2 max-w-sm text-2xs leading-relaxed text-pi-text-muted">
-						Agent Teams lets the lead coordinate long-running parallel roles. Ask the
-						assistant to create a team and spawn teammates, and they will show up here.
-					</p>
-				</div>
+				<EmptyState message="Nothing here yet." />
 			) : (
 				<div className="flex flex-col">
 					{teams.map((team) => (

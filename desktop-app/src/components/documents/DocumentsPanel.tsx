@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { EmptyState } from "../ui/EmptyState";
 import {
 	platformWorkspaces,
 	type PlatformDocumentSummary,
@@ -97,26 +98,29 @@ export function DocumentsPanel({ client = defaultDocumentClient }: { client?: Do
 			)}
 			{creating && (
 				<div className="shrink-0 space-y-2 border-b border-pi-border p-3">
-					<select
-						aria-label="Document workspace"
-						value={workspace}
-						onChange={(event) => setWorkspace(event.target.value)}
-						className="w-full rounded border border-pi-border bg-pi-surface px-2 py-1 text-xs text-pi-text"
-					>
-						{workspaces.length === 0 && <option value="">No workspace</option>}
-						{workspaces.map((entry) => (
-							<option key={entry.id} value={entry.id}>
-								{entry.name}
-							</option>
-						))}
-					</select>
+					{workspaces.length === 0 ? (
+						<EmptyState inline message="No workspace connected." />
+					) : (
+						<select
+							aria-label="Document workspace"
+							value={workspace}
+							onChange={(event) => setWorkspace(event.target.value)}
+							className="w-full rounded border border-pi-border bg-pi-surface px-2 py-1 text-xs text-pi-text"
+						>
+							{workspaces.map((entry) => (
+								<option key={entry.id} value={entry.id}>
+									{entry.name}
+								</option>
+							))}
+						</select>
+					)}
 					<input
 						aria-label="Document name"
 						placeholder="Document name"
 						value={name}
 						onChange={(event) => setName(event.target.value)}
 						className="w-full rounded border border-pi-border bg-pi-surface px-2 py-1 text-xs text-pi-text"
-					/>
+						/>
 					<textarea
 						aria-label="Document text"
 						value={text}
@@ -136,9 +140,7 @@ export function DocumentsPanel({ client = defaultDocumentClient }: { client?: Do
 			)}
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				{documents.length === 0 ? (
-					<div className="p-5 text-xs leading-relaxed text-pi-text-muted">
-						No documents yet. Agents and extensions create markdown documents as things.
-					</div>
+					<EmptyState inline message="Nothing here yet." />
 				) : (
 					<ul className="divide-y divide-pi-border">
 						{documents.map((document) => (

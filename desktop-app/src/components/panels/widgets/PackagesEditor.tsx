@@ -1,5 +1,6 @@
 import { Box, GitBranch, Layers, Palette, Plus, Sparkles, Trash2 } from "lucide-react";
 import { useCallback, useState } from "react";
+import { EmptyState } from "../../ui/EmptyState";
 import { Card } from "../../ui/Card";
 
 export type PackageSource =
@@ -61,12 +62,7 @@ export function PackagesEditor({ value, onChange }: Props) {
 
 	return (
 		<div className="w-full space-y-3">
-			{packages.length === 0 && (
-				<p className="text-2xs text-pi-text-muted">
-					No resource packages. Add npm or git sources that ship extensions,
-					skills, prompts, or themes.
-				</p>
-			)}
+			{packages.length === 0 && <EmptyState inline message="Nothing here yet." />}
 
 			{packages.map((pkg, idx) => (
 				<PackageCard

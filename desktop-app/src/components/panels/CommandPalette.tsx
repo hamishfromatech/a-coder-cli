@@ -1,5 +1,6 @@
 import { Terminal } from "lucide-react";
 import { useEffect, useRef } from "react";
+import { EmptyState } from "../ui/EmptyState";
 import type { SlashEntry } from "../../lib/commandRouter";
 
 export interface CommandPaletteProps {
@@ -58,9 +59,7 @@ export function CommandPalette({
 			</div>
 
 			{entries.length === 0 ? (
-				<div className="px-3 py-3 text-center text-xs text-pi-text-muted">
-					No matching commands.
-				</div>
+				<EmptyState inline message="No matches." />
 			) : (
 				<div ref={listRef} className="max-h-64 overflow-y-auto p-1">
 					{entries.map((entry, idx) => (

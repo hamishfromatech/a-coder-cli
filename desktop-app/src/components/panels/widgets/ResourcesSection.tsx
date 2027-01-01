@@ -13,6 +13,7 @@ import * as rpc from "../../../lib/rpc";
 import type { PathMetadata, ResolvedResource } from "../../../lib/rpc";
 import { loadCliSettings, useSettingsStore } from "../../../stores/settings-store";
 import { useSessionStore } from "../../../stores/session-store";
+import { EmptyState } from "../../ui/EmptyState";
 import { Switch } from "../../ui/Switch";
 
 // ============================================================================
@@ -375,22 +376,11 @@ export function ResourcesSection({ search }: { search?: string }) {
 				</div>
 
 				{allSkills.length === 0 && !loading && query.length === 0 && (
-					<div className="rounded-lg bg-pi-surface-raised px-4 py-6 text-center shadow-ring">
-						<div className="mx-auto mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-pi-accent-soft text-pi-accent">
-							<Brain className="h-5 w-5" />
-						</div>
-						<h4 className="text-xs font-medium text-pi-text">No skills yet</h4>
-						<p className="mx-auto mt-1 max-w-xs text-2xs leading-relaxed text-pi-text-muted">
-							Skills teach the assistant how to help with specific tasks. Add a skill pack below, or ask the assistant to make one for you.
-						</p>
-					</div>
+					<EmptyState inline message="Nothing here yet." />
 				)}
 
 				{allSkills.length > 0 && visibleSkills.length === 0 && (
-					<div className="rounded-lg bg-pi-surface-raised px-4 py-5 text-center shadow-ring">
-						<h4 className="text-xs font-medium text-pi-text">No matching skills</h4>
-						<p className="mt-1 text-2xs text-pi-text-muted">Nothing matches “{search?.trim()}”.</p>
-					</div>
+					<EmptyState inline message="No matches." />
 				)}
 
 				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -553,9 +543,7 @@ export function ResourcesSection({ search }: { search?: string }) {
 				{showAdvanced && (
 					<div className="space-y-3">
 						{builtInGroups.length === 0 && packGroups.length === 0 && !loading && (
-							<p className="text-2xs text-pi-text-muted">
-								No extensions, prompt styles, or themes found.
-							</p>
+							<EmptyState inline message="Nothing here yet." />
 						)}
 
 						{[...builtInGroups, ...packGroups].map((group) => (

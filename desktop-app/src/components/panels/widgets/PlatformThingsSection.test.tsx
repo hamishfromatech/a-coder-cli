@@ -213,7 +213,7 @@ describe("PlatformThingsSection", () => {
 		await act(async () => {
 			root.render(<PlatformThingsSection workspaces={WORKSPACES} />);
 		});
-		expect(container.textContent).toContain("No things yet");
+		expect(container.textContent).toContain("Nothing here yet");
 	});
 
 	it("creates a thing through the New form", async () => {

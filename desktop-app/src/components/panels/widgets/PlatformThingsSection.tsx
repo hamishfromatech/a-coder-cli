@@ -40,6 +40,7 @@ import {
 	type PlatformThingKind,
 	type PlatformWorkspace,
 } from "../../../lib/platform-server";
+import { EmptyState } from "../../ui/EmptyState";
 import { Badge } from "../../ui/Badge";
 import { Button, IconButton } from "../../ui/Button";
 import { Input } from "../../ui/Input";
@@ -466,11 +467,9 @@ export function PlatformThingsSection({ workspaces }: { readonly workspaces: rea
 			{loading && things.length === 0 ? (
 				<div className="px-3.5 py-3 text-2xs text-pi-text-muted">Loading things…</div>
 			) : things.length === 0 ? (
-				<div className="px-3.5 py-3 text-2xs text-pi-text-muted">
-					No things yet. Run the legacy import, use the New button, or create things through the platform CLI.
-				</div>
+				<EmptyState inline message="Nothing here yet." />
 			) : groups.length === 0 ? (
-				<div className="px-3.5 py-3 text-2xs text-pi-text-muted">No things of this kind.</div>
+				<EmptyState inline message="No matches." />
 			) : (
 				<div className="divide-y divide-pi-border">
 					{groups.map(([kind, entries]) => (
@@ -644,9 +643,9 @@ export function PlatformThingsSection({ workspaces }: { readonly workspaces: rea
 													{recordsLoading ? (
 														<div className="mt-1.5 text-2xs text-pi-text-muted">Loading records…</div>
 													) : records === null ? (
-														<div className="mt-1.5 text-2xs text-pi-text-muted">No records loaded.</div>
+														<EmptyState inline className="mt-1.5" message="Nothing here yet." />
 													) : records.length === 0 ? (
-														<div className="mt-1.5 text-2xs text-pi-text-muted">No records yet.</div>
+														<EmptyState inline className="mt-1.5" message="Nothing here yet." />
 													) : (
 														<ul className="mt-1.5 space-y-1">
 															{records.map((record) => (

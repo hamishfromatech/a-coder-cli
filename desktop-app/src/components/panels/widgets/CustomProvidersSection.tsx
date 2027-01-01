@@ -14,6 +14,7 @@ import { cn } from "../../../lib/cn";
 import { Button, IconButton } from "../../ui/Button";
 import { Switch } from "../../ui/Switch";
 import { Input, Select } from "../../ui/Input";
+import { EmptyState } from "../../ui/EmptyState";
 import { Card } from "../../ui/Card";
 
 // ============================================================================
@@ -236,9 +237,7 @@ export function CustomProvidersSection() {
 			)}
 
 			{providerIds.length === 0 && !loadError && (
-				<div className="rounded-lg bg-pi-surface-raised px-4 py-3 text-2xs text-pi-text-muted shadow-ring">
-					No custom API services yet. Use Add service to connect an OpenAI-compatible endpoint or private API.
-				</div>
+				<EmptyState inline message="Nothing here yet." />
 			)}
 
 			<div className="space-y-3">
@@ -501,9 +500,7 @@ function ProviderEditor({
 						)}
 
 						{(provider.models ?? []).length === 0 && (
-							<p className="px-1 text-2xs text-pi-text-faint">
-								No models listed. Add at least one so it appears in the model picker.
-							</p>
+							<EmptyState inline message="Nothing here yet." />
 						)}
 
 						{(provider.models ?? []).map((model, idx) => (

@@ -8,6 +8,7 @@ import {
 	type MouseEvent as ReactMouseEvent,
 	type PointerEvent as ReactPointerEvent,
 } from "react";
+import { EmptyState } from "../components/ui/EmptyState.tsx";
 import { createPortal } from "react-dom";
 import {
 	ArrowUpRight,
@@ -1049,7 +1050,7 @@ export function CanvasBoard({
 									</div>
 									<div className="max-h-64 overflow-y-auto">
 										{boards.length === 0 && (
-											<div className="px-2 py-1.5 text-2xs text-pi-text-faint">No canvases yet.</div>
+											<EmptyState inline message="Nothing here yet." />
 										)}
 										{boards.map((board) => (
 											<button

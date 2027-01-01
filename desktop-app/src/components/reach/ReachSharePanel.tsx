@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import QRCode from "qrcode";
+import { EmptyState } from "../ui/EmptyState";
 import { Copy, Globe, Loader2, RefreshCw, ShieldAlert } from "lucide-react";
 import {
 	platformHealth,
@@ -293,7 +294,7 @@ export function ReachSharePanel({ client = defaultReachClient }: { client?: Reac
 					);
 				})}
 				{statuses.length === 0 && !loading && error === null && (
-					<div className="text-2xs text-pi-text-faint">No reach providers reported.</div>
+					<EmptyState inline message="No providers reported." />
 				)}
 				{confirm !== null && (
 					<div className="rounded border border-pi-warning/60 bg-pi-warning/10 p-2.5" data-reach-confirm>

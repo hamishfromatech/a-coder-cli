@@ -15,6 +15,7 @@ import {
 import { useCallback, useEffect, useState } from "react";
 import * as rpc from "../../../lib/rpc";
 import { toast } from "../../../stores/toast-store";
+import { EmptyState } from "../../ui/EmptyState";
 import { Card } from "../../ui/Card";
 import { Switch } from "../../ui/Switch";
 
@@ -860,7 +861,7 @@ function KeyValueEditor({
 				{label}
 			</label>
 			{pairs.length === 0 && (
-				<p className="text-2xs text-pi-text-faint">No entries.</p>
+				<EmptyState inline message="Nothing here yet." />
 			)}
 			{pairs.map(([k, v], i) => {
 				const sensitive = SECRET_KEY.test(k);

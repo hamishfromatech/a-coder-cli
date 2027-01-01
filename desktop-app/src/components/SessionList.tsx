@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { Check, Copy, MoreHorizontal, Pencil, Pin, PinOff, Plus, Search, SlidersHorizontal, Trash2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import { EmptyState } from "./ui/EmptyState";
 import * as rpc from "../lib/rpc";
 import { startNewSession } from "../lib/new-session";
 import { useRuntimeStatusStore } from "../stores/runtime-status-store";
@@ -637,26 +638,18 @@ export function SessionList() {
 					))}
 				</div>
 			) : groups.length === 0 ? (
-				<div className="flex flex-col items-center px-5 py-12 text-center">
-					<div className="flex h-10 w-10 items-center justify-center rounded-full border border-pi-border/70 bg-pi-surface-raised/50 text-pi-text-faint">
-						{visible.length === 0 ? <Plus className="h-4 w-4" /> : <Search className="h-4 w-4" />}
-					</div>
-					<p className="mt-3 text-xs font-medium text-pi-text-secondary">
-						{visible.length === 0 ? "No sessions yet" : "No matches"}
-					</p>
-					<p className="mt-1 max-w-[13rem] text-2xs leading-relaxed text-pi-text-faint">
-						{visible.length === 0
-							? "Start a conversation and it will appear here."
-							: `Nothing matches “${query.trim()}”.`}
-					</p>
-					<button
-						type="button"
-						onClick={() => (visible.length === 0 ? void startNew() : setQuery(""))}
-						className="mt-3 rounded-pi-md border border-pi-border/70 px-2.5 py-1 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
-					>
-						{visible.length === 0 ? "New session" : "Clear search"}
-					</button>
-				</div>
+				<EmptyState
+					message={visible.length === 0 ? "Nothing here yet." : "No matches."}
+					action={
+						<button
+							type="button"
+							onClick={() => (visible.length === 0 ? void startNew() : setQuery(""))}
+							className="rounded-pi-md border border-pi-border/70 px-2.5 py-1 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
+						>
+							{visible.length === 0 ? "New session" : "Clear search"}
+						</button>
+					}
+				/>
 			) : (
 				<div ref={listRef} role="listbox" aria-label="Sessions" onKeyDown={onListKeyDown}>
 					{groups.map((group) => (

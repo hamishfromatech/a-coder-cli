@@ -50,6 +50,7 @@ import {
 	type PlatformWorkspace,
 } from "../../../lib/platform-server";
 import { useSettingsStore } from "../../../stores/settings-store";
+import { EmptyState } from "../../ui/EmptyState";
 import { Badge, StatusDot } from "../../ui/Badge";
 import { Button, IconButton } from "../../ui/Button";
 import { Input } from "../../ui/Input";
@@ -765,10 +766,7 @@ export function PlatformServerSection() {
 							</div>
 						)}
 						{workspaces.length === 0 ? (
-							<div className="px-3.5 py-3 text-2xs text-pi-text-muted">
-								No workspaces yet. Use the New button or{" "}
-								<code className="font-mono">a-coder things create-workspace</code>.
-							</div>
+							<EmptyState inline message="Nothing here yet." />
 						) : (
 							<div className="divide-y divide-pi-border">
 								{workspaces.map((workspace) => {
@@ -932,9 +930,9 @@ export function PlatformServerSection() {
 													{wsRolesLoading ? (
 														<div className="mt-1 text-2xs text-pi-text-muted">Loading roles…</div>
 													) : wsRoles === null ? (
-														<div className="mt-1 text-2xs text-pi-text-muted">No roles loaded.</div>
+														<EmptyState inline className="mt-1" message="Nothing here yet." />
 													) : wsRoles.length === 0 ? (
-														<div className="mt-1 text-2xs text-pi-text-muted">No role rows here.</div>
+														<EmptyState inline className="mt-1" message="Nothing here yet." />
 													) : (
 														<ul className="mt-1 space-y-1">
 															{wsRoles.map((role) => (
@@ -1008,10 +1006,7 @@ export function PlatformServerSection() {
 							<span className="rounded-full bg-pi-surface-overlay px-1.5 py-0.5 font-mono text-3xs pi-tabular text-pi-text-faint">{sessions.length}</span>
 						</div>
 						{sessions.length === 0 ? (
-							<div className="px-3.5 py-3 text-2xs text-pi-text-muted">
-								No platform sessions yet. Send a prompt from the chat (or the smoke test below) while platform
-								chat is enabled.
-							</div>
+							<EmptyState inline message="Nothing here yet." />
 						) : (
 							<div className="divide-y divide-pi-border">
 								{sessions.slice(0, 10).map((session) => (
@@ -1045,9 +1040,7 @@ export function PlatformServerSection() {
 							</span>
 						</div>
 						{selectedSessionId === null ? (
-							<div className="px-3.5 py-3 text-2xs text-pi-text-muted">
-								No active platform session. Open one from the list above to inspect its model, usage and compaction.
-							</div>
+							<EmptyState inline message="No active platform session." />
 						) : (
 							<>
 								{sessionInfoLoading && sessionInfo === null ? (
@@ -1129,9 +1122,11 @@ export function PlatformServerSection() {
 									{entriesLoading && entries.length === 0 ? (
 										<div className="px-3.5 pb-2.5 text-2xs text-pi-text-muted">Loading entries…</div>
 									) : entries.length === 0 ? (
-										<div className="px-3.5 pb-2.5 text-2xs text-pi-text-muted">
-											{entriesHasLoaded ? "No durable transcript entries yet." : "—"}
-										</div>
+										entriesHasLoaded ? (
+											<EmptyState inline className="pb-2.5" message="Nothing here yet." />
+										) : (
+											<div className="px-3.5 pb-2.5 text-2xs text-pi-text-muted">—</div>
+										)
 									) : (
 										<>
 											{entriesMore && (
@@ -1192,7 +1187,7 @@ export function PlatformServerSection() {
 									{searchResult !== null && (
 										<div className="mt-2">
 											{searchResult.hits.length === 0 ? (
-												<div className="text-2xs text-pi-text-muted">No matches in this transcript.</div>
+												<EmptyState inline message="No matches." />
 											) : (
 												<div className="max-h-48 space-y-1.5 overflow-y-auto">
 													{searchResult.hits.map((hit, index) => (

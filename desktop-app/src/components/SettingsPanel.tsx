@@ -19,7 +19,6 @@ import {
 	RefreshCw,
 	RotateCcw,
 	Search,
-	SearchX,
 	Settings as SettingsIcon,
 	Shield,
 	Sliders,
@@ -91,6 +90,7 @@ import { CompletionSoundPicker } from "./panels/widgets/CompletionSoundPicker";
 import { ChatBackdropPicker } from "./panels/widgets/ChatBackdropPicker";
 import { replayOnboarding } from "../lib/onboarding";
 import { Switch } from "./ui/Switch";
+import { EmptyState } from "./ui/EmptyState";
 import { Button, IconButton } from "./ui/Button";
 import { Input, Textarea, Select } from "./ui/Input";
 
@@ -1163,22 +1163,15 @@ function SearchResultsView({
 
 	if (count === 0) {
 		return (
-			<div className="flex min-h-[280px] flex-col items-center justify-center gap-3 rounded-lg bg-pi-surface-raised px-6 py-10 text-center shadow-ring">
-				<div className="flex h-10 w-10 items-center justify-center rounded-full bg-pi-surface-overlay text-pi-text-muted">
-					<SearchX className="h-5 w-5" />
-				</div>
-				<div>
-					<div className="text-sm font-semibold text-pi-text">
-						No settings match “{query.trim()}”
-					</div>
-					<p className="mt-1 text-2xs text-pi-text-muted">
-						Try a feature name like “thinking”, “proxy”, or “voice”.
-					</p>
-				</div>
-				<Button variant="secondary" size="sm" onClick={onClear}>
-					Clear search
-				</Button>
-			</div>
+			<EmptyState
+				className="min-h-[280px] justify-center rounded-lg bg-pi-surface-raised shadow-ring"
+				message="No matches."
+				action={
+					<Button variant="secondary" size="sm" onClick={onClear}>
+						Clear search
+					</Button>
+				}
+			/>
 		);
 	}
 

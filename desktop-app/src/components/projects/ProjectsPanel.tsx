@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useProjectsStore } from "../../stores/projects-store";
 import { useSessionStore } from "../../stores/session-store";
+import { EmptyState } from "../ui/EmptyState";
 import { ActivityDot } from "../ui/ActivityDot";
 import { Button, IconButton } from "../ui/Button";
 import type {
@@ -365,7 +366,7 @@ function ProjectDetail({ project }: { project: ProjectSummary }) {
 								Agent is working…
 							</div>
 						) : (
-							<div className="px-3 py-1 text-3xs text-pi-text-faint">No durable entries yet.</div>
+							<EmptyState inline message="Nothing here yet." />
 						)
 					) : (
 						<div ref={scrollRef} className="max-h-72 overflow-auto">
@@ -766,11 +767,9 @@ export function ProjectsPanel() {
 					</span>
 				</div>
 				{visibleProjects.length === 0 ? (
-					<div className="px-3 py-3 text-3xs leading-relaxed text-pi-text-faint">
-						{projects.length === 0
-							? "No durable projects yet. Start one from a plan or goal; it keeps running across restarts and parks here when it needs approval or an answer."
-							: "No projects match this filter."}
-					</div>
+					<EmptyState
+						message={projects.length === 0 ? "Nothing here yet." : "No matches."}
+					/>
 				) : (
 					visibleProjects.map((project) => (
 						<ProjectRow

@@ -1,5 +1,6 @@
 import { Check, RefreshCw, Search, Sparkles, X } from "lucide-react";
 import { useCallback, useMemo, useState } from "react";
+import { EmptyState } from "../../ui/EmptyState";
 import { useAvailableModels } from "../../../hooks/useAvailableModels";
 
 type RawModel = ReturnType<typeof useAvailableModels>["models"][number];
@@ -167,13 +168,9 @@ export function ModelsPicker({ enabled, onChange }: Props) {
 					Couldn't load models: {loadError}
 				</div>
 			) : models.length === 0 ? (
-				<div className="rounded-md bg-pi-surface-raised px-3 py-3 text-center text-2xs text-pi-text-muted shadow-ring transition-smooth">
-					No models found. Sign in to a provider first.
-				</div>
+				<EmptyState inline message="Nothing here yet." />
 			) : filtered.length === 0 ? (
-				<div className="rounded-md bg-pi-surface-raised px-3 py-3 text-center text-2xs text-pi-text-muted shadow-ring transition-smooth">
-					No models match your search.
-				</div>
+				<EmptyState inline message="No matches." />
 			) : (
 				<ul className="max-h-72 space-y-1 overflow-y-auto rounded-md bg-pi-surface-raised p-1 shadow-ring transition-smooth hover:shadow-card-hover">
 					{filtered.map((m) => {

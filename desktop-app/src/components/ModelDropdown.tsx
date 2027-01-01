@@ -8,6 +8,7 @@ import { modelKey, readRecentModels, recordRecentModel } from "../lib/model-rece
 import { readModelEffort, rememberModelEffort } from "../lib/model-effort";
 import { platformChatEnabled, platformChatSetThinkingLevel } from "../lib/platform-chat";
 import { useSessionStore } from "../stores/session-store";
+import { EmptyState } from "./ui/EmptyState";
 import { Switch } from "./ui/Switch";
 import { Tip } from "./ui/Tip";
 
@@ -414,7 +415,7 @@ export function ModelDropdown({
 			{loading && models.length === 0 ? (
 				<div className="px-2.5 py-3 text-2xs text-pi-text-muted">Loading models…</div>
 			) : rows.length === 0 ? (
-				<div className="px-2.5 py-3 text-2xs text-pi-text-muted">No models found</div>
+				<EmptyState inline message={filter.trim() === "" ? "Nothing here yet." : "No matches."} />
 			) : (
 				<div
 					ref={listRef}

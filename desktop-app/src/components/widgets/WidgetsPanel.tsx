@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { EmptyState } from "../ui/EmptyState";
 import {
 	platformCreateWidget,
 	platformDeleteWidget,
@@ -124,19 +125,22 @@ export function WidgetsPanel() {
 			{error !== null && <div className="shrink-0 border-b border-pi-border px-3 py-2 text-2xs text-pi-error">{error}</div>}
 			{creating && (
 				<div className="shrink-0 space-y-2 border-b border-pi-border p-3">
-					<select
-						aria-label="Widget workspace"
-						value={workspace}
-						onChange={(event) => setWorkspace(event.target.value)}
-						className="w-full rounded border border-pi-border bg-pi-surface px-2 py-1 text-xs text-pi-text"
-					>
-						{workspaces.length === 0 && <option value="">No workspace</option>}
-						{workspaces.map((entry) => (
-							<option key={entry.id} value={entry.id}>
-								{entry.name}
-							</option>
-						))}
-					</select>
+					{workspaces.length === 0 ? (
+						<EmptyState inline message="No workspace connected." />
+					) : (
+						<select
+							aria-label="Widget workspace"
+							value={workspace}
+							onChange={(event) => setWorkspace(event.target.value)}
+							className="w-full rounded border border-pi-border bg-pi-surface px-2 py-1 text-xs text-pi-text"
+						>
+							{workspaces.map((entry) => (
+								<option key={entry.id} value={entry.id}>
+									{entry.name}
+								</option>
+							))}
+						</select>
+					)}
 					<input
 						aria-label="Widget name"
 						placeholder="Widget name"
@@ -163,7 +167,7 @@ export function WidgetsPanel() {
 			)}
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				{widgets.length === 0 ? (
-					<div className="p-5 text-xs leading-relaxed text-pi-text-muted">No widgets yet. Agents and extensions create widgets as things.</div>
+					<EmptyState inline message="Nothing here yet." />
 				) : (
 					<ul className="divide-y divide-pi-border">
 						{widgets.map((widget) => (

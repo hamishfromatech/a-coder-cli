@@ -15,6 +15,7 @@ import {
 	Plus,
 	ShieldAlert,
 } from "lucide-react";
+import { EmptyState } from "./ui/EmptyState";
 import { useSessionStore } from "../stores/session-store";
 import { useCronStore } from "../stores/cron-store";
 import {
@@ -205,7 +206,7 @@ export function HomeDashboard({
 							</button>
 						</div>
 						{recent.length === 0 ? (
-							<div className="px-1.5 py-2 text-2xs text-pi-text-faint">No sessions yet.</div>
+							<EmptyState message="Nothing here yet." />
 						) : (
 							recent.map((session) => (
 								<button
@@ -248,7 +249,7 @@ export function HomeDashboard({
 									</span>
 								</button>
 							) : (
-								<div className="px-1.5 py-1 text-2xs text-pi-text-faint">Nothing needs you right now.</div>
+								<EmptyState message="Nothing here yet." />
 							)}
 						</section>
 
@@ -270,7 +271,7 @@ export function HomeDashboard({
 									</span>
 								</button>
 							) : (
-								<div className="px-1.5 py-1 text-2xs text-pi-text-faint">Nothing scheduled.</div>
+								<EmptyState message="Nothing here yet." />
 							)}
 						</section>
 					</div>

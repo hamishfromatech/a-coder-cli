@@ -1,5 +1,6 @@
 import { Folder, Plus, Trash2 } from "lucide-react";
 import { open } from "@tauri-apps/plugin-dialog";
+import { EmptyState } from "../../ui/EmptyState";
 import { useCallback, useState } from "react";
 
 interface Props {
@@ -63,7 +64,7 @@ export function PathListInput({
 	return (
 		<div className="w-full space-y-2">
 			{value.length === 0 && (
-				<p className="text-2xs text-pi-text-faint">No paths configured.</p>
+				<EmptyState inline message="Nothing here yet." />
 			)}
 
 			{value.map((path, idx) => (

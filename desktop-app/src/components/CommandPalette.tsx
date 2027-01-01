@@ -8,6 +8,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { EmptyState } from "./ui/EmptyState";
 import { FadeScroll } from "./ui/FadeScroll";
 
 import { ChevronLeft, ChevronRight, Search } from 'lucide-react';
@@ -268,9 +269,7 @@ export function CommandPalette({ open, commands, onClose, onDismiss }: CommandPa
 					id="command-palette-list"
 				>
 					{flat.length === 0 ? (
-						<div className="px-4 py-8 text-center text-xs text-pi-text-faint">
-							No commands found for "{query}"
-						</div>
+						<EmptyState inline message={query.trim() === '' ? 'Nothing here yet.' : 'No matches.'} />
 					) : (
 						sections.map(({ key, label, items }) => (
 							<div key={key}>

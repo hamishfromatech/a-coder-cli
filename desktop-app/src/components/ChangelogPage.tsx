@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import changelogRaw from "../CHANGELOG.md?raw";
+import { EmptyState } from "./ui/EmptyState";
 import { PageShell } from "./ui/PageShell";
 
 export interface ChangelogPageProps {
@@ -83,7 +84,7 @@ export function ChangelogPage({ onClose }: ChangelogPageProps) {
 			bodyClassName="px-8 py-2"
 		>
 			{releases.length === 0 ? (
-				<p className="py-10 text-center text-xs text-pi-text-muted">No changelog entries found.</p>
+				<EmptyState message="Nothing here yet." />
 			) : (
 				<div>
 					{releases.map((release, releaseIndex) => (
@@ -107,7 +108,7 @@ export function ChangelogPage({ onClose }: ChangelogPageProps) {
 							</div>
 
 							{release.groups.length === 0 ? (
-								<p className="mt-2 text-2xs text-pi-text-muted">No notable changes.</p>
+								<EmptyState inline className="mt-2" message="Nothing here yet." />
 							) : (
 								<div className="mt-3 space-y-4">
 									{release.groups.map((group) => {

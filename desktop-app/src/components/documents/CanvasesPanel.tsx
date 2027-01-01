@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { EmptyState } from "../ui/EmptyState";
 import { platformWorkspaces, type PlatformCanvasSummary } from "../../lib/platform-server.ts";
 import { defaultCanvasClient, type CanvasClient } from "../../documents/client.ts";
 import { CanvasBoard } from "../../documents/CanvasBoard.tsx";
@@ -115,26 +116,29 @@ export function CanvasesPanel({ client = defaultCanvasClient }: { client?: Canva
 			)}
 			{creating && (
 				<div className="shrink-0 space-y-2 border-b border-pi-border p-3">
-					<select
-						aria-label="Canvas workspace"
-						value={workspace}
-						onChange={(event) => setWorkspace(event.target.value)}
-						className="w-full rounded border border-pi-border bg-pi-surface px-2 py-1 text-xs text-pi-text"
-					>
-						{workspaces.length === 0 && <option value="">No workspace</option>}
-						{workspaces.map((entry) => (
-							<option key={entry.id} value={entry.id}>
-								{entry.name}
-							</option>
-						))}
-					</select>
+					{workspaces.length === 0 ? (
+						<EmptyState inline message="No workspace connected." />
+					) : (
+						<select
+							aria-label="Canvas workspace"
+							value={workspace}
+							onChange={(event) => setWorkspace(event.target.value)}
+							className="w-full rounded border border-pi-border bg-pi-surface px-2 py-1 text-xs text-pi-text"
+						>
+							{workspaces.map((entry) => (
+								<option key={entry.id} value={entry.id}>
+									{entry.name}
+								</option>
+							))}
+						</select>
+					)}
 					<input
 						aria-label="Canvas name"
 						placeholder="Canvas name"
 						value={name}
 						onChange={(event) => setName(event.target.value)}
 						className="w-full rounded border border-pi-border bg-pi-surface px-2 py-1 text-xs text-pi-text"
-					/>
+						/>
 					<button
 						type="button"
 						onClick={() => void create()}
@@ -147,9 +151,7 @@ export function CanvasesPanel({ client = defaultCanvasClient }: { client?: Canva
 			)}
 			<div className="min-h-0 flex-1 overflow-y-auto">
 				{canvases.length === 0 ? (
-					<div className="p-5 text-xs leading-relaxed text-pi-text-muted">
-						No canvases yet. Agents and extensions create canvas boards as things.
-					</div>
+					<EmptyState inline message="Nothing here yet." />
 				) : (
 					<ul className="divide-y divide-pi-border">
 						{canvases.map((canvas) => (

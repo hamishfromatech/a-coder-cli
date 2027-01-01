@@ -13,6 +13,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ESCAPE_PRIORITY, isTopEscapeLayer, pushEscapeLayer } from '../lib/escape-layers';
 
+import { EmptyState } from './ui/EmptyState';
 import { Button } from './ui/Button';
 import { PageShell } from './ui/PageShell';
 import {
@@ -223,9 +224,7 @@ export function CommandCenter({
 					)}
 
 					{section === 'usage' && !stats && (
-						<div className="flex h-full items-center justify-center text-2xs text-pi-text-faint">
-							No usage recorded yet.
-						</div>
+						<EmptyState className="h-full justify-center" message="Nothing here yet." />
 					)}
 
 					{section === 'maintenance' && <MaintenanceSection />}
@@ -284,9 +283,10 @@ function SessionsSection({
 			{/* List */}
 			<div className="min-h-0 flex-1 overflow-auto">
 				{(sessions?.length ?? 0) === 0 ? (
-					<div className="flex h-32 items-center justify-center text-2xs text-pi-text-faint">
-						{query ? 'No sessions found' : 'No sessions yet'}
-					</div>
+					<EmptyState
+						className="h-32 justify-center"
+						message={query.trim() === '' ? 'Nothing here yet.' : 'No matches.'}
+					/>
 				) : (
 					<ul className="divide-y divide-pi-border">
 						{sessions?.map((session) => (
@@ -393,7 +393,10 @@ function SystemSection({
 				</div>
 				<div className="min-h-0 flex-1 overflow-auto rounded-pi-lg bg-pi-bg p-3 font-mono text-3xs leading-relaxed text-pi-text-muted shadow-ring">
 					{logs.length === 0 ? (
-						<div className="flex h-20 items-center justify-center text-pi-text-faint">No logs</div>
+						<EmptyState
+							inline
+							message={logQuery.trim() === '' && logLevel === 'ALL' ? 'Nothing here yet.' : 'No matches.'}
+						/>
 					) : (
 						logs.slice(0, 200).map((line, i) => (
 							<div key={i} className="whitespace-pre-wrap">

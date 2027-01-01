@@ -3,6 +3,7 @@ import { Check, Loader2, MessageCircle, Search } from "lucide-react";
 import * as rpc from "../lib/rpc";
 import { useSessionStore } from "../stores/session-store";
 import { toast } from "../stores/toast-store";
+import { EmptyState } from "./ui/EmptyState";
 import { PageShell } from "./ui/PageShell";
 
 function relativeTime(iso: string): string {
@@ -131,11 +132,7 @@ export function SessionsPage({ onClose, onResume }: SessionsPageProps) {
 						<Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading sessions…
 					</div>
 				) : filtered.length === 0 ? (
-					<div className="py-16 text-center">
-						<p className="text-xs text-pi-text-muted">
-							{sessions.length === 0 ? "No sessions yet." : `No sessions match “${query}”.`}
-						</p>
-					</div>
+					<EmptyState message={sessions.length === 0 ? "Nothing here yet." : "No matches."} />
 				) : (
 					<ul className="divide-y divide-pi-border">
 						{filtered.map((session, index) => {

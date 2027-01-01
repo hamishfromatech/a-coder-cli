@@ -2,6 +2,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { Check, Folder, FolderOpen, Loader2, Search, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useModalA11y } from "../hooks/useModalA11y";
+import { EmptyState } from "./ui/EmptyState";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { useSwitchStore } from "../stores/switch-store";
 import { toast } from "../stores/toast-store";
@@ -216,13 +217,7 @@ export function ProjectSwitcher({ onClose, onSelect }: ProjectSwitcherProps) {
 					aria-label={platformMode ? "Platform workspaces" : "Recent projects"}
 				>
 					{filtered.length === 0 ? (
-						<div className="px-2.5 py-4 text-center text-2xs text-pi-text-faint">
-							{query.trim()
-								? `No ${platformMode ? "workspaces" : "projects"} match "${query.trim()}".`
-								: platformMode
-									? "No platform workspaces yet."
-									: "No recent projects yet."}
-						</div>
+						<EmptyState inline message={query.trim() === "" ? "Nothing here yet." : "No matches."} />
 					) : (
 						filtered.map((row, index) => {
 							const isActive = platformMode

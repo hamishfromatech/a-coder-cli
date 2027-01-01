@@ -5,6 +5,7 @@
 import { useEffect, useState } from "react";
 import { Check, Copy, Download, FolderOpen, RotateCcw, X } from "lucide-react";
 import * as rpc from "../../../lib/rpc";
+import { EmptyState } from "../../ui/EmptyState";
 import { Button, IconButton } from "../../ui/Button";
 import { Input } from "../../ui/Input";
 import { Switch } from "../../ui/Switch";
@@ -197,7 +198,7 @@ export function BrowserSettingsWidget({ value, onChange }: Props) {
 					</p>
 				</div>
 				{approvedHosts.length === 0 ? (
-					<p className="text-2xs text-pi-text-faint">No sites remembered yet — the AI asks on first visit.</p>
+					<EmptyState inline message="Nothing here yet." />
 				) : (
 					<ul className="space-y-1">
 						{approvedHosts.map((host) => (
@@ -223,7 +224,7 @@ export function BrowserSettingsWidget({ value, onChange }: Props) {
 					<p className="text-2xs text-pi-text-muted">Files saved from the browser panel this run.</p>
 				</div>
 				{recentDownloads.length === 0 ? (
-					<p className="text-2xs text-pi-text-faint">Nothing downloaded yet.</p>
+					<EmptyState inline message="Nothing here yet." />
 				) : (
 					<ul className="space-y-1">
 						{recentDownloads.map((item) => (
