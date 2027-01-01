@@ -34,6 +34,8 @@ const config: Config = {
 				"pi-error": "rgb(var(--pi-error-rgb) / <alpha-value>)",
 				"pi-error-soft": "var(--pi-error-soft)",
 			},
+			// One `borderRadius` block: a second one later in this object replaced this
+			// whole scale, so every `rounded-pi-*` utility was silently dropped.
 			borderRadius: {
 				"pi-xs": "var(--pi-radius-xs)",
 				"pi-sm": "var(--pi-radius-sm)",
@@ -41,6 +43,9 @@ const config: Config = {
 				"pi-lg": "var(--pi-radius-lg)",
 				"pi-xl": "var(--pi-radius-xl)",
 				"pi-2xl": "var(--pi-radius-2xl)",
+				// Softer than Tailwind's defaults for panels and sheets.
+				xl: "10px",
+				"2xl": "12px",
 			},
 			fontFamily: {
 				sans: ["var(--font-sans)"],
@@ -77,10 +82,6 @@ const config: Config = {
 				"2xs": ["12.5px", { lineHeight: "1.45" }],
 				xs: ["13px", { lineHeight: "1.5" }],
 				sm: ["15px", { lineHeight: "1.5" }],
-			},
-			borderRadius: {
-				xl: "10px",
-				"2xl": "12px",
 			},
 			maxWidth: {
 				// Modal / panel widths.
