@@ -33,7 +33,7 @@ export function ChatTextSizeSection() {
 					type="button"
 					onClick={() => step(-0.05)}
 					disabled={scale <= CHAT_TEXT_MIN}
-					className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-pi-border text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-40"
+					className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-pi-border text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text disabled:opacity-40"
 					aria-label="Smaller chat text"
 				>
 					<Minus className="h-3.5 w-3.5" />
@@ -52,7 +52,7 @@ export function ChatTextSizeSection() {
 					type="button"
 					onClick={() => step(0.05)}
 					disabled={scale >= CHAT_TEXT_MAX}
-					className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-pi-border text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-40"
+					className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-pi-border text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text disabled:opacity-40"
 					aria-label="Larger chat text"
 				>
 					<Plus className="h-3.5 w-3.5" />
@@ -68,7 +68,7 @@ export function ChatTextSizeSection() {
 				<button
 					type="button"
 					onClick={() => setScale(CHAT_TEXT_DEFAULT)}
-					className="self-start text-2xs text-pi-text-muted underline-offset-2 transition-hover hover:text-pi-text hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+					className="self-start text-2xs text-pi-text-muted underline-offset-2 transition-hover hover:text-pi-text hover:underline"
 				>
 					Reset to {Math.round(CHAT_TEXT_DEFAULT * 100)}%
 				</button>

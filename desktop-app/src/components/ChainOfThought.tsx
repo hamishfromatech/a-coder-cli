@@ -48,7 +48,7 @@ export function ChainStep({
 					type="button"
 					onClick={onToggle}
 					aria-expanded={open}
-					className="flex min-w-0 flex-1 items-start gap-2 py-1 text-left focus-visible:outline-none"
+					className="flex min-w-0 flex-1 items-start gap-2 py-1 text-left"
 				>
 					<span className="relative mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center">
 						{icon ? (

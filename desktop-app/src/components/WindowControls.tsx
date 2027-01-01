@@ -31,7 +31,7 @@ export function WindowControls() {
 	}, []);
 
 	const controlClass =
-		"flex h-full w-11 shrink-0 cursor-pointer items-center justify-center text-pi-text-muted transition-colors focus-visible:shadow-focus focus-visible:outline-none";
+		"flex h-full w-11 shrink-0 cursor-pointer items-center justify-center text-pi-text-muted transition-colors";
 
 	return (
 		<div className="flex h-full shrink-0">

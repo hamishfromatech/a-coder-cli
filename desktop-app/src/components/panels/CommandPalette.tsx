@@ -70,7 +70,7 @@ export function CommandPalette({
 							type="button"
 							onMouseEnter={() => onHighlight(idx)}
 							onClick={() => onSelect(entry)}
-							className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
+							className={`flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left transition-hover active-press ${
 								idx === highlight
 									? "bg-pi-surface-raised"
 									: "hover:bg-pi-surface-raised/50"

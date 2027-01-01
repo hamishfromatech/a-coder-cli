@@ -475,7 +475,7 @@ function QuestionBlock({
 }
 
 const optionRowClass =
-	"flex w-full items-start gap-2 rounded-[0.25rem] border border-transparent px-1.5 py-1 text-left hover-paint hover:border-pi-accent/30 hover:bg-pi-surface-raised focus-visible:shadow-focus focus-visible:outline-none disabled:pointer-events-none disabled:opacity-60";
+	"flex w-full items-start gap-2 rounded-[0.25rem] border border-transparent px-1.5 py-1 text-left hover-paint hover:border-pi-accent/30 hover:bg-pi-surface-raised disabled:pointer-events-none disabled:opacity-60";
 
 function OptionRow({
 	char,

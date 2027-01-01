@@ -114,7 +114,7 @@ export function ThemePicker() {
 								role="radio"
 								aria-checked={active}
 								onClick={() => chooseMode(opt.value)}
-								className={`group flex flex-col gap-2 rounded-lg p-3 text-left transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
+								className={`group flex flex-col gap-2 rounded-lg p-3 text-left transition-hover active-press ${
 									active
 										? "bg-pi-accent-soft shadow-ring-accent-2 hover:bg-pi-accent-soft"
 										: "bg-pi-surface-raised shadow-ring hover:shadow-card-hover hover:bg-pi-surface-overlay"
@@ -221,7 +221,7 @@ function SkinGroup({
 							role="radio"
 							aria-checked={active}
 							onClick={() => onChoose(opt.name)}
-							className={`group flex flex-col gap-2 rounded-lg p-2.5 text-left transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
+							className={`group flex flex-col gap-2 rounded-lg p-2.5 text-left transition-hover active-press ${
 								active
 									? "bg-pi-accent-soft shadow-ring-accent-2 hover:bg-pi-accent-soft"
 									: "bg-pi-surface-raised shadow-ring hover:bg-pi-surface-overlay hover:shadow-card-hover"

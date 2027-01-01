@@ -31,7 +31,7 @@ export function SidebarProjects({
 						triggerHaptic("selection");
 						onAdd();
 					}}
-					className="flex w-full items-center gap-2 rounded-pi-md px-2 py-2 text-left text-xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex w-full items-center gap-2 rounded-pi-md px-2 py-2 text-left text-xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 				>
 					<FolderPlus className="h-3.5 w-3.5 shrink-0" />
 					Add folder…
@@ -61,7 +61,7 @@ export function SidebarProjects({
 											triggerHaptic("selection");
 											onSelect(path);
 										}}
-										className="flex min-w-0 flex-1 items-center gap-2 rounded-pi-md px-2 py-1.5 text-left focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default"
+										className="flex min-w-0 flex-1 items-center gap-2 rounded-pi-md px-2 py-1.5 text-left disabled:cursor-default"
 									>
 										{opening ? (
 											<Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-pi-accent" />
@@ -103,7 +103,7 @@ export function SidebarProjects({
 							triggerHaptic("selection");
 							onAdd();
 						}}
-						className="mt-0.5 flex w-full items-center gap-2 rounded-pi-md px-2 py-1.5 text-left text-2xs text-pi-text-faint transition-hover hover:bg-pi-surface-raised/60 hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="mt-0.5 flex w-full items-center gap-2 rounded-pi-md px-2 py-1.5 text-left text-2xs text-pi-text-faint transition-hover hover:bg-pi-surface-raised/60 hover:text-pi-text"
 					>
 						<FolderPlus className="h-3.5 w-3.5 shrink-0" />
 						Add folder…

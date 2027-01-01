@@ -206,7 +206,7 @@ export function RightSidebar({ projectPath }: Props) {
 									triggerHaptic("selection");
 									setRightSidebarTab(id as RightSidebarTab);
 								}}
-								className={`relative flex shrink-0 cursor-pointer items-center gap-1 border-b-[1.5px] px-1.5 pb-1.5 pt-0.5 text-2xs transition-hover focus-visible:outline-none ${
+								className={`relative flex shrink-0 cursor-pointer items-center gap-1 border-b-[1.5px] px-1.5 pb-1.5 pt-0.5 text-2xs transition-hover ${
 									active
 										? "border-pi-accent text-pi-text"
 										: "border-transparent text-pi-text-muted hover:text-pi-text-secondary"
@@ -231,7 +231,7 @@ export function RightSidebar({ projectPath }: Props) {
 							triggerHaptic("selection");
 							setMoreOpen((open) => !open);
 						}}
-						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-pi-sm transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+						className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-pi-sm transition-hover ${
 							moreOpen || activeOverflow
 								? "bg-pi-surface-raised text-pi-text"
 								: "text-pi-text-muted hover:bg-pi-surface-raised hover:text-pi-text"
@@ -264,7 +264,7 @@ export function RightSidebar({ projectPath }: Props) {
 										<button
 											type="button"
 											onClick={() => resetRightSidebarPinnedTabs()}
-											className="rounded px-1 py-0.5 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+											className="rounded px-1 py-0.5 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 										>
 											Reset
 										</button>
@@ -282,7 +282,7 @@ export function RightSidebar({ projectPath }: Props) {
 													triggerHaptic("selection");
 													togglePinnedTab(id);
 												}}
-												className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover focus-visible:outline-none ${
+												className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover ${
 													pinned
 														? "text-pi-text"
 														: "text-pi-text-muted hover:bg-pi-surface-raised hover:text-pi-text"
@@ -298,7 +298,7 @@ export function RightSidebar({ projectPath }: Props) {
 										<button
 											type="button"
 											onClick={() => setCustomizeOpen(false)}
-											className="flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:outline-none"
+											className="flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 										>
 											Back to panels
 										</button>
@@ -320,7 +320,7 @@ export function RightSidebar({ projectPath }: Props) {
 													triggerHaptic("selection");
 													setRightSidebarTab(id as RightSidebarTab);
 												}}
-												className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover focus-visible:outline-none ${
+												className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover ${
 													active
 														? "bg-pi-accent-soft text-pi-accent"
 														: "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"
@@ -340,7 +340,7 @@ export function RightSidebar({ projectPath }: Props) {
 											type="button"
 											role="menuitem"
 											onClick={() => setCustomizeOpen(true)}
-											className="flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:outline-none"
+											className="flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 										>
 											<Pin className="h-3 w-3 shrink-0" aria-hidden />
 											<span className="flex-1">Customize pinned tabs</span>

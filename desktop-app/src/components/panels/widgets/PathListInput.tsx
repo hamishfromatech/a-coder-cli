@@ -79,7 +79,7 @@ export function PathListInput({
 						type="button"
 						onClick={() => removePath(idx)}
 						disabled={disabled}
-						className="rounded p-1 text-pi-text-muted transition-hover active-press hover:bg-pi-error-soft hover:text-pi-error disabled:opacity-50 focus-visible:shadow-focus focus-visible:outline-none"
+						className="rounded p-1 text-pi-text-muted transition-hover active-press hover:bg-pi-error-soft hover:text-pi-error disabled:opacity-50"
 						title="Remove path" aria-label="Remove path"
 					>
 						<Trash2 className="h-3 w-3" />

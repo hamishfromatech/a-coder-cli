@@ -2050,7 +2050,7 @@ function SidebarContent({
 									onClick={() => setShowTree((value) => !value)}
 									aria-expanded={showTree}
 									aria-label={showTree ? "Hide session tree" : "Show session tree"}
-									className={`flex h-6 w-6 items-center justify-center rounded-pi-sm transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+									className={`flex h-6 w-6 items-center justify-center rounded-pi-sm transition-hover ${
 										showTree
 											? "bg-pi-surface-raised text-pi-text"
 											: "text-pi-text-faint hover:bg-pi-surface-raised hover:text-pi-text"
@@ -2075,7 +2075,7 @@ function SidebarContent({
 						</span>
 						<button
 							onClick={onOpenPicker}
-							className="flex h-5 items-center gap-1 rounded-pi-sm px-1.5 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+							className="flex h-5 items-center gap-1 rounded-pi-sm px-1.5 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 						>
 							<Plus className="h-3 w-3" />
 							New
@@ -2090,7 +2090,7 @@ function SidebarContent({
 			<div className="border-t border-pi-border p-2">
 				<ProjectSwitcherCard projectPath={projectPath} projectName={projectName} onClick={onOpenPicker} />
 				<button
-					className="flex w-full items-center gap-2.5 rounded-pi-md px-2.5 py-2 text-left text-xs text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex w-full items-center gap-2.5 rounded-pi-md px-2.5 py-2 text-left text-xs text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text"
 					onClick={onOpenSettings}
 				>
 					<Settings className="h-3.5 w-3.5 transition-smooth" />
@@ -2118,7 +2118,7 @@ function SidebarNavItem({
 			type="button"
 			onClick={onClick}
 			aria-current={active ? "page" : undefined}
-			className={`flex w-full items-center gap-2.5 rounded-pi-md px-2.5 py-1.5 text-left text-xs transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
+			className={`flex w-full items-center gap-2.5 rounded-pi-md px-2.5 py-1.5 text-left text-xs transition-hover active-press ${
 				active
 					? "bg-pi-surface-raised text-pi-text shadow-[inset_0_0_0_1px_var(--pi-border)]"
 					: "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"
@@ -2187,7 +2187,7 @@ function ProjectSwitcherCard({
 			title="Switch working folder"
 			data-project-switcher=""
 			aria-haspopup="dialog"
-			className="mb-1 flex w-full flex-col gap-1.5 rounded-pi-lg border border-pi-border bg-pi-bg px-2.5 py-2 text-left transition-hover hover:border-pi-border-strong focus-visible:shadow-focus focus-visible:outline-none"
+			className="mb-1 flex w-full flex-col gap-1.5 rounded-pi-lg border border-pi-border bg-pi-bg px-2.5 py-2 text-left transition-hover hover:border-pi-border-strong"
 		>
 			<span className="flex min-w-0 items-center gap-1.5">
 				<ChevronsUpDown className="h-3 w-3 shrink-0 text-pi-text-faint" />
@@ -2310,7 +2310,7 @@ function SidebarRail({
 									setMoreOpen(false);
 									onClick();
 								}}
-								className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover focus-visible:outline-none ${
+								className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs transition-hover ${
 									active
 										? "bg-pi-accent-soft text-pi-accent"
 										: "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"
@@ -2360,7 +2360,7 @@ function RailIconButton({
 			{...(tourId ? { "data-tour-id": tourId } : {})}
 			aria-label={accessibilityLabel}
 			title={label}
-			className={`relative flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-pi-md transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
+			className={`relative flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-pi-md transition-hover active-press ${
 				active
 					? "bg-pi-surface-raised text-pi-text shadow-[inset_0_0_0_1px_var(--pi-border)]"
 					: "text-pi-text-muted hover:bg-pi-surface-raised hover:text-pi-text"
@@ -2399,7 +2399,7 @@ function BackgroundAttentionOrb({
 	return (
 		<button
 			onClick={onClick}
-			className="relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+			className="relative flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 			aria-label={urgent ? "A background session needs your input" : "A background turn finished"}
 			title={urgent ? "A background session needs your input" : "A background turn finished"}
 		>

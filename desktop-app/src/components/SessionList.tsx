@@ -558,7 +558,7 @@ export function SessionList() {
 						<button
 							type="button"
 							onClick={() => setFilterWorkspace((value) => !value)}
-							className="shrink-0 rounded px-1 py-0.5 font-medium text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+							className="shrink-0 rounded px-1 py-0.5 font-medium text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 						>
 							{filterWorkspace ? "Show all" : "This workspace"}
 						</button>
@@ -586,7 +586,7 @@ export function SessionList() {
 							<button
 								type="button"
 								onClick={() => setQuery("")}
-								className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-pi-text-faint transition-hover hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+								className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-pi-text-faint transition-hover hover:text-pi-text"
 								aria-label="Clear search"
 							>
 								<X className="h-3 w-3" />
@@ -609,7 +609,7 @@ export function SessionList() {
 											},
 								);
 							}}
-							className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-pi-md border border-pi-border/70 transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none ${viewMenu ? "bg-pi-surface-raised text-pi-text" : "text-pi-text-muted"}`}
+							className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-pi-md border border-pi-border/70 transition-hover hover:bg-pi-surface-raised hover:text-pi-text ${viewMenu ? "bg-pi-surface-raised text-pi-text" : "text-pi-text-muted"}`}
 							aria-label="Session list view"
 							aria-haspopup="menu"
 							aria-expanded={Boolean(viewMenu)}
@@ -621,7 +621,7 @@ export function SessionList() {
 						<button
 							type="button"
 							onClick={() => void startNew()}
-							className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pi-md bg-pi-accent text-pi-accent-foreground hover-paint hover:bg-pi-accent-hover focus-visible:shadow-focus focus-visible:outline-none"
+							className="flex h-8 w-8 shrink-0 items-center justify-center rounded-pi-md bg-pi-accent text-pi-accent-foreground hover-paint hover:bg-pi-accent-hover"
 							aria-label="New session"
 						>
 							<Plus className="h-4 w-4" />
@@ -652,7 +652,7 @@ export function SessionList() {
 					<button
 						type="button"
 						onClick={() => (visible.length === 0 ? void startNew() : setQuery(""))}
-						className="mt-3 rounded-pi-md border border-pi-border/70 px-2.5 py-1 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="mt-3 rounded-pi-md border border-pi-border/70 px-2.5 py-1 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 					>
 						{visible.length === 0 ? "New session" : "Clear search"}
 					</button>
@@ -920,7 +920,7 @@ function SessionRow({
 					openMenu();
 				}
 			}}
-			className={`group relative flex w-full cursor-pointer items-start gap-2.5 rounded-pi-md border pl-2.5 pr-2 text-left transition-colors focus-visible:shadow-focus focus-visible:outline-none ${
+			className={`group relative flex w-full cursor-pointer items-start gap-2.5 rounded-pi-md border pl-2.5 pr-2 text-left transition-colors ${
 				current
 					? "border-pi-border/70 bg-pi-surface-raised/65"
 					: "border-transparent hover:border-pi-border hover:bg-pi-surface-raised/60"
@@ -981,7 +981,7 @@ function SessionRow({
 									e.stopPropagation();
 									openMenu();
 								}}
-								className="flex h-5 w-5 shrink-0 items-center justify-center rounded-pi-sm text-pi-text-faint opacity-0 transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:opacity-100 focus-visible:shadow-focus focus-visible:outline-none group-hover:opacity-100"
+								className="flex h-5 w-5 shrink-0 items-center justify-center rounded-pi-sm text-pi-text-faint opacity-0 transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:opacity-100 group-hover:opacity-100"
 								aria-label="Session actions"
 							>
 								<MoreHorizontal className="h-3.5 w-3.5" />
@@ -1047,7 +1047,7 @@ function SessionViewMenu({ anchor, prefs, onChange, onClose }: SessionViewMenuPr
 	};
 
 	const row =
-		"flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:bg-pi-surface-raised focus-visible:outline-none";
+		"flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:bg-pi-surface-raised";
 
 	return (
 		<div
@@ -1174,7 +1174,7 @@ function SessionMenu({
 	}, [onClose]);
 
 	const item =
-		"flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs text-pi-text transition-hover hover:bg-pi-surface-raised focus-visible:bg-pi-surface-raised focus-visible:outline-none";
+		"flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs text-pi-text transition-hover hover:bg-pi-surface-raised focus-visible:bg-pi-surface-raised";
 
 	return (
 		<div

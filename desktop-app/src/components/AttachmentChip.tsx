@@ -104,7 +104,7 @@ export function AttachmentChip({
 						aria-label={
 							previewable ? `Preview ${attachment.name}` : `Reveal ${attachment.name} in file manager`
 						}
-						className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-pi-xs border border-pi-border bg-pi-surface-raised focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default"
+						className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-pi-xs border border-pi-border bg-pi-surface-raised disabled:cursor-default"
 					>
 						{thumbnail ? (
 							<img
@@ -142,7 +142,7 @@ export function AttachmentChip({
 									type="button"
 									onClick={() => onReveal(attachment)}
 									aria-label={`Reveal ${attachment.name} in file manager`}
-									className="flex h-[18px] w-[18px] items-center justify-center rounded-pi-xs text-pi-text-muted hover-paint hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+									className="flex h-[18px] w-[18px] items-center justify-center rounded-pi-xs text-pi-text-muted hover-paint hover:bg-pi-surface-overlay hover:text-pi-text"
 								>
 									<FolderOpen aria-hidden className="h-3 w-3" />
 								</button>
@@ -153,7 +153,7 @@ export function AttachmentChip({
 							type="button"
 							onClick={() => onRemove(attachment)}
 							aria-label={`Remove ${attachment.name}`}
-							className="relative flex h-[18px] w-[18px] items-center justify-center rounded-pi-xs hover-paint focus-visible:shadow-focus focus-visible:outline-none"
+							className="relative flex h-[18px] w-[18px] items-center justify-center rounded-pi-xs hover-paint"
 						>
 							<span
 								aria-hidden

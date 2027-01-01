@@ -29,7 +29,7 @@ function Stepper({
 					onClick={() => onChange(Math.max(min, value - 1))}
 					disabled={value <= min}
 					aria-label={`Decrease ${label.toLowerCase()}`}
-					className="flex h-6 w-6 items-center justify-center rounded text-pi-text-muted transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-40"
+					className="flex h-6 w-6 items-center justify-center rounded text-pi-text-muted transition-hover hover:bg-pi-surface-overlay hover:text-pi-text disabled:opacity-40"
 				>
 					−
 				</button>
@@ -42,7 +42,7 @@ function Stepper({
 					onClick={() => onChange(Math.min(max, value + 1))}
 					disabled={value >= max}
 					aria-label={`Increase ${label.toLowerCase()}`}
-					className="flex h-6 w-6 items-center justify-center rounded text-pi-text-muted transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-40"
+					className="flex h-6 w-6 items-center justify-center rounded text-pi-text-muted transition-hover hover:bg-pi-surface-overlay hover:text-pi-text disabled:opacity-40"
 				>
 					+
 				</button>
@@ -131,7 +131,7 @@ export function IdeEditorSection() {
 									setTabSize(size);
 								}}
 								aria-pressed={tabSize === size}
-								className={`h-6 w-7 rounded font-mono text-2xs transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+								className={`h-6 w-7 rounded font-mono text-2xs transition-hover ${
 									tabSize === size
 										? "bg-pi-accent-soft text-pi-accent"
 										: "text-pi-text-muted hover:bg-pi-surface-overlay hover:text-pi-text"
@@ -175,7 +175,7 @@ export function IdeEditorSection() {
 				<button
 					type="button"
 					onClick={reset}
-					className="text-2xs text-pi-text-muted underline-offset-2 transition-hover hover:text-pi-text hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+					className="text-2xs text-pi-text-muted underline-offset-2 transition-hover hover:text-pi-text hover:underline"
 				>
 					Reset editor preferences
 				</button>

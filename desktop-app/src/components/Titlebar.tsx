@@ -269,7 +269,7 @@ export function Titlebar({
 						type="button"
 						onClick={onOpenCommandPalette}
 						title="Jump to a session, file, or command (⌘K)"
-						className="mr-1.5 flex h-6 items-center gap-1.5 rounded-pi-md border border-pi-border bg-pi-bg px-2 text-3xs text-pi-text-muted transition-hover hover:border-pi-border-strong hover:text-pi-text-secondary focus-visible:shadow-focus focus-visible:outline-none"
+						className="mr-1.5 flex h-6 items-center gap-1.5 rounded-pi-md border border-pi-border bg-pi-bg px-2 text-3xs text-pi-text-muted transition-hover hover:border-pi-border-strong hover:text-pi-text-secondary"
 					>
 						<Search className="h-3 w-3" aria-hidden />
 						<span>Jump to…</span>
@@ -283,7 +283,7 @@ export function Titlebar({
 						triggerHaptic("selection");
 						setInterfaceMode(ideMode ? "advanced" : "ide");
 					}}
-					className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-pi-md transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
+					className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-pi-md transition-hover active-press ${
 						ideMode ? "bg-pi-accent-soft text-pi-accent" : "text-pi-text-muted hover:bg-pi-surface-raised hover:text-pi-text"
 					}`}
 					aria-label={ideMode ? "Back to agent chat" : "Open IDE workspace"}
@@ -356,7 +356,7 @@ function TitleMenuItem({
 			type="button"
 			role="menuitem"
 			onClick={onClick}
-			className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs hover-paint focus-visible:bg-pi-surface-raised focus-visible:outline-none ${
+			className={`flex w-full items-center gap-2 rounded-pi-sm px-2 py-1.5 text-left text-2xs hover-paint focus-visible:bg-pi-surface-raised ${
 				danger
 					? "text-pi-text-muted hover:bg-pi-error-soft hover:text-pi-error"
 					: "text-pi-text hover:bg-pi-surface-raised hover:shadow-[inset_2px_0_0_var(--pi-accent)]"
@@ -386,7 +386,7 @@ function SidebarToggle({
 				onClick();
 			}}
 			aria-label={label}
-			className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-pi-md text-pi-text-muted transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
+			className={`flex h-7 w-7 cursor-pointer items-center justify-center rounded-pi-md text-pi-text-muted transition-hover active-press ${
 				active
 					? "bg-pi-surface-raised text-pi-text"
 					: "hover:bg-pi-surface-raised hover:text-pi-text"

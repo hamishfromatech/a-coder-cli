@@ -231,7 +231,7 @@ export const ToolApprovalBar: FC<ToolApprovalBarProps> = ({ request, surface }) 
 				<div className="inline-flex h-6 items-stretch overflow-hidden rounded-md border border-pi-accent/25 bg-pi-accent-soft text-pi-accent">
 					<button
 						type="button"
-						className="flex h-full items-center gap-1 px-2 text-xs font-medium text-pi-accent transition-smooth hover:bg-pi-accent/15 focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-60"
+						className="flex h-full items-center gap-1 px-2 text-xs font-medium text-pi-accent transition-smooth hover:bg-pi-accent/15 disabled:opacity-60"
 						disabled={busy || nothingAccepted}
 						title={nothingAccepted ? "Select at least one edit, or deny the call" : undefined}
 						onClick={() => respond("allow")}
@@ -256,7 +256,7 @@ export const ToolApprovalBar: FC<ToolApprovalBarProps> = ({ request, surface }) 
 				{isWorkflow && request.workflow && (
 					<button
 						type="button"
-						className="flex h-6 items-center gap-1.5 rounded-md px-1.5 text-xs font-normal text-pi-text-muted transition-smooth hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-60"
+						className="flex h-6 items-center gap-1.5 rounded-md px-1.5 text-xs font-normal text-pi-text-muted transition-smooth hover:text-pi-text disabled:opacity-60"
 						disabled={busy}
 						onClick={() => void respondAlways()}
 					>
@@ -270,7 +270,7 @@ export const ToolApprovalBar: FC<ToolApprovalBarProps> = ({ request, surface }) 
 
 				<button
 					type="button"
-					className="flex h-6 items-center gap-1.5 rounded-md px-1.5 text-xs font-normal text-pi-text-muted transition-smooth hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-60"
+					className="flex h-6 items-center gap-1.5 rounded-md px-1.5 text-xs font-normal text-pi-text-muted transition-smooth hover:text-pi-text disabled:opacity-60"
 					disabled={busy}
 					onClick={() => respond("deny")}
 				>
@@ -288,7 +288,7 @@ export const ToolApprovalBar: FC<ToolApprovalBarProps> = ({ request, surface }) 
 					<button
 						type="button"
 						aria-expanded={showDetails}
-						className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs font-normal text-pi-text-muted transition-smooth hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="flex h-6 items-center gap-1 rounded-md px-1.5 text-xs font-normal text-pi-text-muted transition-smooth hover:text-pi-text"
 						onClick={() => setShowDetails((v) => !v)}
 					>
 						Details

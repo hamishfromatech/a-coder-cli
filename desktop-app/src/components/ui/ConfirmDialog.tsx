@@ -66,7 +66,7 @@ export function ConfirmHost() {
 						type="button"
 						onClick={cancel}
 						disabled={pending || done}
-						className="flex h-6 w-6 shrink-0 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-50"
+						className="flex h-6 w-6 shrink-0 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text disabled:opacity-50"
 						aria-label="Cancel"
 					>
 						<X className="h-3.5 w-3.5" />
@@ -79,7 +79,7 @@ export function ConfirmHost() {
 							data-confirm-role="secondary"
 							onClick={runSecondary}
 							disabled={pending || done}
-							className="rounded-pi-sm px-2 py-1 text-2xs text-pi-text-muted hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-50"
+							className="rounded-pi-sm px-2 py-1 text-2xs text-pi-text-muted hover-paint hover:text-pi-text disabled:opacity-50"
 						>
 							{request.secondaryAction.label}
 						</button>
@@ -89,7 +89,7 @@ export function ConfirmHost() {
 						data-confirm-role="cancel"
 						onClick={cancel}
 						disabled={pending || done}
-						className="rounded-pi-sm px-2 py-1 text-2xs text-pi-text-muted hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-50"
+						className="rounded-pi-sm px-2 py-1 text-2xs text-pi-text-muted hover-paint hover:text-pi-text disabled:opacity-50"
 					>
 						{request.cancelLabel ?? "Cancel"}
 					</button>
@@ -98,7 +98,7 @@ export function ConfirmHost() {
 						type="button"
 						onClick={() => void confirm()}
 						disabled={pending || done}
-						className={`flex min-w-[4.5rem] items-center justify-center gap-1.5 rounded-pi-sm px-2.5 py-1 text-2xs font-medium hover-paint focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-60 ${
+						className={`flex min-w-[4.5rem] items-center justify-center gap-1.5 rounded-pi-sm px-2.5 py-1 text-2xs font-medium hover-paint disabled:opacity-60 ${
 							request.danger
 								? "bg-pi-error text-white hover:bg-pi-error/90"
 								: "bg-pi-accent text-pi-accent-foreground hover:bg-pi-accent-hover"

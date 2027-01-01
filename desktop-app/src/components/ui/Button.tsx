@@ -104,7 +104,7 @@ export function Button({
 				onClick?.(e);
 			}}
 			className={cn(
-				"inline-flex shrink-0 cursor-pointer items-center justify-center hover-paint active-press focus-visible:shadow-focus focus-visible:outline-none",
+				"inline-flex shrink-0 cursor-pointer items-center justify-center hover-paint active-press",
 				"disabled:cursor-not-allowed disabled:opacity-50",
 				loading && "cursor-wait opacity-80",
 				variantClasses[variant],

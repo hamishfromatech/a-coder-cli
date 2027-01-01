@@ -63,7 +63,7 @@ export function SearchField({
 				<button
 					type="button"
 					onClick={() => onChange("")}
-					className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded text-pi-text-faint transition-hover hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded text-pi-text-faint transition-hover hover:text-pi-text"
 					aria-label="Clear search"
 				>
 					<X className="h-2.5 w-2.5" />

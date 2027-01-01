@@ -261,7 +261,7 @@ export function OnboardingFlow({ onComplete, replay = false }: OnboardingFlowPro
 										key={option.id}
 										type="button"
 										onClick={option.action}
-										className="group flex w-full cursor-pointer items-start gap-3 rounded-pi-lg border border-pi-border bg-pi-surface px-3 py-2.5 text-left transition-hover hover:border-pi-border-strong hover:bg-pi-surface-raised focus-visible:shadow-focus focus-visible:outline-none"
+										className="group flex w-full cursor-pointer items-start gap-3 rounded-pi-lg border border-pi-border bg-pi-surface px-3 py-2.5 text-left transition-hover hover:border-pi-border-strong hover:bg-pi-surface-raised"
 									>
 										<kbd className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-pi-sm bg-pi-surface-raised font-mono text-3xs font-semibold text-pi-text-secondary shadow-ring group-hover:bg-pi-surface-overlay">
 											{letterFor(index)}

@@ -721,7 +721,7 @@ function CardView({
 				}}
 				aria-expanded={!isCollapsed}
 				disabled={isSearching}
-				className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left transition-hover hover:bg-pi-surface-overlay/30 disabled:cursor-default disabled:hover:bg-transparent focus-visible:shadow-focus focus-visible:outline-none"
+				className="flex w-full items-start justify-between gap-3 px-4 py-3 text-left transition-hover hover:bg-pi-surface-overlay/30 disabled:cursor-default disabled:hover:bg-transparent"
 			>
 				<div className="min-w-0">
 					<h3 className="text-xs font-semibold text-pi-text">
@@ -781,7 +781,7 @@ function CardView({
 						<button
 							type="button"
 							onClick={() => setManualAdvanced((value) => !value)}
-							className="flex w-full items-center gap-1.5 border-t border-pi-border px-4 py-2 text-left text-2xs font-medium text-pi-text-muted transition-hover active-press hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+							className="flex w-full items-center gap-1.5 border-t border-pi-border px-4 py-2 text-left text-2xs font-medium text-pi-text-muted transition-hover active-press hover:bg-pi-surface-overlay hover:text-pi-text"
 						>
 							<ChevronDown
 								className={`h-3 w-3 transition-transform ${
@@ -896,7 +896,7 @@ function SectionView({
 				<button
 					type="button"
 					onClick={() => setManualAdvanced((value) => !value)}
-					className="flex items-center gap-1.5 rounded-md px-2 py-1 text-2xs font-medium text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex items-center gap-1.5 rounded-md px-2 py-1 text-2xs font-medium text-pi-text-muted transition-hover active-press hover:bg-pi-surface-raised hover:text-pi-text"
 				>
 					<ChevronDown
 						className={`h-3 w-3 transition-transform ${
@@ -1222,7 +1222,7 @@ function SearchResultsView({
 										type="button"
 										data-settings-search-hit
 										onClick={() => onSelect(hit)}
-										className="group flex w-full items-start gap-3 px-4 py-2.5 text-left transition-hover hover:bg-pi-surface-overlay focus-visible:bg-pi-surface-overlay focus-visible:shadow-focus focus-visible:outline-none"
+										className="group flex w-full items-start gap-3 px-4 py-2.5 text-left transition-hover hover:bg-pi-surface-overlay focus-visible:bg-pi-surface-overlay"
 									>
 										<div className="min-w-0 flex-1">
 											<div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
@@ -1613,7 +1613,7 @@ export function SettingsPanel({
 													? "Settings for every project"
 													: "Settings for this project only"
 										}
-										className={`-mb-px pb-1 font-sans text-3xs font-semibold uppercase tracking-[0.12em] transition-colors focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-40 ${
+										className={`-mb-px pb-1 font-sans text-3xs font-semibold uppercase tracking-[0.12em] transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
 											active
 												? "border-b border-pi-accent text-pi-text"
 												: "border-b border-transparent text-pi-text-faint hover:text-pi-text-muted"
@@ -1647,7 +1647,7 @@ export function SettingsPanel({
 													type="button"
 													onClick={() => selectNav(id)}
 													aria-current={active ? "page" : undefined}
-													className={`relative flex w-full items-center gap-2 rounded-md py-1.5 pl-2 pr-1.5 text-left transition-colors focus-visible:shadow-focus focus-visible:outline-none ${
+													className={`relative flex w-full items-center gap-2 rounded-md py-1.5 pl-2 pr-1.5 text-left transition-colors ${
 														active
 															? "bg-pi-surface-raised text-pi-text"
 															: "text-pi-text-muted hover:bg-pi-surface-raised/60 hover:text-pi-text"
@@ -1686,7 +1686,7 @@ export function SettingsPanel({
 												type="button"
 												onClick={() => selectNav(id)}
 												aria-current={active ? "page" : undefined}
-												className={`relative flex w-full items-center gap-2 rounded-md py-1.5 pl-2 pr-1.5 text-left transition-colors focus-visible:shadow-focus focus-visible:outline-none ${
+												className={`relative flex w-full items-center gap-2 rounded-md py-1.5 pl-2 pr-1.5 text-left transition-colors ${
 													active
 														? "bg-pi-surface-raised text-pi-text"
 														: "text-pi-text-muted hover:bg-pi-surface-raised/60 hover:text-pi-text"
@@ -1768,7 +1768,7 @@ export function SettingsPanel({
 												searchInputRef.current?.focus();
 											}}
 											aria-label="Clear search"
-											className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-pi-text-faint transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+											className="absolute right-1.5 top-1/2 flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-pi-text-faint transition-hover hover:bg-pi-surface-overlay hover:text-pi-text"
 										>
 											<X className="h-3 w-3" />
 										</button>

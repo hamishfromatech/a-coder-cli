@@ -204,7 +204,7 @@ export function AccountSection() {
 									// ignore
 								}
 							}}
-							className={`flex h-6 w-6 items-center justify-center rounded-[5px] transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+							className={`flex h-6 w-6 items-center justify-center rounded-[5px] transition-hover ${
 								view === id
 									? "bg-pi-surface-raised text-pi-text"
 									: "text-pi-text-faint hover:text-pi-text"
@@ -644,7 +644,7 @@ function OllamaCloudUsageCard() {
 								setRange(value);
 								void load(value);
 							}}
-							className={`flex h-6 items-center rounded-[5px] px-2 font-mono text-3xs transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+							className={`flex h-6 items-center rounded-[5px] px-2 font-mono text-3xs transition-hover ${
 								range === value
 									? "bg-pi-surface-overlay text-pi-text"
 									: "text-pi-text-faint hover:text-pi-text"
@@ -782,7 +782,7 @@ function HostedModelsCard() {
 					<button
 						type="button"
 						onClick={() => openExternalLink(COMMUNITY_URL, { forceDefault: true })}
-						className="inline-flex h-8 items-center gap-2 rounded-full bg-pi-accent px-3.5 text-xs font-medium text-pi-accent-foreground hover-paint hover:bg-pi-accent-hover focus-visible:shadow-focus focus-visible:outline-none"
+						className="inline-flex h-8 items-center gap-2 rounded-full bg-pi-accent px-3.5 text-xs font-medium text-pi-accent-foreground hover-paint hover:bg-pi-accent-hover"
 					>
 						Join the community — $9 / month
 					</button>

@@ -148,7 +148,7 @@ export function SessionsPage({ onClose, onResume }: SessionsPageProps) {
 										type="button"
 										onClick={() => pick(session)}
 										onMouseEnter={() => setHighlight(index)}
-										className={`flex w-full items-start gap-3 px-2 py-3 text-left hover-paint focus-visible:shadow-focus focus-visible:outline-none ${
+										className={`flex w-full items-start gap-3 px-2 py-3 text-left hover-paint ${
 											active ? "bg-pi-surface-raised" : ""
 										}`}
 									>

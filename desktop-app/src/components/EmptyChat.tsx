@@ -97,7 +97,7 @@ export function EmptyChat({
 								type="button"
 								onClick={() => startWith(prompt)}
 								title={prompt}
-								className="flex h-8 items-center gap-1.5 rounded-pi-lg border border-pi-border px-2.5 text-xs text-pi-text-secondary transition-hover hover:border-pi-border-strong hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+								className="flex h-8 items-center gap-1.5 rounded-pi-lg border border-pi-border px-2.5 text-xs text-pi-text-secondary transition-hover hover:border-pi-border-strong hover:bg-pi-surface-raised hover:text-pi-text"
 							>
 								<Icon className="h-3.5 w-3.5 text-pi-text-faint" aria-hidden />
 								{label}

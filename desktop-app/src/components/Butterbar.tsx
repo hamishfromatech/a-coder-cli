@@ -89,7 +89,7 @@ export function Butterbar() {
 							key={n.id}
 							type="button"
 							onClick={() => setIndex(i)}
-							className="h-1.5 w-1.5 rounded-full transition-opacity focus-visible:shadow-focus focus-visible:outline-none"
+							className="h-1.5 w-1.5 rounded-full transition-opacity"
 							style={{
 								background: "var(--notice-tone)",
 								opacity: i === index ? 1 : 0.35,
@@ -105,7 +105,7 @@ export function Butterbar() {
 				<button
 					type="button"
 					onClick={current.action.onSelect}
-					className="shrink-0 rounded-md px-2 py-0.5 text-2xs font-medium text-pi-text transition-hover hover:bg-pi-surface-raised focus-visible:shadow-focus focus-visible:outline-none"
+					className="shrink-0 rounded-md px-2 py-0.5 text-2xs font-medium text-pi-text transition-hover hover:bg-pi-surface-raised"
 				>
 					{current.action.label}
 				</button>
@@ -114,7 +114,7 @@ export function Butterbar() {
 				<button
 					type="button"
 					onClick={current.secondaryAction.onSelect}
-					className="shrink-0 rounded-md px-2 py-0.5 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="shrink-0 rounded-md px-2 py-0.5 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 				>
 					{current.secondaryAction.label}
 				</button>
@@ -129,7 +129,7 @@ export function Butterbar() {
 					remove(current.id);
 					setIndex(0);
 				}}
-				className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-pi-text-faint transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+				className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-pi-text-faint transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 				aria-label="Dismiss notice"
 			>
 				<X className="h-3 w-3" />
@@ -138,7 +138,7 @@ export function Butterbar() {
 				<button
 					type="button"
 					onClick={() => dismissForever(current)}
-					className="shrink-0 text-3xs text-pi-text-faint underline-offset-2 transition-hover hover:text-pi-text hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+					className="shrink-0 text-3xs text-pi-text-faint underline-offset-2 transition-hover hover:text-pi-text hover:underline"
 				>
 					Don&apos;t show again
 				</button>

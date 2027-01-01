@@ -213,7 +213,7 @@ export const RichToolCall = memo(function RichToolCall({
 			<button
 				onClick={() => setOpen(!open)}
 				aria-expanded={open}
-				className={`flex w-full items-center text-left hover-paint hover:bg-pi-surface-raised/40 focus-visible:shadow-focus focus-visible:outline-none ${
+				className={`flex w-full items-center text-left hover-paint hover:bg-pi-surface-raised/40 ${
 					compact ? "gap-1.5 rounded px-1 py-0.5" : "gap-2 rounded px-1 py-1 pl-[26px]"
 				}`}
 			>
@@ -294,7 +294,7 @@ export const RichToolCall = memo(function RichToolCall({
 								role="button"
 								tabIndex={0}
 								aria-label="Background this command"
-								className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-3xs text-pi-text-faint opacity-0 pointer-events-none hover-paint hover:bg-pi-surface-overlay hover:text-pi-text group-hover/tool:pointer-events-auto group-hover/tool:opacity-100 group-focus-within/tool:pointer-events-auto group-focus-within/tool:opacity-100 focus:pointer-events-auto focus:opacity-100 focus-visible:shadow-focus focus-visible:outline-none"
+								className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-3xs text-pi-text-faint opacity-0 pointer-events-none hover-paint hover:bg-pi-surface-overlay hover:text-pi-text group-hover/tool:pointer-events-auto group-hover/tool:opacity-100 group-focus-within/tool:pointer-events-auto group-focus-within/tool:opacity-100 focus:pointer-events-auto focus:opacity-100"
 								onKeyDown={(e) => {
 									if (e.key === "Enter" || e.key === " ") {
 										e.preventDefault();
@@ -313,7 +313,7 @@ export const RichToolCall = memo(function RichToolCall({
 						role="button"
 						tabIndex={0}
 						aria-label="Copy tool call"
-						className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-3xs text-pi-text-faint opacity-0 pointer-events-none hover-paint hover:bg-pi-surface-overlay hover:text-pi-text group-hover/tool:pointer-events-auto group-hover/tool:opacity-100 group-focus-within/tool:pointer-events-auto group-focus-within/tool:opacity-100 focus:pointer-events-auto focus:opacity-100 focus-visible:shadow-focus focus-visible:outline-none"
+						className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-3xs text-pi-text-faint opacity-0 pointer-events-none hover-paint hover:bg-pi-surface-overlay hover:text-pi-text group-hover/tool:pointer-events-auto group-hover/tool:opacity-100 group-focus-within/tool:pointer-events-auto group-focus-within/tool:opacity-100 focus:pointer-events-auto focus:opacity-100"
 						onKeyDown={(e) => {
 							if (e.key === "Enter" || e.key === " ") {
 								e.preventDefault();
@@ -473,7 +473,7 @@ function CopyTextButton({ text, label }: { text: string; label: string }) {
 					// Clipboard unavailable: leave the label unchanged.
 				}
 			}}
-			className="flex items-center gap-1 rounded px-1 py-0.5 text-3xs text-pi-text-faint hover-paint hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+			className="flex items-center gap-1 rounded px-1 py-0.5 text-3xs text-pi-text-faint hover-paint hover:bg-pi-surface-overlay hover:text-pi-text"
 		>
 			{copied ? <Check className="h-3 w-3 text-pi-success" /> : <Copy className="h-3 w-3" />}
 			{copied ? "Copied" : "Copy"}
@@ -511,7 +511,7 @@ function ResultText({ text, isError }: { text: string; isError: boolean }) {
 					<button
 						type="button"
 						onClick={() => setExpanded(!expanded)}
-						className="rounded px-2 py-0.5 text-3xs text-pi-text-faint hover-paint hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="rounded px-2 py-0.5 text-3xs text-pi-text-faint hover-paint hover:bg-pi-surface-overlay hover:text-pi-text"
 					>
 						{expanded ? "Show less" : "Show all"}
 					</button>

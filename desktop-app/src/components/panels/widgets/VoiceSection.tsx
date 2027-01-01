@@ -626,7 +626,7 @@ export function VoiceSection() {
 							role="radio"
 							aria-checked={voiceSttProvider === "local"}
 							onClick={() => s.setVoiceSttProvider("local")}
-							className={`h-8 rounded-md border px-3 text-xs font-medium transition-hover focus-visible:outline-none ${
+							className={`h-8 rounded-md border px-3 text-xs font-medium transition-hover ${
 								voiceSttProvider === "local"
 									? "border-pi-accent bg-pi-accent-soft text-pi-accent"
 									: "border-pi-border bg-pi-surface text-pi-text-muted hover:text-pi-text"
@@ -639,7 +639,7 @@ export function VoiceSection() {
 							role="radio"
 							aria-checked={voiceSttProvider === "custom"}
 							onClick={() => s.setVoiceSttProvider("custom")}
-							className={`h-8 rounded-md border px-3 text-xs font-medium transition-hover focus-visible:outline-none ${
+							className={`h-8 rounded-md border px-3 text-xs font-medium transition-hover ${
 								voiceSttProvider === "custom"
 									? "border-pi-accent bg-pi-accent-soft text-pi-accent"
 									: "border-pi-border bg-pi-surface text-pi-text-muted hover:text-pi-text"
@@ -693,7 +693,7 @@ export function VoiceSection() {
 								s.setVoiceTtsProvider("local");
 								if (s.voiceTtsVoice.trim() === "" || s.voiceTtsVoice === "alloy") s.setVoiceTtsVoice("default");
 							}}
-							className={`h-8 rounded-md border px-3 text-xs font-medium transition-hover focus-visible:outline-none ${
+							className={`h-8 rounded-md border px-3 text-xs font-medium transition-hover ${
 								voiceTtsProvider === "local"
 									? "border-pi-accent bg-pi-accent-soft text-pi-accent"
 									: "border-pi-border bg-pi-surface text-pi-text-muted hover:text-pi-text"
@@ -706,7 +706,7 @@ export function VoiceSection() {
 							role="radio"
 							aria-checked={voiceTtsProvider === "custom"}
 							onClick={() => s.setVoiceTtsProvider("custom")}
-							className={`h-8 rounded-md border px-3 text-xs font-medium transition-hover focus-visible:outline-none ${
+							className={`h-8 rounded-md border px-3 text-xs font-medium transition-hover ${
 								voiceTtsProvider === "custom"
 									? "border-pi-accent bg-pi-accent-soft text-pi-accent"
 									: "border-pi-border bg-pi-surface text-pi-text-muted hover:text-pi-text"

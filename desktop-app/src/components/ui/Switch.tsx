@@ -30,7 +30,7 @@ export function Switch({
 			aria-label={ariaLabel}
 			className={cn(
 				"relative inline-flex shrink-0 items-center rounded-full active-press transition-smooth",
-				"focus-visible:shadow-focus focus-visible:outline-none",
+				"",
 				isSm ? "h-[18px] w-7" : "h-5 w-8",
 				disabled && "opacity-50 cursor-not-allowed",
 				checked

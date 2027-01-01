@@ -156,7 +156,7 @@ export function HomeDashboard({
 							data-model-trigger=""
 							aria-label="Change model"
 							aria-haspopup="dialog"
-							className="flex items-center gap-1.5 rounded-pi-md px-1.5 py-1 text-2xs text-pi-text-secondary hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+							className="flex items-center gap-1.5 rounded-pi-md px-1.5 py-1 text-2xs text-pi-text-secondary hover-paint hover:bg-pi-surface-raised hover:text-pi-text"
 						>
 							<ChevronDown className="h-3 w-3 text-pi-text-faint" />
 							{modelLabel}
@@ -199,7 +199,7 @@ export function HomeDashboard({
 							<button
 								type="button"
 								onClick={onOpenAllSessions}
-								className="ml-auto normal-case tracking-normal text-pi-accent transition-hover hover:text-pi-accent-hover focus-visible:outline-none"
+								className="ml-auto normal-case tracking-normal text-pi-accent transition-hover hover:text-pi-accent-hover"
 							>
 								see all
 							</button>
@@ -212,7 +212,7 @@ export function HomeDashboard({
 									key={session.id}
 									type="button"
 									onClick={() => onOpenSession(session.id)}
-									className="flex w-full items-center gap-2 rounded-pi-md px-1.5 py-1.5 text-left text-xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+									className="flex w-full items-center gap-2 rounded-pi-md px-1.5 py-1.5 text-left text-xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 								>
 									<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-success" aria-hidden />
 									<span className="min-w-0 flex-1 truncate text-pi-text">
@@ -236,7 +236,7 @@ export function HomeDashboard({
 								<button
 									type="button"
 									onClick={onOpenApprovals}
-									className="flex w-full items-center gap-2 rounded-pi-lg border border-pi-warning/30 bg-pi-warning/10 px-2 py-1.5 text-left text-xs text-pi-text transition-hover hover:border-pi-warning/50 focus-visible:shadow-focus focus-visible:outline-none"
+									className="flex w-full items-center gap-2 rounded-pi-lg border border-pi-warning/30 bg-pi-warning/10 px-2 py-1.5 text-left text-xs text-pi-text transition-hover hover:border-pi-warning/50"
 								>
 									<ShieldAlert className="h-3.5 w-3.5 shrink-0 text-pi-warning" />
 									<span className="min-w-0 flex-1 truncate">
@@ -261,7 +261,7 @@ export function HomeDashboard({
 								<button
 									type="button"
 									onClick={onOpenScheduled}
-									className="flex w-full items-center gap-2 rounded-pi-md px-1.5 py-1.5 text-left text-xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+									className="flex w-full items-center gap-2 rounded-pi-md px-1.5 py-1.5 text-left text-xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 								>
 									<Clock className="h-3 w-3 shrink-0 text-pi-text-faint" />
 									<span className="min-w-0 flex-1 truncate text-pi-text">{nextScheduled.name}</span>
@@ -293,7 +293,7 @@ function QuickAction({
 		<button
 			type="button"
 			onClick={onClick}
-			className="flex h-8 items-center gap-1.5 rounded-pi-lg border border-pi-border px-2.5 text-xs text-pi-text-secondary transition-hover hover:border-pi-border-strong hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+			className="flex h-8 items-center gap-1.5 rounded-pi-lg border border-pi-border px-2.5 text-xs text-pi-text-secondary transition-hover hover:border-pi-border-strong hover:bg-pi-surface-raised hover:text-pi-text"
 		>
 			<Icon className="h-3.5 w-3.5" />
 			{label}

@@ -373,7 +373,7 @@ function ActivityRow({
 				{onRestore ? (
 					<button
 						type="button"
-						className="flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text"
 						aria-label="Restore decision"
 						onClick={(event) => {
 							event.stopPropagation();
@@ -387,7 +387,7 @@ function ActivityRow({
 						{onSnooze && (
 							<button
 								type="button"
-								className="flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+								className="flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text"
 								aria-label="Snooze for one hour"
 								onClick={(event) => {
 									event.stopPropagation();
@@ -400,7 +400,7 @@ function ActivityRow({
 						{onResolve && (
 							<button
 								type="button"
-								className="flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+								className="flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text"
 								aria-label="Mark decision resolved"
 								onClick={(event) => {
 									event.stopPropagation();
@@ -413,7 +413,7 @@ function ActivityRow({
 						{onDismiss && (
 							<button
 								type="button"
-								className="flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+								className="flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint hover-paint hover:text-pi-text"
 								aria-label="Dismiss decision"
 								onClick={(event) => {
 									event.stopPropagation();

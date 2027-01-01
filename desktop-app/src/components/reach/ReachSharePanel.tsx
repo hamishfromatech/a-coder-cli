@@ -53,7 +53,7 @@ function ReachLink({ url, label }: { readonly url: string; readonly label: strin
 				<button
 					type="button"
 					onClick={() => void navigator.clipboard.writeText(url).catch(() => undefined)}
-					className="inline-flex h-7 items-center gap-1.5 rounded-md bg-pi-surface-raised px-2.5 text-2xs font-medium text-pi-text-secondary shadow-ring transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="inline-flex h-7 items-center gap-1.5 rounded-md bg-pi-surface-raised px-2.5 text-2xs font-medium text-pi-text-secondary shadow-ring transition-hover hover:bg-pi-surface-overlay hover:text-pi-text"
 				>
 					<Copy className="h-3 w-3" /> Copy link
 				</button>
@@ -148,7 +148,7 @@ export function ReachSharePanel({ client = defaultReachClient }: { client?: Reac
 				<button
 					type="button"
 					onClick={() => void refresh()}
-					className="inline-flex h-7 items-center gap-1.5 rounded-md bg-pi-surface-raised px-2.5 text-2xs font-medium text-pi-text-secondary shadow-ring transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="inline-flex h-7 items-center gap-1.5 rounded-md bg-pi-surface-raised px-2.5 text-2xs font-medium text-pi-text-secondary shadow-ring transition-hover hover:bg-pi-surface-overlay hover:text-pi-text"
 				>
 					{loading ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />} Refresh
 				</button>

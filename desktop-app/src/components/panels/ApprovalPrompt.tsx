@@ -85,7 +85,7 @@ export function ApprovalPrompt({ request, onResolve }: ApprovalPromptProps) {
 								key={option}
 								type="button"
 								onClick={() => setSelectedOption(option)}
-								className={`flex w-full items-center gap-2 rounded-pi-md px-2 py-1.5 text-left text-xs hover-paint focus-visible:shadow-focus focus-visible:outline-none ${
+								className={`flex w-full items-center gap-2 rounded-pi-md px-2 py-1.5 text-left text-xs hover-paint ${
 									selectedOption === option ? "text-pi-text" : "text-pi-text-secondary"
 								}`}
 							>

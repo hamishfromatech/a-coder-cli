@@ -219,7 +219,7 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 					<button
 						type="button"
 						onClick={() => void pickProject()}
-						className="-ml-1 flex min-w-0 items-center gap-1 rounded-pi-sm px-1 py-0.5 text-pi-text-secondary hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="-ml-1 flex min-w-0 items-center gap-1 rounded-pi-sm px-1 py-0.5 text-pi-text-secondary hover-paint hover:bg-pi-surface-raised hover:text-pi-text"
 						aria-label="Change working folder"
 					>
 						<FolderOpen className="h-2.5 w-2.5 shrink-0 text-pi-text-faint" />
@@ -264,7 +264,7 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 						aria-expanded={detailsOpen}
 						aria-haspopup="dialog"
 						title="Session stats"
-						className="pi-tabular flex items-center gap-1 rounded-pi-sm px-1.5 py-0.5 font-mono text-3xs text-pi-text-muted hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="pi-tabular flex items-center gap-1 rounded-pi-sm px-1.5 py-0.5 font-mono text-3xs text-pi-text-muted hover-paint hover:bg-pi-surface-raised hover:text-pi-text"
 					>
 						<Activity className="h-3 w-3 text-pi-text-faint" />
 						{contextUsage && contextUsage.contextWindow > 0 ? (
@@ -548,7 +548,7 @@ function ModePicker() {
 				onClick={() => setOpen((v) => !v)}
 				aria-haspopup="listbox"
 				aria-expanded={open}
-				className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-pi-sm px-1.5 py-0.5 text-2xs font-medium hover-paint active-press focus-visible:shadow-focus focus-visible:outline-none ${isLearn ? "bg-pi-accent-soft text-pi-accent" : "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"}`}
+				className={`flex shrink-0 items-center gap-1 whitespace-nowrap rounded-pi-sm px-1.5 py-0.5 text-2xs font-medium hover-paint active-press ${isLearn ? "bg-pi-accent-soft text-pi-accent" : "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"}`}
 			>
 				<Layers className="h-3 w-3" />
 				<span>{label}</span>
@@ -571,7 +571,7 @@ function ModePicker() {
 									onClick={() => handleSelect(entry.name)}
 									role="option"
 									aria-selected={active}
-									className={`flex w-full items-start gap-2 px-2.5 py-2 text-left transition-hover focus-visible:shadow-focus focus-visible:outline-none ${active ? "bg-pi-surface-raised" : "hover:bg-pi-surface-raised"}`}
+									className={`flex w-full items-start gap-2 px-2.5 py-2 text-left transition-hover ${active ? "bg-pi-surface-raised" : "hover:bg-pi-surface-raised"}`}
 								>
 									<div className={`mt-0.5 rounded-pi-sm p-1 ${active ? "bg-pi-accent-soft text-pi-accent" : "bg-pi-surface-raised text-pi-text-secondary"}`}>
 										<Layers className="h-3 w-3" />
@@ -601,7 +601,7 @@ function ModePicker() {
 										}}
 										role="option"
 										aria-selected={active}
-										className={`flex w-full items-center justify-between px-2.5 py-1.5 text-2xs capitalize transition-hover focus-visible:shadow-focus focus-visible:outline-none ${active ? "text-pi-accent" : "text-pi-text-secondary hover:bg-pi-surface-raised"}`}
+										className={`flex w-full items-center justify-between px-2.5 py-1.5 text-2xs capitalize transition-hover ${active ? "text-pi-accent" : "text-pi-text-secondary hover:bg-pi-surface-raised"}`}
 									>
 										<span>{level}</span>
 										{active && <Check className="h-3 w-3" />}
@@ -667,7 +667,7 @@ function PermissionModePicker({ mode }: { mode: PermissionMode }) {
 				variant={current.variant}
 				size="sm"
 				icon={Icon}
-				className="shrink-0 cursor-pointer whitespace-nowrap transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none"
+				className="shrink-0 cursor-pointer whitespace-nowrap transition-hover active-press"
 				onClick={() => setOpen((v) => !v)}
 
 				aria-haspopup="listbox"
@@ -695,7 +695,7 @@ function PermissionModePicker({ mode }: { mode: PermissionMode }) {
 								onClick={() => void handleSelect(m)}
 								role="option"
 								aria-selected={active}
-								className={`flex w-full items-start gap-2 px-2.5 py-2 text-left transition-hover focus-visible:shadow-focus focus-visible:outline-none ${active ? "bg-pi-surface-raised" : "hover:bg-pi-surface-raised"}`}
+								className={`flex w-full items-start gap-2 px-2.5 py-2 text-left transition-hover ${active ? "bg-pi-surface-raised" : "hover:bg-pi-surface-raised"}`}
 							>
 								<div className={`mt-0.5 rounded-pi-sm p-1 ${meta.variant === "warning" ? "text-pi-warning bg-pi-warning/15" : meta.variant === "success" ? "text-pi-success bg-pi-success/15" : meta.variant === "accent" ? "text-pi-accent bg-pi-accent-soft" : "text-pi-text-secondary bg-pi-surface-raised"}`}>
 									<OptionIcon className="h-3 w-3" />

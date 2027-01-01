@@ -252,7 +252,7 @@ export function ProjectSwitcher({ onClose, onSelect }: ProjectSwitcherProps) {
 										type="button"
 										disabled={disabled}
 										onClick={() => choose(row)}
-										className="flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default"
+										className="flex min-w-0 flex-1 items-center gap-2 text-left disabled:cursor-default"
 									>
 										{opening ? (
 											<Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-pi-accent" />
@@ -308,7 +308,7 @@ export function ProjectSwitcher({ onClose, onSelect }: ProjectSwitcherProps) {
 						type="button"
 						onClick={() => void handlePickFolder()}
 						disabled={Boolean(pending)}
-						className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-pi-md px-2 text-left text-xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default"
+						className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-pi-md px-2 text-left text-xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text disabled:cursor-default"
 					>
 						<FolderOpen className="h-3.5 w-3.5 shrink-0 text-pi-accent" />
 						{platformMode ? "New workspace…" : "Choose folder…"}
@@ -317,7 +317,7 @@ export function ProjectSwitcher({ onClose, onSelect }: ProjectSwitcherProps) {
 						<button
 							type="button"
 							onClick={clearRecent}
-							className="h-7 shrink-0 rounded-pi-md px-2 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-error focus-visible:shadow-focus focus-visible:outline-none"
+							className="h-7 shrink-0 rounded-pi-md px-2 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-error"
 						>
 							Clear
 						</button>

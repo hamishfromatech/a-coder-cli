@@ -233,7 +233,7 @@ export function CommandPalette({ open, commands, onClose, onDismiss }: CommandPa
 						<button
 							type="button"
 							onClick={goBack}
-							className="flex size-5 shrink-0 items-center justify-center rounded-pi-sm text-pi-text-muted hover-paint hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+							className="flex size-5 shrink-0 items-center justify-center rounded-pi-sm text-pi-text-muted hover-paint hover:text-pi-text"
 							aria-label="Back to commands"
 						>
 							<ChevronLeft className="size-3.5" />

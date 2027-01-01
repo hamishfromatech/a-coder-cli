@@ -394,7 +394,7 @@ export function ModelDropdown({
 						aria-label={refreshing ? "Refreshing models" : "Refresh models"}
 						disabled={refreshing}
 						onClick={() => void refreshNow()}
-						className="shrink-0 rounded-sm p-0.5 text-pi-text-faint hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-60"
+						className="shrink-0 rounded-sm p-0.5 text-pi-text-faint hover-paint hover:bg-pi-surface-raised hover:text-pi-text disabled:opacity-60"
 					>
 						<RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
 					</button>
@@ -535,7 +535,7 @@ export function ModelDropdown({
 									disabled={!supported}
 									title={supported ? option.detail : "Not supported by this model"}
 									onClick={() => setEffortForModel(hovered.model, option.value)}
-									className={`flex items-center justify-between rounded-pi-sm px-1.5 py-1 text-left text-2xs hover-paint focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent ${
+									className={`flex items-center justify-between rounded-pi-sm px-1.5 py-1 text-left text-2xs hover-paint disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent ${
 										active
 											? "text-pi-text"
 											: "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"

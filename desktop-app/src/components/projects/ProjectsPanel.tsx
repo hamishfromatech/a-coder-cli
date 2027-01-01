@@ -418,7 +418,7 @@ function ProjectRow({
 		<button
 			type="button"
 			onClick={onSelect}
-			className={`w-full border-b border-pi-border px-3 py-2 text-left transition-hover focus-visible:outline-none ${
+			className={`w-full border-b border-pi-border px-3 py-2 text-left transition-hover ${
 				selected ? "bg-pi-surface-raised" : "hover:bg-pi-surface-raised"
 			}`}
 		>
@@ -635,7 +635,7 @@ export function ProjectsPanel() {
 							role="tab"
 							aria-selected={active}
 							onClick={() => setFilter(id)}
-							className={`rounded-md px-2 py-1 font-sans text-2xs font-medium transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+							className={`rounded-md px-2 py-1 font-sans text-2xs font-medium transition-hover ${
 								active
 									? "bg-pi-surface-raised text-pi-text"
 									: "text-pi-text-faint hover:text-pi-text-secondary"

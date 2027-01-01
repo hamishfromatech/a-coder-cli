@@ -147,7 +147,7 @@ export function ModelsPicker({ enabled, onChange }: Props) {
 						disabled={refreshing}
 						aria-label={refreshing ? "Refreshing models" : "Refresh models"}
 						title="Refresh models"
-						className="flex h-6 w-6 items-center justify-center rounded text-pi-text-muted transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-50"
+						className="flex h-6 w-6 items-center justify-center rounded text-pi-text-muted transition-hover hover:bg-pi-surface-overlay hover:text-pi-text disabled:opacity-50"
 					>
 						<RefreshCw className={`h-3 w-3 ${refreshing ? "animate-spin" : ""}`} aria-hidden />
 					</button>
@@ -185,7 +185,7 @@ export function ModelsPicker({ enabled, onChange }: Props) {
 									type="button"
 									onClick={() => toggle(m)}
 									aria-pressed={enabled}
-									className={`group flex w-full items-center gap-2 rounded px-2 py-1.5 text-left transition-hover active-press hover:bg-pi-surface-overlay focus-visible:shadow-focus focus-visible:outline-none`}
+									className={`group flex w-full items-center gap-2 rounded px-2 py-1.5 text-left transition-hover active-press hover:bg-pi-surface-overlay`}
 								>
 									<span
 										className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border transition-smooth ${

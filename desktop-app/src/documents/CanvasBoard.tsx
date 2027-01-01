@@ -1023,7 +1023,7 @@ export function CanvasBoard({
 							data-canvas-board-menu
 							title="Switch, create or delete a canvas"
 							onClick={() => setBoardMenuOpen((open) => !open)}
-							className="inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 text-xs font-medium text-pi-text hover:bg-pi-surface-raised focus-visible:outline-none"
+							className="inline-flex max-w-full items-center gap-1 rounded px-1 py-0.5 text-xs font-medium text-pi-text hover:bg-pi-surface-raised"
 						>
 							<span className="max-w-[150px] truncate">{canvas.name}</span>
 							<ChevronDown
@@ -1125,7 +1125,7 @@ export function CanvasBoard({
 							title={`${label} (${shortcut})`}
 							data-canvas-tool={id}
 							onClick={() => chooseTool(id)}
-							className={`flex h-5 w-5 items-center justify-center rounded transition-colors focus-visible:outline-none ${
+							className={`flex h-5 w-5 items-center justify-center rounded transition-colors ${
 								tool === id
 									? "bg-pi-accent-soft text-pi-accent"
 									: "text-pi-text-muted hover:bg-pi-surface-raised hover:text-pi-text"
@@ -1185,7 +1185,7 @@ export function CanvasBoard({
 							data-canvas-color={swatch.value}
 							aria-pressed={paintColor === swatch.value}
 							onClick={() => chooseColor(swatch.value)}
-							className={`h-3.5 w-3.5 rounded-full border transition-transform hover:scale-110 focus-visible:outline-none ${
+							className={`h-3.5 w-3.5 rounded-full border transition-transform hover:scale-110 ${
 								paintColor === swatch.value ? "border-pi-text ring-1 ring-pi-accent" : "border-black/20"
 							}`}
 							style={{ backgroundColor: swatch.value }}

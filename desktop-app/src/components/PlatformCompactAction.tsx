@@ -81,7 +81,7 @@ export function PlatformCompactAction() {
 						: "Compact this platform session's context"
 				}
 				aria-label="Compact platform session context"
-				className="flex shrink-0 items-center gap-1 rounded px-1 py-0.5 font-medium text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-pi-text-muted"
+				className="flex shrink-0 items-center gap-1 rounded px-1 py-0.5 font-medium text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-pi-text-muted"
 			>
 				{compacting && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-pi-accent" aria-hidden />}
 				{compacting ? "compacting" : "compact"}
@@ -92,7 +92,7 @@ export function PlatformCompactAction() {
 					onClick={() => void cancel()}
 					title="Cancel the running compaction"
 					aria-label="Cancel platform session compaction"
-					className="flex shrink-0 items-center rounded px-1 py-0.5 font-medium text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex shrink-0 items-center rounded px-1 py-0.5 font-medium text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 				>
 					cancel
 				</button>

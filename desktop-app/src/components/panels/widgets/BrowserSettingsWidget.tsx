@@ -206,7 +206,7 @@ export function BrowserSettingsWidget({ value, onChange }: Props) {
 								<button
 									type="button"
 									onClick={() => commit({ ...prefs, agentApprovedHosts: approvedHosts.filter((h) => h !== host) })}
-									className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+									className="flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 									aria-label={`Revoke access for ${host}`}
 								>
 									<X className="h-2.5 w-2.5" /> Revoke
@@ -236,14 +236,14 @@ export function BrowserSettingsWidget({ value, onChange }: Props) {
 									<button
 										type="button"
 										onClick={() => void browser.downloadOpen(item.path)}
-										className="rounded px-1.5 py-0.5 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+										className="rounded px-1.5 py-0.5 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 									>
 										Open
 									</button>
 									<button
 										type="button"
 										onClick={() => void browser.downloadReveal(item.path)}
-										className="rounded px-1.5 py-0.5 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+										className="rounded px-1.5 py-0.5 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 									>
 										Reveal
 									</button>

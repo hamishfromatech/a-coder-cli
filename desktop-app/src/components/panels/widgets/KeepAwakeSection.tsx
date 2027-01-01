@@ -46,7 +46,7 @@ export function KeepAwakeSection() {
 							setMode(option.id);
 						}}
 						aria-pressed={active}
-						className={`flex flex-col gap-1.5 rounded-pi-lg border px-3 py-2.5 text-left transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+						className={`flex flex-col gap-1.5 rounded-pi-lg border px-3 py-2.5 text-left transition-hover ${
 							active
 								? "border-pi-accent/40 bg-pi-accent-soft"
 								: "border-pi-border bg-pi-surface hover:bg-pi-surface-raised"
@@ -64,7 +64,7 @@ export function KeepAwakeSection() {
 				<button
 					type="button"
 					onClick={() => setMode(DEFAULT_KEEP_AWAKE_MODE)}
-					className="self-start text-2xs text-pi-text-muted underline-offset-2 transition-hover hover:text-pi-text hover:underline focus-visible:shadow-focus focus-visible:outline-none"
+					className="self-start text-2xs text-pi-text-muted underline-offset-2 transition-hover hover:text-pi-text hover:underline"
 				>
 					Reset to while working
 				</button>

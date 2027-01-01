@@ -398,13 +398,45 @@ html.has-page body::after {
 		0 16px 48px rgba(0, 0, 0, 0.28);
 }
 
-/* Focus ring matching the accent. */
+/* One focus ring, drawn as an outline.
+
+   A box-shadow ring is clipped by any ancestor with overflow hidden or auto —
+   the session rail, the tab strip, the palette's result list — which is exactly
+   where keyboard focus matters. An outline is not clipped that way, so this is
+   one rule for the whole app instead of a class on every control. */
+:where(
+		button,
+		[role="button"],
+		[role="menuitem"],
+		[role="menuitemradio"],
+		[role="tab"],
+		[role="option"],
+		[role="switch"],
+		[role="checkbox"],
+		a[href],
+		input,
+		textarea,
+		select,
+		summary,
+		[tabindex]
+	):focus-visible {
+	outline: 2px solid var(--pi-accent);
+	outline-offset: 2px;
+}
+
+/* Editor surfaces keep their own focus affordance: Monaco and xterm focus a
+   hidden input on every keystroke, and a ring around it says nothing. */
+.monaco-editor textarea:focus-visible,
+.xterm:focus-visible,
+.xterm-viewport:focus-visible,
+.cm-editor:focus-visible {
+	outline: none;
+}
+
 .pi-focus:focus,
 .pi-focus:focus-visible {
-	outline: none;
-	box-shadow:
-		0 0 0 1px var(--pi-accent),
-		0 0 0 3px var(--pi-accent-ring);
+	outline: 2px solid var(--pi-accent);
+	outline-offset: 2px;
 }
 
 /* ============================================================

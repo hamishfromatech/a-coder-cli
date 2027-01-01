@@ -280,7 +280,7 @@ function ChoiceList({
 					type="button"
 					disabled={busy}
 					onClick={() => onPick(option)}
-					className="group flex w-full cursor-pointer items-start gap-3 rounded-pi-lg border border-pi-border bg-pi-surface px-3 py-2.5 text-left transition-hover hover:border-pi-border-strong hover:bg-pi-surface-raised disabled:cursor-default disabled:opacity-50 focus-visible:shadow-focus focus-visible:outline-none"
+					className="group flex w-full cursor-pointer items-start gap-3 rounded-pi-lg border border-pi-border bg-pi-surface px-3 py-2.5 text-left transition-hover hover:border-pi-border-strong hover:bg-pi-surface-raised disabled:cursor-default disabled:opacity-50"
 				>
 					<kbd className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-pi-sm bg-pi-surface-raised font-mono text-3xs font-semibold text-pi-text-secondary shadow-ring group-hover:bg-pi-surface-overlay">
 						{optionLetter(index)}
@@ -874,7 +874,7 @@ export function FirstRunSetup({
 											type="button"
 											aria-pressed={selected}
 											onClick={() => toggleSuggestion(suggestion.id)}
-											className={`group flex h-full flex-col rounded-pi-lg border p-3 text-left transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+											className={`group flex h-full flex-col rounded-pi-lg border p-3 text-left transition-hover ${
 												selected
 													? "border-pi-accent bg-pi-accent-soft shadow-[inset_0_0_0_1px_var(--pi-accent)]"
 													: "border-pi-border bg-pi-surface hover:border-pi-border-strong hover:bg-pi-surface-raised"

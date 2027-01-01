@@ -361,7 +361,7 @@ export function SessionTabs({
 											})
 										}
 										disabled={busy && !switching}
-										className="max-w-40 truncate text-left focus-visible:outline-none disabled:cursor-default"
+										className="max-w-40 truncate text-left disabled:cursor-default"
 									>
 										{switching ? (
 											<span className="inline-flex items-center gap-1.5">
@@ -391,7 +391,7 @@ export function SessionTabs({
 													onRename();
 												})
 											}
-											className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-pi-text-faint transition-smooth hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:outline-none"
+											className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-pi-text-faint transition-smooth hover:bg-pi-surface-overlay hover:text-pi-text"
 											aria-label="Rename session"
 											title="Rename session"
 										>
@@ -422,7 +422,7 @@ export function SessionTabs({
 						type="button"
 						onClick={() => void startNew()}
 						disabled={busy}
-						className="my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-pi-text-muted hover-paint hover:bg-pi-surface-raised hover:text-pi-text disabled:cursor-default disabled:opacity-40 focus-visible:shadow-focus focus-visible:outline-none"
+						className="my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-pi-text-muted hover-paint hover:bg-pi-surface-raised hover:text-pi-text disabled:cursor-default disabled:opacity-40"
 						aria-label="New session"
 						title="New platform session"
 					>
@@ -481,7 +481,7 @@ export function SessionTabs({
 									data-session-tab-label
 									onClick={() => runUnlessDragClick(() => void switchTo(tab.path))}
 									disabled={busy && !switching}
-									className="max-w-40 truncate text-left focus-visible:outline-none disabled:cursor-default"
+									className="max-w-40 truncate text-left disabled:cursor-default"
 								>
 									{switching ? (
 										<span className="inline-flex items-center gap-1.5">
@@ -503,7 +503,7 @@ export function SessionTabs({
 											runUnlessDragClick(() => onOpenMenu(event.currentTarget));
 										}}
 										disabled={busy}
-										className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-pi-text-faint transition-smooth hover:bg-pi-surface-overlay hover:text-pi-text disabled:cursor-default focus-visible:outline-none"
+										className="flex h-4 w-4 shrink-0 items-center justify-center rounded text-pi-text-faint transition-smooth hover:bg-pi-surface-overlay hover:text-pi-text disabled:cursor-default"
 										aria-label="Session actions"
 										aria-haspopup="menu"
 									>
@@ -546,7 +546,7 @@ export function SessionTabs({
 					type="button"
 					onClick={() => void startNew()}
 					disabled={busy}
-					className="my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-pi-text-muted hover-paint hover:bg-pi-surface-raised hover:text-pi-text disabled:cursor-default disabled:opacity-40 focus-visible:shadow-focus focus-visible:outline-none"
+					className="my-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-pi-text-muted hover-paint hover:bg-pi-surface-raised hover:text-pi-text disabled:cursor-default disabled:opacity-40"
 					aria-label="New session"
 					title="New session"
 				>

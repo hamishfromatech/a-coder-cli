@@ -97,7 +97,7 @@ export function PlatformServerIndicator() {
 				onClick={openPlatformServerSettings}
 				aria-label={`Platform server ${meta.label}`}
 				data-platform-state={state}
-				className={`flex shrink-0 items-center gap-1 rounded-pi-sm px-1 py-0.5 font-mono text-4xs uppercase tracking-[0.12em] hover-paint hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none ${meta.text}`}
+				className={`flex shrink-0 items-center gap-1 rounded-pi-sm px-1 py-0.5 font-mono text-4xs uppercase tracking-[0.12em] hover-paint hover:bg-pi-surface-raised hover:text-pi-text ${meta.text}`}
 			>
 				<Server className="h-2.5 w-2.5 shrink-0" aria-hidden />
 				<span className={`h-1.5 w-1.5 shrink-0 rounded-full ${meta.dot}`} aria-hidden />

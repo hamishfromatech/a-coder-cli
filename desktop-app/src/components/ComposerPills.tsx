@@ -92,7 +92,7 @@ function ModelPill({ onCycle }: { onCycle: () => void }): ReactNode {
 					}}
 					aria-haspopup="listbox"
 					aria-label="Change model"
-					className="flex h-6 min-w-0 cursor-pointer items-center gap-1 px-1.5 text-3xs font-medium text-pi-text-secondary hover-paint hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex h-6 min-w-0 cursor-pointer items-center gap-1 px-1.5 text-3xs font-medium text-pi-text-secondary hover-paint hover:bg-pi-surface-overlay hover:text-pi-text"
 				>
 					<Cpu className="h-3 w-3 shrink-0 text-pi-accent" />
 					<span className="max-w-40 truncate">{currentModel?.name ?? "Select model"}</span>
@@ -109,7 +109,7 @@ function ModelPill({ onCycle }: { onCycle: () => void }): ReactNode {
 					type="button"
 					onClick={onCycle}
 					aria-label="Cycle model"
-					className="flex w-5 cursor-pointer items-center justify-center border-l border-pi-border text-pi-text-muted hover-paint hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex w-5 cursor-pointer items-center justify-center border-l border-pi-border text-pi-text-muted hover-paint hover:bg-pi-surface-overlay hover:text-pi-text"
 				>
 					<ChevronRight className="h-3 w-3" />
 				</button>

@@ -364,7 +364,7 @@ export function McpServersEditor({ value, onChange, scope = "global" }: Props) {
 						type="button"
 						onClick={() => void applyChanges()}
 						disabled={applying}
-						className="flex items-center gap-1 rounded-md border border-pi-border px-2 py-1 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-50"
+						className="flex items-center gap-1 rounded-md border border-pi-border px-2 py-1 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text disabled:opacity-50"
 						title="Reload the engine so server changes take effect"
 					>
 						{applying ? <Loader2 className="h-3 w-3 animate-spin" /> : <Power className="h-3 w-3" />}
@@ -373,7 +373,7 @@ export function McpServersEditor({ value, onChange, scope = "global" }: Props) {
 					<button
 						type="button"
 						onClick={() => void refreshStatus()}
-						className="flex items-center gap-1 rounded-md border border-pi-border px-2 py-1 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+						className="flex items-center gap-1 rounded-md border border-pi-border px-2 py-1 text-2xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 						title="Refresh MCP status"
 					>
 						<RefreshCw className="h-3 w-3" />
@@ -404,7 +404,7 @@ export function McpServersEditor({ value, onChange, scope = "global" }: Props) {
 								setExpanded((cur) => (cur === idx ? null : idx));
 							}
 						}}
-						className="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left transition-hover hover:bg-pi-surface-overlay focus-visible:shadow-focus focus-visible:outline-none"
+						className="flex w-full cursor-pointer items-center gap-3 px-3 py-2 text-left transition-hover hover:bg-pi-surface-overlay"
 					>
 						<Server className="h-3.5 w-3.5 text-pi-accent" />
 						<span className="min-w-0 flex-1 truncate text-xs font-medium text-pi-text">
@@ -441,7 +441,7 @@ export function McpServersEditor({ value, onChange, scope = "global" }: Props) {
 								e.stopPropagation();
 								void reconnect(server.name ?? "");
 							}}
-							className="rounded p-1 text-pi-text-muted transition-hover hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-30"
+							className="rounded p-1 text-pi-text-muted transition-hover hover:bg-pi-surface-overlay hover:text-pi-text disabled:opacity-30"
 							title={server.name ? `Reconnect ${server.name}` : "Name the server first"}
 							aria-label={server.name ? `Reconnect ${server.name}` : "Reconnect MCP server"}
 						>
@@ -457,7 +457,7 @@ export function McpServersEditor({ value, onChange, scope = "global" }: Props) {
 								e.stopPropagation();
 								removeServer(idx);
 							}}
-							className="rounded p-1 text-pi-text-muted transition-hover active-press hover:bg-pi-error-soft hover:text-pi-error focus-visible:shadow-focus focus-visible:outline-none"
+							className="rounded p-1 text-pi-text-muted transition-hover active-press hover:bg-pi-error-soft hover:text-pi-error"
 							title="Remove server"
 							aria-label="Remove server"
 						>

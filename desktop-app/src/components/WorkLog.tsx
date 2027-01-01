@@ -109,7 +109,7 @@ export function WorkLog({
 				type="button"
 				onClick={toggle}
 				aria-expanded={open}
-				className="group/work -mx-1.5 flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left hover-paint hover:bg-pi-surface-raised/40 focus-visible:shadow-focus focus-visible:outline-none"
+				className="group/work -mx-1.5 flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-left hover-paint hover:bg-pi-surface-raised/40"
 			>
 				<span className="pi-meta shrink-0 text-pi-text-muted hover-paint group-hover/work:text-pi-text group-focus-visible/work:text-pi-text">
 					{label}
@@ -209,7 +209,7 @@ function ToolGroup({
 				onClick={() => setExpanded((value) => !value)}
 				aria-expanded={showRows}
 				disabled={hasApproval}
-				className="group/group flex min-w-0 items-center gap-1.5 rounded-pi-md px-1.5 py-1 text-left transition-hover hover:bg-pi-surface-raised/40 focus-visible:shadow-focus focus-visible:outline-none disabled:cursor-default"
+				className="group/group flex min-w-0 items-center gap-1.5 rounded-pi-md px-1.5 py-1 text-left transition-hover hover:bg-pi-surface-raised/40 disabled:cursor-default"
 			>
 				<ChevronRight
 					aria-hidden

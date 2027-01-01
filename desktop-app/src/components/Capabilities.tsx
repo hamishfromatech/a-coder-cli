@@ -216,7 +216,7 @@ export function Capabilities({ cwd, onClose }: CapabilitiesProps) {
 							type="button"
 							onClick={onClose}
 							aria-label="Close capabilities"
-							className="-mr-2 ml-4 flex h-7 w-7 items-center justify-center rounded-pi-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+							className="-mr-2 ml-4 flex h-7 w-7 items-center justify-center rounded-pi-md text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 						>
 							<X className="h-3.5 w-3.5" />
 						</button>
@@ -433,7 +433,7 @@ function LedgerTab({
 			role="tab"
 			aria-selected={active}
 			onClick={onClick}
-			className={`group relative -mb-5 flex items-baseline gap-1.5 pb-4 text-sm transition-hover focus-visible:outline-none ${
+			className={`group relative -mb-5 flex items-baseline gap-1.5 pb-4 text-sm transition-hover ${
 				active ? "text-pi-text" : "text-pi-text-muted hover:text-pi-text"
 			}`}
 		>
@@ -618,7 +618,7 @@ function CatalogRow({
 		<button
 			type="button"
 			onClick={onAdd}
-			className="cap-reveal group relative grid w-full grid-cols-[2.5rem_minmax(0,1fr)_auto] items-start gap-4 border-b border-pi-border/60 py-3.5 pl-2 pr-1 text-left transition-colors hover:border-pi-border-strong focus-visible:outline-none"
+			className="cap-reveal group relative grid w-full grid-cols-[2.5rem_minmax(0,1fr)_auto] items-start gap-4 border-b border-pi-border/60 py-3.5 pl-2 pr-1 text-left transition-colors hover:border-pi-border-strong"
 			style={{ animationDelay: `${delay}ms` }}
 		>
 			<span

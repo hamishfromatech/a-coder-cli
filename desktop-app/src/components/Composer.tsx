@@ -1077,7 +1077,7 @@ export function Composer() {
 									triggerHaptic("selection");
 									setDelivery(id);
 								}}
-								className={`flex h-6 w-6 items-center justify-center rounded-pi-sm hover-paint focus-visible:shadow-focus focus-visible:outline-none ${
+								className={`flex h-6 w-6 items-center justify-center rounded-pi-sm hover-paint ${
 									active
 										? "bg-pi-accent-soft text-pi-accent shadow-[inset_0_0_0_1px_var(--pi-border-strong)]"
 										: "text-pi-text-muted hover:bg-pi-surface-raised hover:text-pi-text"

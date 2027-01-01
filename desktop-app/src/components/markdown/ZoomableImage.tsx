@@ -146,7 +146,7 @@ function ZoomableImageImpl({
 					type="button"
 					onClick={openLightbox}
 					aria-label={typeof alt === "string" && alt ? `Open image: ${alt}` : "Open image"}
-					className="flex h-full w-full cursor-zoom-in items-start justify-start overflow-hidden rounded-pi-sm focus-visible:shadow-focus focus-visible:outline-none"
+					className="flex h-full w-full cursor-zoom-in items-start justify-start overflow-hidden rounded-pi-sm"
 				>
 					<img
 						alt={alt ?? ""}
@@ -349,7 +349,7 @@ function LightboxButton({
 			title={label}
 			disabled={disabled}
 			onClick={onClick}
-			className="flex h-7 min-w-7 items-center justify-center rounded-pi-sm border border-pi-border bg-pi-surface/80 px-1.5 text-pi-text-secondary transition-colors hover:border-pi-accent/40 hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:opacity-50"
+			className="flex h-7 min-w-7 items-center justify-center rounded-pi-sm border border-pi-border bg-pi-surface/80 px-1.5 text-pi-text-secondary transition-colors hover:border-pi-accent/40 hover:text-pi-text disabled:opacity-50"
 		>
 			{children}
 		</button>

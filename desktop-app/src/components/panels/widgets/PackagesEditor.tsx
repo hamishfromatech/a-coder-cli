@@ -139,7 +139,7 @@ function PackageCard({
 						e.stopPropagation();
 						onRemove();
 					}}
-					className="rounded p-1 text-pi-text-muted transition-hover active-press hover:bg-pi-error-soft hover:text-pi-error focus-visible:shadow-focus focus-visible:outline-none"
+					className="rounded p-1 text-pi-text-muted transition-hover active-press hover:bg-pi-error-soft hover:text-pi-error"
 					title="Remove package" aria-label="Remove package"
 				>
 					<Trash2 className="h-3 w-3" />

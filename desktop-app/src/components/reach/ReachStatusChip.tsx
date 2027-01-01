@@ -37,7 +37,7 @@ export function ReachStatusChip() {
 				setRightSidebarOpen(true);
 			}}
 			title={`Reach active: ${active.title}${active.baseUrl ? ` (${active.baseUrl})` : ""}`}
-			className="mr-1 flex h-6 items-center gap-1 rounded-pi-md border border-pi-success/40 bg-pi-success/10 px-1.5 text-3xs text-pi-success transition-hover hover:bg-pi-success/20 focus-visible:shadow-focus focus-visible:outline-none"
+			className="mr-1 flex h-6 items-center gap-1 rounded-pi-md border border-pi-success/40 bg-pi-success/10 px-1.5 text-3xs text-pi-success transition-hover hover:bg-pi-success/20"
 		>
 			<Globe className="h-3 w-3" aria-hidden />
 			<span>{active.id === "tailscale" ? "Tailscale" : "Cloudflare"}</span>

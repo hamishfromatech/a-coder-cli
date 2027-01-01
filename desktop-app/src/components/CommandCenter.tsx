@@ -168,7 +168,7 @@ export function CommandCenter({
 									key={id}
 									type="button"
 									aria-current={active ? "page" : undefined}
-									className={`relative flex items-center gap-2 rounded-pi-md px-2 py-1.5 text-left text-xs hover-paint focus-visible:shadow-focus focus-visible:outline-none ${
+									className={`relative flex items-center gap-2 rounded-pi-md px-2 py-1.5 text-left text-xs hover-paint ${
 										active
 											? "bg-pi-surface-raised text-pi-text"
 											: "text-pi-text-muted hover:text-pi-text"
@@ -296,7 +296,7 @@ function SessionsSection({
 							>
 								<button
 									type="button"
-									className="min-w-0 flex-1 text-left focus-visible:shadow-focus focus-visible:outline-none"
+									className="min-w-0 flex-1 text-left"
 									onClick={() => onOpen?.(session.id)}
 								>
 									<div className="truncate text-xs font-medium text-pi-text">

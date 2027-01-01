@@ -46,7 +46,7 @@ export function SegmentedControl<T extends string>({
 						aria-checked={active}
 						onClick={() => onChange(option.value)}
 						className={cn(
-							"rounded px-1.5 font-mono text-3xs uppercase tracking-wide transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none",
+							"rounded px-1.5 font-mono text-3xs uppercase tracking-wide transition-hover active-press",
 							active
 								? "bg-pi-accent-soft text-pi-accent"
 								: "text-pi-text-muted hover:bg-pi-surface-overlay hover:text-pi-text",

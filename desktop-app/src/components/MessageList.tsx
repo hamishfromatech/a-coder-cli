@@ -620,7 +620,7 @@ function UserMessageActions({
 	};
 
 	const btn =
-		"flex h-6 w-6 items-center justify-center rounded-md text-pi-text-faint hover-paint hover:bg-pi-surface-overlay hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none disabled:pointer-events-none disabled:opacity-40";
+		"flex h-6 w-6 items-center justify-center rounded-md text-pi-text-faint hover-paint hover:bg-pi-surface-overlay hover:text-pi-text disabled:pointer-events-none disabled:opacity-40";
 
 	return (
 		// Hidden actions must not be hit-testable or in the tab order until the
@@ -905,7 +905,7 @@ function CopyReplyButton({ text }: { text: string }) {
 			onClick={onCopy}
 
 			aria-label="Copy reply"
-			className="absolute right-0 top-0 z-10 flex items-center gap-1 rounded-md border border-pi-border bg-pi-surface px-1.5 py-0.5 text-3xs text-pi-text-muted opacity-0 invisible pointer-events-none hover-paint hover:bg-pi-surface-overlay hover:text-pi-text group-hover/msg:visible group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 group-focus-within/msg:visible group-focus-within/msg:pointer-events-auto group-focus-within/msg:opacity-100 focus-visible:opacity-100 focus-visible:pointer-events-auto focus-visible:shadow-focus focus-visible:outline-none"
+			className="absolute right-0 top-0 z-10 flex items-center gap-1 rounded-md border border-pi-border bg-pi-surface px-1.5 py-0.5 text-3xs text-pi-text-muted opacity-0 invisible pointer-events-none hover-paint hover:bg-pi-surface-overlay hover:text-pi-text group-hover/msg:visible group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 group-focus-within/msg:visible group-focus-within/msg:pointer-events-auto group-focus-within/msg:opacity-100 focus-visible:opacity-100 focus-visible:pointer-events-auto"
 		>
 			{copied ? <Check className="h-3 w-3 text-pi-success" /> : <Copy className="h-3 w-3" />}
 			{copied && <span>Copied</span>}

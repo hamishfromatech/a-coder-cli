@@ -93,7 +93,7 @@ export function QueuePanel({ onSend }: QueuePanelProps) {
 					onClick={() => setCollapsed((v) => !v)}
 					aria-label={collapsed ? "Show queued messages" : "Hide queued messages"}
 					aria-expanded={!collapsed}
-					className="ml-auto flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+					className="ml-auto flex h-5 w-5 items-center justify-center rounded-pi-sm text-pi-text-faint transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 				>
 					<ChevronDown
 						className={cn(
@@ -144,7 +144,7 @@ function QueueRow({
 					onRestore();
 				}
 			}}
-			className="group flex min-h-7 cursor-pointer items-center gap-2 rounded-pi-lg border border-pi-border bg-pi-surface-raised/70 px-2.5 py-1.5 text-left transition-hover hover:border-pi-border-strong hover:bg-pi-surface-raised focus-visible:shadow-focus focus-visible:outline-none"
+			className="group flex min-h-7 cursor-pointer items-center gap-2 rounded-pi-lg border border-pi-border bg-pi-surface-raised/70 px-2.5 py-1.5 text-left transition-hover hover:border-pi-border-strong hover:bg-pi-surface-raised"
 		>
 			<span className="flex size-3.5 shrink-0 items-center justify-center" aria-hidden>
 				{steering ? (

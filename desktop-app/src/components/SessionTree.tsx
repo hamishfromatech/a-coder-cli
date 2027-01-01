@@ -270,7 +270,7 @@ export function SessionTree() {
 				tabIndex={0}
 				onKeyDown={handleKeyDown}
 				aria-label="Session tree"
-				className="outline-none focus-visible:shadow-focus"
+				className="outline-none"
 			>
 				{filteredTree.map((node) => (
 					<TreeItem
@@ -309,7 +309,7 @@ function FilterMenu({
 		<div className="relative">
 			<button
 				onClick={() => setOpen((v) => !v)}
-				className="flex items-center gap-1 rounded p-1 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+				className="flex items-center gap-1 rounded p-1 text-3xs text-pi-text-muted transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 
 			>
 				<Filter className="h-3 w-3" />
@@ -332,7 +332,7 @@ function FilterMenu({
 									onChange(m.value);
 									setOpen(false);
 								}}
-								className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-2xs transition-hover focus-visible:shadow-focus focus-visible:outline-none ${
+								className={`flex w-full items-center justify-between rounded-md px-2.5 py-1.5 text-left text-2xs transition-hover ${
 									mode === m.value
 										? "bg-pi-surface-raised text-pi-text"
 										: "text-pi-text-secondary hover:bg-pi-surface-raised"
@@ -426,7 +426,7 @@ function TreeItem({
 				role="treeitem"
 				aria-expanded={hasChildren ? isExpanded : undefined}
 				aria-selected={isLeaf}
-				className={`group flex h-7 items-center gap-1 rounded-md pr-1 text-xs transition-hover active-press focus-visible:shadow-focus focus-visible:outline-none ${
+				className={`group flex h-7 items-center gap-1 rounded-md pr-1 text-xs transition-hover active-press ${
 					isLeaf
 						? "bg-pi-accent-soft text-pi-accent"
 						: "text-pi-text-secondary hover:bg-pi-surface-raised hover:text-pi-text"
@@ -588,7 +588,7 @@ function MenuItem({
 	return (
 		<button
 			onClick={onClick}
-			className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-2xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+			className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-left text-2xs text-pi-text-secondary transition-hover hover:bg-pi-surface-raised hover:text-pi-text"
 		>
 			<IconCmp className="h-3.5 w-3.5 shrink-0 text-pi-text-muted" />
 			{label}
@@ -623,7 +623,7 @@ function RenameInput({
 				}
 			}}
 			onBlur={() => onCommit(value)}
-			className="min-w-0 flex-1 rounded border border-pi-border bg-pi-surface px-1.5 py-0.5 text-xs text-pi-text focus-visible:shadow-focus focus-visible:outline-none"
+			className="min-w-0 flex-1 rounded border border-pi-border bg-pi-surface px-1.5 py-0.5 text-xs text-pi-text"
 			placeholder="Branch label"
 		/>
 	);
