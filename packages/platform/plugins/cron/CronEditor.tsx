@@ -5,12 +5,12 @@
  * open), so the result lands right in the conversation or the session tree.
  */
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { type CronCatchUpPolicy, type CronConcurrencyPolicy, type CronEnvSpec, type CronEventTrigger, type CronJob, type CronVariable } from "@a-coder/plugin-ui";
 import { Button } from "@a-coder/plugin-ui";
 import { Input } from "@a-coder/plugin-ui";
-import { cronCreate, cronUpdate, useCronStore } from "./store.ts";
+import { cronCreate, cronUpdate, sessionList, type SessionOption, useCronStore } from "./store.ts";
 
 const WEEKDAYS = [
 	{ day: 1, label: "Mo" },
@@ -33,6 +33,17 @@ export function CronEditor({
 }) {
 	const refresh = useCronStore((s) => s.refresh);
 	const [name, setName] = useState(job?.name ?? "");
+	const [sessions, setSessions] = useState<SessionOption[]>([]);
+	const [sessionId, setSessionId] = useState(job?.sessionId ?? "");
+	useEffect(() => {
+		let live = true;
+		void sessionList().then((listed) => {
+			if (live) setSessions(listed);
+		});
+		return () => {
+			live = false;
+		};
+	}, []);
 	const [prompt, setPrompt] = useState(job?.prompt ?? "");
 	const [concurrencyPolicy, setConcurrencyPolicy] = useState<CronConcurrencyPolicy>(
 		job?.concurrencyPolicy ?? "coalesce_if_active",
@@ -116,6 +127,7 @@ export function CronEditor({
 					variables: cleanVariables,
 					isolated,
 					env,
+					...(sessionId === "" ? {} : { sessionId }),
 				});
 			} else {
 				await cronCreate({
@@ -127,6 +139,7 @@ export function CronEditor({
 					variables: cleanVariables,
 					isolated,
 					env,
+					...(sessionId === "" ? {} : { sessionId }),
 					...(projectPath ? { cwd: projectPath } : {}),
 				});
 			}
@@ -169,6 +182,25 @@ export function CronEditor({
 						placeholder="What should the agent do at each run?"
 						className="w-full resize-y rounded-md bg-pi-surface-raised px-2.5 py-1.5 text-xs text-pi-text shadow-ring transition-smooth placeholder:text-pi-text-faint focus:shadow-focus focus:outline-none"
 					/>
+
+					<label className="space-y-1">
+						<span className="text-2xs font-medium text-pi-text-muted">Run in</span>
+						<select
+							value={sessionId}
+							onChange={(e) => setSessionId(e.target.value)}
+							className="w-full rounded-md bg-pi-surface-raised px-2.5 py-1.5 text-xs text-pi-text shadow-ring transition-smooth focus:shadow-focus focus:outline-none"
+						>
+							<option value="">A session of its own (each run starts fresh)</option>
+							{sessions.map((session) => (
+								<option key={session.id} value={session.id}>
+									{session.name}
+								</option>
+							))}
+						</select>
+						<span className="text-2xs text-pi-text-faint">
+							Pick a session and this becomes its trigger: each run goes there, behind a turn it is in.
+						</span>
+					</label>
 
 					<div className="grid gap-2 sm:grid-cols-2">
 						<label className="space-y-1">

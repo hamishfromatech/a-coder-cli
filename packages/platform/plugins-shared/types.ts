@@ -75,6 +75,8 @@ export interface CronJob {
 	isolated?: boolean;
 	env?: CronEnvSpec;
 	revision?: number;
+	/** The session this job is a trigger on: fires go there, behind a turn it is in, instead of a session of their own. */
+	sessionId?: string;
 }
 export type CronRunStatus = "running" | "ok" | "error" | "timeout";
 export interface CronRun {
@@ -167,6 +169,7 @@ export interface CronJobInput {
 	variables?: CronVariable[];
 	isolated?: boolean;
 	env?: CronEnvSpec;
+	sessionId?: string;
 }
 export interface GitBranchDiff {
 	base: string | null;

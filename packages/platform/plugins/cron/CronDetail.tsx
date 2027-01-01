@@ -273,6 +273,10 @@ export function CronDetail({
 									<Property label="Overlap" value={job.concurrencyPolicy ?? "coalesce_if_active"} />
 									<Property label="Missed windows" value={job.catchUpPolicy ?? "run_once"} />
 									<Property label="Execution" value={job.isolated === false ? "Live session" : "Isolated subagent"} />
+									<Property
+										label="Runs in"
+										value={job.sessionId === undefined ? "A session of its own" : `Session ${job.sessionId}`}
+									/>
 									<Property label="Last run" value={job.lastRunAt ? `${relativeTime(job.lastRunAt)}${job.lastStatus ? ` · ${job.lastStatus}` : ""}` : "never"} />
 									<Property label="Last triage" value={triageLabel(job.lastTriage) ?? "none"} />
 								<Property label="Last model" value={runs[0]?.model ? `${runs[0].model}${runs[0].modelSource ? ` (${runs[0].modelSource})` : ""}` : "not recorded"} />

@@ -19,6 +19,24 @@ async function cronJson<T>(method: "GET" | "POST" | "PATCH" | "DELETE", path: st
 	return response.body;
 }
 
+/** The sessions a schedule could belong to: this project's, newest first. */
+export type SessionOption = { readonly id: string; readonly name: string; readonly updatedAt: number };
+
+export async function sessionList(): Promise<SessionOption[]> {
+	// GET /api/sessions answers with the list itself.
+	const listed = await cronJson<unknown>("GET", "/api/sessions");
+	const rows: readonly unknown[] = Array.isArray(listed) ? listed : [];
+	return rows
+		.filter((session): session is { readonly id: string; readonly name?: unknown; readonly updatedAt?: unknown } => {
+			return typeof session === "object" && session !== null && typeof (session as { id?: unknown }).id === "string";
+		})
+		.map((session) => ({
+			id: session.id,
+			name: typeof session.name === "string" && session.name !== "" ? session.name : session.id,
+			updatedAt: typeof session.updatedAt === "number" ? session.updatedAt : 0,
+		}));
+}
+
 export async function cronList(): Promise<{ jobs: CronJob[] }> {
 	return await cronJson<{ jobs: CronJob[] }>("GET", "/api/cron/jobs");
 }
@@ -38,6 +56,7 @@ export async function cronUpdate(
 			| "enabled"
 			| "concurrencyPolicy"
 			| "catchUpPolicy"
+			| "sessionId"
 			| "variables"
 			| "isolated"
 			| "env"
