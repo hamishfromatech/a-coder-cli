@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Agent model decisions (`docs/agents.md`).** The design decisions for sessions that own other sessions, taken from the study of Void 0.2.86 and applied to this repository: an agent is a platform session with a `parentId` (persisted in the meta sidecar, never the transcript), parentage means reporting rather than location, background agents stay in-process sub-agents, ids and unique titles address agents, one delivery primitive (append, then wake/steer/save) with per-parent report batching in the platform server, reach rules for acting outside one's own subtree, and CoW worktrees per agent with a recorded base commit. No runtime change yet; it is the input for the agent work.
+
 ### Changed
 
 - **Platform sessions get `platform` system-prompt guidance.** Session workers now create their `AgentSession` with `surface: "platform"`, so the prompt includes the platform-specific panel, collaborative-tool, Capabilities and recipe/planner guidance while avoiding Desktop-only assumptions.
