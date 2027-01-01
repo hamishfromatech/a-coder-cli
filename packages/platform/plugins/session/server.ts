@@ -17,6 +17,7 @@ import {
 } from "@earendil-works/a-coder-platform/v1";
 import type { Reference } from "@earendil-works/chord";
 import { Http, type HttpRoute, type HttpResponse } from "@earendil-works/a-coder-platform/v1/server";
+import { subtreeOf } from "./family.ts";
 import { searchTranscripts } from "./search.ts";
 import { messageTextOf } from "./transcript-text.ts";
 
@@ -99,6 +100,10 @@ type SessionSummary = {
 	readonly readAt?: number;
 	readonly workspaceId?: string;
 	readonly workspaceName?: string;
+	/** The session this one reports to; an agent's parent. Absent on a session of its own. */
+	readonly parentId?: string;
+	/** What this session is in its family: a session of its own, or an agent under one. */
+	readonly role?: "session" | "agent";
 };
 
 type SessionMeta = {
@@ -109,6 +114,10 @@ type SessionMeta = {
 	readonly legacyFile?: string;
 	/** Owner's read mark: epoch ms of the newest answer they have seen. Rises only. */
 	readonly readAt?: number;
+	/** The session this one reports to (an agent's parent). Kept here, not in the transcript: listing reads every
+	 * transcript in full, and a header there would make listing worse. */
+	readonly parentId?: string;
+	readonly role?: "session" | "agent";
 };
 
 function sessionMetaPath(dataDir: string, id: string): string {
@@ -130,6 +139,8 @@ async function readSessionMeta(dataDir: string, id: string): Promise<SessionMeta
 			...(typeof record.readAt === "number" && Number.isFinite(record.readAt) && record.readAt > 0
 				? { readAt: record.readAt }
 				: {}),
+			...(typeof record.parentId === "string" && record.parentId !== "" ? { parentId: record.parentId } : {}),
+			...(record.role === "agent" || record.role === "session" ? { role: record.role } : {}),
 		};
 	} catch {
 		return {};
@@ -250,6 +261,8 @@ async function listSessionFiles(dataDir: string, filter: SessionListFilter = {})
 				...(meta.readAt === undefined ? {} : { readAt: meta.readAt }),
 				...(meta.workspaceId === undefined ? {} : { workspaceId: meta.workspaceId }),
 				...(meta.workspaceName === undefined ? {} : { workspaceName: meta.workspaceName }),
+				...(meta.parentId === undefined ? {} : { parentId: meta.parentId }),
+				...(meta.role === undefined ? {} : { role: meta.role }),
 			});
 		} catch {
 			// A file removed or rewritten mid-list is skipped; the next listing sees it.
@@ -631,6 +644,61 @@ export default defineFacet((_host, self) => {
 					...(q === "" ? {} : { q }),
 				});
 				return { kind: "json", value: sessions };
+			}),
+			// A session's family: itself and every agent under it, at any depth, root first.
+			"GET /api/sessions/:id/family": route(async (request, ctx) => {
+				const info = await ctx.get(AppInfo, {});
+				const id = request.params.id ?? "";
+				const sessions = await listSessionFiles(info.dataDir.value);
+				const family = subtreeOf(
+					sessions.map((session) => ({ id: session.id, parentId: session.parentId })),
+					id,
+				);
+				if (family.length === 0) throw new Error("not found");
+				// Tree order (the session it is asked about first, then its agents), not the listing's newest-first.
+				const byId = new Map(sessions.map((session) => [session.id, session]));
+				return {
+					kind: "json",
+					value: family.flatMap((node) => {
+						const session = byId.get(node.id);
+						return session === undefined ? [] : [session];
+					}),
+				};
+			}),
+			// An agent under a session: a session of its own, recorded as reporting to it. Its first prompt is its
+			// own turn (POST /api/sessions/:id/turn); spawning does not start one.
+			"POST /api/sessions/:id/children": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const parentId = request.params.id ?? "";
+				const info = await ctx.get(AppInfo, {});
+				const dataDir = info.dataDir.value;
+				const parent = (await listSessionFiles(dataDir)).find((session) => session.id === parentId);
+				if (parent === undefined) throw new Error("not found");
+
+				let cwd = parent.cwd;
+				if (body.cwd !== undefined) {
+					if (typeof body.cwd !== "string" || body.cwd.trim() === "") throw new Error("cwd must be a non-empty path");
+					cwd = resolve(body.cwd);
+					const cwdInfo = await stat(cwd);
+					if (!cwdInfo.isDirectory()) throw new Error(`cwd is not a directory: ${cwd}`);
+				}
+
+				const admin = getSessionAdmin();
+				if (admin === undefined) throw new Error("session admin unavailable");
+				const childId = `agent-${randomUUID().slice(0, 8)}`;
+				admin.prepareSession(childId, { ...(cwd === "" ? {} : { cwd }) });
+				const parentMeta = await readSessionMeta(dataDir, parentId);
+				await writeSessionMeta(dataDir, childId, {
+					...(parentMeta.workspaceId === undefined ? {} : { workspaceId: parentMeta.workspaceId }),
+					...(parentMeta.workspaceName === undefined ? {} : { workspaceName: parentMeta.workspaceName }),
+					...(cwd === "" ? {} : { cwd }),
+					parentId,
+					role: "agent",
+				});
+				return {
+					kind: "json",
+					value: { id: childId, prepared: true, parentId, ...(cwd === "" ? {} : { cwd }) },
+				};
 			}),
 			"POST /api/sessions/:id/turn": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
