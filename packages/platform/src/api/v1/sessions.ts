@@ -423,3 +423,23 @@ export function setSessionAdmin(admin: SessionAdmin | undefined): void {
 export function getSessionAdmin(): SessionAdmin | undefined {
 	return activeSessionAdmin;
 }
+
+/**
+ * Server-lifetime delivery of text to a session, for work that outlives the request that started it: an agent's
+ * report, batched and sent when its parent is ready. A facet route's context settles with its response, so anything
+ * deferred has to go through here rather than through that context.
+ */
+export type SessionDelivery = {
+	/** Give the session `text`: behind a turn it is in, or as its next turn when it is parked. */
+	deliver(sessionId: string, text: string): Promise<"deliver" | "turn">;
+};
+
+let activeSessionDelivery: SessionDelivery | undefined;
+
+export function setSessionDelivery(delivery: SessionDelivery | undefined): void {
+	activeSessionDelivery = delivery;
+}
+
+export function getSessionDelivery(): SessionDelivery | undefined {
+	return activeSessionDelivery;
+}

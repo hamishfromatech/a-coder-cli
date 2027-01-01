@@ -7,6 +7,7 @@ import {
 	AppInfo,
 	defineFacet,
 	getSessionAdmin,
+	getSessionDelivery,
 	SessionConversation,
 	Things,
 	type Ctx,
@@ -64,6 +65,42 @@ function parseStoredToolSwitches(stored: string): Readonly<Record<string, boolea
 		if (typeof value === "boolean") switches[name] = value;
 	}
 	return Object.keys(switches).length > 0 ? switches : undefined;
+}
+
+/** How long a report waits for its siblings before the batch goes: agents finishing together wake their parent once. */
+const REPORT_BATCH_MS = 2000;
+
+/** A session's waiting flush, by session id: one timer at a time, however many reports arrive. */
+const flushing = new Map<string, ReturnType<typeof setTimeout>>();
+
+/**
+ * Hold this session's reports until the batch is due, then send all of them as one message. The obligation is
+ * cleared with them; a report that cannot be sent stays held, for the next one or for a restart, rather than lost.
+ *
+ * The send goes through the server's own delivery hook, not this request's context: a facet route's context settles
+ * with its response, so nothing started here may use it afterwards.
+ */
+function scheduleReportFlush(id: string, dataDir: string): void {
+	const going = flushing.get(id);
+	if (going !== undefined) clearTimeout(going);
+	flushing.set(
+		id,
+		setTimeout(() => {
+			flushing.delete(id);
+			void (async () => {
+				const delivery = getSessionDelivery();
+				if (delivery === undefined) return;
+				const meta = await readSessionMeta(dataDir, id);
+				const held = meta.pendingReports ?? [];
+				if (held.length === 0) return;
+				await writeSessionMeta(dataDir, id, { ...meta, owed: false, pendingReports: [] });
+				const text = held.map((report) => `[agent report] ${report.from}: ${report.text}`).join("\n\n");
+				await delivery.deliver(id, text);
+			})().catch(() => {
+				// Held reports stay held; the next report, or a restart, picks them up.
+			});
+		}, REPORT_BATCH_MS),
+	);
 }
 
 /**
@@ -130,6 +167,10 @@ type SessionMeta = {
 	 * transcript in full, and a header there would make listing worse. */
 	readonly parentId?: string;
 	readonly role?: "session" | "agent";
+	/** Someone began this session's turn and its answer is owed to them: set while its report is waiting. */
+	readonly owed?: boolean;
+	/** Reports its agents have sent that have not gone to it yet: they go as one wake. */
+	readonly pendingReports?: readonly { readonly from: string; readonly text: string; readonly at: number }[];
 };
 
 function sessionMetaPath(dataDir: string, id: string): string {
@@ -153,6 +194,17 @@ async function readSessionMeta(dataDir: string, id: string): Promise<SessionMeta
 				: {}),
 			...(typeof record.parentId === "string" && record.parentId !== "" ? { parentId: record.parentId } : {}),
 			...(record.role === "agent" || record.role === "session" ? { role: record.role } : {}),
+			...(record.owed === true ? { owed: true } : {}),
+			...(Array.isArray(record.pendingReports)
+				? {
+						pendingReports: (record.pendingReports as readonly unknown[]).flatMap((entry): { from: string; text: string; at: number }[] => {
+							if (entry === null || typeof entry !== "object") return [];
+							const { from, text, at } = entry as { readonly from?: unknown; readonly text?: unknown; readonly at?: unknown };
+							if (typeof from !== "string" || typeof text !== "string" || typeof at !== "number") return [];
+							return [{ from, text, at }];
+						}),
+					}
+				: {}),
 		};
 	} catch {
 		return {};
@@ -722,6 +774,28 @@ export default defineFacet((_host, self) => {
 				const id = request.params.id ?? "";
 				const via = await deliverToSession(ctx, id, text);
 				return { kind: "json", value: { id, via } };
+			}),
+			// An agent's report to the session it reports to. Reports wait a moment and go as one wake: several
+			// agents finishing together wake their parent once, not once each.
+			"POST /api/sessions/:id/report": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const text = body.text;
+				const from = body.from;
+				if (typeof text !== "string" || text.trim() === "") throw new Error("text must be a non-empty string");
+				const id = request.params.id ?? "";
+				const info = await ctx.get(AppInfo, {});
+				const dataDir = info.dataDir.value;
+				const parent = (await listSessionFiles(dataDir)).find((session) => session.id === id);
+				if (parent === undefined) throw new Error("not found");
+				const name = typeof from === "string" && from.trim() !== "" ? from.trim() : "an agent";
+				const meta = await readSessionMeta(dataDir, id);
+				await writeSessionMeta(dataDir, id, {
+					...meta,
+					owed: true,
+					pendingReports: [...(meta.pendingReports ?? []), { from: name, text: text.trim(), at: Date.now() }],
+				});
+				scheduleReportFlush(id, dataDir);
+				return { kind: "json", value: { id, held: (meta.pendingReports?.length ?? 0) + 1 } };
 			}),
 			"POST /api/sessions/:id/turn": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());

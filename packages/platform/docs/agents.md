@@ -53,16 +53,17 @@ this repository already has. Later entries supersede earlier ones.
 - One primitive, in the platform server: append the message (carrying who sent it) **before** waking anyone, then
   either start a turn (target idle), steer it (`deliver({ mode: "steer" })`, target busy), or save without waking
   (target stopped by the user).
-- **Shipped first**: `POST /api/sessions/:id/message` queues the text behind the target's running turn
-  (`deliver({ mode: "followUp" })`) and, when the target is parked (`delivered: false`), runs it as the target's
-  next turn. Two things are deliberately not there yet, and both need work a route cannot do alone:
-  - the transcript has no app-sourced message kind, so **who sent it** is carried in the text rather than recorded;
-  - **a report cannot be delivered after its request has answered.** A facet route's context settles with the
-    response, so deferring a delivery (holding reports for a batch, flushing when the parent goes idle) fails with
-    `ctx.get after its call settled`. Batching belongs wherever a server-lifetime context lives — the app/scheduler
-    layer that the cron scheduler runs in (`app.host.get(SessionConversation, …, context)`) — not in the session
-    plugin's routes. Holding reports in the meta sidecar is fine; *sending* them is not.
-  - A session the user stopped is not yet spared a wake.
+- **Shipped**: `POST /api/sessions/:id/message` (one session's text to another) and `POST /api/sessions/:id/report`
+  (an agent's report to the session it reports to). Reports are held in the parent's meta sidecar — `owed` plus
+  `pendingReports` — and go as **one** message after a two-second window, so several agents finishing together wake
+  their parent once. A report that cannot be sent stays held rather than lost.
+- **Deferred work goes through the server, not the request.** A facet route's context settles with its response, so
+  anything started in a route and sent later fails with `ctx.get after its call settled`. The platform therefore
+  installs a server-lifetime delivery hook (`setSessionDelivery`, beside `setSessionAdmin`) that closes over the
+  app's own context; the report flush calls that. Holding reports in a route is fine, sending them is not.
+- Still ahead: sender identity as an app-sourced transcript message kind (a protocol change, so today the sender
+  rides in the text), sparing a session the user stopped from being woken, and a startup sweep for reports held
+  across a restart (they persist; only the timer does not).
 - **A worker cannot reach a sibling session.** Every cross-session operation goes through a platform route; the
   worker only ever talks to its own session and to the server.
 - **Reports**: an agent's report is a transcript message, app-sourced, whose body is its **final answer only** —

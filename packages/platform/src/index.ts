@@ -23,7 +23,7 @@ import { type App, type AppError, type AppliedChanges, startServer } from "@eare
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/chord/context";
 import type { JsonValue } from "@earendil-works/chord/json";
 import type { PluginSource } from "@earendil-works/chord/plugins";
-import { ReachHost, Session, SessionConversation, setSessionAdmin } from "./api/v1.ts";
+import { ReachHost, Session, SessionConversation, setSessionAdmin, setSessionDelivery } from "./api/v1.ts";
 import { API, KINDS } from "./config.ts";
 import {
 	type ControlRequest,
@@ -521,6 +521,19 @@ export async function startPlatform(
 		},
 		context,
 	);
+	setSessionDelivery({
+		deliver: async (sessionId, text) => {
+			const conversation = await app.host.get(SessionConversation, { id: sessionId }, context);
+			try {
+				const delivered = await conversation.deliver({ prompt: text, mode: "followUp" }, context);
+				if (delivered.delivered) return "deliver";
+				await conversation.turn({ prompt: text }, context);
+				return "turn";
+			} finally {
+				conversation.release();
+			}
+		},
+	});
 	setSessionAdmin({
 		prepareSession: (sessionId, prepared) => {
 			sessionPreparations.set(sessionId, prepared);
@@ -749,6 +762,7 @@ export async function startPlatform(
 		await reach?.close();
 		await cron?.stop();
 		setSessionAdmin(undefined);
+		setSessionDelivery(undefined);
 		reachRef?.release();
 		reachRef = undefined;
 		await app.close(context);

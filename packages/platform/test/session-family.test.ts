@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -131,6 +131,58 @@ describe("session family over a live platform", () => {
 			expect(missing.status).toBe(404);
 			const badParent = await post("/api/sessions/nope/children", { cwd: dirs });
 			expect(badParent.status).toBe(404);
+		} finally {
+			await platform?.close();
+			await rm(dirs, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("agent reports", () => {
+	it("batches the reports waiting on a session into one wake, and clears the obligation", async () => {
+		const dirs = await mkdtemp(join(tmpdir(), "acoder-report-test-"));
+		let platform: PlatformServer | undefined;
+		try {
+			platform = await startPlatform({
+				dataDir: join(dirs, "data"),
+				configDir: join(dirs, "config"),
+				port: 0,
+				reach: false as const,
+				session: { cwd: dirs, agentDir: join(dirs, "agent"), faux: true },
+			});
+			const post = (path: string, body: unknown) =>
+				platformFetch(platform!, path, {
+					method: "POST",
+					headers: { "content-type": "application/json" },
+					body: JSON.stringify(body),
+				});
+			await post("/api/sessions/parent/turn", { prompt: "hello" });
+
+			const first = await post("/api/sessions/parent/report", { from: "helper", text: "the first result" });
+			expect(first.status).toBe(200);
+			expect(((await first.json()) as { held: number }).held).toBe(1);
+			const second = await post("/api/sessions/parent/report", { from: "other", text: "the second result" });
+			expect(((await second.json()) as { held: number }).held).toBe(2);
+
+			// The obligation and the waiting reports are visible while the batch is held.
+			const held = JSON.parse(await readFile(join(dirs, "data", "sessions", "parent.json"), "utf8")) as {
+				owed?: boolean;
+				pendingReports?: { from: string }[];
+			};
+			expect(held.owed).toBe(true);
+			expect(held.pendingReports?.map((report) => report.from)).toEqual(["helper", "other"]);
+
+			// One wake carries both, and the obligation goes with it.
+			await new Promise((resolve) => setTimeout(resolve, 3000));
+			const transcript = await (await platformFetch(platform!, "/api/sessions/parent/transcript")).text();
+			expect(transcript).toContain("[agent report] helper: the first result");
+			expect(transcript).toContain("[agent report] other: the second result");
+			const after = JSON.parse(await readFile(join(dirs, "data", "sessions", "parent.json"), "utf8")) as {
+				owed?: boolean;
+				pendingReports?: unknown[];
+			};
+			expect(after.owed).toBe(false);
+			expect(after.pendingReports).toEqual([]);
 		} finally {
 			await platform?.close();
 			await rm(dirs, { recursive: true, force: true });
