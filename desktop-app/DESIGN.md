@@ -217,7 +217,7 @@ bottom edge (`.pi-accent-edge`) — quiet at rest, lit on focus.
 - **Respect reduced motion.** All animations must include a `prefers-reduced-motion` fallback (see `index.css`).
 - **Fast feedback.** Hover/focus transitions: 120-150ms. Activation (press): 75ms. Hover paint is instant (`hover-paint`); only the return eases. Use one hover token set everywhere: raised surface (`bg-pi-surface-raised`), primary text, accent for primary buttons (`bg-pi-accent-hover`) — never `brightness-*` filters or ad-hoc `bg-pi-text/[...]` fills.
 - **Entrance animations.** Popovers/strips: 150-200ms ease-out. Avoid long entrances that delay interaction.
-- **Streaming indicators.** Use the `.pi-dot` pulse animation for loading states.
+- **One activity dot.** `src/components/ui/ActivityDot.tsx` is the only status dot. It reserves a fixed-size slot whether or not it draws, so a row never shifts, and it renders nothing when the subject is quiet — there is no idle ring. `state="working"` and `state="waiting"` are the only moving states, and they share one keyframe (`.pi-activity-dot`, a calm 2s opacity breath that holds still under `prefers-reduced-motion`). Never hand-roll `animate-pulse` on a dot, never stack a second `animation` shorthand on the same element, and never pair two dots that mean the same thing.
 
 ## Dark Mode
 

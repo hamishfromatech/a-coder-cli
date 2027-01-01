@@ -18,6 +18,7 @@ import {
 	X,
 	Zap,
 } from "lucide-react";
+import { ActivityDot } from "./ui/ActivityDot";
 import { Loader } from "./ui/Loader";
 import { Tip } from "./ui/Tip";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
@@ -359,11 +360,7 @@ export function StatusBar({ projectPath, onReconnect }: StatusBarProps) {
 
 				{isStreaming && !awaitingInput && (
 					<div className="flex items-center gap-1 rounded-pi-sm bg-pi-accent-soft px-1.5 py-0.5 text-pi-accent">
-						<span className="flex items-center gap-0.5">
-							<span className="pi-dot h-1 w-1 rounded-full bg-pi-accent" />
-							<span className="pi-dot h-1 w-1 rounded-full bg-pi-accent" />
-							<span className="pi-dot h-1 w-1 rounded-full bg-pi-accent" />
-						</span>
+						<ActivityDot state="working" size="xs" />
 						<span className="font-medium uppercase tracking-wide">{streamingVerb}</span>
 					</div>
 				)}

@@ -6,6 +6,7 @@ import { formatReasoningDuration } from "../lib/reasoning";
 import { useSessionStore } from "../stores/session-store";
 import { useSessionViewStore } from "../stores/session-view-store";
 import type { UiRequest } from "../stores/session-store";
+import { ActivityDot } from "./ui/ActivityDot";
 import { ReasoningRow } from "./ReasoningRow";
 import { RichToolCall } from "./tool-renderers";
 import { artifactPathFromToolCall } from "../lib/artifacts.ts";
@@ -120,7 +121,7 @@ export function WorkLog({
 						open ? "rotate-90" : ""
 					}`}
 				/>
-				{live && <span className="pi-dot h-1 w-1 shrink-0 rounded-full bg-pi-accent" />}
+				{live && <ActivityDot state="working" size="xs" />}
 			</button>
 			{open && (
 				<div className="mt-0.5 flex min-w-0 flex-col gap-0.5 pb-0.5">
@@ -219,7 +220,7 @@ function ToolGroup({
 				/>
 				<span className="shrink-0 font-mono text-2xs font-medium text-pi-text-secondary">{summary.verb}</span>
 				<span className="min-w-0 flex-1 truncate font-mono text-2xs text-pi-text-faint">{summary.detail}</span>
-				{running && <span className="pi-dot h-1 w-1 shrink-0 rounded-full bg-pi-accent" />}
+				{running && <ActivityDot state="working" size="xs" />}
 				{(summary.added ?? 0) > 0 && (
 					<span className="shrink-0 font-mono text-2xs text-pi-success">+{summary.added}</span>
 				)}

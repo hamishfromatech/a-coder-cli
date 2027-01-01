@@ -19,11 +19,14 @@ import { useSwitchStore } from "../stores/switch-store";
 import { useClosedTabsStore } from "../stores/closed-tabs-store";
 import { useWorkspaceStore } from "../stores/workspace-store";
 import { toast } from "../stores/toast-store";
+import { ActivityDot } from "./ui/ActivityDot";
 
+/** Something a background turn produced since the last visit: the same accent
+ *  "new" dot the session rail draws, counted out loud for assistive tech. */
 function TabUnreadDot({ path, active }: { path: string; active: boolean }) {
 	const unread = useSessionTranscriptsStore((s) => s.transcripts[path]?.unread ?? 0);
 	if (active || unread === 0) return null;
-	return <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-accent" aria-label={`${unread} unread background updates`} />;
+	return <ActivityDot state="new" label={`${unread} unread background updates`} />;
 }
 
 /** Session tab strip, mounted inside the titlebar so the app has one top row.
@@ -55,7 +58,6 @@ export function SessionTabs({
 	const platformActiveId = usePlatformSessionStore((s) => s.activeId);
 	const pending = useSwitchStore((s) => s.pending);
 	const bgRunning = useRuntimeStatusStore((s) => s.running);
-	const finishedWhileAway = useRuntimeStatusStore((s) => s.finishedWhileAway);
 	const bgRuntimeCount = useRuntimeStatusStore(
 		(s) => Object.keys(s.running).filter((p) => p !== activePath).length,
 	);
@@ -371,12 +373,7 @@ export function SessionTabs({
 										) : (
 											<span className="flex min-w-0 items-center gap-1.5">
 												<span className="truncate">{tab.name || "Platform session"}</span>
-												{active && isStreaming && (
-													<span
-														className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-pi-accent"
-														aria-label="streaming"
-													/>
-												)}
+												{active && isStreaming && <ActivityDot state="working" label="streaming" />}
 											</span>
 										)}
 									</button>
@@ -411,9 +408,7 @@ export function SessionTabs({
 									>
 										<X className="h-3 w-3" />
 									</button>
-									{switching && (
-										<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-accent" aria-hidden />
-									)}
+									{switching && <ActivityDot state="working" />}
 								</div>
 							);
 						})}
@@ -457,6 +452,8 @@ export function SessionTabs({
 						const active = tab.path === activePath;
 						const busyTab = active && isStreaming;
 						const switching = pending?.kind === "session" && pending.path === tab.path;
+						// This tab already carries a live dot, so the "new" dot waits.
+						const live = switching || Boolean(bgRunning[tab.path]);
 						return (
 							<div
 								key={tab.path}
@@ -491,7 +488,10 @@ export function SessionTabs({
 									) : (
 										<span className="flex min-w-0 items-center gap-1.5">
 											<span className="truncate">{tab.name || "Untitled session"}</span>
-											<TabUnreadDot path={tab.path} active={active} />
+											{/* Beside the label, and only while the tab is not live: one accent
+											    dot for "something happened since you looked", whichever channel
+											    reported it. */}
+											{!live && <TabUnreadDot path={tab.path} active={active} />}
 										</span>
 									)}
 								</button>
@@ -519,23 +519,13 @@ export function SessionTabs({
 								>
 									<X className="h-3 w-3" />
 								</button>
-								{/* Background turn still streaming on this session. */}
+								{/* The tab's one live dot: a turn still streaming in the background
+								    breathes. "New" is the accent dot beside the label, so a turn that
+								    finished never adds a second one out here. */}
 								{!active && bgRunning[tab.path] && (
-									<span
-										className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-pi-accent"
-										aria-label="running in background"
-									/>
+									<ActivityDot state="working" label="running in background" />
 								)}
-								{/* A background turn finished since the last visit. */}
-								{!active && !bgRunning[tab.path] && finishedWhileAway[tab.path] && (
-									<span
-										className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-success"
-										aria-label="turn finished"
-									/>
-								)}
-								{switching && !busyTab && (
-									<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-accent" aria-hidden />
-								)}
+								{switching && !busyTab && <ActivityDot state="working" />}
 							</div>
 						);
 					})}

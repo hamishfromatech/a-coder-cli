@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronDown } from "lucide-react";
 import type { ToolResultMessage } from "@earendil-works/pi-ai";
 import { useSessionStore } from "../stores/session-store";
+import { ActivityDot } from "./ui/ActivityDot";
 import { cn } from "../lib/cn";
 
 export interface TodoItem {
@@ -87,7 +88,7 @@ export function TodoPanel() {
 						</span>
 						{running && (
 							<span className="flex items-center gap-1 font-mono text-3xs text-pi-accent">
-								<span className="pi-dot h-1 w-1 animate-pulse rounded-full bg-pi-accent" />
+								<ActivityDot state="working" size="xs" />
 								live
 							</span>
 						)}
@@ -127,7 +128,7 @@ function TodoRow({ item }: { item: TodoItem }) {
 				{item.status === "completed" ? (
 					<Check className="h-3 w-3 text-pi-success" />
 				) : item.status === "in_progress" ? (
-					<span className="pi-dot h-2 w-2 rounded-full bg-pi-accent" />
+					<ActivityDot state="working" size="md" />
 				) : (
 					<span className="box-border size-[0.45rem] rounded-full border border-dashed border-pi-text-faint" />
 				)}

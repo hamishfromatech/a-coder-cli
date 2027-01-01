@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useProjectsStore } from "../../stores/projects-store";
 import { useSessionStore } from "../../stores/session-store";
+import { ActivityDot } from "../ui/ActivityDot";
 import { Button, IconButton } from "../ui/Button";
 import type {
 	ProjectPendingRequest,
@@ -351,8 +352,8 @@ function ProjectDetail({ project }: { project: ProjectSummary }) {
 					<div className="flex items-center gap-1.5 px-3 pb-1 font-mono text-4xs uppercase tracking-[0.2em] text-pi-text-faint">
 						<span>Transcript{entries.length > 0 ? ` · ${entries.length}` : ""}</span>
 						{project.status === "running" && (
-							<span className="flex items-center gap-1 text-pi-accent" aria-label="Live transcript">
-								<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pi-accent" aria-hidden />
+							<span className="flex items-center gap-1 text-pi-accent">
+								<ActivityDot state="working" label="Live transcript" />
 								live
 							</span>
 						)}
@@ -590,7 +591,7 @@ export function ProjectsPanel() {
 				<span className="font-sans text-xs font-semibold text-pi-text">Durable projects</span>
 				{liveCount > 0 && (
 					<span className="flex items-center gap-1 rounded-full bg-pi-accent/10 px-1.5 py-0.5 font-mono text-3xs text-pi-accent">
-						<span className="h-1.5 w-1.5 animate-pulse rounded-full bg-pi-accent" aria-hidden />
+						<ActivityDot state="working" />
 						{liveCount} live
 					</span>
 				)}

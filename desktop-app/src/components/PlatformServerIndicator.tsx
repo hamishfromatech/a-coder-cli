@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Server } from "lucide-react";
 import { useSettingsStore } from "../stores/settings-store";
 import { platformHealth } from "../lib/platform-server";
+import { ActivityDot, type ActivityDotState } from "./ui/ActivityDot";
 import { Tip } from "./ui/Tip";
 
 /**
@@ -19,15 +20,11 @@ export const PLATFORM_SERVER_POLL_MS = 20_000;
 
 const STATE_META: Record<
 	PlatformConnectionState,
-	{ readonly label: string; readonly dot: string; readonly text: string }
+	{ readonly label: string; readonly dot: ActivityDotState; readonly text: string }
 > = {
-	checking: {
-		label: "checking",
-		dot: "bg-pi-warning motion-safe:animate-pulse",
-		text: "text-pi-text-faint",
-	},
-	connected: { label: "connected", dot: "bg-pi-success", text: "text-pi-text-faint" },
-	disconnected: { label: "disconnected", dot: "bg-pi-error", text: "text-pi-text-faint" },
+	checking: { label: "checking", dot: "waiting", text: "text-pi-text-faint" },
+	connected: { label: "connected", dot: "settled", text: "text-pi-text-faint" },
+	disconnected: { label: "disconnected", dot: "failed", text: "text-pi-text-faint" },
 };
 
 /**
@@ -100,7 +97,7 @@ export function PlatformServerIndicator() {
 				className={`flex shrink-0 items-center gap-1 rounded-pi-sm px-1 py-0.5 font-mono text-4xs uppercase tracking-[0.12em] hover-paint hover:bg-pi-surface-raised hover:text-pi-text ${meta.text}`}
 			>
 				<Server className="h-2.5 w-2.5 shrink-0" aria-hidden />
-				<span className={`h-1.5 w-1.5 shrink-0 rounded-full ${meta.dot}`} aria-hidden />
+				<ActivityDot state={meta.dot} />
 				<span>Platform</span>
 			</button>
 		</Tip>

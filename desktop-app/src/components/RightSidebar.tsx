@@ -14,6 +14,7 @@ import { useUiStore, type RightSidebarTab } from "../stores/ui-store";
 import { usePlatformSessionStore } from "../stores/platform-session-store";
 import { useActivityAttentionCount } from "../stores/activity-store";
 import { triggerHaptic } from "../lib/haptics";
+import { ActivityDot } from "./ui/ActivityDot";
 import { ActivityPanel } from "./activity/ActivityPanel";
 import { ProjectsPanel } from "./projects/ProjectsPanel";
 import { useProjectsStore } from "../stores/projects-store";
@@ -150,9 +151,9 @@ export function RightSidebar({ projectPath }: Props) {
 		return (
 			<>
 				{id === "projects" && runningProjects > 0 && pendingProjects === 0 && (
-					<span
-						className="h-1.5 w-1.5 animate-pulse rounded-full bg-pi-accent"
-						aria-label={`${runningProjects} project${runningProjects === 1 ? "" : "s"} running`}
+					<ActivityDot
+						state="working"
+						label={`${runningProjects} project${runningProjects === 1 ? "" : "s"} running`}
 					/>
 				)}
 				{id === "projects" && pendingProjects > 0 && (

@@ -23,6 +23,7 @@ import {
 	type SessionListPrefs,
 	writeSessionListPrefs,
 } from "../lib/session-list-prefs";
+import { ActivityDot } from "./ui/ActivityDot";
 import { Tip } from "./ui/Tip";
 import {
 	newPlatformSession,
@@ -176,24 +177,23 @@ function groupByProject(sessions: rpc.RpcSessionInfo[]): DateGroup[] {
 		.map(([label, list]) => ({ label, sessions: list }));
 }
 
-/** Row status dot: what the session needs from the user right now, mirroring
- *  the tab strip's badges — blocked-on-input (amber, pulsing) > turn running
- *  (accent, pulsing) > finished-while-away (green) > quiet (grey). */
-function SessionDot({ path }: { path: string }) {
+/** Row status dot: what the session needs from the user right now, in the same
+ *  precedence as the tab strip's badges — blocked on input, then a turn in
+ *  flight (foreground stream or background runtime), then a turn that finished
+ *  while away, then quiet. The row draws exactly one dot: the foreground
+ *  stream and the background runtime flag describe the same turn, so they share
+ *  one dot rather than stacking two. */
+function SessionDot({ path, streaming }: { path: string; streaming: boolean }) {
 	const needsInput = useRuntimeStatusStore((s) => s.needsInput[path]);
 	const running = useRuntimeStatusStore((s) => s.running[path]);
 	const finished = useRuntimeStatusStore((s) => s.finishedWhileAway[path]);
 
-	if (needsInput) {
-		return <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-pi-warning" aria-label="needs your input" />;
+	if (needsInput) return <ActivityDot state="waiting" label="needs your input" />;
+	if (running || streaming) {
+		return <ActivityDot state="working" label={streaming ? "streaming" : "running"} />;
 	}
-	if (running) {
-		return <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-pi-accent" aria-label="running" />;
-	}
-	if (finished) {
-		return <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-success" aria-label="turn finished" />;
-	}
-	return <span className="h-1.5 w-1.5 shrink-0 rounded-full border border-pi-border-strong/60" aria-hidden />;
+	if (finished) return <ActivityDot state="new" label="turn finished" />;
+	return <ActivityDot />;
 }
 
 interface MenuAnchor {
@@ -930,7 +930,7 @@ function SessionRow({
 		>
 			{current && <span aria-hidden className="absolute inset-y-2 left-0 w-0.5 rounded-full bg-pi-accent" />}
 			<span className={density === "compact" ? "self-center" : "self-start pt-1"}>
-				<SessionDot path={session.path} />
+				<SessionDot path={session.path} streaming={streaming} />
 			</span>
 			<div className="min-w-0 flex-1">
 				<div className="flex min-w-0 items-center gap-1.5">
@@ -962,13 +962,8 @@ function SessionRow({
 							{title}
 						</span>
 					)}
-					{unread && (
-						<span className="h-1.5 w-1.5 shrink-0 rounded-full bg-pi-accent" aria-label="unread" data-session-unread />
-					)}
+					{unread && <ActivityDot state="new" label="unread" />}
 					{pinned && <Pin className="h-2.5 w-2.5 shrink-0 text-pi-accent/80" aria-label="pinned" />}
-					{streaming && (
-						<span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-pi-accent" aria-label="streaming" />
-					)}
 					<div className="ml-auto flex shrink-0 items-center gap-0.5">
 						<span className="font-mono pi-tabular text-3xs text-pi-text-faint transition-opacity group-hover:opacity-0">
 							{relativeTime(session.modified)}

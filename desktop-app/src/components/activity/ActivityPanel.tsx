@@ -7,6 +7,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Archive, Check, Clock3, Inbox, Loader2, RotateCcw, X } from "lucide-react";
+import { ActivityDot, type ActivityDotState } from "../ui/ActivityDot";
 import { Button } from "../ui/Button";
 import { FadeScroll } from "../ui/FadeScroll";
 import {
@@ -22,11 +23,11 @@ import {
 } from "../../stores/activity-store";
 import { openSessionFile } from "../../lib/open-session";
 
-const SEVERITY_DOT: Record<ActivitySeverity, string> = {
-	info: "bg-pi-text-faint",
-	success: "bg-pi-success",
-	error: "bg-pi-error",
-	action: "bg-pi-accent animate-pulse",
+const SEVERITY_DOT: Record<ActivitySeverity, ActivityDotState> = {
+	info: "quiet",
+	success: "settled",
+	error: "failed",
+	action: "working",
 };
 
 function relativeTime(ms: number): string {
@@ -345,7 +346,7 @@ function ActivityRow({
 				}
 			}}
 		>
-			<span className={`mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full ${SEVERITY_DOT[item.severity]}`} />
+			<ActivityDot state={SEVERITY_DOT[item.severity]} className="mt-1.5" />
 			<div className="min-w-0 flex-1">
 				<div className="flex items-baseline gap-1.5">
 					{item.running && <Loader2 className="h-3 w-3 shrink-0 animate-spin text-pi-text-muted" />}

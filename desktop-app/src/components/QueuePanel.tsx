@@ -3,6 +3,7 @@ import { ChevronDown, Clock3, CornerDownLeft, Send, X, Zap } from "lucide-react"
 import { useSessionStore } from "../stores/session-store";
 import { removeQueued, followUp as followUpRpc, prompt as promptRpc, steer as steerRpc } from "../lib/rpc";
 import { toast } from "../stores/toast-store";
+import { ActivityDot } from "./ui/ActivityDot";
 import { cn } from "../lib/cn";
 
 export interface QueuePanelProps {
@@ -87,7 +88,7 @@ export function QueuePanel({ onSend }: QueuePanelProps) {
 				<span className="font-mono text-4xs uppercase tracking-[0.16em] text-pi-text-faint">
 					Queued · {items.length}
 				</span>
-				<span className="pi-dot h-1 w-1 rounded-full bg-pi-accent" aria-hidden />
+				<ActivityDot state="working" size="xs" />
 				<button
 					type="button"
 					onClick={() => setCollapsed((v) => !v)}

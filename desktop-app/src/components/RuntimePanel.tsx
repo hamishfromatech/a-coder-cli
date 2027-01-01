@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronDown, Sparkles, Terminal, X } from "lucide-react";
 import { useSessionStore } from "../stores/session-store";
 import type { BackgroundProcessRecord, SubAgentRecord } from "../lib/rpc";
+import { ActivityDot } from "./ui/ActivityDot";
 import { cn } from "../lib/cn";
 
 // Inline agents card — same Hermes-style collapsible treatment as the
@@ -118,7 +119,7 @@ export function RuntimePanel() {
 						</span>
 						{activeCount > 0 && (
 							<span className="flex items-center gap-1 font-mono text-3xs text-pi-accent">
-								<span className="pi-dot h-1 w-1 animate-pulse rounded-full bg-pi-accent" />
+								<ActivityDot state="working" size="xs" />
 								{activeCount} live
 							</span>
 						)}
@@ -259,7 +260,7 @@ function StatusGlyph({ status }: { status: string }) {
 	if (status === "running") {
 		return (
 			<span className="flex size-3.5 shrink-0 items-center justify-center">
-				<span className="pi-dot h-2 w-2 animate-pulse rounded-full bg-pi-accent" />
+				<ActivityDot state="working" size="md" />
 			</span>
 		);
 	}

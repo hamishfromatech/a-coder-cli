@@ -565,16 +565,23 @@ input[type="range"].pi-range,
 	animation: pi-session-enter 160ms ease-out;
 }
 
-/* Animated shimmer for "streaming" dots. */
-@keyframes pi-pulse {
-	0%, 100% { opacity: 0.4; transform: scale(0.85); }
-	50%      { opacity: 1;   transform: scale(1);   }
+/* The one "something is under way" breath, used by `ui/ActivityDot` and
+   nothing else. Opacity only — no scale, so a dot never nudges the text or the
+   row beside it. Two seconds is slow enough to read as calm rather than as an
+   alarm. Under reduced motion the dot simply stays drawn at full strength. */
+@keyframes pi-activity-breathe {
+	0%, 100% { opacity: 1; }
+	50%      { opacity: 0.5; }
 }
-.pi-dot {
-	animation: pi-pulse 1.4s ease-in-out infinite;
+.pi-activity-dot {
+	animation: pi-activity-breathe 2s ease-in-out infinite;
 }
-.pi-dot:nth-child(2) { animation-delay: 0.2s; }
-.pi-dot:nth-child(3) { animation-delay: 0.4s; }
+@media (prefers-reduced-motion: reduce) {
+	.pi-activity-dot {
+		animation: none;
+		opacity: 1;
+	}
+}
 
 /* Glass surface — translucent fill + backdrop blur for the floating composer
    and user bubble. Sits on the neutral chrome so the blur picks up context. */
