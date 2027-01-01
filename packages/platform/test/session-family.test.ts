@@ -118,6 +118,15 @@ describe("session family over a live platform", () => {
 			}[];
 			expect(family.map((session) => session.id)).toEqual(["root", childId, grandchildId]);
 
+			// A session can message another: an idle target takes it as its next turn.
+			const message = await post("/api/sessions/root/message", { text: "[agent report] helper finished: done" });
+			expect(message.status).toBe(200);
+			expect(((await message.json()) as { via: string }).via).toBe("turn");
+			const transcript = (await (await platformFetch(platform!, "/api/sessions/root/transcript")).json()) as {
+				entries?: { text?: string }[];
+			}[];
+			expect(JSON.stringify(transcript)).toContain("[agent report] helper finished: done");
+
 			const missing = await platformFetch(platform!, "/api/sessions/nope/family");
 			expect(missing.status).toBe(404);
 			const badParent = await post("/api/sessions/nope/children", { cwd: dirs });

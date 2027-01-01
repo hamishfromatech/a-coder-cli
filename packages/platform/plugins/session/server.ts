@@ -700,6 +700,20 @@ export default defineFacet((_host, self) => {
 					value: { id: childId, prepared: true, parentId, ...(cwd === "" ? {} : { cwd }) },
 				};
 			}),
+			// A message from one session to another: queued behind the turn the target is in when it has one, and
+			// otherwise the target's next turn. Who sent it is not recorded yet — the transcript has no
+			// app-sourced message kind, so the text carries it.
+			"POST /api/sessions/:id/message": route(async (request, ctx) => {
+				const body = bodyObject(await request.json());
+				const text = body.text;
+				if (typeof text !== "string" || text.trim() === "") throw new Error("text must be a non-empty string");
+				const id = request.params.id ?? "";
+				const conversation = await ctx.get(SessionConversation, { id });
+				const delivered = await conversation.deliver({ prompt: text, mode: "followUp" }, ctx);
+				if (delivered.delivered) return { kind: "json", value: { id, via: "deliver" } };
+				await conversation.turn({ prompt: text }, ctx);
+				return { kind: "json", value: { id, via: "turn" } };
+			}),
 			"POST /api/sessions/:id/turn": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());
 				const prompt = body.prompt;
