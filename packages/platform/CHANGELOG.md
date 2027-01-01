@@ -4,6 +4,7 @@
 
 ### Added
 
+- **"Run now" honours a session binding too.** The scheduler sent a bound job's fire to its session, but the cron plugin's run-now still started a `cron-<job>` session of its own; both paths now deliver to the bound session (behind a turn it is in) and keep running a turn — and recording its reply — for a job with a session of its own.
 - **The cron editor can bind a job to a session.** A **Run in** field on the routine editor lists this server's sessions and posts the job's `sessionId`; the routine's detail shows **Runs in** — a session of its own, or the session it is a trigger on. The scheduler sends those fires to that session (see the entry above).
 - **A cron job can be a trigger on a session.** A job's `sessionId` (accepted and carried by `POST/PATCH /api/cron/jobs`) makes its fires go to that session — behind a turn it is in, or as its next turn when parked — instead of preparing and running a `cron-<job>-<id>` session every time. A job with a session of its own still runs a turn and records its reply.
 - **Agent reports batch into one wake.** Added `POST /api/sessions/:id/report`: an agent's report to the session it reports to is held in that session's meta (`owed`, `pendingReports`) and sent as one message after a two-second window, so several agents finishing together wake their parent once instead of once each. Reports that cannot be sent stay held. Sending them goes through a new server-lifetime delivery hook (`setSessionDelivery`), because a facet route's context settles with its response and cannot deliver afterwards.

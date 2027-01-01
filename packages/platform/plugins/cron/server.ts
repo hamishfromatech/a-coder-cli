@@ -485,7 +485,8 @@ export default defineFacet((_host, self) => {
 						(entry) => entry.id === row.workspace,
 					);
 					const job = jobFromRow(row);
-					const sessionId = `cron-${row.id}-${randomUUID().slice(0, 8)}`;
+					// A job that belongs to a session is its trigger: the run goes there, as the scheduler sends it.
+					const sessionId = job.sessionId ?? `cron-${row.id}-${randomUUID().slice(0, 8)}`;
 					const runId = `run_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`;
 					const sessionFile = sessionFilePath(info.dataDir.value, sessionId);
 					const startedAt = Date.now();
@@ -519,10 +520,17 @@ export default defineFacet((_host, self) => {
 						try {
 							const admin = getSessionAdmin();
 							if (admin === undefined) throw new Error("session admin is not available");
-							admin.prepareSession(sessionId, { cwd, durable: true });
+							if (job.sessionId === undefined) admin.prepareSession(sessionId, { cwd, durable: true });
 							const conversation = await ctx.get(SessionConversation, { id: sessionId });
 							try {
-								const result = await conversation.turn({ prompt: conversationPrompt }, ctx);
+								// A bound session takes it behind a turn it is in; a session of its own runs a
+								// turn, whose reply the run records.
+								const result =
+									job.sessionId === undefined
+										? await conversation.turn({ prompt: conversationPrompt }, ctx)
+										: (await conversation.deliver({ prompt: conversationPrompt, mode: "followUp" }, ctx)).delivered
+											? { reply: "" }
+											: await conversation.turn({ prompt: conversationPrompt }, ctx);
 								reply = result.reply;
 								status = "ok";
 								const sessionInfo = await conversation.info({}, ctx).catch(() => undefined);
