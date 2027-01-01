@@ -13,6 +13,7 @@ import { promisify } from "node:util";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import { Text } from "@earendil-works/pi-tui";
 import { type Static, Type } from "typebox";
+import { ghJson } from "../../utils/gh-output.ts";
 import type { ExtensionContext, ToolDefinition } from "../extensions/types.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
@@ -76,20 +77,13 @@ async function runGh(
 	}
 }
 
-/** gh colours its JSON when it thinks a terminal is attached (or the environment forces colour); it has to parse either way. */
-const ANSI = /\u001b\[[0-9;]*[A-Za-z]/g;
-
-const plain = (text: string): string => text.replace(ANSI, "");
-
 const isBucket = (value: unknown): value is Bucket =>
 	value === "pass" || value === "fail" || value === "pending" || value === "skipping" || value === "cancel";
 
 /** The checks as JSON, or the reason GitHub could not be asked. `gh` exits 8 while checks are pending. */
 function parseChecks(result: { readonly code: number; readonly stdout: string; readonly stderr: string }): CheckRun[] {
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(plain(result.stdout));
-	} catch {
+	const parsed = ghJson(result.stdout);
+	if (parsed === undefined) {
 		throw new Error(
 			`Could not read the pull request's checks from gh: ${result.stderr || result.stdout.trim() || `gh exited ${result.code}`}`,
 		);
@@ -209,12 +203,8 @@ export function createWatchChecksToolDefinition(
 						`No pull request to wait for here: ${view.stderr || `gh exited ${view.code}`}. Push the branch, open a pull request, or name one with \`pullRequest\`.`,
 					);
 				}
-				try {
-					const viewed = JSON.parse(plain(view.stdout)) as { readonly number?: unknown };
-					pullRequest = typeof viewed.number === "number" ? viewed.number : undefined;
-				} catch {
-					pullRequest = undefined;
-				}
+				const viewed = ghJson(view.stdout) as { readonly number?: unknown } | undefined;
+				if (typeof viewed?.number === "number") pullRequest = viewed.number;
 				if (typeof pullRequest !== "number") {
 					throw new Error(`gh returned no pull request number for this branch: ${view.stdout.trim()}`);
 				}

@@ -302,9 +302,19 @@ cat README.md | a-coder -p "Summarize this text"
 | `--no-builtin-tools`, `-nbt` | Disable built-in tools but keep extension/custom tools enabled |
 | `--no-tools`, `-nt` | Disable all tools |
 
-Built-in tools: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`, `todo`, `plan_mode`, `memory`, `schedule_task`, `watch_checks`, `ask_user_question`, `task_create`, `task_get`, `task_list`, `task_update`, `team_create`, `team_delete`, `send_message`, `skill`, and the opt-in `computer`.
+Built-in tools: `read`, `bash`, `edit`, `write`, `grep`, `find`, `ls`, `todo`, `plan_mode`, `memory`, `schedule_task`, `watch_checks`, `pr_review`, `ask_user_question`, `task_create`, `task_get`, `task_list`, `task_update`, `team_create`, `team_delete`, `send_message`, `skill`, and the opt-in `computer`.
 
 Default-enabled in a new session: `read`, `bash`, `edit`, `write`, `plan_mode`, `memory`, `schedule_task`, `watch_checks`, `ask_user_question`, the `task_*` set, and the `team_*`/`send_message` pair. Enable the rest via `--tools` or the `defaultTools` setting (and `computer` via `computerUse` or `A_CODER_CLI_COMPUTER_USE=1`).
+
+## Pull request review
+
+`pr_review` reviews a pull request from the checkout and leaves the verdict on it, through your own `gh` — no service in the middle.
+
+- `action: "diff"` shows what the pull request changes. Pass `paths` (files or folders) to see part of it; anything past 60,000 characters is cut short, so ask for fewer files at a time.
+- `action: "post"` leaves one comment on the pull request and one check on its newest commit: a `verdict` (`pass` or `fail`), a one-line `summary` and the detail in `comment`.
+- `action: "list_learnings" | "save_learning" | "delete_learning"` manages what this project's reviews learned before — a convention the code follows, a false alarm to avoid — kept in `.a-coder-cli/pr-review/learnings.json`.
+
+Without `pullRequest` it reviews this checkout's pull request for the current branch; `pullRequest` takes a number, a URL or a branch, and `repo` names `owner/name` explicitly. It is not enabled by default: add it with `--tools pr_review` or `defaultTools`.
 
 ### Resource Options
 

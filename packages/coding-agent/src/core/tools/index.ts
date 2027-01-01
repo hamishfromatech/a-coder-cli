@@ -147,6 +147,7 @@ import {
 export { type OpenTerminalToolOptions, SANDBOX_TOOL_NAMES } from "./open-terminal.ts";
 
 import { createPlanModeTool, createPlanModeToolDefinition, type PlanModeToolCallbacks } from "./plan-mode.ts";
+import { createPrReviewTool, createPrReviewToolDefinition, type PrReviewOptions } from "./pr-review.ts";
 import { createReadTool, createReadToolDefinition, type ReadToolOptions } from "./read.ts";
 import { createScheduleTaskTool, createScheduleTaskToolDefinition } from "./schedule.ts";
 import { createSkillTool, createSkillToolDefinition, type SkillToolOptions } from "./skill.ts";
@@ -177,6 +178,7 @@ export type ToolName =
 	| "memory"
 	| "schedule_task"
 	| "watch_checks"
+	| "pr_review"
 	| "decide"
 	| "plan_mode"
 	| "computer"
@@ -218,6 +220,7 @@ export const allToolNames: Set<ToolName> = new Set([
 	"memory",
 	"schedule_task",
 	"watch_checks",
+	"pr_review",
 	"decide",
 	"plan_mode",
 	"team_create",
@@ -244,6 +247,7 @@ export interface ToolsOptions {
 	memory?: { sessionDir: string; sessionId: string };
 	schedule?: { getService: () => CronToolService | undefined };
 	watchChecks?: WatchChecksOptions;
+	prReview?: PrReviewOptions;
 	skill?: SkillToolOptions;
 	skillSearch?: SkillSearchToolOptions;
 	toolSearch?: ToolSearchToolOptions;
@@ -280,6 +284,8 @@ export function createToolDefinition(toolName: ToolName, cwd: string, options?: 
 			return createScheduleTaskToolDefinition(options?.schedule);
 		case "watch_checks":
 			return createWatchChecksToolDefinition(options?.watchChecks);
+		case "pr_review":
+			return createPrReviewToolDefinition(options?.prReview);
 		case "decide":
 			return createDecideToolDefinition(options?.decide);
 		case "plan_mode":
@@ -358,6 +364,8 @@ export function createTool(toolName: ToolName, cwd: string, options?: ToolsOptio
 			return createScheduleTaskTool(options?.schedule);
 		case "watch_checks":
 			return createWatchChecksTool(options?.watchChecks);
+		case "pr_review":
+			return createPrReviewTool(options?.prReview);
 		case "decide":
 			return createDecideTool(options?.decide);
 		case "plan_mode":
@@ -450,6 +458,7 @@ export function createAllToolDefinitions(cwd: string, options?: ToolsOptions): R
 		memory: createMemoryToolDefinition(options?.memory),
 		schedule_task: createScheduleTaskToolDefinition(options?.schedule),
 		watch_checks: createWatchChecksToolDefinition(options?.watchChecks),
+		pr_review: createPrReviewToolDefinition(options?.prReview),
 		decide: createDecideToolDefinition(options?.decide),
 		team_create: createTeamCreateToolDefinition(),
 		team_delete: createTeamDeleteToolDefinition(),
@@ -516,6 +525,7 @@ export function createAllTools(cwd: string, options?: ToolsOptions): Record<Tool
 		memory: createMemoryTool(options?.memory),
 		schedule_task: createScheduleTaskTool(options?.schedule),
 		watch_checks: createWatchChecksTool(options?.watchChecks),
+		pr_review: createPrReviewTool(options?.prReview),
 		decide: createDecideTool(options?.decide),
 		skill: createSkillTool(options?.skill ?? { getSkills: () => [] }),
 		skill_search: createSkillSearchTool(options?.skillSearch ?? { getSkills: () => [] }),
