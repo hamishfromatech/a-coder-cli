@@ -157,6 +157,12 @@ const scheduleTaskSchema = Type.Object(
 					"Run each fire in an isolated background subagent (default true). Set false to run a normal live-session turn.",
 			}),
 		),
+		sessionId: Type.Optional(
+			Type.String({
+				description:
+					"The session this job is a trigger on: each fire goes to that session (behind a turn it is in) instead of to a session of the job's own. Pass the session you are in to schedule yourself.",
+			}),
+		),
 		env: Type.Optional(EXECUTION_ENV_SCHEMA),
 	},
 	{ additionalProperties: false },
@@ -295,6 +301,7 @@ export function createScheduleTaskToolDefinition(
 					...(variables ? { variables } : {}),
 					...(params.isolated !== undefined ? { isolated: params.isolated } : {}),
 					...(params.env ? { env: params.env as DurableEnvSpec } : {}),
+					...(params.sessionId?.trim() ? { sessionId: params.sessionId.trim() } : {}),
 				};
 				const job = await service.create(input);
 				return textResult(

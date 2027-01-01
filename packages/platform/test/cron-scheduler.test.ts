@@ -228,3 +228,51 @@ describe("cron scheduler", () => {
 		expect(restartData.nextRunAt as number).toBeGreaterThan(Date.now());
 	});
 });
+
+describe("session-bound triggers", () => {
+	it("runs a job that belongs to a session in that session, not in a session of its own", async () => {
+		const base = await mkdtemp(join(tmpdir(), "acoder-cron-bound-"));
+		const cwd = join(base, "workspace");
+		const agentDir = join(base, "agent");
+		await mkdir(cwd, { recursive: true });
+		await mkdir(agentDir, { recursive: true });
+		const platform = await startPlatform({
+			dataDir: join(base, "data"),
+			configDir: join(base, "config"),
+			port: 0,
+			reach: false,
+			cron: { tickMs: 20 },
+			session: { cwd, agentDir, faux: true },
+		});
+		platforms.push(platform);
+
+		const workspaceId = await createWorkspace(platform, cwd);
+		// The session the schedule belongs to.
+		const turn = await platformFetch(platform, "/api/sessions/bound-session/turn", {
+			method: "POST",
+			headers: { "content-type": "application/json" },
+			body: JSON.stringify({ prompt: "hello" }),
+		});
+		expect(turn.status).toBe(200);
+
+		const jobId = await createCronJob(platform, workspaceId, "Bound trigger", {
+			prompt: "the scheduled thing",
+			schedule: { kind: "every", minutes: 30 },
+			enabled: true,
+			nextRunAt: Date.now() - 1000,
+			sessionId: "bound-session",
+		});
+
+		const records = await waitFor(async () => {
+			const rows = await recordsOf(platform, jobId);
+			return rows.some((row) => row.action === "cron.run") ? rows : undefined;
+		});
+		const [started, done] = records as [RecordRow, RecordRow];
+		expect(started.detail).toContain("session bound-session");
+		expect(started.detail).not.toContain("session cron-");
+		expect(done.action).toBe("cron.run");
+		// The job keeps its binding, so a later fire goes to the same session.
+		const job = await thingOf(platform, jobId);
+		expect((JSON.parse(job.data) as { sessionId?: string }).sessionId).toBe("bound-session");
+	});
+});

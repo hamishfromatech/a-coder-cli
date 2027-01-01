@@ -33,6 +33,11 @@ export type ParsedCronJob = {
 	readonly model?: CronModel;
 	readonly nextRunAt?: number;
 	readonly lastRunAt?: number;
+	/**
+	 * The session this job runs in, when it belongs to one: the schedule is a trigger on that session, and the run
+	 * goes to it (queued behind a turn it is in) rather than to a session of its own each fire.
+	 */
+	readonly sessionId?: string;
 };
 
 function isValidTime(time: unknown): time is string {
@@ -191,6 +196,8 @@ export function parseCronJob(data: string): ParsedCronJob | undefined {
 	const model = parseModel(raw.model);
 	const nextRun = typeof raw.nextRunAt === "number" && Number.isFinite(raw.nextRunAt) ? raw.nextRunAt : undefined;
 	const lastRun = typeof raw.lastRunAt === "number" && Number.isFinite(raw.lastRunAt) ? raw.lastRunAt : undefined;
+	const sessionId =
+		typeof raw.sessionId === "string" && raw.sessionId.trim() !== "" ? raw.sessionId.trim() : undefined;
 	return {
 		raw,
 		prompt,
@@ -200,6 +207,7 @@ export function parseCronJob(data: string): ParsedCronJob | undefined {
 		...(model === undefined ? {} : { model }),
 		...(nextRun === undefined ? {} : { nextRunAt: nextRun }),
 		...(lastRun === undefined ? {} : { lastRunAt: lastRun }),
+		...(sessionId === undefined ? {} : { sessionId }),
 	};
 }
 
@@ -336,7 +344,8 @@ export class CronScheduler {
 		}
 		if (!due) return;
 
-		const sessionId = `cron-${row.id}-${randomUUID().slice(0, 8)}`;
+		// A job that belongs to a session is its trigger: the run goes to that session, not to a new one.
+		const sessionId = job.sessionId ?? `cron-${row.id}-${randomUUID().slice(0, 8)}`;
 		const sessionFile = this.#sessionFile?.(sessionId);
 		const runId = `run_${Date.now().toString(36)}_${randomUUID().slice(0, 8)}`;
 		const advanced: Record<string, unknown> = {
@@ -410,17 +419,24 @@ export class CronScheduler {
 		const admin = getSessionAdmin();
 		try {
 			if (admin === undefined) throw new Error("session admin is not available");
-			admin.prepareSession(sessionId, {
-				cwd,
-				durable: true,
-				...(job.model === undefined ? {} : { model: job.model }),
-			});
+			if (job.sessionId === undefined) {
+				admin.prepareSession(sessionId, {
+					cwd,
+					durable: true,
+					...(job.model === undefined ? {} : { model: job.model }),
+				});
+			}
 			const conversation = await this.#app.host.get(SessionConversation, { id: sessionId }, this.#context);
 			try {
-				const result = await conversation.turn(
-					{ prompt: buildScheduledPrompt(row.name, job.schedule, job.prompt) },
-					this.#context,
-				);
+				const prompt = buildScheduledPrompt(row.name, job.schedule, job.prompt);
+				// A job that belongs to a session goes behind whatever turn that session is in (a parked one takes it
+				// as its next turn); a job with a session of its own runs a turn, whose reply the run records.
+				const result =
+					job.sessionId === undefined
+						? await conversation.turn({ prompt }, this.#context)
+						: (await conversation.deliver({ prompt, mode: "followUp" }, this.#context)).delivered
+							? { reply: "" }
+							: await conversation.turn({ prompt }, this.#context);
 				reply = result.reply;
 				status = "ok";
 				const info = await conversation.info({}, this.#context).catch(() => undefined);

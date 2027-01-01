@@ -118,6 +118,8 @@ export interface CronJobInput {
 	isolated?: boolean;
 	/** Where the job's tools execute: local (default), the local pi-env daemon, or SSH. */
 	env?: DurableEnvSpec;
+	/** The session this job is a trigger on; fires go there instead of to a session of their own. */
+	sessionId?: string;
 }
 
 /** The slice of CronService the schedule tool needs. CronService implements it. */
@@ -401,6 +403,7 @@ export class CronService {
 			variables: normalizeCronVariables(input.variables),
 			isolated: input.isolated ?? true,
 			...(input.env ? { env: input.env } : {}),
+			...(input.sessionId?.trim() ? { sessionId: input.sessionId.trim() } : {}),
 			revision: 1,
 		};
 		await store.saveJob(job);

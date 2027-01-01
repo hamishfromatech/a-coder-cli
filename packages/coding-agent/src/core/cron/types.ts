@@ -83,6 +83,11 @@ export interface CronJob {
 	 * off-session fire; reused so repeat runs share context (continuity).
 	 */
 	sessionFile?: string;
+	/**
+	 * The session this job is a trigger on: fires go to it (behind a turn it is in)
+	 * rather than to a session of the job's own. Set by the schedule tool or the desktop.
+	 */
+	sessionId?: string;
 	/** Watermark for `git_commit` event jobs: the last commit head fired on. */
 	lastGitHead?: string;
 	/** Most recent post-run triage, for the task list. */

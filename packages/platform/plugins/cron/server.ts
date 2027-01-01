@@ -50,6 +50,8 @@ type CronJob = {
 	readonly isolated?: boolean;
 	readonly env?: unknown;
 	readonly revision?: number;
+	/** The session this job is a trigger on: runs go there, not to a session of their own. */
+	readonly sessionId?: string;
 };
 
 function route(
@@ -126,6 +128,7 @@ function jobFromRow(row: ThingRow): CronJob {
 		...(typeof raw.isolated === "boolean" ? { isolated: raw.isolated } : {}),
 		...(raw.env === undefined ? {} : { env: raw.env }),
 		...(typeof raw.revision === "number" ? { revision: raw.revision } : { revision: 1 }),
+		...(typeof raw.sessionId === "string" && raw.sessionId.trim() !== "" ? { sessionId: raw.sessionId.trim() } : {}),
 	};
 }
 
@@ -197,6 +200,7 @@ function validateJobInput(body: Record<string, unknown>, current?: CronJob): {
 	readonly variables: readonly { readonly name: string; readonly value: string }[];
 	readonly isolated: boolean;
 	readonly env?: unknown;
+	readonly sessionId?: string;
 } {
 	const name = (optionalString(body, "name") ?? current?.name ?? "").trim();
 	const prompt = (optionalString(body, "prompt") ?? current?.prompt ?? "").trim();
@@ -233,6 +237,8 @@ function validateJobInput(body: Record<string, unknown>, current?: CronJob): {
 	const catchUpRaw = body.catchUpPolicy ?? current?.catchUpPolicy ?? "run_once";
 	if (catchUpRaw !== "run_once" && catchUpRaw !== "skip_missed") throw new Error("Unknown catch-up policy");
 	const cwd = (optionalString(body, "cwd") ?? current?.cwd ?? "").trim();
+	const sessionRaw = optionalString(body, "sessionId") ?? current?.sessionId;
+	const sessionId = sessionRaw === undefined ? undefined : sessionRaw.trim();
 	return {
 		name,
 		prompt,
@@ -248,6 +254,7 @@ function validateJobInput(body: Record<string, unknown>, current?: CronJob): {
 			: current?.env !== undefined
 				? { env: current.env }
 				: {}),
+		...(sessionId === undefined || sessionId === "" ? {} : { sessionId }),
 	};
 }
 
@@ -304,6 +311,7 @@ export default defineFacet((_host, self) => {
 						catchUpPolicy: input.catchUpPolicy,
 						variables: input.variables,
 						isolated: input.isolated,
+						...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
 						...(input.env === undefined ? {} : { env: input.env }),
 						...(next === undefined ? {} : { nextRunAt: next }),
 						revision: 1,
@@ -355,8 +363,10 @@ export default defineFacet((_host, self) => {
 						isolated: input.isolated,
 						revision: (current.revision ?? 1) + 1,
 						...(input.env === undefined ? {} : { env: input.env }),
+						...(input.sessionId === undefined ? {} : { sessionId: input.sessionId }),
 					};
 					if (input.env === undefined) delete raw.env;
+					if (input.sessionId === undefined) delete raw.sessionId;
 					if (next === undefined) delete raw.nextRunAt;
 					else raw.nextRunAt = next;
 					await things.updateThing({ id, name: input.name, data: JSON.stringify(raw) }, ctx);
