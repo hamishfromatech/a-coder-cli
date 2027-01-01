@@ -366,6 +366,23 @@ for platform in "${PLATFORMS[@]}"; do
     # executable (builtInRoot() in packages/platform/src/index.ts).
     node scripts/stage-binary-plugins.mjs --out "$OUTPUT_DIR/$platform"
 
+    # esbuild's native binary: the compiled engine embeds esbuild's JavaScript, which
+    # locates its binary through node_modules (a shipped engine has none). The Bun
+    # entry points ESBUILD_BINARY_PATH at esbuild/esbuild[.exe] beside the executable
+    # (packages/coding-agent/src/bun/esbuild-env.ts).
+    esbuild_platform="${platform/windows-/win32-}"
+    esbuild_version="$(node -p "require('../../node_modules/esbuild/package.json').version")"
+    esbuild_tmp="$(mktemp -d)"
+    (cd "$esbuild_tmp" && npm pack "@esbuild/$esbuild_platform@$esbuild_version" --silent >/dev/null && tar -xzf ./*.tgz)
+    mkdir -p "$OUTPUT_DIR/$platform/esbuild"
+    if [[ "$platform" == windows-* ]]; then
+        cp "$esbuild_tmp/package/esbuild.exe" "$OUTPUT_DIR/$platform/esbuild/esbuild.exe"
+    else
+        cp "$esbuild_tmp/package/bin/esbuild" "$OUTPUT_DIR/$platform/esbuild/esbuild"
+        chmod +x "$OUTPUT_DIR/$platform/esbuild/esbuild"
+    fi
+    rm -rf "$esbuild_tmp"
+
     # Node for npx/npm/node-based stdio MCP servers. The engine prepends
     # node/bin (node/ on Windows) to PATH at startup.
     stage_node_runtime "$platform" "$OUTPUT_DIR/$platform/node"
