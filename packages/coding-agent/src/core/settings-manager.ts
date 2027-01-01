@@ -611,6 +611,7 @@ export const DEFAULT_TOOL_NAMES: readonly string[] = [
 	"task_update",
 	"memory",
 	"schedule_task",
+	"watch_checks",
 	"plan_mode",
 	"team_create",
 	"team_delete",

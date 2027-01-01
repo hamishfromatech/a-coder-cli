@@ -112,6 +112,14 @@ export {
 	truncateTail,
 } from "./truncate.ts";
 export {
+	type CheckRun,
+	createWatchChecksTool,
+	createWatchChecksToolDefinition,
+	type WatchChecksDetails,
+	type WatchChecksInput,
+	type WatchChecksOptions,
+} from "./watch-checks.ts";
+export {
 	createWriteTool,
 	createWriteToolDefinition,
 	type WriteOperations,
@@ -144,6 +152,7 @@ import { createScheduleTaskTool, createScheduleTaskToolDefinition } from "./sche
 import { createSkillTool, createSkillToolDefinition, type SkillToolOptions } from "./skill.ts";
 import { createSkillSearchTool, createSkillSearchToolDefinition, type SkillSearchToolOptions } from "./skill-search.ts";
 import { createToolSearchTool, createToolSearchToolDefinition, type ToolSearchToolOptions } from "./tool-search.ts";
+import { createWatchChecksTool, createWatchChecksToolDefinition, type WatchChecksOptions } from "./watch-checks.ts";
 import { createWriteTool, createWriteToolDefinition, type WriteToolOptions } from "./write.ts";
 
 export type Tool = AgentTool<any>;
@@ -167,6 +176,7 @@ export type ToolName =
 	| "task_update"
 	| "memory"
 	| "schedule_task"
+	| "watch_checks"
 	| "decide"
 	| "plan_mode"
 	| "computer"
@@ -207,6 +217,7 @@ export const allToolNames: Set<ToolName> = new Set([
 	"task_update",
 	"memory",
 	"schedule_task",
+	"watch_checks",
 	"decide",
 	"plan_mode",
 	"team_create",
@@ -232,6 +243,7 @@ export interface ToolsOptions {
 	planMode?: { callbacks: PlanModeToolCallbacks };
 	memory?: { sessionDir: string; sessionId: string };
 	schedule?: { getService: () => CronToolService | undefined };
+	watchChecks?: WatchChecksOptions;
 	skill?: SkillToolOptions;
 	skillSearch?: SkillSearchToolOptions;
 	toolSearch?: ToolSearchToolOptions;
@@ -266,6 +278,8 @@ export function createToolDefinition(toolName: ToolName, cwd: string, options?: 
 			return createMemoryToolDefinition(options?.memory);
 		case "schedule_task":
 			return createScheduleTaskToolDefinition(options?.schedule);
+		case "watch_checks":
+			return createWatchChecksToolDefinition(options?.watchChecks);
 		case "decide":
 			return createDecideToolDefinition(options?.decide);
 		case "plan_mode":
@@ -342,6 +356,8 @@ export function createTool(toolName: ToolName, cwd: string, options?: ToolsOptio
 			return createMemoryTool(options?.memory);
 		case "schedule_task":
 			return createScheduleTaskTool(options?.schedule);
+		case "watch_checks":
+			return createWatchChecksTool(options?.watchChecks);
 		case "decide":
 			return createDecideTool(options?.decide);
 		case "plan_mode":
@@ -433,6 +449,7 @@ export function createAllToolDefinitions(cwd: string, options?: ToolsOptions): R
 		task_update: createTaskUpdateToolDefinition(),
 		memory: createMemoryToolDefinition(options?.memory),
 		schedule_task: createScheduleTaskToolDefinition(options?.schedule),
+		watch_checks: createWatchChecksToolDefinition(options?.watchChecks),
 		decide: createDecideToolDefinition(options?.decide),
 		team_create: createTeamCreateToolDefinition(),
 		team_delete: createTeamDeleteToolDefinition(),
@@ -498,6 +515,7 @@ export function createAllTools(cwd: string, options?: ToolsOptions): Record<Tool
 		task_update: createTaskUpdateTool(),
 		memory: createMemoryTool(options?.memory),
 		schedule_task: createScheduleTaskTool(options?.schedule),
+		watch_checks: createWatchChecksTool(options?.watchChecks),
 		decide: createDecideTool(options?.decide),
 		skill: createSkillTool(options?.skill ?? { getSkills: () => [] }),
 		skill_search: createSkillSearchTool(options?.skillSearch ?? { getSkills: () => [] }),
