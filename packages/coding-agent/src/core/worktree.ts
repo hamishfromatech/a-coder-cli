@@ -7,7 +7,8 @@
  *
  *   - findGitRoot(cwd)         : walk up to the canonical repo root
  *   - isInsideGitRepo(cwd)     : cheap wrapper around findGitRoot
- *   - createAgentWorktree(...) : `git worktree add -B <branch> <path> HEAD`
+ *   - createAgentWorktree(...) : `git worktree add -B <branch> <path> HEAD`, plus the repo's
+ *                                gitignored state cloned copy-on-write into it (cow-worktree.ts)
  *   - hasWorktreeChanges(...)  : porcelain status + rev-list vs baseline — fail-closed
  *   - removeAgentWorktree(...) : `git worktree remove --force` + `branch -D`
  *
@@ -26,6 +27,7 @@ import { execFile } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { promisify } from "node:util";
+import { cloneEntries } from "./cow-worktree.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -114,11 +116,35 @@ async function git(args: string[], cwd: string): Promise<ExecResult> {
 }
 
 /**
+ * Never cloned into an agent worktree, whatever the ignore rules say: `.a-coder-cli/` holds
+ * this product's own agent worktrees, and cloning it would carry every other agent's tree.
+ */
+const CLONE_SKIP = [".a-coder-cli"];
+
+/**
+ * Clone the repo's gitignored state (node_modules, .env, build caches) into the worktree, so an
+ * isolated agent can run what the parent can. git never copies it; where the filesystem cannot
+ * clone (ext4, NTFS, another volume) the worktree simply has none, as before.
+ */
+async function cloneIgnoredState(gitRoot: string, worktreePath: string): Promise<void> {
+	const list = await git(["ls-files", "--others", "--ignored", "--exclude-standard", "--directory"], gitRoot);
+	if (list.code !== 0) return;
+	const names = list.stdout
+		.split("\n")
+		.map((line) => line.trim().replace(/\/+$/, ""))
+		.filter((name) => name.length > 0 && !CLONE_SKIP.some((skip) => name === skip || name.startsWith(`${skip}/`)));
+	if (names.length === 0) return;
+	await cloneEntries(gitRoot, worktreePath, names);
+}
+
+/**
  * Create a worktree dedicated to one sub-agent invocation:
  *   1. Resolve HEAD SHA — baseline for later change detection.
  *   2. mkdir -p `<gitRoot>/.a-coder-cli/worktrees/`.
- *   3. `git worktree add -B worktree-<slug> <path> HEAD` — `-B` resets a
- *      stale branch from a previous run.
+ *   3. `git worktree add -B worktree-<slug> <path> HEAD` — `-B` resets a stale branch from a
+ *      previous run.
+ *   4. Clone the repo's gitignored state into it (copy-on-write where the filesystem supports
+ *      it), so the agent gets node_modules and caches instead of reinstalling them.
  *
  * Throws on failure; the caller falls back to "no isolation" with a warning
  * rather than aborting the sub-agent.
@@ -144,6 +170,8 @@ export async function createAgentWorktree(slug: string, cwd: string): Promise<Wo
 	if (add.code !== 0) {
 		throw new Error(`git worktree add failed: ${add.stderr.trim() || `exit ${add.code}`}`);
 	}
+
+	await cloneIgnoredState(gitRoot, worktreePath);
 
 	return { worktreePath, worktreeBranch, headCommit, gitRoot };
 }

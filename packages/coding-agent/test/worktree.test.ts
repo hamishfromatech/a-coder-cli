@@ -14,6 +14,13 @@ import {
 
 const exec = promisify(execFile);
 
+/** Whether a path exists (`fsAccess` alone is a promise that rejects, awkward to assert on). */
+const exists = async (target: string): Promise<boolean> =>
+	fsAccess(target).then(
+		() => true,
+		() => false,
+	);
+
 async function git(args: string[], cwd: string): Promise<void> {
 	await exec("git", args, {
 		cwd,
@@ -98,6 +105,42 @@ describe("worktree isolation utilities", () => {
 			await expect(createAgentWorktree("agent-x", plain)).rejects.toThrow(/not inside a git repository/);
 		} finally {
 			await rm(plain, { recursive: true, force: true });
+		}
+	});
+
+	it("carries the ignored state (node_modules) into the worktree and keeps it clean", async () => {
+		await writeFile(join(repo, ".gitignore"), "node_modules/\n");
+		await git(["add", "."], repo);
+		await exec("git", ["-c", "commit.gpgsign=false", "commit", "-q", "-m", "ignore node_modules"], { cwd: repo });
+		await mkdir(join(repo, "node_modules", "left-pad"), { recursive: true });
+		await writeFile(join(repo, "node_modules", "left-pad", "index.js"), "module.exports = 1\n");
+
+		const info = await createAgentWorktree("agent-deps", repo);
+		try {
+			// The clone is what the agent can run in: gitignored state comes along.
+			expect(await exists(join(info.worktreePath, "node_modules", "left-pad", "index.js"))).toBe(true);
+			expect(await hasWorktreeChanges(info.worktreePath, info.headCommit)).toBe(false);
+			await removeAgentWorktree(info);
+		} finally {
+			await git(["worktree", "prune"], repo).catch(() => {});
+		}
+	});
+
+	it("reverts uncommitted and untracked changes the clone carried, and keeps the branch at HEAD", async () => {
+		await writeFile(join(repo, "README.md"), "changed locally\n");
+		await writeFile(join(repo, "untracked.txt"), "not committed\n");
+
+		const info = await createAgentWorktree("agent-clean", repo);
+		try {
+			expect(await exists(join(info.worktreePath, "untracked.txt"))).toBe(false);
+			const status = await exec("git", ["status", "--porcelain"], { cwd: info.worktreePath });
+			expect(status.stdout.trim()).toBe("");
+			const readme = await exec("git", ["show", "HEAD:README.md"], { cwd: info.worktreePath });
+			expect(readme.stdout).toBe("hello\n");
+			expect(info.worktreeBranch).toBe("worktree-agent-clean");
+			await removeAgentWorktree(info);
+		} finally {
+			await git(["worktree", "prune"], repo).catch(() => {});
 		}
 	});
 });
