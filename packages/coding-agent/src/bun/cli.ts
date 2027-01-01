@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// First: esbuild reads ESBUILD_BINARY_PATH when its module is evaluated (imported below through Chord).
+import "./esbuild-env.ts";
 import { openWorker } from "@earendil-works/a-coder-platform/worker";
 import { runBaseChild } from "@earendil-works/chord/surfaces";
 import { registerBunOAuthFlows } from "@earendil-works/pi-ai/bun-oauth";

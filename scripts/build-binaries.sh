@@ -362,6 +362,10 @@ for platform in "${PLATFORMS[@]}"; do
     cp -r examples "$OUTPUT_DIR/$platform/"
     cp -r skills "$OUTPUT_DIR/$platform/"
 
+    # The platform server resolves its built-in plugin root as `plugins/` beside the
+    # executable (builtInRoot() in packages/platform/src/index.ts).
+    node scripts/stage-binary-plugins.mjs --out "$OUTPUT_DIR/$platform"
+
     # Node for npx/npm/node-based stdio MCP servers. The engine prepends
     # node/bin (node/ on Windows) to PATH at startup.
     stage_node_runtime "$platform" "$OUTPUT_DIR/$platform/node"

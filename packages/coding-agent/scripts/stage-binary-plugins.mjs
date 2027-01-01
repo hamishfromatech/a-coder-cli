@@ -12,6 +12,10 @@
 // the plugins, and each such plugin declares the dependency it resolves.
 //
 // Usage: node scripts/stage-binary-plugins.mjs   (run from packages/coding-agent)
+//   stages into dist/ and links the engine package under dist/node_modules.
+//   node scripts/stage-binary-plugins.mjs --out <dir>
+//   stages plugins/ into a release archive dir (build-binaries.sh); no node_modules link: the engine registers
+//   its own modules with the platform, which a compiled binary resolves before any on-disk lookup.
 
 import {
 	cpSync,
@@ -26,10 +30,17 @@ import {
 import { join, resolve } from "node:path";
 
 const here = resolve(import.meta.dirname, "..");
-const dist = join(here, "dist");
 const source = resolve(here, "..", "platform", "plugins");
 const engine = JSON.parse(readFileSync(join(here, "package.json"), "utf8"));
 const engineName = engine.name;
+
+const args = process.argv.slice(2);
+const outFlag = args.indexOf("--out");
+const linkEngine = outFlag < 0;
+const dist = linkEngine ? join(here, "dist") : resolve(args[outFlag + 1]);
+if (linkEngine) {
+	if (args.length > 0) throw new Error(`unknown arguments: ${args.join(" ")}`);
+}
 
 const plugins = join(dist, "plugins");
 rmSync(plugins, { recursive: true, force: true });
@@ -67,12 +78,14 @@ function scopeOf(name) {
 
 pruneTests(plugins);
 
-// Link the engine package where the plugins' workers can resolve it.
-const scope = join(dist, "node_modules", scopeOf(engineName) ?? "");
-rmSync(join(dist, "node_modules"), { recursive: true, force: true });
-mkdirSync(scope, { recursive: true });
-// A relative symlink keeps the archive relocatable (install dir is user-chosen).
-symlinkSync(join("..", "..", ".."), join(dist, "node_modules", engineName), "dir");
+if (linkEngine) {
+	// Link the engine package where the plugins' workers can resolve it.
+	const scope = join(dist, "node_modules", scopeOf(engineName) ?? "");
+	rmSync(join(dist, "node_modules"), { recursive: true, force: true });
+	mkdirSync(scope, { recursive: true });
+	// A relative symlink keeps the archive relocatable (install dir is user-chosen).
+	symlinkSync(join("..", "..", ".."), join(dist, "node_modules", engineName), "dir");
+}
 
 // Declare the dependency on each plugin that resolves the engine externally.
 let declared = 0;
@@ -92,9 +105,11 @@ for (const entry of entries(plugins)) {
 }
 
 const shipped = entries(plugins).filter((e) => e.isDirectory()).length;
-console.log(`staged ${shipped} plugins beside the engine; ${declared} resolve ${engineName} via dist/node_modules`);
-const link = join(dist, "node_modules", engineName);
-if (!existsSync(join(link, "package.json"))) {
-	console.error(`${link} does not reach the engine package`);
-	process.exit(1);
+console.log(`staged ${shipped} plugins into ${plugins} (${declared} declared ${engineName})`);
+if (linkEngine) {
+	const link = join(dist, "node_modules", engineName);
+	if (!existsSync(join(link, "package.json"))) {
+		console.error(`${link} does not reach the engine package`);
+		process.exit(1);
+	}
 }
