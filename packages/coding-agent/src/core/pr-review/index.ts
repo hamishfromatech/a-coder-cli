@@ -309,3 +309,142 @@ export async function deleteLearning(cwd: string, id: string): Promise<boolean> 
 	await writeLearnings(cwd, kept);
 	return true;
 }
+
+/** Runs `git` in `cwd`; tests use a real repository. */
+export type GitRunner = (
+	args: readonly string[],
+	cwd: string,
+) => Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }>;
+
+export async function runGit(
+	args: readonly string[],
+	cwd: string,
+): Promise<{ readonly code: number; readonly stdout: string; readonly stderr: string }> {
+	try {
+		const { stdout } = await execFileAsync("git", args as string[], {
+			cwd,
+			maxBuffer: 16 * 1024 * 1024,
+			windowsHide: true,
+		});
+		return { code: 0, stdout, stderr: "" };
+	} catch (error: unknown) {
+		const e = error as NodeJS.ErrnoException & { readonly stderr?: string };
+		return {
+			code: typeof e?.code === "number" ? e.code : 127,
+			stdout: "",
+			stderr: e?.stderr?.trim() || (error instanceof Error ? error.message : String(error)),
+		};
+	}
+}
+
+/** The remote whose URL names `repo` (owner/name), else `origin`. A fork's PR head ref lives in the base repository. */
+export async function remoteFor(cwd: string, repo: string, git: GitRunner): Promise<string> {
+	const listed = await git(["remote", "-v"], cwd);
+	if (listed.code === 0) {
+		for (const line of listed.stdout.split("\n")) {
+			const [name, url] = line.split(/\s+/);
+			if (name !== undefined && url?.includes(repo)) return name;
+		}
+	}
+	return "origin";
+}
+
+/** Where a pull request's worktree lives: beside the other agent worktrees, named for the pull request. */
+function pullRequestWorktreePath(gitRoot: string, number: number): string {
+	return join(gitRoot, ".a-coder-cli", "worktrees", `pr-${number}`);
+}
+
+export type PullRequestWorktree = {
+	readonly path: string;
+	/** The commit checked out there. */
+	readonly headSha: string;
+};
+
+/**
+ * A worktree checked out at the pull request's newest commit, so a review reads the code as it will merge rather
+ * than as the checkout happens to be. `remove` tears it down instead.
+ */
+export async function worktreeAtPullRequest(
+	cwd: string,
+	git: GitRunner,
+	target: { readonly repo: string; readonly pullRequest: PullRequest },
+	options: { readonly remove?: boolean } = {},
+): Promise<PullRequestWorktree | { readonly removed: true }> {
+	const root = await git(["rev-parse", "--show-toplevel"], cwd);
+	if (root.code !== 0) throw new Error(`This is not a git checkout: ${root.stderr || `git exited ${root.code}`}`);
+	const gitRoot = root.stdout.trim();
+	const number = target.pullRequest.number;
+	const path = pullRequestWorktreePath(gitRoot, number);
+
+	if (options.remove === true) {
+		const remove = await git(["worktree", "remove", "--force", path], gitRoot);
+		if (remove.code !== 0) {
+			const missing = await git(["worktree", "list", "--porcelain"], gitRoot);
+			if (!missing.stdout.includes(path)) return { removed: true };
+			throw new Error(`git could not remove ${path}: ${remove.stderr.trim() || `git exited ${remove.code}`}`);
+		}
+		return { removed: true };
+	}
+
+	const remote = await remoteFor(gitRoot, target.repo, git);
+	// GitHub keeps every pull request's head in the base repository, whatever fork it came from.
+	const fetch = await git(["fetch", "--quiet", remote, `+refs/pull/${number}/head`], gitRoot);
+	if (fetch.code !== 0) {
+		throw new Error(
+			`git could not fetch pull request #${number} from ${remote}: ${fetch.stderr.trim() || `git exited ${fetch.code}`}. Has it been pushed?`,
+		);
+	}
+	const add = await git(["worktree", "add", "--detach", path, "FETCH_HEAD"], gitRoot);
+	if (add.code !== 0)
+		throw new Error(
+			`git could not check out pull request #${number}: ${add.stderr.trim() || `git exited ${add.code}`}`,
+		);
+
+	const head = await git(["rev-parse", "HEAD"], path);
+	return { path, headSha: head.code === 0 ? head.stdout.trim() : target.pullRequest.headSha };
+}
+
+/** What a project's reviews are told: who reviews, what they check, and what the check is called. */
+export type ReviewConfig = {
+	readonly name?: string;
+	readonly instructions?: string;
+	readonly checkName?: string;
+};
+
+function configPath(cwd: string): string {
+	return join(cwd, ".a-coder-cli", "pr-review", "config.json");
+}
+
+export async function readConfig(cwd: string): Promise<ReviewConfig> {
+	try {
+		const parsed = JSON.parse(await readFile(configPath(cwd), "utf8")) as Record<string, unknown>;
+		return {
+			...(typeof parsed.name === "string" && parsed.name !== "" ? { name: parsed.name } : {}),
+			...(typeof parsed.instructions === "string" && parsed.instructions !== ""
+				? { instructions: parsed.instructions }
+				: {}),
+			...(typeof parsed.checkName === "string" && parsed.checkName !== "" ? { checkName: parsed.checkName } : {}),
+		};
+	} catch {
+		return {};
+	}
+}
+
+/** Set what this project's reviews are told; fields left out are kept as they were. */
+export async function writeConfig(cwd: string, patch: ReviewConfig): Promise<ReviewConfig> {
+	const current = await readConfig(cwd);
+	const merged: ReviewConfig = {
+		name: patch.name ?? current.name,
+		instructions: patch.instructions ?? current.instructions,
+		checkName: patch.checkName ?? current.checkName,
+	};
+	const stored = Object.fromEntries(Object.entries(merged).filter(([, value]) => value !== undefined));
+	await mkdir(join(configPath(cwd), ".."), { recursive: true });
+	await writeFile(configPath(cwd), `${JSON.stringify(stored, null, 2)}\n`, "utf8");
+	return merged;
+}
+
+/** The instructions a review is held to, when this project sets any. */
+export function instructionsOf(config: ReviewConfig): string | undefined {
+	return config.instructions?.trim() === "" ? undefined : config.instructions?.trim();
+}

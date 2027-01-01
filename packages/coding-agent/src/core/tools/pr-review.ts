@@ -14,13 +14,18 @@ import {
 	deleteLearning,
 	filterDiffByPaths,
 	type GhRunner,
+	instructionsOf,
 	listLearnings,
 	postReview,
 	pullRequestDiff,
+	readConfig,
 	resolvePullRequest,
 	runGh,
+	runGit,
 	saveLearning,
 	type Verdict,
+	worktreeAtPullRequest,
+	writeConfig,
 } from "../pr-review/index.ts";
 import { wrapToolDefinition } from "./tool-definition-wrapper.ts";
 
@@ -41,10 +46,13 @@ const prReviewSchema = Type.Object(
 				Type.Literal("list_learnings"),
 				Type.Literal("save_learning"),
 				Type.Literal("delete_learning"),
+				Type.Literal("worktree"),
+				Type.Literal("config"),
+				Type.Literal("set_config"),
 			],
 			{
 				description:
-					"What to do: see the changes, leave the verdict, or manage what this project's reviews learned.",
+					"What to do: see the changes, check the code out at the pull request, leave the verdict, manage what this project's reviews learned, or read and set this project's review config.",
 			},
 		),
 		pullRequest: Type.Optional(
@@ -83,6 +91,13 @@ const prReviewSchema = Type.Object(
 			Type.String({ description: "For `save_learning`: the id of an earlier learning this corrects." }),
 		),
 		learningId: Type.Optional(Type.String({ description: "For `delete_learning`: the learning's id." })),
+		remove: Type.Optional(
+			Type.Boolean({ description: "For `worktree`: tear the pull request's worktree down instead of making it." }),
+		),
+		name: Type.Optional(Type.String({ description: "For `set_config`: who reviews this project's pull requests." })),
+		instructions: Type.Optional(
+			Type.String({ description: "For `set_config`: what a review of this project checks, in a few lines." }),
+		),
 	},
 	{ additionalProperties: false },
 );
@@ -116,6 +131,52 @@ export function createPrReviewToolDefinition(
 			const cwd = rawContext?.cwd ?? process.cwd();
 			const gh = options.run ?? run;
 
+			if (params.action === "config") {
+				const config = await readConfig(cwd);
+				const lines = [
+					config.name === undefined ? "No reviewer name set for this project." : `Reviewer: ${config.name}`,
+					config.instructions === undefined
+						? "No review instructions set."
+						: `Instructions:\n${config.instructions}`,
+					`Check name: ${config.checkName ?? "A-Coder review"}`,
+				];
+				return result(lines.join("\n"));
+			}
+			if (params.action === "set_config") {
+				const config = await writeConfig(cwd, {
+					...(params.name === undefined ? {} : { name: params.name.trim() }),
+					...(params.instructions === undefined ? {} : { instructions: params.instructions }),
+					...(params.checkName === undefined ? {} : { checkName: params.checkName.trim() }),
+				});
+				return result(
+					[
+						config.name === undefined ? null : `Reviewer: ${config.name}`,
+						config.instructions === undefined ? null : `Instructions: ${config.instructions.split("\n")[0]}`,
+						`Check name: ${config.checkName ?? "A-Coder review"}`,
+					]
+						.filter((line): line is string => line !== null)
+						.join("\n"),
+					config,
+				);
+			}
+
+			const target = await resolvePullRequest(cwd, gh, params.pullRequest, params.repo);
+			const config = await readConfig(cwd);
+			const held = instructionsOf(config);
+			const heldLine = held === undefined ? "" : `\n\nThis project's review instructions:\n${held}`;
+
+			if (params.action === "worktree") {
+				const made = await worktreeAtPullRequest(cwd, runGit, target, {
+					...(params.remove === undefined ? {} : { remove: params.remove }),
+				});
+				if ("removed" in made)
+					return result(`Removed the worktree for pull request #${target.pullRequest.number}.`);
+				return result(
+					`Pull request #${target.pullRequest.number} is checked out at ${made.path} (${made.headSha.slice(0, 9)}). Read and search it there to review the code as it will merge.${heldLine}`,
+					{ pullRequest: target.pullRequest, worktree: made.path },
+				);
+			}
+
 			if (params.action === "list_learnings") {
 				const learnings = await listLearnings(cwd);
 				if (learnings.length === 0) return result("No learnings for this project yet.");
@@ -132,7 +193,6 @@ export function createPrReviewToolDefinition(
 				return result(deleted ? `Deleted ${id}.` : `No learning with id ${id}.`);
 			}
 
-			const target = await resolvePullRequest(cwd, gh, params.pullRequest, params.repo);
 			if (params.action === "diff") {
 				const diff = filterDiffByPaths(
 					await pullRequestDiff(cwd, gh, target.repo, target.pullRequest.number),
@@ -150,7 +210,7 @@ export function createPrReviewToolDefinition(
 					diff.length > DIFF_SHOWN
 						? `${diff.slice(0, DIFF_SHOWN)}\n… (cut short: ask for fewer files at a time)`
 						: diff;
-				return result(text, { pullRequest: target.pullRequest });
+				return result(`${text}${heldLine}`, { pullRequest: target.pullRequest });
 			}
 
 			const verdict: Verdict | undefined = params.verdict;
@@ -161,7 +221,7 @@ export function createPrReviewToolDefinition(
 				verdict,
 				summary,
 				...(params.comment === undefined ? {} : { comment: params.comment }),
-				...(params.checkName === undefined ? {} : { checkName: params.checkName }),
+				checkName: params.checkName ?? config.checkName,
 			});
 			return result(
 				`Posted ${verdict === "pass" ? "a pass" : "a fail"} on pull request #${target.pullRequest.number} (${target.repo}).\nComment: ${posted.commentUrl}\nCheck: ${posted.checkUrl}`,

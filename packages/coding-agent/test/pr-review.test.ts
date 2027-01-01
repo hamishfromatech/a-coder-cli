@@ -1,6 +1,9 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
 	deleteLearning,
@@ -66,6 +69,8 @@ function fakeGh(answers: { repo?: string; pr?: Record<string, unknown>; diff?: s
 	};
 	return { run, calls, files };
 }
+
+const execFileAsync = promisify(execFile);
 
 const text = (result: { content: readonly { type: string; text?: string }[] }): string =>
 	result.content.map((part) => part.text ?? "").join("\n");
@@ -179,5 +184,137 @@ describe("pull request review", () => {
 		expect(repoOf("not a repo")).toBeUndefined();
 		expect(pullRequestOfUrl("https://github.com/o/r/pull/12")).toEqual({ repo: "o/r", number: 12 });
 		expect(pullRequestOfUrl("#12")).toBeUndefined();
+	});
+});
+
+describe("pull request review: worktree and config", () => {
+	/** A base checkout and a "remote" holding the pull request's head ref, as GitHub keeps it. */
+	async function repos(): Promise<{ readonly base: string; readonly remote: string; cleanup: () => Promise<void> }> {
+		const root = await mkdtemp(join(tmpdir(), "pr-review-repos-"));
+		const base = join(root, "base");
+		const remote = join(root, "remote.git");
+		const git = async (args: string[], cwd: string) => execFileAsync("git", args, { cwd });
+		await mkdir(remote, { recursive: true });
+		await git(["init", "-q", "--bare", "--initial-branch=main"], remote);
+		for (const dir of [base]) {
+			await mkdir(dir, { recursive: true });
+			await git(["init", "-q", "--initial-branch=main"], dir);
+			await git(["config", "user.email", "t@t"], dir);
+			await git(["config", "user.name", "t"], dir);
+		}
+		await writeFile(join(base, "a.txt"), "one\n");
+		await git(["add", "."], base);
+		await git(["-c", "commit.gpgsign=false", "commit", "-q", "-m", "init"], base);
+		await git(["remote", "add", "origin", remote], base);
+		await git(["push", "-q", "origin", "main"], base);
+		// The remote holds the pull request's head: a commit the base has not seen.
+		const clone = join(root, "clone");
+		await git(["clone", "-q", remote, clone], root);
+		await git(["config", "user.email", "t@t"], clone);
+		await git(["config", "user.name", "t"], clone);
+		await writeFile(join(clone, "b.txt"), "two\n");
+		await git(["add", "."], clone);
+		await git(["-c", "commit.gpgsign=false", "commit", "-q", "-m", "the pull request"], clone);
+		// The head ref lands in the remote, as GitHub keeps every pull request's head there.
+		await git(["push", "-q", "origin", "HEAD:refs/pull/7/head"], clone);
+		return { base, remote, cleanup: () => rm(root, { recursive: true, force: true }) };
+	}
+
+	it("checks the pull request out at its own commit, and tears it down", async () => {
+		const { base, cleanup } = await repos();
+		try {
+			const { run } = fakeGh({
+				pr: {
+					number: 7,
+					title: "t",
+					url: "u",
+					headRefOid: "x",
+					headRefName: "f",
+					baseRefName: "main",
+					author: "a",
+				},
+			});
+			const definition = createPrReviewToolDefinition({ run });
+			const made = await definition.execute(
+				"call-wt",
+				{ action: "worktree", pullRequest: "7", repo: "o/r" },
+				undefined,
+				undefined,
+				{ cwd: base } as never,
+			);
+			const path = (made.details as { worktree?: string }).worktree;
+			expect(path).toContain(join(".a-coder-cli", "worktrees", "pr-7"));
+			expect(text(made)).toContain("checked out at");
+			// The code there is the pull request's: its own file, on a detached head at its commit.
+			expect(existsSync(join(path as string, "b.txt"))).toBe(true);
+			const head = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: path as string });
+			expect(head.stdout.trim()).toMatch(/^[0-9a-f]{40}$/);
+
+			const gone = await definition.execute(
+				"call-wt2",
+				{ action: "worktree", pullRequest: "7", repo: "o/r", remove: true },
+				undefined,
+				undefined,
+				{
+					cwd: base,
+				} as never,
+			);
+			expect(text(gone)).toContain("Removed the worktree");
+			expect(existsSync(path as string)).toBe(false);
+		} finally {
+			await cleanup();
+		}
+	});
+
+	it("reads and sets what this project's reviews are held to, and the check takes its name from it", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "pr-review-config-"));
+		try {
+			const { run, calls, files } = fakeGh();
+			const definition = createPrReviewToolDefinition({ run });
+			expect(
+				text(
+					await definition.execute("call-c1", { action: "config" }, undefined, undefined, { cwd: dir } as never),
+				),
+			).toContain("No reviewer name set");
+
+			await definition.execute(
+				"call-c2",
+				{
+					action: "set_config",
+					name: "Repo reviewer",
+					instructions: "Check that tests cover the change.",
+					checkName: "A-Coder review (repo)",
+				},
+				undefined,
+				undefined,
+				{ cwd: dir } as never,
+			);
+			const shown = text(
+				await definition.execute("call-c3", { action: "config" }, undefined, undefined, { cwd: dir } as never),
+			);
+			expect(shown).toContain("Repo reviewer");
+			expect(shown).toContain("Check that tests cover the change.");
+			expect(shown).toContain("A-Coder review (repo)");
+
+			// The instructions ride along with a diff, and the check is posted under the configured name.
+			const diff = await definition.execute("call-c4", { action: "diff" }, undefined, undefined, {
+				cwd: dir,
+			} as never);
+			expect(text(diff)).toContain("This project's review instructions:");
+			await definition.execute(
+				"call-c5",
+				{ action: "post", verdict: "pass", summary: "Looks fine" },
+				undefined,
+				undefined,
+				{ cwd: dir } as never,
+			);
+			const check = JSON.parse([...files.values()].find((content) => content.includes("head_sha")) ?? "{}") as {
+				name?: string;
+			};
+			expect(check.name).toBe("A-Coder review (repo)");
+			expect(calls.some((call) => call[0] === "pr" && call[1] === "comment")).toBe(true);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 });
