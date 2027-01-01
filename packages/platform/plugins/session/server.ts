@@ -66,6 +66,18 @@ function parseStoredToolSwitches(stored: string): Readonly<Record<string, boolea
 	return Object.keys(switches).length > 0 ? switches : undefined;
 }
 
+/**
+ * Give a session's text to it: behind a turn it is in when it has one, and as its next turn when it is parked. How
+ * it went is what came back.
+ */
+async function deliverToSession(ctx: Parameters<HttpRoute>[1], id: string, text: string): Promise<"deliver" | "turn"> {
+	const conversation = await ctx.get(SessionConversation, { id });
+	const delivered = await conversation.deliver({ prompt: text, mode: "followUp" }, ctx);
+	if (delivered.delivered) return "deliver";
+	await conversation.turn({ prompt: text }, ctx);
+	return "turn";
+}
+
 function route(
 	handler: (request: Parameters<HttpRoute>[0], ctx: Parameters<HttpRoute>[1]) => Promise<HttpResponse>,
 ): HttpRoute {
@@ -708,11 +720,8 @@ export default defineFacet((_host, self) => {
 				const text = body.text;
 				if (typeof text !== "string" || text.trim() === "") throw new Error("text must be a non-empty string");
 				const id = request.params.id ?? "";
-				const conversation = await ctx.get(SessionConversation, { id });
-				const delivered = await conversation.deliver({ prompt: text, mode: "followUp" }, ctx);
-				if (delivered.delivered) return { kind: "json", value: { id, via: "deliver" } };
-				await conversation.turn({ prompt: text }, ctx);
-				return { kind: "json", value: { id, via: "turn" } };
+				const via = await deliverToSession(ctx, id, text);
+				return { kind: "json", value: { id, via } };
 			}),
 			"POST /api/sessions/:id/turn": route(async (request, ctx) => {
 				const body = bodyObject(await request.json());

@@ -55,10 +55,14 @@ this repository already has. Later entries supersede earlier ones.
   (target stopped by the user).
 - **Shipped first**: `POST /api/sessions/:id/message` queues the text behind the target's running turn
   (`deliver({ mode: "followUp" })`) and, when the target is parked (`delivered: false`), runs it as the target's
-  next turn. Two things are deliberately not there yet, and both need work the route cannot do alone: the
-  transcript has no app-sourced message kind, so **who sent it** is carried in the text rather than recorded; and
-  batching needs the server to see a session go idle, which nothing pushes today (`deliver`'s `delivered` flag is
-  the only signal, and it answers one question at a time). A session the user stopped is not yet spared a wake.
+  next turn. Two things are deliberately not there yet, and both need work a route cannot do alone:
+  - the transcript has no app-sourced message kind, so **who sent it** is carried in the text rather than recorded;
+  - **a report cannot be delivered after its request has answered.** A facet route's context settles with the
+    response, so deferring a delivery (holding reports for a batch, flushing when the parent goes idle) fails with
+    `ctx.get after its call settled`. Batching belongs wherever a server-lifetime context lives — the app/scheduler
+    layer that the cron scheduler runs in (`app.host.get(SessionConversation, …, context)`) — not in the session
+    plugin's routes. Holding reports in the meta sidecar is fine; *sending* them is not.
+  - A session the user stopped is not yet spared a wake.
 - **A worker cannot reach a sibling session.** Every cross-session operation goes through a platform route; the
   worker only ever talks to its own session and to the server.
 - **Reports**: an agent's report is a transcript message, app-sourced, whose body is its **final answer only** —
