@@ -448,3 +448,121 @@ export async function writeConfig(cwd: string, patch: ReviewConfig): Promise<Rev
 export function instructionsOf(config: ReviewConfig): string | undefined {
 	return config.instructions?.trim() === "" ? undefined : config.instructions?.trim();
 }
+
+/** An open pull request, as `gh pr list` reports it. */
+export type OpenPullRequest = {
+	readonly number: number;
+	readonly title: string;
+	readonly url: string;
+	readonly headSha: string;
+	readonly author: string;
+	readonly isDraft: boolean;
+};
+
+type PrListJson = readonly {
+	readonly number?: unknown;
+	readonly title?: unknown;
+	readonly url?: unknown;
+	readonly headRefOid?: unknown;
+	readonly author?: unknown;
+	readonly isDraft?: unknown;
+}[];
+
+/** The repository's open pull requests, oldest first. */
+export async function openPullRequests(cwd: string, run: GhRunner, repo: string): Promise<OpenPullRequest[]> {
+	const result = await run(
+		[
+			"pr",
+			"list",
+			"--repo",
+			repo,
+			"--state",
+			"open",
+			"--limit",
+			"100",
+			"--json",
+			"number,title,url,headRefOid,author,isDraft",
+		],
+		cwd,
+	);
+	if (result.code !== 0)
+		throw new Error(`gh could not list the pull requests: ${result.stderr || `gh exited ${result.code}`}`);
+	const parsed = ghJson(result.stdout) as PrListJson | undefined;
+	if (!Array.isArray(parsed)) throw new Error(`gh returned no pull request list: ${result.stdout.trim()}`);
+	return parsed.flatMap((entry): OpenPullRequest[] => {
+		const author = entry.author;
+		const login =
+			typeof author === "object" && author !== null ? (author as { readonly login?: unknown }).login : author;
+		if (typeof entry.number !== "number" || typeof entry.headRefOid !== "string") return [];
+		return [
+			{
+				number: entry.number,
+				title: typeof entry.title === "string" ? entry.title : "",
+				url: typeof entry.url === "string" ? entry.url : "",
+				headSha: entry.headRefOid,
+				author: typeof login === "string" ? login : "",
+				isDraft: entry.isDraft === true,
+			},
+		];
+	});
+}
+
+/** What we have already reviewed: the commit each verdict was left on. */
+export type ReviewState = {
+	readonly reviewed: Readonly<Record<string, { readonly sha: string; readonly at: number }>>;
+};
+
+function statePath(cwd: string): string {
+	return join(cwd, ".a-coder-cli", "pr-review", "state.json");
+}
+
+/** The key a verdict is remembered under: the repository and the pull request. */
+export function reviewKey(repo: string, number: number): string {
+	return `${repo}#${number}`;
+}
+
+export async function readState(cwd: string): Promise<ReviewState> {
+	try {
+		const parsed = JSON.parse(await readFile(statePath(cwd), "utf8")) as { readonly reviewed?: unknown };
+		const reviewed = parsed.reviewed;
+		if (reviewed === null || typeof reviewed !== "object" || Array.isArray(reviewed)) return { reviewed: {} };
+		return { reviewed: reviewed as ReviewState["reviewed"] };
+	} catch {
+		return { reviewed: {} };
+	}
+}
+
+/** Remember that a verdict was left on `sha`, so a later look does not review the same commit twice. */
+export async function markReviewed(cwd: string, repo: string, number: number, sha: string): Promise<void> {
+	const state = await readState(cwd);
+	const reviewed = { ...state.reviewed, [reviewKey(repo, number)]: { sha, at: Date.now() } };
+	await mkdir(join(statePath(cwd), ".."), { recursive: true });
+	await writeFile(statePath(cwd), `${JSON.stringify({ reviewed }, null, 2)}\n`, "utf8");
+}
+
+export type PendingReview = OpenPullRequest & {
+	/** Why it is waiting: never reviewed, or new commits since the verdict. */
+	readonly reason: "never" | "new_commits";
+	readonly lastReviewedSha?: string;
+};
+
+/**
+ * The pull requests worth reviewing now: the open ones whose newest commit has no verdict yet. A schedule can ask
+ * this and review what comes back, so repeated runs do not review the same commit twice.
+ */
+export async function pendingReviews(
+	cwd: string,
+	run: GhRunner,
+	repo: string,
+	options: { readonly includeDrafts?: boolean } = {},
+): Promise<PendingReview[]> {
+	const state = await readState(cwd);
+	const open = await openPullRequests(cwd, run, repo);
+	return open.flatMap((pullRequest): PendingReview[] => {
+		if (pullRequest.isDraft && options.includeDrafts !== true) return [];
+		const last = state.reviewed[reviewKey(repo, pullRequest.number)];
+		if (last === undefined) return [{ ...pullRequest, reason: "never" }];
+		if (last.sha === pullRequest.headSha) return [];
+		return [{ ...pullRequest, reason: "new_commits", lastReviewedSha: last.sha }];
+	});
+}

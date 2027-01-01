@@ -16,10 +16,14 @@ import {
 	type GhRunner,
 	instructionsOf,
 	listLearnings,
+	markReviewed,
+	pendingReviews,
 	postReview,
 	pullRequestDiff,
 	readConfig,
+	repoOf,
 	resolvePullRequest,
+	resolveRepo,
 	runGh,
 	runGit,
 	saveLearning,
@@ -49,10 +53,11 @@ const prReviewSchema = Type.Object(
 				Type.Literal("worktree"),
 				Type.Literal("config"),
 				Type.Literal("set_config"),
+				Type.Literal("pending"),
 			],
 			{
 				description:
-					"What to do: see the changes, check the code out at the pull request, leave the verdict, manage what this project's reviews learned, or read and set this project's review config.",
+					"What to do: see which pull requests still need a review, see the changes, check the code out at the pull request, leave the verdict, manage what this project's reviews learned, or read and set this project's review config.",
 			},
 		),
 		pullRequest: Type.Optional(
@@ -94,6 +99,9 @@ const prReviewSchema = Type.Object(
 		remove: Type.Optional(
 			Type.Boolean({ description: "For `worktree`: tear the pull request's worktree down instead of making it." }),
 		),
+		includeDrafts: Type.Optional(
+			Type.Boolean({ description: "For `pending`: include draft pull requests, which are skipped by default." }),
+		),
 		name: Type.Optional(Type.String({ description: "For `set_config`: who reviews this project's pull requests." })),
 		instructions: Type.Optional(
 			Type.String({ description: "For `set_config`: what a review of this project checks, in a few lines." }),
@@ -130,6 +138,39 @@ export function createPrReviewToolDefinition(
 		async execute(_toolCallId, params: PrReviewInput, _signal?, _onUpdate?, rawContext?: ExtensionContext) {
 			const cwd = rawContext?.cwd ?? process.cwd();
 			const gh = options.run ?? run;
+
+			if (params.action === "pending") {
+				const repo = params.repo === undefined ? undefined : repoOf(params.repo);
+				if (params.repo !== undefined && repo === undefined)
+					throw new Error(`"${params.repo}" is not a repository (owner/name or a GitHub URL)`);
+				const repository = repo ?? (await resolveRepo(cwd, gh));
+				const pending = await pendingReviews(cwd, gh, repository, {
+					...(params.includeDrafts === undefined ? {} : { includeDrafts: params.includeDrafts }),
+				});
+				if (pending.length === 0)
+					return result(
+						`Nothing to review in ${repository}: every open pull request has a verdict on its newest commit.`,
+					);
+				const config = await readConfig(cwd);
+				const held = instructionsOf(config);
+				return result(
+					[
+						`${pending.length} pull request${pending.length === 1 ? "" : "s"} in ${repository} need${pending.length === 1 ? "s" : ""} a review:`,
+						...pending.map(
+							(pullRequest) =>
+								`- #${pullRequest.number} ${pullRequest.title} (${pullRequest.author}) — ${
+									pullRequest.reason === "never"
+										? "never reviewed"
+										: `new commits since ${pullRequest.lastReviewedSha?.slice(0, 9)}`
+								}`,
+						),
+						held === undefined ? "" : `\nThis project's review instructions:\n${held}`,
+					]
+						.filter((line) => line !== "")
+						.join("\n"),
+					{ pending },
+				);
+			}
 
 			if (params.action === "config") {
 				const config = await readConfig(cwd);
@@ -223,6 +264,7 @@ export function createPrReviewToolDefinition(
 				...(params.comment === undefined ? {} : { comment: params.comment }),
 				checkName: params.checkName ?? config.checkName,
 			});
+			await markReviewed(cwd, target.repo, target.pullRequest.number, target.pullRequest.headSha);
 			return result(
 				`Posted ${verdict === "pass" ? "a pass" : "a fail"} on pull request #${target.pullRequest.number} (${target.repo}).\nComment: ${posted.commentUrl}\nCheck: ${posted.checkUrl}`,
 				{ pullRequest: target.pullRequest },

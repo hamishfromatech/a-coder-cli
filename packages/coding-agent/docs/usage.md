@@ -312,6 +312,13 @@ Default-enabled in a new session: `read`, `bash`, `edit`, `write`, `plan_mode`, 
 
 - `action: "diff"` shows what the pull request changes. Pass `paths` (files or folders) to see part of it; anything past 60,000 characters is cut short, so ask for fewer files at a time.
 - `action: "post"` leaves one comment on the pull request and one check on its newest commit: a `verdict` (`pass` or `fail`), a one-line `summary` and the detail in `comment`.
+- `action: "pending"` lists the repository's open pull requests that have no verdict on their newest commit (drafts skipped unless `includeDrafts`), each marked never reviewed or with new commits since the last one. A verdict records the commit it went on, so a schedule can ask this repeatedly and review only what changed:
+
+```
+/cron add "review the pull requests that need it" --every 30m
+```
+
+(or `schedule_task` with the prompt "Use `pr_review` action='pending', then review each pull request it lists.")
 - `action: "worktree"` checks the pull request out at its own newest commit (`.a-coder-cli/worktrees/pr-<n>`, fetched from the remote that names the repository), so a review reads the code as it will merge; `remove: true` tears it down.
 - `action: "config"` and `action: "set_config"` read and set what this project's reviews are held to — a reviewer name, a few lines of instructions (which ride along with a diff), and the name the check is posted under — kept in `.a-coder-cli/pr-review/config.json`.
 - `action: "list_learnings" | "save_learning" | "delete_learning"` manages what this project's reviews learned before — a convention the code follows, a false alarm to avoid — kept in `.a-coder-cli/pr-review/learnings.json`.

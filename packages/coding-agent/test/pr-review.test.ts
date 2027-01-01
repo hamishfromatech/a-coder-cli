@@ -34,7 +34,9 @@ const DIFF = [
 ].join("\n");
 
 /** A fake `gh`: records every call, answers the ones a review needs. */
-function fakeGh(answers: { repo?: string; pr?: Record<string, unknown>; diff?: string } = {}): {
+function fakeGh(
+	answers: { repo?: string; pr?: Record<string, unknown>; diff?: string; open?: Record<string, unknown>[] } = {},
+): {
 	run: GhRunner;
 	calls: string[][];
 	files: Map<string, string>;
@@ -61,6 +63,32 @@ function fakeGh(answers: { repo?: string; pr?: Record<string, unknown>; diff?: s
 		if (args[0] === "repo")
 			return { code: 0, stdout: JSON.stringify({ nameWithOwner: answers.repo ?? "o/r" }), stderr: "" };
 		if (args[0] === "pr" && args[1] === "view") return { code: 0, stdout: JSON.stringify(pr), stderr: "" };
+		if (args[0] === "pr" && args[1] === "list") {
+			return {
+				code: 0,
+				stdout: JSON.stringify(
+					answers.open ?? [
+						{
+							number: 42,
+							title: "Add a thing",
+							url: "https://github.com/o/r/pull/42",
+							headRefOid: "abc123def456",
+							author: { login: "author" },
+							isDraft: false,
+						},
+						{
+							number: 43,
+							title: "WIP",
+							url: "https://github.com/o/r/pull/43",
+							headRefOid: "999",
+							author: { login: "author" },
+							isDraft: true,
+						},
+					],
+				),
+				stderr: "",
+			};
+		}
 		if (args[0] === "pr" && args[1] === "diff") return { code: 0, stdout: answers.diff ?? DIFF, stderr: "" };
 		if (args[0] === "pr" && args[1] === "comment") return { code: 0, stdout: "", stderr: "" };
 		if (args[0] === "api")
@@ -99,6 +127,7 @@ describe("pull request review", () => {
 
 	it("posts the verdict as a comment and a check on the newest commit", async () => {
 		const { run, calls, files } = fakeGh();
+		const dir = await mkdtemp(join(tmpdir(), "pr-review-post-"));
 		const definition = createPrReviewToolDefinition({ run });
 		const result = await definition.execute(
 			"call-2",
@@ -110,7 +139,7 @@ describe("pull request review", () => {
 			},
 			undefined,
 			undefined,
-			{ cwd: "/repo" } as never,
+			{ cwd: dir } as never,
 		);
 
 		expect(calls.some((call) => call[0] === "pr" && call[1] === "comment")).toBe(true);
@@ -119,6 +148,8 @@ describe("pull request review", () => {
 		expect(commentBody).toContain("The rename misses a call site");
 		expect(commentBody).toContain("src/a.ts:1 still calls the old name.");
 
+		await rm(dir, { recursive: true, force: true });
+		await rm(dir, { recursive: true, force: true });
 		const api = calls.find((call) => call[0] === "api");
 		expect(api?.[1]).toBe("repos/o/r/checks");
 		const check = JSON.parse([...files.values()].find((content) => content.includes("head_sha")) ?? "{}") as {
@@ -313,6 +344,103 @@ describe("pull request review: worktree and config", () => {
 			};
 			expect(check.name).toBe("A-Coder review (repo)");
 			expect(calls.some((call) => call[0] === "pr" && call[1] === "comment")).toBe(true);
+		} finally {
+			await rm(dir, { recursive: true, force: true });
+		}
+	});
+});
+
+describe("pull request review: what still needs a review", () => {
+	it("lists the open pull requests without a verdict on their newest commit, and stops once one has it", async () => {
+		const dir = await mkdtemp(join(tmpdir(), "pr-review-pending-"));
+		try {
+			const { run } = fakeGh({
+				// The same commit the listing shows, so a verdict on #42 covers what the listing reports.
+				pr: {
+					number: 42,
+					title: "Add a thing",
+					url: "https://github.com/o/r/pull/42",
+					headRefOid: "aaa111",
+					headRefName: "feat/thing",
+					baseRefName: "main",
+					author: { login: "author" },
+				},
+				open: [
+					{
+						number: 42,
+						title: "Add a thing",
+						url: "https://github.com/o/r/pull/42",
+						headRefOid: "aaa111",
+						author: { login: "author" },
+						isDraft: false,
+					},
+					{
+						number: 43,
+						title: "WIP",
+						url: "https://github.com/o/r/pull/43",
+						headRefOid: "bbb222",
+						author: { login: "author" },
+						isDraft: true,
+					},
+				],
+			});
+			const definition = createPrReviewToolDefinition({ run });
+			const first = text(
+				await definition.execute("call-p1", { action: "pending" }, undefined, undefined, { cwd: dir } as never),
+			);
+			// Drafts are skipped unless asked for.
+			expect(first).toContain("1 pull request in o/r needs a review:");
+			expect(first).toContain("#42 Add a thing (author) — never reviewed");
+			expect(first).not.toContain("#43");
+
+			const withDrafts = text(
+				await definition.execute("call-p2", { action: "pending", includeDrafts: true }, undefined, undefined, {
+					cwd: dir,
+				} as never),
+			);
+			expect(withDrafts).toContain("#43 WIP");
+
+			// A verdict on #42's newest commit takes it off the list; a newer commit puts it back.
+			await definition.execute(
+				"call-p3",
+				{ action: "post", verdict: "pass", summary: "Looks fine" },
+				undefined,
+				undefined,
+				{ cwd: dir } as never,
+			);
+			expect(
+				text(
+					await definition.execute("call-p4", { action: "pending" }, undefined, undefined, { cwd: dir } as never),
+				),
+			).toContain("Nothing to review in o/r");
+
+			const moved = fakeGh({
+				open: [
+					{
+						number: 42,
+						title: "Add a thing",
+						url: "https://github.com/o/r/pull/42",
+						headRefOid: "ccc333",
+						author: { login: "author" },
+						isDraft: false,
+					},
+				],
+			});
+			const state = JSON.parse(await readFile(join(dir, ".a-coder-cli", "pr-review", "state.json"), "utf8")) as {
+				reviewed: Record<string, { sha: string }>;
+			};
+			expect(state.reviewed["o/r#42"]?.sha).toBe("aaa111");
+			expect(
+				text(
+					await createPrReviewToolDefinition({ run: moved.run }).execute(
+						"call-p5",
+						{ action: "pending" },
+						undefined,
+						undefined,
+						{ cwd: dir } as never,
+					),
+				),
+			).toContain("new commits since aaa111");
 		} finally {
 			await rm(dir, { recursive: true, force: true });
 		}
