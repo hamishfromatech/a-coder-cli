@@ -51,7 +51,31 @@ function PdfJsPreview(props: { readonly fullPath: string; readonly onOpenExterna
 import { PrismLight as SyntaxHighlighter } from "react-syntax-highlighter";
 import oneLight from "react-syntax-highlighter/dist/esm/styles/prism/one-light";
 import vscDarkPlus from "react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus";
-import { OfficeView } from "../../../virtual-office-ui/src/index.ts";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { OfficeView as OfficeViewBase, type OfficeViewProps } from "../../../virtual-office-ui/src/index.ts";
+
+// Backdrop images are stored as paths and resolved per render, so the picker and
+// resolver live at module scope to keep their identity stable.
+const pickOfficeBackdropImage = async (): Promise<string | null> => {
+	const picked = await openDialog({
+		multiple: false,
+		directory: false,
+		filters: [{ name: "Images", extensions: ["png", "jpg", "jpeg", "webp", "gif", "avif", "bmp"] }],
+	});
+	return typeof picked === "string" && picked !== "" ? picked : null;
+};
+
+function resolveOfficeImageSrc(value: string): string {
+	return /^(https?:|data:|blob:|asset:)/.test(value) ? value : tauriCore.convertFileSrc(value);
+}
+
+function HostedOfficeView(props: OfficeViewProps): React.ReactElement {
+	return React.createElement(OfficeViewBase, {
+		onPickBackdropImage: pickOfficeBackdropImage,
+		resolveImageSrc: resolveOfficeImageSrc,
+		...props,
+	});
+}
 
 const pluginUi = {
 	...sharedUi,
@@ -61,7 +85,7 @@ const pluginUi = {
 	SyntaxHighlighter,
 	oneLight,
 	vscDarkPlus,
-	OfficeView,
+	OfficeView: HostedOfficeView,
 };
 
 export type WebFacetClient = {

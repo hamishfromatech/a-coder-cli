@@ -8,7 +8,8 @@
 
 export { VirtualOffice } from "./VirtualOffice.tsx";
 export { Office3D } from "./office3d.tsx";
-export { OfficeView, type OfficeViewMode } from "./OfficeView.tsx";
+export { OfficeView, type OfficeViewMode, type OfficeViewProps } from "./OfficeView.tsx";
+export type { OfficeStyle, ResolvedBackdrop } from "./customize.ts";
 export { createFloorStore, useFloor } from "./store.ts";
 export type {
 	CollaborationLink,

@@ -221,6 +221,8 @@ function SceneDefs({ theme, themeName }: { theme: Palette; themeName: "dark" | "
 export function VirtualOffice({
 	feed,
 	theme: themeName = "dark",
+	palette: paletteOverrides,
+	backdrop,
 	className,
 	style,
 	store: sharedStore,
@@ -251,7 +253,10 @@ export function VirtualOffice({
 	}, []);
 
 	const byId = useMemo(() => new Map(floor.coworkers.map((c) => [c.id, c])), [floor.coworkers]);
-	const theme = THEMES[themeName];
+	const theme = useMemo<Palette>(
+		() => (paletteOverrides ? { ...THEMES[themeName], ...paletteOverrides } : THEMES[themeName]),
+		[themeName, paletteOverrides],
+	);
 	const roomLabel = feed.roomRunning ? feed.roomName : undefined;
 	const roomId = feed.roomRunning ? feed.roomId : undefined;
 	const activeTables = useMemo(
@@ -270,7 +275,18 @@ export function VirtualOffice({
 		() => (
 			<>
 				{/* building shell */}
-				<rect x={-4} y={-28} width={168} height={136} fill={theme.wallDeep} />
+				<rect
+				x={-4}
+				y={-28}
+				width={168}
+				height={136}
+				fill={backdrop && backdrop.kind !== "default" ? backdrop.color : theme.wallDeep}
+				fillOpacity={
+					backdrop && (backdrop.kind === "image" || backdrop.kind === "gradient")
+						? 1 - backdrop.strength
+						: 1
+				}
+			/>
 				<rect x={-4} y={-28} width={168} height={136} fill="url(#vo-vignette)" opacity={0.5} />
 				{/* slab with drop shadow */}
 				<rect x={2.6} y={2.6} width={156.8} height={96.8} rx={3} fill="#000" opacity={0.35} />
@@ -410,7 +426,19 @@ export function VirtualOffice({
 			viewBox="0 -28 160 132"
 			preserveAspectRatio="xMidYMid meet"
 			className={className}
-			style={{ backgroundColor: theme.wallDeep, ...style }}
+			style={{
+				backgroundColor: backdrop && backdrop.kind !== "default" ? backdrop.color : theme.wallDeep,
+				backgroundImage:
+					backdrop?.kind === "image" && backdrop.image
+						? `url(${JSON.stringify(backdrop.image)})`
+						: backdrop?.kind === "gradient"
+							? backdrop.css
+							: undefined,
+				backgroundSize: "cover",
+				backgroundPosition: "center",
+				backgroundRepeat: "no-repeat",
+				...style,
+			}}
 			role={interactive ? "group" : "img"}
 			aria-label="Virtual office floor"
 		>

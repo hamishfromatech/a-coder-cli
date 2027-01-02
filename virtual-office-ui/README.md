@@ -26,6 +26,11 @@ collaboration links, live speech (newest speaker only), and status auras
 - `src/furniture2d.tsx` — SVG furniture pieces
 - `src/palette.ts` — themes + status hues shared by both views (idle loops
   respect `prefers-reduced-motion`)
+- `src/customize.ts` — user customisation: look presets and per-surface colour
+  overrides, plus backdrops (preset gradients, solid colour, or an image), all
+  resolved onto `Palette` for both views and persisted in localStorage under
+  `a-coder.office.style`. The `Style` button in `OfficeView` opens the popover;
+  hosts pass `onPickBackdropImage` and `resolveImageSrc` for file-path backdrops.
 - `src/office3d.tsx` — the 3D scene (three + @react-three/fiber, no drei):
   glass meeting rooms with acoustic lower panels, ceiling beams and linear
   pendants, reception/kitchen/lockers, capsule characters with walk bob and

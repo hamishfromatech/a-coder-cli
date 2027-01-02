@@ -9,6 +9,8 @@
  */
 
 import type { CSSProperties } from "react";
+import type { ResolvedBackdrop } from "./customize.ts";
+import type { Palette } from "./palette.ts";
 import type { FloorStore } from "./store.ts";
 
 /** Face geometry — mirrors the engine's procedural avatar model. */
@@ -74,6 +76,10 @@ export type FloorTheme = "dark" | "light";
 export interface VirtualOfficeProps {
 	feed: VirtualOfficeFeed;
 	theme?: "dark" | "light";
+	/** Overrides merged over the theme's palette (user customisation). */
+	palette?: Partial<Palette>;
+	/** Background behind the floor (user customisation). Omit for the theme's own. */
+	backdrop?: ResolvedBackdrop;
 	className?: string;
 	style?: CSSProperties;
 	/** Shared floor store. Omit to let the component own one. */

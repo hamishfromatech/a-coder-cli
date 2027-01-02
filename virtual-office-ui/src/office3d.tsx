@@ -13,6 +13,7 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import type { ResolvedBackdrop } from "./customize.ts";
 import { DESK_SLOTS, MEETING_TABLES, SEATS_PER_TABLE, meetingSeat } from "./geometry.ts";
 import { STATUS_COLORS, THEMES, type Palette } from "./palette.ts";
 import { type CoworkerVisual, type FloorStore, createFloorStore, useFloorSelector } from "./store.ts";
@@ -1582,10 +1583,98 @@ function Environment3D({ theme, dark }: { theme: Palette; dark: boolean }) {
 
 // ── scene ───────────────────────────────────────────────────────────────────
 
+/** Canvas-texture background for gradient and image backdrops: draws cover-fit
+ *  and bakes the scrim over the image so the floor stays readable. */
+function BackdropBackground({
+	backdrop,
+	dark,
+}: {
+	backdrop?: ResolvedBackdrop;
+	dark: boolean;
+}) {
+	const size = useThree((state) => state.size);
+	const fallbackColor = !backdrop || backdrop.kind === "default" ? (dark ? "#0a1020" : "#dfe7f0") : backdrop.color;
+	const needsTexture = Boolean(
+		backdrop && (backdrop.kind === "gradient" || (backdrop.kind === "image" && backdrop.image)),
+	);
+	const canvasWidth = Math.max(64, Math.min(2048, Math.round(size.width || 1024)));
+	const canvasHeight = Math.max(64, Math.min(2048, Math.round(size.height || 1024)));
+	const [texture, setTexture] = useState<THREE.CanvasTexture | null>(null);
+
+	useEffect(() => {
+		if (!backdrop || !needsTexture) {
+			setTexture(null);
+			return;
+		}
+		let cancelled = false;
+		const canvas = document.createElement("canvas");
+		canvas.width = canvasWidth;
+		canvas.height = canvasHeight;
+		const ctx = canvas.getContext("2d");
+		if (!ctx) return;
+		let texture: THREE.CanvasTexture | null = null;
+		const publish = () => {
+			if (cancelled) return;
+			const next = new THREE.CanvasTexture(canvas);
+			next.colorSpace = THREE.SRGBColorSpace;
+			texture = next;
+			setTexture(next);
+		};
+		const scrim = () => {
+			if (backdrop.strength >= 1) return;
+			ctx.globalAlpha = 1 - backdrop.strength;
+			ctx.fillStyle = backdrop.color;
+			ctx.fillRect(0, 0, canvas.width, canvas.height);
+			ctx.globalAlpha = 1;
+		};
+		const paintGradient = () => {
+			const stops = backdrop.css.match(/#[0-9a-fA-F]{6}/g) ?? [backdrop.color];
+			const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+			stops.forEach((color, index) => {
+				gradient.addColorStop(stops.length === 1 ? 0 : index / (stops.length - 1), color);
+			});
+			ctx.fillStyle = gradient;
+			ctx.fillRect(0, 0, canvas.width, canvas.height);
+		};
+
+		if (backdrop.kind === "image" && backdrop.image) {
+			const image = new Image();
+			image.crossOrigin = "anonymous";
+			image.onload = () => {
+				if (cancelled) return;
+				const scale = Math.max(canvas.width / image.width, canvas.height / image.height);
+				const w = image.width * scale;
+				const h = image.height * scale;
+				ctx.drawImage(image, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+				scrim();
+				publish();
+			};
+			image.onerror = () => {
+				paintGradient();
+				publish();
+			};
+			image.src = backdrop.image;
+		} else {
+			paintGradient();
+			publish();
+		}
+		return () => {
+			cancelled = true;
+			texture?.dispose();
+		};
+	}, [backdrop, needsTexture, canvasWidth, canvasHeight]);
+
+	if (backdrop && texture && needsTexture) {
+		return <primitive object={texture} attach="background" />;
+	}
+	return <color attach="background" args={[fallbackColor]} />;
+}
+
 function Scene({
 	store,
 	theme,
 	themeName,
+	backdrop,
 	activeTables,
 	idleOrbit,
 	onCoworkerClick,
@@ -1594,6 +1683,7 @@ function Scene({
 	store: FloorStore;
 	theme: Palette;
 	themeName: "dark" | "light";
+	backdrop?: ResolvedBackdrop;
 	activeTables: number[];
 	idleOrbit: boolean;
 	onCoworkerClick?: (coworkerId: string) => void;
@@ -1605,10 +1695,10 @@ function Scene({
 	const visualVersion = useFloorSelector(store, (state) => state.visualVersion);
 	const coworkers = useMemo(() => store.getState().coworkers, [store, visualVersion]);
 	const dark = themeName === "dark";
-	const bg = dark ? "#0a1020" : "#dfe7f0";
+	const bg = backdrop && backdrop.kind !== "default" ? backdrop.color : dark ? "#0a1020" : "#dfe7f0";
 	return (
 		<>
-			<color attach="background" args={[bg]} />
+			<BackdropBackground backdrop={backdrop} dark={dark} />
 			<fog attach="fog" args={[bg, 38, 100]} />
 			<ambientLight intensity={dark ? 0.95 : 0.6} />
 			<hemisphereLight intensity={dark ? 0.68 : 0.38} color={dark ? "#d8e4f5" : "#ffffff"} groundColor={theme.floor} />
@@ -1693,6 +1783,8 @@ function Scene({
 export function Office3D({
 	feed,
 	theme: themeName = "dark",
+	palette: paletteOverrides,
+	backdrop,
 	className,
 	style,
 	store: sharedStore,
@@ -1717,7 +1809,10 @@ export function Office3D({
 		store.getState().applyFeed(feed);
 	}, [feed, store]);
 
-	const theme = THEMES[themeName];
+	const theme = useMemo<Palette>(
+		() => (paletteOverrides ? { ...THEMES[themeName], ...paletteOverrides } : THEMES[themeName]),
+		[themeName, paletteOverrides],
+	);
 	return (
 		<div className={className} style={{ width: "100%", height: "100%", ...style }}>
 			<Canvas
@@ -1732,6 +1827,7 @@ export function Office3D({
 					store={store}
 					theme={theme}
 					themeName={themeName}
+					backdrop={backdrop}
 					activeTables={
 						feed.roomRunning
 							? [...new Set(feed.roomMembers.map((_, index) => Math.floor(index / SEATS_PER_TABLE)))].filter(
