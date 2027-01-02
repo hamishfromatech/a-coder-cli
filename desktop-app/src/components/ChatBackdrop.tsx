@@ -1,3 +1,4 @@
+import { convertFileSrc } from "@tauri-apps/api/core";
 import type { CSSProperties } from "react";
 import { assetPath } from "../lib/asset-path";
 import { useSettingsStore } from "../stores/settings-store";
@@ -25,18 +26,22 @@ import { useSettingsStore } from "../stores/settings-store";
 export function ChatBackdrop() {
 	const enabled = useSettingsStore((state) => state.chatBackdrop);
 	const opacity = useSettingsStore((state) => state.chatBackdropOpacity);
+	const customImage = useSettingsStore((state) => state.chatBackdropImage);
 
 	if (!enabled || opacity <= 0) {
 		return null;
 	}
 
+	const src = customImage ? convertFileSrc(customImage) : assetPath("ds-assets/filler-bg0.jpg");
+
 	return (
 		<div
 			aria-hidden
+			data-custom={customImage ? "true" : undefined}
 			className="chat-backdrop pointer-events-none absolute inset-0 z-0"
 			style={
 				{
-					"--chat-backdrop-image": `url(${assetPath("ds-assets/filler-bg0.jpg")})`,
+					"--chat-backdrop-image": `url(${JSON.stringify(src)})`,
 					"--chat-backdrop-opacity": String(opacity),
 				} as CSSProperties
 			}

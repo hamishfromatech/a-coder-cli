@@ -431,7 +431,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
 			{
 				path: "chatBackdrop",
 				label: "Chat backdrop",
-				hint: "The wallpaper image behind the conversation — on/off and opacity.",
+				hint: "The image behind the conversation — built-in texture or your own, on/off and opacity.",
 				kind: "custom",
 				widget: "chatBackdrop",
 			},

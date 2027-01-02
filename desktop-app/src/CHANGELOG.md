@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 ### Added
+- **Custom chat backdrop images.** Settings → Appearance → Chat backdrop can now pick an image from your device alongside the built-in texture, with a one-click return to the default. A picked image is stored as a local path (persisted across restarts, loaded through Tauri's asset protocol) and shown in its own colours — the built-in texture's inversion filter only applies to the texture. Picking an image turns the backdrop on and lifts a texture-level 2.5% opacity to 15% so you can see it; any opacity you chose yourself is left alone.
 
 - **Freefall-style desktop planner loop in computer use.** With computer use enabled, the `computer` tool can now run `action: "task"` to observe → plan → act → verify multi-step desktop goals using the active model as planner and A-Coder's local/System One decision models for fast risk, wait and completion checks. Risky actions (credentials, sending, deleting, paying, signing in, closing/quitting) always ask for confirmation; the loop supports `dry_run` and `guide` modes and returns a trace. Voice calls now mention using the computer task planner when desktop work is requested, and starting a voice call works with Local STT/PTTS without custom base URLs.
 - **Canvas owns the full right-sidebar panel.** Selecting or creating a canvas now opens the board edge-to-edge in the Canvas panel with no board list above it; a compact board menu in the header switches, creates and deletes canvases, and the back chevron returns to the board list.

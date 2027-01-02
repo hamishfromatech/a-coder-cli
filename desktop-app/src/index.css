@@ -350,6 +350,12 @@ html.has-page body::after {
 	transition: opacity var(--pi-motion-fast, 120ms) ease;
 }
 
+/* The built-in texture is inverted for a dark ground; a photo someone picked is
+   shown in its own colours. */
+.chat-backdrop[data-custom="true"] {
+	filter: none;
+}
+
 .chat-surface {
 	padding-left: var(--chat-gutter, 1.5rem);
 	padding-right: var(--chat-gutter-right, var(--chat-gutter, 1.5rem));
